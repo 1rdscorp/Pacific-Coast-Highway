@@ -1,0 +1,18 @@
+Big Sur map data
+
+road.bin and features.json contain information from OpenStreetMap and are made
+available under the Open Database License (ODbL) 1.0:
+https://opendatacommons.org/licenses/odbl/1-0/
+(c) OpenStreetMap contributors, https://www.openstreetmap.org/copyright
+They were altered: the road line was fitted to U.S. Geological Survey lidar and
+aerial photos, and shoulders, pullouts, guardrails, signs and banking were
+worked out from that fit. The method is in tools/map.
+
+If you publish a changed version of these two files you must offer it under the
+ODbL as well. Pictures and videos of the game only need the credit line
+"Map data (c) OpenStreetMap contributors".
+
+Terrain heights and shoreline: U.S. Geological Survey, 3D Elevation Program, and
+NOAA National Centers for Environmental Information. Public domain.
+Ground colour: USDA Farm Service Agency, National Agriculture Imagery Program,
+2024. Public domain.

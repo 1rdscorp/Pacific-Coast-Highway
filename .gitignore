@@ -1,0 +1,9 @@
+node_modules
+dist/
+dist-share/
+.DS_Store
+*.log
+tests/output/
+tools/map/.cache/
+__pycache__/
+.claude/worktrees/

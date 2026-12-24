@@ -1,0 +1,6 @@
+# Only needed to rebuild map data (the game itself needs none of this).
+numpy>=2.0
+scipy>=1.14
+rasterio>=1.4
+pyproj>=3.6
+pillow>=11

@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "default": "big-sur",
+  "sections": [
+    { "id": "monterey", "name": "Monterey", "subtitle": "Monterey to Carmel Highlands", "status": "planned" },
+    { "id": "big-sur", "name": "Big Sur", "subtitle": "Garrapata to Point Sur Lighthouse", "status": "ready", "path": "big-sur/section.json" },
+    { "id": "san-simeon", "name": "San Simeon", "subtitle": "Ragged Point to San Simeon", "status": "planned" },
+    { "id": "malibu", "name": "Malibu", "subtitle": "Point Mugu to Malibu", "status": "planned" },
+    { "id": "santa-monica", "name": "Santa Monica", "subtitle": "Topanga to Santa Monica Pier", "status": "planned" }
+  ]
+}

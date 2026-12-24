@@ -1,0 +1,735 @@
+{
+ "id": "big-sur",
+ "name": "Big Sur",
+ "subtitle": "Garrapata to Point Sur Lighthouse",
+ "crs": 26910,
+ "origin": {
+  "e": 598016,
+  "n": 4026368
+ },
+ "sea_level_navd88": 0.9,
+ "corridor": {
+  "e0": 594432,
+  "n0": 4013824,
+  "e1": 603648,
+  "n1": 4038912
+ },
+ "full_tiles": {
+  "i": [
+   -1,
+   1
+  ],
+  "j": [
+   -3,
+   2
+  ]
+ },
+ "osm_bbox": [
+  -121.945,
+  36.285,
+  -121.865,
+  36.475
+ ],
+ "route_ref": "CA 1",
+ "route_direction": "south",
+ "light_station": "point-sur",
+ "county": "MON",
+ "route_start": [
+  36.479297,
+  -121.936751
+ ],
+ "route_end": [
+  36.299023,
+  -121.874026
+ ],
+ "lidar_1m": [
+  "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/CA_AZ_FEMA_R9_Lidar_2017_D18/TIFF/USGS_1M_10_x59y402_CA_AZ_FEMA_R9_Lidar_2017_D18.tif",
+  "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/CA_AZ_FEMA_R9_Lidar_2017_D18/TIFF/USGS_1M_10_x59y403_CA_AZ_FEMA_R9_Lidar_2017_D18.tif",
+  "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/CA_AZ_FEMA_R9_Lidar_2017_D18/TIFF/USGS_1M_10_x59y404_CA_AZ_FEMA_R9_Lidar_2017_D18.tif",
+  "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/CA_AZ_FEMA_R9_Lidar_2017_D18/TIFF/USGS_1M_10_x60y402_CA_AZ_FEMA_R9_Lidar_2017_D18.tif",
+  "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/CA_AZ_FEMA_R9_Lidar_2017_D18/TIFF/USGS_1M_10_x60y403_CA_AZ_FEMA_R9_Lidar_2017_D18.tif",
+  "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/CA_AZ_FEMA_R9_Lidar_2017_D18/TIFF/USGS_1M_10_x60y404_CA_AZ_FEMA_R9_Lidar_2017_D18.tif"
+ ],
+ "dem_13": [
+  "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/current/n37w122/USGS_13_n37w122.tif"
+ ],
+ "bathymetry": "https://gis.ngdc.noaa.gov/arcgis/rest/services/DEM_mosaics/DEM_all/ImageServer",
+ "naip": {
+  "stac": "https://planetarycomputer.microsoft.com/api/stac/v1/search",
+  "sas": "https://planetarycomputer.microsoft.com/api/sas/v1/token/naip",
+  "year": 2024,
+  "seam_latitudes": [
+   36.4375
+  ]
+ },
+ "bridge_names": {
+  "207427372": {
+   "id": "granite-canyon",
+   "name": "Granite Canyon Bridge",
+   "year": "1932",
+   "style": "arch",
+   "plate": "G11-1_granite"
+  },
+  "349374503": {
+   "id": "garrapata-creek",
+   "name": "Garrapata Creek Bridge",
+   "year": "1931",
+   "style": "arch",
+   "plate": "G11-1_garrapata"
+  },
+  "120271130": {
+   "id": "rocky-creek",
+   "name": "Rocky Creek Bridge",
+   "year": "1932",
+   "style": "arch",
+   "plate": "G11-1_rocky"
+  },
+  "120270844": {
+   "id": "bixby-creek",
+   "name": "Bixby Creek Bridge",
+   "year": "1932",
+   "style": "arch-pylons",
+   "plate": "G11-1_bixby"
+  },
+  "121666418": {
+   "id": "little-sur-river",
+   "name": "Little Sur River Bridge",
+   "style": "girder",
+   "half_width": 4.27,
+   "year": "1953",
+   "plate": "G11-1_little_sur"
+  }
+ },
+ "speed_zones": [
+  {
+   "mph": 55
+  },
+  {
+   "from_pm": 63.3,
+   "mph": 45
+  },
+  {
+   "from_pm": 58.2,
+   "mph": 55
+  }
+ ],
+ "landmarks": [
+  {
+   "id": "garrapata",
+   "name": "Garrapata State Park",
+   "blurb": "Granite headlands and the first ocean views",
+   "at": [
+    36.4545,
+    -121.925
+   ],
+   "start": [
+    36.464,
+    -121.918
+   ]
+  },
+  {
+   "id": "garrapata-creek",
+   "name": "Garrapata Creek",
+   "blurb": "Garrapata Beach and the 1931 arch bridge",
+   "at": [
+    36.4172,
+    -121.9142
+   ],
+   "start": [
+    36.4245,
+    -121.9132
+   ]
+  },
+  {
+   "id": "rocky-creek",
+   "name": "Rocky Creek Bridge",
+   "blurb": "The open-spandrel arch just north of Bixby",
+   "at": [
+    36.3794,
+    -121.902
+   ],
+   "start": [
+    36.3835,
+    -121.903
+   ]
+  },
+  {
+   "id": "bixby",
+   "name": "Bixby Creek Bridge",
+   "blurb": "260 feet above the creek, built in 1932",
+   "at": [
+    36.3715,
+    -121.9018
+   ],
+   "start": [
+    36.3752,
+    -121.904
+   ]
+  },
+  {
+   "id": "hurricane-point",
+   "name": "Hurricane Point",
+   "blurb": "The high point of the drive, 560 feet over the sea",
+   "at": [
+    36.3575,
+    -121.9026
+   ],
+   "start": [
+    36.3628,
+    -121.901
+   ]
+  },
+  {
+   "id": "little-sur",
+   "name": "Little Sur River",
+   "blurb": "A long 6% descent to the river mouth",
+   "at": [
+    36.3326,
+    -121.8854
+   ],
+   "start": [
+    36.3385,
+    -121.8925
+   ]
+  },
+  {
+   "id": "point-sur",
+   "name": "Point Sur Lighthouse",
+   "blurb": "The 1889 light station on its volcanic rock",
+   "at": [
+    36.3085,
+    -121.885
+   ],
+   "start": [
+    36.3185,
+    -121.889
+   ]
+  }
+ ],
+ "signs": [
+  {
+   "pm": 67.62,
+   "for": "south",
+   "plates": [
+    "M3-3P_south",
+    "G28-2_route1"
+   ],
+   "added": true
+  },
+  {
+   "pm": 67.3,
+   "for": "south",
+   "plates": [
+    "distance"
+   ],
+   "lines": [
+    [
+     "Big Sur",
+     "21"
+    ],
+    [
+     "San Simeon",
+     "84"
+    ],
+    [
+     "San Luis Obispo",
+     "125"
+    ]
+   ],
+   "added": true
+  },
+  {
+   "pm": 67.0,
+   "for": "south",
+   "plates": [
+    "park"
+   ],
+   "text": "Garrapata State Park",
+   "added": true
+  },
+  {
+   "pm": 65.6,
+   "for": "south",
+   "plates": [
+    "SG28A"
+   ],
+   "added": true
+  },
+  {
+   "pm": 64.41,
+   "for": "south",
+   "plates": [
+    "S29-1_granite"
+   ],
+   "added": true
+  },
+  {
+   "pm": 63.03,
+   "for": "south",
+   "plates": [
+    "S29-1_garrapata"
+   ],
+   "added": true
+  },
+  {
+   "pm": 62.77,
+   "for": "south",
+   "plates": [
+    "W1-4R",
+    "W13-1P_45"
+   ]
+  },
+  {
+   "pm": 62.64,
+   "for": "south",
+   "plates": [
+    "vista_point_arrow"
+   ]
+  },
+  {
+   "pm": 61.99,
+   "for": "south",
+   "plates": [
+    "W2-2R"
+   ]
+  },
+  {
+   "pm": 61.58,
+   "for": "south",
+   "plates": [
+    "street"
+   ],
+   "text": "Palo Colorado Rd",
+   "added": true
+  },
+  {
+   "pm": 61.3,
+   "for": "south",
+   "plates": [
+    "M3-3P_south",
+    "G28-2_route1"
+   ],
+   "added": true
+  },
+  {
+   "pm": 60.44,
+   "for": "south",
+   "plates": [
+    "hills_curves",
+    "W7-3aP_next_63_miles"
+   ]
+  },
+  {
+   "pm": 60.16,
+   "for": "south",
+   "plates": [
+    "S29-1_rocky"
+   ]
+  },
+  {
+   "pm": 59.96,
+   "for": "south",
+   "plates": [
+    "W1-6L",
+    "OM1-3"
+   ]
+  },
+  {
+   "pm": 59.92,
+   "for": "south",
+   "plates": [
+    "W50-1_rock_slide_area"
+   ]
+  },
+  {
+   "pm": 59.84,
+   "for": "south",
+   "plates": [
+    "W1-4L",
+    "W13-1P_25"
+   ]
+  },
+  {
+   "pm": 59.53,
+   "for": "south",
+   "plates": [
+    "W1-4R",
+    "W13-1P_35"
+   ]
+  },
+  {
+   "pm": 59.63,
+   "for": "south",
+   "plates": [
+    "S29-1_bixby"
+   ]
+  },
+  {
+   "pm": 59.0,
+   "for": "south",
+   "plates": [
+    "W1-4R",
+    "W13-1P_45"
+   ]
+  },
+  {
+   "pm": 58.75,
+   "for": "south",
+   "plates": [
+    "W8-14"
+   ],
+   "added": true
+  },
+  {
+   "pm": 58.39,
+   "for": "south",
+   "plates": [
+    "W1-1L",
+    "W13-1P_30"
+   ]
+  },
+  {
+   "pm": 57.9,
+   "for": "south",
+   "plates": [
+    "W8-14"
+   ],
+   "added": true
+  },
+  {
+   "pm": 57.52,
+   "for": "south",
+   "plates": [
+    "W1-1L",
+    "W13-1P_30"
+   ]
+  },
+  {
+   "pm": 56.31,
+   "for": "south",
+   "plates": [
+    "W1-1L",
+    "W13-1P_MPH"
+   ]
+  },
+  {
+   "pm": 55.91,
+   "for": "south",
+   "plates": [
+    "W1-1L",
+    "W13-1P_30"
+   ]
+  },
+  {
+   "pm": 55.85,
+   "for": "south",
+   "plates": [
+    "W1-6L",
+    "OM1-3"
+   ]
+  },
+  {
+   "pm": 55.41,
+   "for": "south",
+   "plates": [
+    "W1-6L",
+    "OM1-3"
+   ]
+  },
+  {
+   "pm": 55.38,
+   "for": "south",
+   "plates": [
+    "W1-5L"
+   ]
+  },
+  {
+   "pm": 54.35,
+   "for": "south",
+   "plates": [
+    "park"
+   ],
+   "text": "Point Sur State Historic Park",
+   "added": true
+  },
+  {
+   "pm": 54.2,
+   "for": "south",
+   "plates": [
+    "RS-007"
+   ],
+   "added": true
+  },
+  {
+   "pm": 67.72,
+   "for": "north",
+   "plates": [
+    "R2-1_45"
+   ]
+  },
+  {
+   "pm": 66.9,
+   "for": "north",
+   "plates": [
+    "park"
+   ],
+   "text": "Garrapata State Park",
+   "added": true
+  },
+  {
+   "pm": 64.24,
+   "for": "north",
+   "plates": [
+    "S29-1_granite"
+   ],
+   "added": true
+  },
+  {
+   "pm": 62.95,
+   "for": "north",
+   "plates": [
+    "S29-1_garrapata"
+   ]
+  },
+  {
+   "pm": 62.79,
+   "for": "north",
+   "plates": [
+    "W5-2"
+   ]
+  },
+  {
+   "pm": 62.47,
+   "for": "north",
+   "plates": [
+    "W1-6_BEND",
+    "OM1-3"
+   ]
+  },
+  {
+   "pm": 62.29,
+   "for": "north",
+   "plates": [
+    "W1-4R",
+    "W13-1P_45"
+   ]
+  },
+  {
+   "pm": 61.79,
+   "for": "north",
+   "plates": [
+    "W2-2L"
+   ]
+  },
+  {
+   "pm": 61.7,
+   "for": "north",
+   "plates": [
+    "M3-1P_north",
+    "G28-2_route1"
+   ],
+   "added": true
+  },
+  {
+   "pm": 61.42,
+   "for": "north",
+   "plates": [
+    "W2-2R"
+   ]
+  },
+  {
+   "pm": 61.34,
+   "for": "north",
+   "plates": [
+    "street"
+   ],
+   "text": "Palo Colorado Rd",
+   "added": true
+  },
+  {
+   "pm": 60.23,
+   "for": "north",
+   "plates": [
+    "R2-1_45"
+   ]
+  },
+  {
+   "pm": 60.0,
+   "for": "north",
+   "plates": [
+    "S29-1_rocky"
+   ]
+  },
+  {
+   "pm": 59.91,
+   "for": "north",
+   "plates": [
+    "W1-4R",
+    "W13-1P_MPH"
+   ]
+  },
+  {
+   "pm": 59.66,
+   "for": "north",
+   "plates": [
+    "W1-4R",
+    "W13-1P_25"
+   ]
+  },
+  {
+   "pm": 59.53,
+   "for": "north",
+   "plates": [
+    "W1-4R",
+    "W13-1P_MPH"
+   ]
+  },
+  {
+   "pm": 59.3,
+   "for": "north",
+   "plates": [
+    "S29-1_bixby"
+   ]
+  },
+  {
+   "pm": 58.81,
+   "for": "north",
+   "plates": [
+    "W1-2L",
+    "W13-1P_45"
+   ]
+  },
+  {
+   "pm": 58.45,
+   "for": "north",
+   "plates": [
+    "W1-2L",
+    "W13-1P_MPH"
+   ]
+  },
+  {
+   "pm": 58.23,
+   "for": "north",
+   "plates": [
+    "W1-1R",
+    "W13-1P_25"
+   ]
+  },
+  {
+   "pm": 57.65,
+   "for": "north",
+   "plates": [
+    "W1-4R",
+    "W13-1P_MPH"
+   ]
+  },
+  {
+   "pm": 57.2,
+   "for": "north",
+   "plates": [
+    "W8-14"
+   ],
+   "added": true
+  },
+  {
+   "pm": 56.84,
+   "for": "north",
+   "plates": [
+    "W1-4L",
+    "W13-1P_MPH"
+   ]
+  },
+  {
+   "pm": 56.72,
+   "for": "north",
+   "plates": [
+    "W1-5R"
+   ]
+  },
+  {
+   "pm": 56.7,
+   "for": "north",
+   "plates": [
+    "W1-6L",
+    "OM1-3"
+   ]
+  },
+  {
+   "pm": 56.5,
+   "for": "north",
+   "plates": [
+    "W1-2R",
+    "W13-1P_MPH"
+   ]
+  },
+  {
+   "pm": 55.94,
+   "for": "north",
+   "plates": [
+    "W1-2L",
+    "W13-1P_MPH"
+   ]
+  },
+  {
+   "pm": 55.73,
+   "for": "north",
+   "plates": [
+    "W1-6R",
+    "OM1-3"
+   ]
+  },
+  {
+   "pm": 55.68,
+   "for": "north",
+   "plates": [
+    "W1-1R",
+    "W13-1P_MPH"
+   ]
+  },
+  {
+   "pm": 55.04,
+   "for": "north",
+   "plates": [
+    "W1-1L",
+    "W13-1P_30"
+   ]
+  },
+  {
+   "pm": 53.9,
+   "for": "north",
+   "plates": [
+    "park"
+   ],
+   "text": "Point Sur State Historic Park",
+   "added": true
+  },
+  {
+   "pm": 53.45,
+   "for": "north",
+   "plates": [
+    "distance"
+   ],
+   "lines": [
+    [
+     "Carmel",
+     "19"
+    ],
+    [
+     "Monterey",
+     "24"
+    ]
+   ],
+   "added": true
+  },
+  {
+   "pm": 53.3,
+   "for": "north",
+   "plates": [
+    "M3-1P_north",
+    "G28-2_route1"
+   ],
+   "added": true
+  }
+ ],
+ "signs_about": "Signs seen on the real road in street-level photos from 2016 to 2020, by postmile. MPH means the photo was not readable and the speed is worked out from the bend. Entries with added: true are not from the survey."
+}
