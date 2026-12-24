@@ -1,0 +1,102 @@
+/* Colours, type and the shapes every screen shares: green guide signs, white plates, keycaps and buttons. */
+
+/*
+ * Overpass descends from Highway Gothic, the lettering on American road signs. ?inline puts the three
+ * small files inside this stylesheet, so the first screen appears in the right lettering at once.
+ * The overrides centre capitals and figures in their line, which the font's own numbers do not.
+ */
+@font-face {
+  font-family: Overpass; font-weight: 400; font-display: swap; ascent-override: 97%; descent-override: 27%; line-gap-override: 0%;
+  src: url('@fontsource/overpass/files/overpass-latin-400-normal.woff2?inline') format('woff2');
+}
+@font-face {
+  font-family: Overpass; font-weight: 600; font-display: swap; ascent-override: 97%; descent-override: 27%; line-gap-override: 0%;
+  src: url('@fontsource/overpass/files/overpass-latin-600-normal.woff2?inline') format('woff2');
+}
+@font-face {
+  font-family: Overpass; font-weight: 800; font-display: swap; ascent-override: 97%; descent-override: 27%; line-gap-override: 0%;
+  src: url('@fontsource/overpass/files/overpass-latin-800-normal.woff2?inline') format('woff2');
+}
+
+:root {
+  /* sign colours, from the Caltrans sign drawings */
+  --green: #006747;
+  --yellow: #fccc2d;
+  --white: #fcfdfb;
+  --ink: #14191b;
+  /* the road and the marine layer */
+  --asphalt: #20282b;
+  --fog: #dbe3e5;
+  --hairline: #14191b26;
+  --lift: 0 1px 2px #0b181d40, 0 10px 30px #0b181d38;
+  /* ring around whatever the keyboard is on; screens override it where yellow would not show */
+  --focus: var(--yellow);
+}
+
+/* Everything is sized in rem, so the interface grows gently with the window. */
+html { font-size: clamp(15px, min(62.5% + 0.83vh, 62.5% + 0.47vw), 26px); }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--fog); }
+
+#view { position: fixed; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; outline: none; }
+#ui {
+  position: fixed; inset: 0; pointer-events: none; color: var(--ink);
+  font: 400 1rem/1.3 Overpass, 'Highway Gothic', Interstate, 'Segoe UI', system-ui, sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+:where(#ui) *, :where(#ui) *::before, :where(#ui) *::after { box-sizing: border-box; }
+#ui [hidden] { display: none; }
+/* :where() keeps these resets weak, so any class can override them. */
+:where(#ui) :where(h1, h2, h3, p, ul, dl, dd, fieldset, legend) { margin: 0; padding: 0; border: 0; min-width: 0; }
+:where(#ui) :where(ul) { list-style: none; }
+:where(#ui) :where(a) { color: inherit; pointer-events: auto; text-underline-offset: 0.18em; }
+:where(#ui) :where(button, input) { font: inherit; color: inherit; pointer-events: auto; }
+:where(#ui) :where(button) { cursor: pointer; }
+:where(#ui) :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+
+/* A guide sign: the white line runs along the edge. */
+.sign {
+  color: var(--white); background: var(--green); border: 0.19rem solid var(--white); border-radius: 0.85rem; box-shadow: var(--lift);
+}
+/* A regulatory plate: the black line sits just inside the edge. */
+.plate {
+  --focus: var(--green);
+  position: relative; color: var(--ink); background: var(--white); border-radius: 0.6rem; box-shadow: var(--lift);
+}
+.plate::before {
+  content: ''; position: absolute; inset: 0.28rem; border: 0.13rem solid var(--ink); border-radius: 0.4rem; pointer-events: none;
+}
+
+.button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.55em; min-height: 2.75rem; padding: 0.5rem 1.1rem;
+  border: 0; border-radius: 0.5rem; background: none; font-weight: 800; line-height: 1.1; text-decoration: none;
+}
+.button.primary { --focus: var(--white); background: var(--yellow); color: var(--ink); font-size: 1.3rem; }
+.button.primary:hover { background: #ffd95e; }
+.button.outline { box-shadow: inset 0 0 0 0.13rem currentColor; }
+.button.outline:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+.button:active { translate: 0 1px; }
+
+kbd {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 1.65em; height: 1.65em; padding: 0 0.4em;
+  border: 0.1rem solid currentColor; border-radius: 0.3em; font: 600 0.82rem/1 Overpass, system-ui, sans-serif; white-space: nowrap;
+}
+kbd i { width: 0.78em; height: 0.78em; background: currentColor; clip-path: polygon(50% 0, 100% 50%, 82% 66%, 62% 45%, 62% 100%, 38% 100%, 38% 45%, 18% 66%, 0 50%); }
+kbd .right { rotate: 90deg; }
+kbd .down { rotate: 180deg; }
+kbd .left { rotate: 270deg; }
+
+/* High-contrast mode swaps in the system's own colours. Selected choices and drawn shapes need theirs spelled out. */
+@media (forced-colors: active) {
+  .sign, .button { border: 2px solid; }
+  #ui i, #ui :checked, #ui label:has(:checked) { forced-color-adjust: none; }
+  #ui kbd i { background: CanvasText; }
+  #ui label:has(:checked) { background: Highlight; }
+  #ui label:has(:checked), #ui label:has(:checked) * { color: HighlightText; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #ui *, #ui *::before, #ui *::after { transition: none !important; animation: none !important; }
+}

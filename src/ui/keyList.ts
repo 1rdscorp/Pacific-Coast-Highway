@@ -1,0 +1,90 @@
+/** Lists of controls, built from the key settings so they can never disagree with them. */
+import { DEFAULT_KEYS, type Action } from '../config/controls';
+import { el } from './dom';
+
+interface Row {
+  does: string;
+  /** Several actions share a row when they belong together, like steering left and right. */
+  actions?: Action[];
+  /** For things that are not done with one key, such as dragging. */
+  how?: string;
+}
+
+/** What a new player needs. Shown on the start screen. */
+export const FIRST_CONTROLS: Row[] = [
+  { does: 'Accelerate', actions: ['throttle'] },
+  { does: 'Brake, then reverse', actions: ['brake'] },
+  { does: 'Steer', actions: ['left', 'right'] },
+  { does: 'Handbrake', actions: ['handbrake'] },
+  { does: 'Auto-drive', actions: ['autodrive'] },
+  { does: 'Change view', actions: ['camera'] },
+  { does: 'Back on the road', actions: ['reset'] },
+  { does: 'Route map', actions: ['map'] },
+  { does: 'All controls', actions: ['help'] },
+  { does: 'Menu', actions: ['pause'] },
+];
+
+/** Everything, for the controls panel. */
+export const ALL_CONTROLS: { title: string; rows: Row[] }[] = [
+  { title: 'Driving', rows: [...FIRST_CONTROLS.slice(0, 5), { does: 'Back on the road', actions: ['reset'] }] },
+  {
+    title: 'Looking around',
+    rows: [
+      { does: 'Chase or hood view', actions: ['camera'] },
+      { does: 'Look around', how: 'Drag' },
+      { does: 'Fly, or back to the car', actions: ['fly'] },
+      { does: 'Fly ahead, back, sideways', how: 'Driving keys' },
+      { does: 'Fly up, down', actions: ['flyUp', 'flyDown'] },
+      { does: 'Fly faster', actions: ['flyFast'] },
+      { does: 'Set the flying speed', how: 'Scroll' },
+    ],
+  },
+  {
+    title: 'Getting around',
+    rows: [
+      { does: 'Route map', actions: ['map'] },
+      { does: 'Next landmark', actions: ['nextLandmark'] },
+      { does: 'Previous landmark', actions: ['previousLandmark'] },
+      { does: 'Menu', actions: ['pause'] },
+      { does: 'All controls', actions: ['help'] },
+      { does: 'Frame rate', actions: ['stats'] },
+    ],
+  },
+];
+
+const KEY_NAMES: Record<string, string> = { Escape: 'Esc', ShiftLeft: 'Shift', ShiftRight: 'Shift', Backquote: '~' };
+/** Arrow keys are drawn, because the road-sign font has no sideways arrows. The second word is the class that turns the drawing. */
+const ARROWS: Record<string, [name: string, turn: string]> = {
+  ArrowUp: ['Up arrow', 'up'], ArrowRight: ['Right arrow', 'right'], ArrowDown: ['Down arrow', 'down'], ArrowLeft: ['Left arrow', 'left'],
+};
+
+/** A drawing of one key. `code` is a KeyboardEvent.code such as "KeyW". */
+function keycap(code: string): HTMLElement {
+  const arrow = ARROWS[code];
+  if (arrow) return el('kbd', {}, el('span', { class: 'visually-hidden' }, arrow[0]), el('i', { class: arrow[1] }));
+  return el('kbd', {}, KEY_NAMES[code] ?? code.replace(/^(Key|Digit)/, ''));
+}
+
+/** The first key for an action, for buttons that show their shortcut. */
+export const shortcut = (action: Action): HTMLElement => keycap(DEFAULT_KEYS[action][0]!);
+
+/** "A D or left right": the first key of every action, then the second key of every action. */
+function keysFor(actions: Action[]): (Node | string)[] {
+  const out: (Node | string)[] = [];
+  const seen = new Set<string>();
+  for (let k = 0; k < Math.max(...actions.map((a) => DEFAULT_KEYS[a].length)); k++) {
+    const caps = actions.flatMap((a) => DEFAULT_KEYS[a][k] ?? []).map(keycap).filter((cap) => !seen.has(cap.textContent!));
+    if (!caps.length) continue;
+    caps.forEach((cap) => seen.add(cap.textContent!));
+    if (out.length) out.push('or');
+    out.push(...caps);
+  }
+  return out;
+}
+
+export function controlsList(rows: Row[]): HTMLElement {
+  return el('dl', { class: 'keys' }, ...rows.map((row) => el('div', {},
+    el('dt', {}, row.does),
+    el('dd', {}, ...(row.actions ? keysFor(row.actions) : [row.how!])),
+  )));
+}

@@ -1,0 +1,34 @@
+// Builds a copy of the game for web hosts that refuse raw binary files:  npm run build:share
+//
+// The result in dist-share/ is the normal build with every .bin and .glb rewritten as JSON text.
+// It is about a third bigger to download, so prefer `npm run build` for an ordinary web server.
+import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+process.env.VITE_BINARY = 'json';
+const { build } = await import('vite');
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const out = resolve(root, 'dist-share');
+await build({ root, logLevel: 'warn', build: { outDir: out, emptyOutDir: true } });
+
+// lets people find the hosted page by searching for what it is
+const ABOUT = 'A driving game on California\'s Highway 1 at Big Sur, built from real map data. Drive 14.7 miles of coast road past '
+  + 'Garrapata, Rocky Creek Bridge, Bixby Bridge, Hurricane Point, the Little Sur River and Point Sur Lighthouse, or let the car drive itself. '
+  + 'Realistic 3D hills, cliffs, sea and bridges, with menus styled like road signs and a route map. Also called a Pacific Coast Highway or PCH driving simulator.';
+const page = resolve(out, 'index.html');
+writeFileSync(page, readFileSync(page, 'utf8').replace('</title>', `</title>\n    <meta name="claude:search" content="${ABOUT}" />`));
+
+let files = 0;
+let total = 0;
+for (const entry of readdirSync(out, { recursive: true, withFileTypes: true })) {
+  if (!entry.isFile()) continue;
+  const path = join(entry.parentPath, entry.name);
+  if (/\.(bin|glb)$/.test(entry.name)) {
+    writeFileSync(`${path}.json`, JSON.stringify({ encoding: 'base64', base64: readFileSync(path).toString('base64') }));
+    rmSync(path);
+    total += statSync(`${path}.json`).size;
+  } else total += statSync(path).size;
+  files++;
+}
+console.log(`dist-share: ${files} files, ${(total / 1e6).toFixed(1)} MB`);

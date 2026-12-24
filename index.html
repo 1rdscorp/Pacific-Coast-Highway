@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#006747" />
+    <meta name="description" content="Drive California's Highway 1 through Big Sur, built from real map data." />
+    <title>Pacific Coast Highway</title>
+    <link rel="icon" href="/src/ui/shield.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/src/ui/ui.css" />
+  </head>
+  <body>
+    <canvas id="view" tabindex="0" aria-label="Driving view"></canvas>
+    <!-- The loading screen is plain HTML so it shows at once, before the game's code has arrived. src/ui/Ui.ts takes over from here. -->
+    <div id="ui">
+      <div class="fog"></div>
+      <main class="loading">
+        <h1>Pacific Coast Highway</h1>
+        <p class="loading-step">Starting the engine</p>
+        <div class="loading-road" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+      </main>
+      <noscript><p class="fatal">This game needs JavaScript. Turn it on in your browser's settings, then reload the page.</p></noscript>
+    </div>
+    <script>
+      // Two reasons why the game may never start. Say so instead of loading for ever.
+      {
+        const say = (text) => { document.querySelector('.loading-step').textContent = text; };
+        if (location.protocol === 'file:') say('Open the game through a web server: type "npm run dev" in its folder, then follow the link it prints.');
+        addEventListener('error', (e) => {
+          if (e.target instanceof HTMLScriptElement) say('Part of the game did not download. Check your internet connection, then reload the page.');
+        }, true);
+      }
+    </script>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

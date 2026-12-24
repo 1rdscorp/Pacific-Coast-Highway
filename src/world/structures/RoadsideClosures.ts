@@ -1,0 +1,74 @@
+/** Barricades across both ends of the road, so nobody drives off the end of the map. */
+import * as THREE from 'three';
+import type { RoadPath } from '../../map/RoadPath';
+import type { ViewInfo, WorldContext, WorldPart } from '../context';
+import { RoadsidePools, type Placement, type RoadsideInstances } from './RoadsideInstances';
+
+export const CLOSURE = {
+  /** Distance from the end of the road to the barricades, metres. */
+  setback: 14,
+  /** The concrete barriers stand this much further back. This is the line that should be solid. */
+  barrierBehind: 1.6,
+  /** Advance warning signs stand at least this far before the barricades, and not behind a pullout. */
+  warning: 150,
+  widestShoulder: 6.2,
+  /** Flashes per second, and the part of each during which the lamp is lit. */
+  flash: 1.1,
+  lit: 0.4,
+};
+
+/** Where the row of barriers stands at each end, and which way it faces: -1 towards the start of the route, 1 towards its end. */
+export function roadClosures(road: RoadPath): { s: number; barrier: number; facing: 1 | -1 }[] {
+  const end = road.length - CLOSURE.setback;
+  return [
+    { s: CLOSURE.setback, barrier: CLOSURE.setback - CLOSURE.barrierBehind, facing: 1 },
+    { s: end, barrier: end + CLOSURE.barrierBehind, facing: -1 },
+  ];
+}
+
+export class RoadsideClosures implements WorldPart {
+  private readonly pools: RoadsidePools;
+  private barricades: RoadsideInstances | null = null;
+
+  constructor(ctx: WorldContext) {
+    this.pools = new RoadsidePools(ctx);
+    const road = ctx.section.road;
+    const upTo = Math.min(ctx.graphics.propDistance, 700);
+    const barricades: Placement[] = [];
+    const barriers: Placement[] = [];
+    const closed: Placement[] = [];
+    const ahead: Placement[] = [];
+    for (const { s, barrier, facing } of roadClosures(road)) {
+      const stand = (at: number, d: number, twist = 0): Placement => {
+        const p = road.offset(at, d);
+        const heading = road.at(at).heading + (facing > 0 ? 0 : Math.PI);
+        return { x: p.x, y: p.y, z: p.z, turn: new THREE.Matrix4().makeRotationY(Math.PI - heading + twist) };
+      };
+      // the drivable width differs from side to side, so centre the row on it
+      const [left, right] = [-road.edge(s, -1), road.edge(s, 1)];
+      const mid = (left + right) / 2;
+      const space = (right - left) / 4;
+      [-1.5, -0.5, 0.5, 1.5].forEach((k, n) => barricades.push(stand(s + facing * 0.25 * (n % 2), mid + k * space, 0.05 * (n % 3 - 1))));
+      for (const k of [-1.5, -0.5, 0.5, 1.5]) barriers.push(stand(barrier, mid + k * 3.06));
+      closed.push(stand(s - facing * 0.9, mid));
+      const own = -facing; // the side of the road used by traffic heading for this end
+      let warning = s + facing * CLOSURE.warning;
+      while (road.edge(warning, own) > CLOSURE.widestShoulder) warning += facing * 5;
+      ahead.push(stand(warning, own * (road.edge(warning, own) + 0.9)));
+    }
+    void this.pools.add('barricades', [{ model: 'barricade', upTo, shadows: true }], barricades).then((p) => (this.barricades = p));
+    void this.pools.add('barriers', [{ model: 'concrete-barrier', upTo, shadows: true }], barriers);
+    void this.pools.add('closed signs', [{ model: 'sign-road-closed', upTo, shadows: true }], closed);
+    void this.pools.add('warning signs', [{ model: 'sign-road-closed-ahead', upTo, shadows: true }], ahead);
+  }
+
+  update(view: ViewInfo): void {
+    this.pools.update(view);
+    const lamp = this.barricades?.material('lamp');
+    if (lamp) lamp.emissiveIntensity = (view.time * CLOSURE.flash) % 1 < CLOSURE.lit ? 6 : 0;
+  }
+
+  dispose(): void {
+    this.pools.dispose();
+  }
+}

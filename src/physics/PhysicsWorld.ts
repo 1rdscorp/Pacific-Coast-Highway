@@ -1,0 +1,94 @@
+/**
+ * The Rapier physics world, stepped at a fixed rate.
+ *
+ * Rapier works with 32-bit numbers, so like the graphics it needs a zero point near the car. The
+ * game may move its origin at any time, but the physics world only follows inside step(). The reason:
+ * wheels feel for the ground with ray casts, and Rapier answers those from where things were at the
+ * last step. Moving or removing the ground outside step() would leave the car hanging for one tick.
+ *
+ * So code that reads or places a Rapier body converts with toLocalX / toMapX from THIS class, which
+ * are always right for the bodies, and not with FloatingOrigin's.
+ */
+import RAPIER from '@dimforge/rapier3d-compat';
+import { PHYSICS } from '../config/physics';
+import type { FloatingOrigin } from '../core/origin';
+
+const GROUND = 1;
+const BARRIER = 2;
+const VEHICLE = 4;
+const EVERYTHING = 0xffff;
+const groups = (member: number, touches: number): number => ((member << 16) | touches) >>> 0;
+
+/** Who can touch what. Wheels only feel for the ground, so they never climb a guardrail or a wall. */
+export const COLLIDES = {
+  ground: groups(GROUND, EVERYTHING),
+  barrier: groups(BARRIER, EVERYTHING),
+  vehicle: groups(VEHICLE, EVERYTHING),
+  wheels: groups(VEHICLE, GROUND),
+};
+
+export class PhysicsWorld {
+  readonly world: RAPIER.World;
+  readonly dt = 1 / PHYSICS.world.ticksPerSecond;
+  /** Map position of the physics engine's own zero point. */
+  private zeroX: number;
+  private zeroZ: number;
+  private readonly leaving: RAPIER.RigidBody[] = [];
+
+  private constructor(private readonly origin: FloatingOrigin) {
+    this.zeroX = origin.x;
+    this.zeroZ = origin.z;
+    this.world = new RAPIER.World({ x: 0, y: -PHYSICS.world.gravity, z: 0 });
+    this.world.timestep = this.dt;
+  }
+
+  static async create(origin: FloatingOrigin): Promise<PhysicsWorld> {
+    await RAPIER.init();
+    const p = new PhysicsWorld(origin);
+    p.world.step(); // the very first step is slow; take it while the loading screen is up
+    return p;
+  }
+
+  toLocalX(mapX: number): number { return mapX - this.zeroX; }
+  toLocalZ(mapZ: number): number { return mapZ - this.zeroZ; }
+  toMapX(localX: number): number { return localX + this.zeroX; }
+  toMapZ(localZ: number): number { return localZ + this.zeroZ; }
+
+  /** Advances one tick. New ground becomes solid for wheels after the step that follows its creation. */
+  step(): void {
+    this.followOrigin();
+    for (const b of this.leaving) this.world.removeRigidBody(b);
+    this.leaving.length = 0;
+    this.world.step();
+  }
+
+  /** Removes a body at the next step, the same moment anything built to replace it becomes solid. */
+  removeAtNextStep(body: RAPIER.RigidBody): void {
+    this.leaving.push(body);
+  }
+
+  private followOrigin(): void {
+    const dx = this.zeroX - this.origin.x;
+    const dz = this.zeroZ - this.origin.z;
+    if (dx === 0 && dz === 0) return;
+    this.zeroX = this.origin.x;
+    this.zeroZ = this.origin.z;
+    this.world.forEachRigidBody((b) => {
+      b.translation(scratch);
+      scratch.x += dx;
+      scratch.z += dz;
+      b.setTranslation(scratch, false);
+      if (b.isDynamic()) {
+        // Rapier remembers where bodies touched; without this it would push from the old place
+        b.setEnabled(false);
+        b.setEnabled(true);
+      }
+    });
+  }
+
+  dispose(): void {
+    this.world.free();
+  }
+}
+
+const scratch = { x: 0, y: 0, z: 0 };

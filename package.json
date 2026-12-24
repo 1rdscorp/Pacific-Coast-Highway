@@ -1,0 +1,34 @@
+{
+  "name": "pacific-coast-highway",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A realistic 3D driving simulator of California's Highway 1, built from real map data.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "build:share": "tsc --noEmit && node tools/share/build.mjs",
+    "preview": "vite preview",
+    "check": "tsc --noEmit",
+    "test": "vitest run",
+    "test:browser": "node tests/e2e/interface.mjs && node tests/e2e/trouble.mjs && node tests/e2e/drive.mjs tests/output/drive",
+    "models": "node tools/models/build.mjs"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "0.21.0",
+    "@fontsource/overpass": "^5.3.1",
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@types/node": "^26.6.12",
+    "@types/three": "0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

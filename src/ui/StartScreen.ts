@@ -1,0 +1,128 @@
+/** Where a drive begins: pick a landmark, a direction and the picture quality. Also the pause menu. */
+import { GRAPHICS, type QualityName } from '../config/graphics';
+import type { MapSection } from '../map/MapSection';
+import type { Catalog, Landmark } from '../map/types';
+import { creditLine } from './credit';
+import { el } from './dom';
+import { controlsList, FIRST_CONTROLS, shortcut } from './keyList';
+import shieldUrl from './shield.svg';
+import { approach, bound, course, METRES_PER_MILE } from './words';
+
+export interface StartActions {
+  /** `direction` is +1 along the route, -1 back. */
+  drive(landmark: Landmark, direction: 1 | -1): void;
+  resume(): void;
+  map(): void;
+  quality(name: QualityName): void;
+}
+
+export class StartScreen {
+  readonly root: HTMLElement;
+  private readonly landmarks: Landmark[];
+  private readonly miles: HTMLElement[] = [];
+  private readonly resume: HTMLButtonElement;
+  private readonly drive: HTMLButtonElement;
+  private readonly listTitle = el('legend');
+
+  constructor(private readonly section: MapSection, catalog: Catalog, quality: QualityName, private readonly actions: StartActions) {
+    this.landmarks = section.features.landmarks;
+    this.resume = el('button', { class: 'button primary', type: 'button', onclick: () => actions.resume() }, 'Resume');
+    this.drive = el('button', { class: 'button', type: 'button', onclick: () => this.go() }, 'Drive');
+    const later = catalog.sections.filter((s) => s.status === 'planned').map((s) => s.name);
+    const ready = catalog.sections.filter((s) => s.status === 'ready');
+
+    const { id, name, subtitle, direction: along } = section.manifest;
+    const seaward = along === 'south' || along === 'east' ? 1 : -1; // traffic keeps right, and there the ocean is on the right
+    const journey = el('div', { class: 'sign journey', onkeydown: (e) => this.enterDrives(e as KeyboardEvent) },
+      el('header', {},
+        el('img', { class: 'shield', src: shieldUrl, alt: 'California Highway 1' }),
+        el('h1', {}, 'Pacific Coast Highway'),
+        el('p', {}, `${name}: ${subtitle}`),
+        ready.length > 1 ? el('nav', { class: 'stretches', 'aria-label': 'Stretch of coast' },
+          ...ready.map((s) => (s.id === id ? el('b', {}, s.name) : el('a', { href: `?map=${encodeURIComponent(s.id)}` }, s.name)))) : null,
+      ),
+      this.resume,
+      el('fieldset', { class: 'places' }, this.listTitle,
+        el('span', { class: 'places-miles', 'aria-hidden': 'true' }, 'Miles of road left'),
+        ...this.landmarks.map((l, i) => this.place(l, i === 0)),
+      ),
+      el('fieldset', { class: 'headings' },
+        el('legend', { class: 'visually-hidden' }, 'Direction'),
+        ...([1, -1] as const).map((d) => el('label', {},
+          el('input', { type: 'radio', name: 'heading', value: course(along, d), checked: d > 0, onchange: () => this.showMiles() }),
+          el('b', {}, bound(course(along, d))), el('span', {}, d === seaward ? 'Ocean beside you' : 'Ocean across the road'),
+        )),
+      ),
+      el('div', { class: 'go' },
+        this.drive,
+        el('button', { class: 'button outline', type: 'button', onclick: () => actions.map() }, 'Map', shortcut('map')),
+      ),
+    );
+    const setup = el('aside', { class: 'plate setup', 'aria-label': 'Controls and picture quality' },
+      el('h2', {}, 'Controls'), controlsList(FIRST_CONTROLS),
+      el('fieldset', { class: 'quality' }, el('legend', {}, 'Picture quality'),
+        ...Object.values(GRAPHICS).map((g) => el('label', {},
+          el('input', { type: 'radio', name: 'quality', value: g.name, checked: g.name === quality, onchange: () => actions.quality(g.name) }),
+          el('span', {}, g.label.replace(/\(.*\)/, (note) => note.replaceAll(' ', '\u00a0'))), // the note in brackets stays on one line
+        )),
+      ),
+    );
+    this.root = el('section', { class: 'start', 'aria-label': 'Start', hidden: true }, journey, setup,
+      el('footer', {}, creditLine(),
+        later.length ? el('p', {}, `Coming later: ${new Intl.ListFormat('en').format(later)}`) : null,
+      ),
+    );
+    this.showMiles();
+  }
+
+  private place(l: Landmark, checked: boolean): HTMLElement {
+    const miles = el('span', { class: 'place-miles' });
+    this.miles.push(miles);
+    return el('label', { class: 'place' },
+      el('input', { type: 'radio', name: 'start-at', value: l.id, checked }),
+      el('b', {}, l.name), el('span', { class: 'place-blurb' }, l.blurb),
+      miles, el('span', { class: 'visually-hidden' }, 'miles of road left'),
+    );
+  }
+
+  open(paused: boolean): void {
+    this.root.hidden = false;
+    this.root.scrollTop = 0;
+    this.root.classList.toggle('paused', paused);
+    this.resume.hidden = !paused;
+    this.listTitle.textContent = paused ? 'Or start again at' : 'Start at';
+    this.drive.className = paused ? 'button outline' : 'button primary';
+    (paused ? this.resume : this.drive).focus({ preventScroll: true });
+  }
+
+  close(): void {
+    this.root.hidden = true;
+  }
+
+  /** The chosen direction of travel: +1 along the route, -1 back. */
+  get direction(): 1 | -1 {
+    return this.chosen('heading') === this.section.manifest.direction ? 1 : -1;
+  }
+
+  private chosen(group: string): string {
+    return this.root.querySelector<HTMLInputElement>(`input[name="${group}"]:checked`)!.value;
+  }
+
+  /** Length of road between each start and the end of the map in the chosen direction. */
+  private showMiles(): void {
+    const { direction } = this;
+    const end = direction > 0 ? this.section.road.length : 0;
+    this.landmarks.forEach((l, i) => {
+      this.miles[i]!.textContent = (Math.abs(end - approach(l, direction)) / METRES_PER_MILE).toFixed(1);
+    });
+  }
+
+  private go(): void {
+    const id = this.chosen('start-at');
+    this.actions.drive(this.landmarks.find((l) => l.id === id)!, this.direction);
+  }
+
+  private enterDrives(e: KeyboardEvent): void {
+    if (e.key === 'Enter' && e.target instanceof HTMLInputElement) this.go();
+  }
+}

@@ -1,0 +1,42 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { decodeHeights, decodeRoad, openPack } from '../../src/map/decode';
+import type { MapSection, TileData } from '../../src/map/MapSection';
+import { RoadPath } from '../../src/map/RoadPath';
+import type { Features, SectionManifest } from '../../src/map/types';
+
+export const MAPS = resolve(__dirname, '../../public/maps');
+export const SECTION_DIR = resolve(MAPS, 'big-sur');
+export const hasMap = existsSync(resolve(SECTION_DIR, 'section.json'));
+
+export const readBytes = (path: string): Uint8Array => new Uint8Array(readFileSync(path));
+export const readBuffer = (path: string): ArrayBuffer => {
+  const b = readFileSync(path);
+  return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+};
+export const manifest = (): SectionManifest => JSON.parse(readFileSync(resolve(SECTION_DIR, 'section.json'), 'utf8')) as SectionManifest;
+export const features = (): Features => JSON.parse(readFileSync(resolve(SECTION_DIR, 'features.json'), 'utf8')) as Features;
+
+let road: Promise<RoadPath> | null = null;
+export function loadRoad(): Promise<RoadPath> {
+  return (road ??= (async () => {
+    const m = manifest();
+    const ch = await decodeRoad(readBytes(resolve(SECTION_DIR, m.road.file)), m.road);
+    return new RoadPath(ch, m.road.spacing, m.road.verge);
+  })());
+}
+
+/** A stand-in for the loaded map with only the finest terrain in it. */
+export async function finestTerrain(): Promise<MapSection> {
+  const { cells } = manifest().terrain;
+  const tiles = new Map<string, TileData>();
+  for (const info of manifest().terrain.packs.filter((p) => p.ring === 'near')) {
+    const pack = openPack(readBuffer(resolve(SECTION_DIR, info.file)));
+    for (const t of pack.tiles) {
+      if (t.l !== 0) continue;
+      const heights = await decodeHeights(pack, t, cells);
+      tiles.set(`0/${t.i}/${t.j}`, { level: 0, i: t.i, j: t.j, x0: t.i * cells, z0: t.j * cells, spacing: 1, heights, attributes: { ground: new Uint8Array((cells + 1) ** 2 * 4) } } as TileData);
+    }
+  }
+  return { manifest: manifest(), tile: (l: number, i: number, j: number) => tiles.get(`${l}/${i}/${j}`) } as unknown as MapSection;
+}

@@ -1,0 +1,191 @@
+import { beforeEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { PHYSICS } from '../../src/config/physics';
+import { random } from '../../src/core/math';
+import type { PackInfo } from '../../src/map/types';
+import { StaticColliders } from '../../src/physics/StaticColliders';
+import { idle, LANE, LONG_MS, report, Rig, SETUP_MS, TestSection } from './physicsRig';
+
+const RIDE = PHYSICS.testCar.centreOfMassHeight;
+let map: TestSection;
+beforeAll(async () => { map = await TestSection.read(); }, SETUP_MS);
+beforeEach(() => { for (const p of [...map.loaded]) map.drop(p); });
+
+/** Makes everything in range solid, not just the ground next to the car. */
+function finish(rig: Rig): void {
+  for (let k = 0; k < 400; k++) rig.colliders.update(rig.x, rig.z);
+  rig.physics.step();
+}
+const packs = (ring: PackInfo['ring']) => map.manifest.terrain.packs.filter((p) => p.ring === ring);
+
+describe('solid ground', () => {
+  it('is exactly the ground the rest of the game knows, on and off the road', async () => {
+    map.loadAll();
+    const rig = await Rig.create(map);
+    const { road, ctx } = rig;
+    const rnd = random(11);
+    let checked = 0;
+    for (const s of [900, 5380, 7300, 10180, 13300, 15150, 17290, 18650, 21500]) {
+      rig.put(s, LANE);
+      finish(rig);
+      let onRoad = 0;
+      let offRoad = 0;
+      for (let k = 0; k < 1500; k++) {
+        const x = rig.x + (rnd() - 0.5) * 420;
+        const z = rig.z + (rnd() - 0.5) * 420;
+        const g = ctx.ground.sample(x, z, Infinity)!;
+        const solid = rig.solidHeight(x, z, g.height + 30)!;
+        const at = road.locate(x, z);
+        const past = at ? Math.abs(at.d) - road.edge(at.s, at.d) : 99;
+        if (past < 0) onRoad = Math.max(onRoad, Math.abs(solid - g.height));
+        else if (past > 2.2) offRoad = Math.max(offRoad, Math.abs(solid - g.height));
+        checked++;
+      }
+      expect(onRoad, `road near s ${s}`).toBeLessThan(0.02);
+      expect(offRoad, `terrain near s ${s}`).toBeLessThan(0.02);
+    }
+    expect(checked).toBeGreaterThan(10000);
+  }, LONG_MS);
+
+  it('waits for the detailed terrain instead of letting coarse hills stick up through the road', async () => {
+    map.load(...packs('base'));
+    const rig = await Rig.create(map);
+    const p = map.road.offset(9302, LANE); // the coarsest terrain is 12 m above the road here
+    rig.origin.focus(p.x, p.z);
+    rig.car.place(p.x, p.y, p.z, map.road.at(9302).heading);
+    let solid = true;
+    for (let k = 0; k < 60; k++) solid = rig.colliders.update(p.x, p.z);
+    rig.physics.step();
+    expect(solid).toBe(false);
+    expect(Math.abs(rig.solidHeight(p.x, p.z, p.y + 40)! - p.y)).toBeLessThan(0.02);
+    map.load(...packs('mid'), ...packs('near'));
+    for (let k = 0; k < 200 && !solid; k++) solid = rig.colliders.update(p.x, p.z);
+    expect(solid).toBe(true);
+  });
+
+  it('does not keep the player waiting for ever when a download fails', async () => {
+    map.load(...packs('base'), ...packs('mid'));
+    const rig = await Rig.create(map);
+    const p = map.road.offset(9302, LANE);
+    const clock = vi.spyOn(performance, 'now');
+    let now = 1000;
+    clock.mockImplementation(() => now);
+    let solid = false;
+    for (; now < 60000 && !solid; now += 16) solid = rig.colliders.update(p.x, p.z);
+    clock.mockRestore();
+    expect(now).toBeGreaterThan(8000);
+    expect(now).toBeLessThan(20000);
+  });
+
+  it('swaps coarse squares for fine ones under a moving car without a bump, and never overlaps them', async () => {
+    map.load(...packs('base'), ...packs('mid'));
+    const rig = await Rig.create(map);
+    const { road } = rig;
+    const s0 = 16900;
+    const p = road.offset(s0, LANE);
+    rig.origin.focus(p.x, p.z);
+    rig.car.place(p.x, p.y, p.z, road.at(s0).heading, 18);
+    for (let k = 0; k < 400; k++) rig.colliders.update(p.x, p.z);
+    rig.physics.step();
+    rig.car.place(p.x, p.y, p.z, road.at(s0).heading, 18);
+    const beside = road.offset(s0 + 90, 40);
+    const coarse = rig.solidHeight(beside.x, beside.z, beside.y + 200)!;
+    let climb = 0;
+    let jolt = 0;
+    let ticks = 0;
+    rig.onTick = () => {
+      const v = rig.body.linvel().y;
+      if (++ticks > 30) jolt = Math.max(jolt, (Math.abs(v - climb) * PHYSICS.world.ticksPerSecond) / PHYSICS.world.gravity);
+      climb = v;
+      expect(rig.car.wheelsDown).toBe(4);
+    };
+    const input = idle();
+    for (let k = 0; k < 240; k++) {
+      if (k === 90) map.load(...packs('near'));
+      rig.autodrive(1 / 60, input);
+    }
+    rig.onTick = null;
+    finish(rig);
+    const fine = rig.solidHeight(beside.x, beside.z, beside.y + 200)!;
+    expect(jolt).toBeLessThan(0.3);
+    expect(Math.abs(fine - rig.ctx.ground.terrain(beside.x, beside.z)!.height)).toBeLessThan(0.02);
+    expect(Math.abs(fine - coarse)).toBeGreaterThan(0.05); // it really did change
+  });
+
+  it('keeps holding the car when the scenery is rebuilt for another quality setting', async () => {
+    map.loadAll();
+    const rig = await Rig.create(map);
+    rig.put(20000, LANE, 0, 20);
+    const input = idle();
+    rig.run(0.5, input);
+    rig.colliders.dispose(); // what Game.setQuality() does
+    rig.colliders = new StaticColliders(rig.physics, rig.ctx);
+    let lowest = Infinity;
+    let wheels = 4;
+    rig.onTick = () => {
+      const at = rig.road.locate(rig.x, rig.z)!;
+      lowest = Math.min(lowest, rig.y - RIDE - rig.road.height(at.s, at.d));
+      wheels = Math.min(wheels, rig.car.wheelsDown);
+    };
+    for (let k = 0; k < 60; k++) rig.autodrive(1 / 60, input);
+    expect(lowest).toBeGreaterThan(-0.03);
+    expect(wheels).toBe(4);
+  });
+
+  it('lets go of ground far behind, so the world does not fill up on a long drive', async () => {
+    map.loadAll();
+    const rig = await Rig.create(map);
+    const count = () => rig.physics.world.bodies.len();
+    rig.put(3000, LANE);
+    finish(rig);
+    const before = count();
+    for (const s of [6000, 9000, 12000, 15000, 18000, 21000, 3000]) { rig.put(s, LANE); finish(rig); }
+    report(`${before} solid pieces around the car`);
+    expect(before).toBeLessThan(140);
+    expect(Math.abs(count() - before)).toBeLessThan(12);
+  });
+});
+
+describe('the floating origin', () => {
+  it('jumps without the car noticing', async () => {
+    map.loadAll();
+    const drive = async (jumps: boolean) => {
+      const rig = await Rig.create(map);
+      rig.put(19400, LANE, 0, 20);
+      const track: number[][] = [];
+      let wheels = 4;
+      const body = rig.body;
+      rig.onTick = () => {
+        const t = body.translation();
+        track.push([rig.physics.toMapX(t.x), t.y, rig.physics.toMapZ(t.z), body.linvel().y]);
+        wheels = Math.min(wheels, rig.car.wheelsDown);
+      };
+      const input = idle();
+      let shifts = 0;
+      rig.origin.events.on('shift', () => { shifts++; });
+      for (let k = 0; k < 600; k++) {
+        rig.autodrive(1 / 60, input);
+        if (jumps && k % 40 === 39) {
+          const [x, z] = [rig.x, rig.z];
+          const n = Math.floor(k / 40);
+          rig.origin.focus(x + ((n % 3) - 1) * 1024, z + (n % 2) * 1024, true);
+          rig.car.present(rig.alpha, 0);
+          expect(Math.hypot(rig.x - x, rig.z - z)).toBeLessThan(0.001); // the picture does not jump either
+        }
+      }
+      return { track, wheels, shifts };
+    };
+    const calm = await drive(false);
+    const busy = await drive(true);
+    expect(busy.shifts).toBeGreaterThan(8);
+    expect(busy.wheels).toBe(4);
+    let height = 0;
+    let climb = 0;
+    calm.track.forEach((a, k) => {
+      height = Math.max(height, Math.abs(a[1]! - busy.track[k]![1]!));
+      climb = Math.max(climb, Math.abs(a[3]! - busy.track[k]![3]!));
+    });
+    report(`${busy.shifts} origin jumps: height differs by ${(height * 1000).toFixed(2)} mm, vertical speed by ${(climb * 1000).toFixed(1)} mm/s`);
+    expect(height).toBeLessThan(0.002);
+    expect(climb).toBeLessThan(0.01);
+  });
+});

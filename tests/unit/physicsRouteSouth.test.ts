@@ -1,0 +1,22 @@
+import { expect, it } from 'vitest';
+import { LONG_MS, report } from './physicsRig';
+import { describeRide, driveRoute } from './physicsRoute';
+
+it('auto-drives the entire route north to south without leaving its lane or the ground', async () => {
+  const r = await driveRoute(1);
+  report(describeRide('north to south', r));
+  expect(r.stopped).toBe(true);
+  expect(r.leftOver).toBeLessThan(30);
+  expect(r.lateral).toBeLessThan(0.35);
+  expect(r.room).toBeGreaterThan(0.6);
+  expect(r.height).toBeLessThan(0.1);
+  expect(r.jolt).toBeLessThan(0.3);
+  expect(r.fewestWheels).toBe(4);
+  expect(r.enabled).toBe(true);
+  expect(r.pull).toBeLessThan(0.35);
+  expect(r.over).toBeLessThan(1);
+  expect(r.slowestMph).toBeGreaterThan(20);
+  expect(r.minutes).toBeGreaterThan(15);
+  expect(r.minutes).toBeLessThan(22);
+  expect(r.shifts).toBeGreaterThan(10);
+}, LONG_MS);

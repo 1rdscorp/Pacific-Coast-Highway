@@ -1,0 +1,18 @@
+/** Short messages that come and go. Screen readers announce them. */
+import { el } from './dom';
+
+/** Shown for at least this long, and longer when there is more to read. */
+const LEAST_SECONDS = 3.5;
+const LETTERS_PER_SECOND = 14;
+
+export class Toasts {
+  readonly root = el('p', { class: 'toast', role: 'status' });
+  private timer = 0;
+
+  show(text: string): void {
+    this.root.textContent = text;
+    this.root.classList.add('shown');
+    clearTimeout(this.timer);
+    this.timer = window.setTimeout(() => this.root.classList.remove('shown'), Math.max(LEAST_SECONDS, text.length / LETTERS_PER_SECOND) * 1000);
+  }
+}

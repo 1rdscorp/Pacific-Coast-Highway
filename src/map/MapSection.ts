@@ -1,0 +1,273 @@
+/**
+ * One stretch of coast (Big Sur, later Malibu, Monterey...) loaded from public/maps/<id>/.
+ *
+ * The road, signs and far hills load at once. Detailed terrain arrives in packs as you drive and is
+ * dropped again behind you. Nothing here is specific to Big Sur.
+ */
+import { Emitter } from '../core/events';
+import { loadBytes, loadJson } from '../core/files';
+import { decodeRoad, decodeShore, shoreMetres } from './decode';
+import { RoadPath } from './RoadPath';
+import type { TileAttributes } from './tileMesh';
+import type { WorkerReply, WorkerRequest, WorkerTile } from './terrain.worker';
+import type { Catalog, CatalogEntry, Features, PackInfo, SectionManifest, TileRef } from './types';
+
+export interface TileData {
+  key: string;
+  level: number; i: number; j: number;
+  /** North-west corner and edge length, map metres. */
+  x0: number; z0: number; size: number;
+  spacing: number;
+  min: number; max: number;
+  /** (cells + 3)^2 heights with a one-sample border. */
+  heights: Float32Array;
+  attributes: TileAttributes;
+  /** Ground photo, north up. Level 0 tiles have none and use their parent's. */
+  photo: ImageBitmap | null;
+}
+
+export const tileKey = (l: number, i: number, j: number): string => `${l}/${i}/${j}`;
+
+/** How far from the camera each ring of packs is kept, in metres. */
+export interface StreamRadius { near: number; mid: number }
+
+interface PackState {
+  info: PackInfo;
+  state: 'idle' | 'loading' | 'ready' | 'failed';
+  /** How much of the file has arrived, 0 to 1, and the most there ever was over several attempts. */
+  share: number;
+  most: number;
+  tiles: string[];
+  retryAt: number;
+}
+
+export const loadCatalog = (base: string): Promise<Catalog> => loadJson<Catalog>(`${base}index.json`);
+
+export class MapSection {
+  readonly events = new Emitter<{ add: TileData; remove: TileData }>();
+  /** Every tile that exists, loaded or not. */
+  readonly refs = new Map<string, TileRef>();
+  private readonly tiles = new Map<string, TileData>();
+  private readonly packs: PackState[];
+  private readonly workers: Worker[] = [];
+  private readonly jobs = new Map<number, { worker: Worker; pack: PackState; resolve: (t: WorkerTile[]) => void; reject: (e: Error) => void }>();
+  /** When any part of the map last arrived, by performance.now(). */
+  lastNews = 0;
+  private nextId = 1;
+  private closed = false;
+
+  private constructor(
+    readonly url: string,
+    readonly manifest: SectionManifest,
+    readonly features: Features,
+    readonly road: RoadPath,
+    readonly shore: Uint8Array,
+  ) {
+    this.packs = manifest.terrain.packs.map((info) => ({ info, state: 'idle', share: 0, most: 0, tiles: [], retryAt: 0 }));
+    for (const p of manifest.terrain.packs) for (const t of p.tiles) this.refs.set(tileKey(t[0], t[1], t[2]), t);
+  }
+
+  static async load(entry: CatalogEntry, base: string, progress?: (fraction: number, what: string) => void): Promise<MapSection> {
+    if (!entry.path) throw new Error(`${entry.name} is not available yet`);
+    const manifestUrl = base + entry.path;
+    const dir = manifestUrl.slice(0, manifestUrl.lastIndexOf('/') + 1);
+    progress?.(0.05, 'Reading the map');
+    const manifest = await loadJson<SectionManifest>(manifestUrl);
+    if (manifest.format !== 1) throw new Error(`Map format ${manifest.format} is newer than this build understands`);
+    const [roadFile, shoreFile, features] = await Promise.all([
+      loadBytes(dir + manifest.road.file), loadBytes(dir + manifest.shore.file), loadJson<Features>(dir + manifest.features),
+    ]);
+    progress?.(0.25, 'Laying the road');
+    const [channels, shore] = await Promise.all([decodeRoad(roadFile, manifest.road), decodeShore(shoreFile, manifest.shore)]);
+    const section = new MapSection(dir, manifest, features, new RoadPath(channels, manifest.road.spacing, manifest.road.verge), shore);
+    progress?.(0.35, 'Raising the hills');
+    await Promise.all(section.packs.filter((p) => p.info.ring === 'base').map((p) => section.loadPack(p)));
+    progress?.(0.5, 'Raising the hills');
+    return section;
+  }
+
+  /** The worker with the least to do. Workers are started as they are needed, also in place of one that has died. */
+  private freeWorker(): Worker {
+    const most = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 4) - 2));
+    const load = (w: Worker) => [...this.jobs.values()].filter((j) => j.worker === w).length;
+    const idlest = this.workers.reduce<Worker | null>((a, b) => (a && load(a) <= load(b) ? a : b), null);
+    if (idlest && (load(idlest) === 0 || this.workers.length >= most)) return idlest;
+    const worker = new Worker(new URL('./terrain.worker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = (e: MessageEvent<WorkerReply>) => {
+      const job = this.jobs.get(e.data.id);
+      if (!job) return;
+      if ('share' in e.data) {
+        job.pack.share = e.data.share;
+        if (e.data.share > job.pack.most) { // a download that fails over and over at the same place is no news
+          job.pack.most = e.data.share;
+          this.lastNews = performance.now();
+        }
+        return;
+      }
+      this.jobs.delete(e.data.id);
+      if ('error' in e.data) job.reject(new Error(e.data.error));
+      else job.resolve(e.data.tiles);
+    };
+    worker.onerror = (e) => {
+      worker.terminate();
+      this.workers.splice(this.workers.indexOf(worker), 1);
+      for (const [id, job] of this.jobs) {
+        if (job.worker !== worker) continue;
+        this.jobs.delete(id);
+        job.reject(new Error(e.message || 'A map worker failed'));
+      }
+    };
+    this.workers.push(worker);
+    return worker;
+  }
+
+  tile(level: number, i: number, j: number): TileData | undefined {
+    return this.tiles.get(tileKey(level, i, j));
+  }
+
+  get loadedTiles(): Iterable<TileData> {
+    return this.tiles.values();
+  }
+
+  /** The most detailed loaded tile covering a map position. */
+  finestTile(x: number, z: number, from = 0): TileData | undefined {
+    const { cells, levels } = this.manifest.terrain;
+    for (let l = from; l < levels; l++) {
+      const size = cells << l;
+      const t = this.tiles.get(tileKey(l, Math.floor(x / size), Math.floor(z / size)));
+      if (t) return t;
+    }
+    return undefined;
+  }
+
+  /** Metres from the shoreline, positive over water. Clamped at the edge of the data. */
+  shoreDistance(x: number, z: number): number {
+    const s = this.manifest.shore;
+    const c = Math.min(Math.max(Math.round((x - s.x0) / s.step), 0), s.w - 1);
+    const r = Math.min(Math.max(Math.round((z - s.z0) / s.step), 0), s.h - 1);
+    return shoreMetres(this.shore[r * s.w + c]!);
+  }
+
+  /** Call every so often with the camera's map position. Starts and drops downloads. */
+  update(x: number, z: number, radius: StreamRadius): void {
+    if (this.closed) return;
+    const now = performance.now();
+    const wanted: { p: PackState; d: number }[] = [];
+    let busy = 0;
+    for (const p of this.packs) {
+      if (p.state === 'loading') busy++;
+      if (p.info.ring === 'base') continue;
+      const d = this.packDistance(p, x, z);
+      const reach = radius[p.info.ring];
+      if (d < reach && (p.state === 'idle' || (p.state === 'failed' && now > p.retryAt))) wanted.push({ p, d: p.info.ring === 'mid' ? d - 1500 : d });
+      else if (p.state === 'ready' && d > reach + 900) this.dropPack(p);
+      else if (p.state === 'failed' && d >= reach) p.state = 'idle'; // left behind: no longer missed
+    }
+    wanted.sort((a, b) => a.d - b.d);
+    for (const { p } of wanted) {
+      if (busy >= 4) break;
+      if (!this.parentsReady(p)) continue;
+      busy++;
+      void this.loadPack(p).catch((e: unknown) => console.warn('Map pack will be retried:', e));
+    }
+  }
+
+  /** True once everything within `radius` of a position has arrived. */
+  isReady(x: number, z: number, radius: StreamRadius): boolean {
+    return this.packs.every((p) => p.state === 'ready' || (p.info.ring !== 'base' && this.packDistance(p, x, z) >= radius[p.info.ring]));
+  }
+
+  /** How much of the land within `radius` has been downloaded, 0 to 1. */
+  arrived(x: number, z: number, radius: StreamRadius): number {
+    let wanted = 0;
+    let here = 0;
+    for (const p of this.packs) {
+      if (p.info.ring !== 'base' && this.packDistance(p, x, z) >= radius[p.info.ring]) continue;
+      wanted += p.info.bytes;
+      here += p.info.bytes * (p.state === 'ready' ? 1 : p.state === 'loading' ? p.share : 0);
+    }
+    return wanted ? here / wanted : 1;
+  }
+
+  get stats(): { packs: number; loading: number; failed: number; tiles: number } {
+    const count = (s: PackState['state']) => this.packs.filter((p) => p.state === s).length;
+    return { packs: count('ready'), loading: count('loading'), failed: count('failed'), tiles: this.tiles.size };
+  }
+
+  private packDistance(p: PackState, x: number, z: number): number {
+    if (!p.info.cell) return 0;
+    const [x0, z0, size] = p.info.cell;
+    return Math.hypot(Math.max(x0 - x, 0, x - x0 - size), Math.max(z0 - z, 0, z - z0 - size));
+  }
+
+  /** Keys of the tiles just above this pack's coarsest ones, which live in other packs. */
+  private parentKeys(p: PackState): string[] {
+    const own = new Set(p.info.tiles.map((t) => tileKey(t[0], t[1], t[2])));
+    const out = new Set<string>();
+    for (const [l, i, j] of p.info.tiles) {
+      const k = tileKey(l + 1, i >> 1, j >> 1);
+      if (!own.has(k) && this.refs.has(k)) out.add(k);
+    }
+    return [...out];
+  }
+
+  private parentsReady(p: PackState): boolean {
+    return this.parentKeys(p).every((k) => this.tiles.has(k));
+  }
+
+  private async loadPack(p: PackState): Promise<void> {
+    p.state = 'loading';
+    p.share = 0;
+    try {
+      const parents = this.parentKeys(p).flatMap((key) => {
+        const t = this.tiles.get(key);
+        return t ? [{ key, heights: t.heights }] : [];
+      });
+      const id = this.nextId++;
+      const url = new URL(this.url + p.info.file, document.baseURI).href;
+      // while driving, a failed pack goes back in the queue and the player is told; at the start there is only this one chance
+      const request: WorkerRequest = { id, url, size: p.info.bytes, cells: this.manifest.terrain.cells, parents, attempts: p.info.ring === 'base' ? 3 : 1 };
+      const tiles = await new Promise<WorkerTile[]>((resolve, reject) => {
+        const worker = this.freeWorker();
+        this.jobs.set(id, { worker, pack: p, resolve, reject });
+        worker.postMessage(request);
+      });
+      if (this.closed) return;
+      p.state = 'ready';
+      p.most = 0;
+      this.lastNews = performance.now();
+      for (const t of tiles) {
+        const size = this.manifest.terrain.cells << t.l;
+        const data: TileData = {
+          key: tileKey(t.l, t.i, t.j), level: t.l, i: t.i, j: t.j, x0: t.i * size, z0: t.j * size, size, spacing: 1 << t.l,
+          min: t.attributes.min, max: t.attributes.max, heights: t.heights, attributes: t.attributes, photo: t.photo,
+        };
+        this.tiles.set(data.key, data);
+        p.tiles.push(data.key);
+        this.events.emit('add', data);
+      }
+    } catch (e) {
+      p.state = 'failed';
+      p.retryAt = performance.now() + 4000;
+      throw e;
+    }
+  }
+
+  private dropPack(p: PackState): void {
+    p.state = 'idle';
+    for (const key of p.tiles) {
+      const t = this.tiles.get(key);
+      if (!t) continue;
+      this.tiles.delete(key);
+      this.events.emit('remove', t);
+      t.photo?.close();
+    }
+    p.tiles = [];
+  }
+
+  dispose(): void {
+    this.closed = true;
+    for (const w of this.workers) w.terminate();
+    for (const p of this.packs) if (p.state === 'ready') this.dropPack(p);
+  }
+}

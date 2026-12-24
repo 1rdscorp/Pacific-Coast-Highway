@@ -1,0 +1,227 @@
+/**
+ * Runs the real physics, car, colliders and auto-drive on the real map in Node, without a browser.
+ * `Rig.frame()` makes the same calls in the same order as Game.simulate().
+ */
+import { resolve } from 'node:path';
+import RAPIER from '@dimforge/rapier3d-compat';
+import * as THREE from 'three';
+import { PHYSICS } from '../../src/config/physics';
+import { Emitter } from '../../src/core/events';
+import { FloatingOrigin } from '../../src/core/origin';
+import type { DriveInput } from '../../src/input/Input';
+import { decodeHeights, decodeMaterials, openPack } from '../../src/map/decode';
+import { Ground } from '../../src/map/Ground';
+import { tileKey, type MapSection, type TileData } from '../../src/map/MapSection';
+import type { RoadPath } from '../../src/map/RoadPath';
+import type { PackInfo, TileRef } from '../../src/map/types';
+import { COLLIDES, PhysicsWorld } from '../../src/physics/PhysicsWorld';
+import { StaticColliders } from '../../src/physics/StaticColliders';
+import { Autopilot } from '../../src/vehicles/Autopilot';
+import { createTestCar } from '../../src/vehicles/TestCar';
+import type { Vehicle } from '../../src/vehicles/Vehicle';
+import type { WorldContext } from '../../src/world/context';
+import { features, loadRoad, manifest, readBuffer, SECTION_DIR } from './helpers';
+
+export const LANE = PHYSICS.autopilot.laneCentre;
+export const MPH = 0.44704;
+/** Setting up reads the whole map: about a second, but far more on a busy machine. */
+export const SETUP_MS = 90000;
+/** For tests that drive for a long time. They need 5 to 20 seconds on an idle machine. */
+export const LONG_MS = 180000;
+/** Prints a result even when the test passes. */
+export const report = (text: string): void => { process.stdout.write(`\n${text}\n`); };
+export const idle = (): DriveInput => ({ throttle: 0, brake: 0, steer: 0, handbrake: false });
+
+async function readTiles(info: PackInfo, cells: number): Promise<TileData[]> {
+  const pack = openPack(readBuffer(resolve(SECTION_DIR, info.file)));
+  return Promise.all(pack.tiles.map(async (t) => {
+    const [heights, planes] = await Promise.all([decodeHeights(pack, t, cells), decodeMaterials(pack, t, cells)]);
+    const count = (cells + 1) ** 2;
+    const ground = new Uint8Array(count * 4);
+    for (let k = 0; k < count; k++) for (let m = 0; m < 4; m++) ground[k * 4 + m] = planes[m * count + k]! * 17;
+    const size = cells << t.l;
+    return {
+      key: tileKey(t.l, t.i, t.j), level: t.l, i: t.i, j: t.j, x0: t.i * size, z0: t.j * size, size, spacing: 1 << t.l,
+      min: 0, max: 0, heights, attributes: { ground } as unknown as TileData['attributes'], photo: null,
+    };
+  }));
+}
+
+/** Stands in for MapSection: the same questions and events, with packs read from disk. */
+export class TestSection {
+  readonly events = new Emitter<{ add: TileData; remove: TileData }>();
+  readonly manifest = manifest();
+  readonly features = features();
+  readonly refs = new Map<string, TileRef>();
+  readonly loaded = new Set<PackInfo>();
+  private readonly tiles = new Map<string, TileData>();
+  private readonly contents = new Map<PackInfo, TileData[]>();
+
+  private constructor(readonly road: RoadPath) {
+    for (const p of this.manifest.terrain.packs) for (const t of p.tiles) this.refs.set(tileKey(t[0], t[1], t[2]), t);
+  }
+
+  /** Reads every pack into memory. `load()` and `stream()` then decide which ones the game can see. */
+  static async read(): Promise<TestSection> {
+    const s = new TestSection(await loadRoad());
+    for (const p of s.manifest.terrain.packs) s.contents.set(p, await readTiles(p, s.manifest.terrain.cells));
+    return s;
+  }
+
+  load(...packs: PackInfo[]): this {
+    for (const p of packs) {
+      if (this.loaded.has(p)) continue;
+      this.loaded.add(p);
+      for (const t of this.contents.get(p)!) {
+        this.tiles.set(t.key, t);
+        this.events.emit('add', t);
+      }
+    }
+    return this;
+  }
+
+  loadAll(): this {
+    return this.load(...this.manifest.terrain.packs);
+  }
+
+  drop(p: PackInfo): void {
+    this.loaded.delete(p);
+    for (const t of this.contents.get(p)!) {
+      this.tiles.delete(t.key);
+      this.events.emit('remove', t);
+    }
+  }
+
+  /** Loads and drops packs around a position like the game does on Low, but at once. */
+  stream(x: number, z: number, radius = { near: 1500, mid: 5000 }): void {
+    for (const p of this.manifest.terrain.packs) {
+      const [x0, z0, size] = p.cell ?? [x, z, 0];
+      const d = p.cell ? Math.hypot(Math.max(x0 - x, 0, x - x0 - size), Math.max(z0 - z, 0, z - z0 - size)) : 0;
+      const reach = p.ring === 'base' ? Infinity : radius[p.ring];
+      if (d < reach) this.load(p);
+      else if (d > reach + 900 && this.loaded.has(p)) this.drop(p);
+    }
+  }
+
+  tile(l: number, i: number, j: number): TileData | undefined {
+    return this.tiles.get(tileKey(l, i, j));
+  }
+
+  finestTile(x: number, z: number): TileData | undefined {
+    const { cells, levels } = this.manifest.terrain;
+    for (let l = 0; l < levels; l++) {
+      const t = this.tile(l, Math.floor(x / (cells << l)), Math.floor(z / (cells << l)));
+      if (t) return t;
+    }
+    return undefined;
+  }
+}
+
+function placeholderModel(): THREE.Group {
+  const g = new THREE.Group();
+  for (const name of ['body', 'wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr']) {
+    const o = new THREE.Object3D();
+    o.name = name;
+    g.add(o);
+  }
+  return g;
+}
+
+export class Rig {
+  colliders!: StaticColliders;
+  car!: Vehicle;
+  autopilot!: Autopilot;
+  /** Called after every physics tick. */
+  onTick: (() => void) | null = null;
+  private spare = 0;
+
+  private constructor(readonly section: TestSection, readonly origin: FloatingOrigin, readonly physics: PhysicsWorld, readonly ctx: WorldContext) {}
+
+  static async create(section: TestSection): Promise<Rig> {
+    const origin = new FloatingOrigin();
+    const physics = await PhysicsWorld.create(origin);
+    const map = section as unknown as MapSection;
+    const ctx = {
+      scene: new THREE.Scene(), origin, section: map, ground: new Ground(map), models: { get: async () => placeholderModel() },
+    } as unknown as WorldContext;
+    const rig = new Rig(section, origin, physics, ctx);
+    rig.colliders = new StaticColliders(physics, ctx);
+    rig.car = await createTestCar(physics, ctx);
+    rig.autopilot = new Autopilot(section.road, rig.car.handling);
+    return rig;
+  }
+
+  /** How far the picture is between the last two physics ticks, 0..1. */
+  get alpha(): number { return this.spare / this.physics.dt; }
+  get road(): RoadPath { return this.section.road; }
+  get x(): number { return this.origin.toMapX(this.car.object.position.x); }
+  get y(): number { return this.car.object.position.y; }
+  get z(): number { return this.origin.toMapZ(this.car.object.position.z); }
+
+  get heading(): number {
+    const f = new THREE.Vector3(0, 0, 1).applyQuaternion(this.car.object.quaternion);
+    return Math.atan2(f.x, -f.z);
+  }
+
+  /** The Rapier body of the car, for measurements the game itself has no use for. */
+  get body() {
+    let found: ReturnType<PhysicsWorld['world']['getRigidBody']> | null = null;
+    this.physics.world.forEachRigidBody((b) => { if (b.isDynamic()) found = b; });
+    return found!;
+  }
+
+  /** Height of the solid ground under a map position, looking down from `from`, or null if there is none. */
+  solidHeight(x: number, z: number, from: number): number | null {
+    const ray = new RAPIER.Ray({ x: this.physics.toLocalX(x), y: from, z: this.physics.toLocalZ(z) }, { x: 0, y: -1, z: 0 });
+    const hit = this.physics.world.castRay(ray, 1000, true, undefined, COLLIDES.wheels);
+    return hit ? from - hit.timeOfImpact : null;
+  }
+
+  /** Teleports, like Game.goTo(): the car is held until everything around it is solid. */
+  put(s: number, d: number, turn = 0, speed = 0): this {
+    const p = this.road.offset(s, d);
+    return this.putAt(p.x, p.y, p.z, this.road.at(s).heading + turn, speed);
+  }
+
+  putAt(x: number, y: number, z: number, heading: number, speed = 0): this {
+    this.origin.focus(x, z);
+    this.car.place(x, y, z, heading, speed);
+    for (let k = 0; k < 2000; k++) {
+      const solid = this.colliders.update(x, z);
+      this.physics.step();
+      this.car.place(x, y, z, heading, speed);
+      if (solid) {
+        this.spare = 0;
+        this.car.afterStep();
+        this.car.present(1, 0);
+        return this;
+      }
+    }
+    throw new Error('The ground never became solid');
+  }
+
+  frame(dt: number, input: DriveInput): void {
+    const { physics, car } = this;
+    this.colliders.update(this.x, this.z);
+    this.spare = Math.min(this.spare + dt, PHYSICS.world.maxFrameSeconds);
+    while (this.spare >= physics.dt) {
+      this.spare -= physics.dt;
+      car.tick(physics.dt, input);
+      physics.step();
+      car.afterStep();
+      this.onTick?.();
+    }
+    car.present(this.alpha, dt);
+    if (this.origin.focus(this.x, this.z)) car.present(this.alpha, 0);
+  }
+
+  /** One frame of auto-drive. */
+  autodrive(dt: number, input: DriveInput): void {
+    this.autopilot.drive(this.x, this.z, this.heading, this.car.speed, input);
+    this.frame(dt, input);
+  }
+
+  run(seconds: number, input: DriveInput, dt = 1 / 60): void {
+    for (let t = 0; t < seconds; t += dt) this.frame(dt, input);
+  }
+}

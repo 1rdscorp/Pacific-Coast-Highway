@@ -1,0 +1,141 @@
+/** Where plants must not stand: on the road, through rails, under bridges, in houses or in front of signs. */
+import type { RoadPath, RoadPoint } from '../../map/RoadPath';
+import type { BuildingInfo, Features, SignInfo } from '../../map/types';
+import { GROWING } from './species';
+
+const LANE_CENTRE = 1.8;
+const EYE_HEIGHT = 1.15; // of a driver in a low car, above the road
+const PANEL_BOTTOM = 0.8; // of the lowest signs, above their ground
+const SIGHT_STEP = 7; // metres between the eye positions checked along the way to a sign
+const ROAD_REACH = 34; // further than the widest pullout plus the largest tree
+
+interface Sight { x: number; z: number; foot: number; eyes: { x: number; y: number; z: number }[] }
+interface House { x: number; z: number; cos: number; sin: number; halfW: number; halfL: number }
+
+/** How a spot relates to the road. */
+export interface RoadSide {
+  /** Metres beyond the gravel edge, or beyond the clear strip behind a guardrail. Infinity when no road is near. */
+  gap: number;
+  /** Metres beyond the gravel edge where the strip that joins it to the ground covers the terrain. Else Infinity. */
+  past: number;
+  /** Heights at the two edges of that strip. */
+  inner: number;
+  outer: number;
+}
+
+export class Keepout {
+  private readonly railed: Uint8Array;
+  private readonly sights: Sight[];
+  private readonly houses: House[];
+  /** Road stations close to the current square. Searching these few is much quicker than asking the whole road. */
+  private readonly stations: number[] = [];
+  private nearSights: Sight[] = [];
+  private nearHouses: House[] = [];
+
+  constructor(private readonly road: RoadPath, features: Features) {
+    // one byte per road station: 1 = guardrail on the left, 2 = on the right
+    this.railed = new Uint8Array(road.count);
+    for (const g of features.guardrails) {
+      for (let i = Math.floor(g.s0 / road.spacing); i <= Math.ceil(g.s1 / road.spacing); i++) if (i >= 0 && i < road.count) this.railed[i]! |= g.side === 'l' ? 1 : 2;
+    }
+    this.sights = features.signs.map((q) => sightLine(road, q));
+    this.houses = features.buildings.map(house);
+  }
+
+  /** Call before asking about spots in a square: picks out the few things that matter there. */
+  enter(x0: number, z0: number, size: number): void {
+    const cx = x0 + size / 2;
+    const cz = z0 + size / 2;
+    const r = size * 0.71;
+    this.stations.length = 0;
+    if (this.road.locate(cx, cz, r + ROAD_REACH)) {
+      const { x, z } = this.road.ch;
+      for (let i = 0; i < this.road.count; i++) if (Math.abs(x[i]! - cx) < size / 2 + ROAD_REACH && Math.abs(z[i]! - cz) < size / 2 + ROAD_REACH) this.stations.push(i);
+    }
+    this.nearSights = this.stations.length ? this.sights.filter((q) => Math.hypot(q.x - cx, q.z - cz) < r + GROWING.signSight + 5) : [];
+    this.nearHouses = this.houses.filter((q) => Math.hypot(q.x - cx, q.z - cz) < r + Math.hypot(q.halfW, q.halfL) + 4);
+  }
+
+  /** Room between a spot and the road, or null where nothing may stand at all. */
+  roadside(x: number, z: number, radius: number, out: RoadSide): RoadSide | null {
+    out.gap = out.past = Infinity;
+    const { road } = this;
+    const { x: px, z: pz } = road.ch;
+    let nearest = -1;
+    let least = ROAD_REACH * ROAD_REACH;
+    for (const i of this.stations) {
+      const q = (px[i]! - x) ** 2 + (pz[i]! - z) ** 2;
+      if (q < least) {
+        least = q;
+        nearest = i;
+      }
+    }
+    if (nearest < 0) return out;
+    // position along and across the road, measured from the nearest station
+    const a = Math.max(0, nearest - 1);
+    const b = Math.min(road.count - 1, nearest + 1);
+    const length = Math.hypot(px[b]! - px[a]!, pz[b]! - pz[a]!);
+    const tx = (px[b]! - px[a]!) / length;
+    const tz = (pz[b]! - pz[a]!) / length;
+    const dx = x - px[nearest]!;
+    const dz = z - pz[nearest]!;
+    const s = nearest * road.spacing + dx * tx + dz * tz;
+    const d = dz * tx - dx * tz;
+    const across = Math.abs(d);
+    if (road.isBridge(s)) return across < GROWING.bridgeHalfWidth + radius ? null : out;
+    const edge = road.edge(s, d);
+    out.gap = across - edge;
+    if (out.gap < 0) return null;
+    if (out.gap < road.verge) {
+      out.past = out.gap;
+      out.inner = road.height(s, Math.sign(d) * edge);
+      out.outer = road.value(d < 0 ? 'verge_l' : 'verge_r', s);
+    }
+    if (this.railed[nearest]! & (d < 0 ? 1 : 2)) {
+      out.gap -= GROWING.railGap;
+      if (out.gap < 0) return null;
+    }
+    return out;
+  }
+
+  /** True when a plant with this foot, radius and height would stand in a house or hide a sign. */
+  blocks(x: number, y: number, z: number, radius: number, height: number): boolean {
+    for (const h of this.nearHouses) {
+      const dx = x - h.x;
+      const dz = z - h.z;
+      const margin = 0.6 + Math.min(radius, 2.5);
+      if (Math.abs(dx * h.cos - dz * h.sin) < h.halfW + margin && Math.abs(dx * h.sin + dz * h.cos) < h.halfL + margin) return true;
+    }
+    const top = y + height;
+    for (const q of this.nearSights) {
+      if (top > q.foot + 0.35 && Math.hypot(x - q.x, z - q.z) < radius + 1.1) return true;
+      for (const e of q.eyes) {
+        // nearest point of the line from the sign to the driver's eye
+        const ex = e.x - q.x;
+        const ez = e.z - q.z;
+        const t = ((x - q.x) * ex + (z - q.z) * ez) / (ex * ex + ez * ez);
+        if (t < 0 || t > 1) continue;
+        const line = q.foot + PANEL_BOTTOM + (e.y - q.foot - PANEL_BOTTOM) * t;
+        if (top > line && Math.hypot(x - q.x - ex * t, z - q.z - ez * t) < radius + 0.5) return true;
+      }
+    }
+    return false;
+  }
+}
+
+/** Where drivers are when they should be able to read a sign. */
+function sightLine(road: RoadPath, { x, y, z, s, face }: SignInfo): Sight {
+  const p = {} as RoadPoint;
+  const steps = Math.round(GROWING.signSight / SIGHT_STEP);
+  return {
+    x, z, foot: y,
+    eyes: Array.from({ length: steps }, (_, k) => {
+      road.at(s - face * (k + 1) * SIGHT_STEP, p);
+      return { x: p.x - p.tz * LANE_CENTRE * face, y: p.y + EYE_HEIGHT, z: p.z + p.tx * LANE_CENTRE * face };
+    }),
+  };
+}
+
+function house(b: BuildingInfo): House {
+  return { x: b.x, z: b.z, cos: Math.cos(b.yaw), sin: Math.sin(b.yaw), halfW: b.w / 2, halfL: b.l / 2 };
+}

@@ -1,0 +1,64 @@
+/**
+ * Loads the GLB models listed in public/models/models.json. Replace any GLB with your own Blender
+ * export of the same name and it appears in the game; docs/MODELS.md lists sizes, axes and node names.
+ */
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { loadBytes, loadJson, MANY } from '../core/files';
+
+/** `made` and `custom` are for tools/models/build.mjs, which must not overwrite your own models. */
+export interface ModelEntry { file: string; about: string; nodes?: string[]; made?: string; custom?: boolean }
+export interface ModelManifest { format: number; models: Record<string, ModelEntry> }
+
+export class ModelLibrary {
+  private manifest: Promise<ModelManifest> | null = null;
+  private readonly cache = new Map<string, Promise<THREE.Group>>();
+  private readonly loader = new GLTFLoader();
+
+  /** `report` tells the player about a model that cannot be used; without it only the browser console does. */
+  constructor(private readonly base: string, private readonly report?: (message: string) => void) {}
+
+  /** A fresh copy of a model. Geometry and materials are shared between copies. */
+  async get(id: string): Promise<THREE.Group> {
+    if (!this.manifest) {
+      this.manifest = loadJson<ModelManifest>(`${this.base}models.json`, MANY);
+      this.manifest.catch(() => (this.manifest = null)); // the next model may have better luck
+    }
+    let model = this.cache.get(id);
+    if (!model) {
+      model = this.manifest.then(async (m) => {
+        const entry = m.models[id];
+        if (!entry) throw new Error(`models.json has no entry called "${id}"`);
+        const bytes = await loadBytes(this.base + entry.file, MANY);
+        const gltf = await this.loader.parseAsync(bytes.buffer, this.base).catch((e: unknown) => {
+          const why = e instanceof Error ? e.message : String(e);
+          throw new Error(`Model ${entry.file} could not be read: ${why}${/draco|meshopt/i.test(why) ? ' Export it with Compression off.' : ''}`);
+        });
+        for (const n of entry.nodes ?? []) {
+          if (!gltf.scene.getObjectByName(n)) console.warn(`Model ${entry.file} is missing the node "${n}" (see docs/MODELS.md)`);
+        }
+        return gltf.scene as THREE.Group;
+      });
+      this.cache.set(id, model);
+      model.catch((e: unknown) => {
+        this.cache.delete(id);
+        console.error(e);
+        this.report?.(e instanceof Error ? e.message : String(e));
+      });
+    }
+    return (await model).clone(true) as THREE.Group;
+  }
+
+  /** The meshes of a model baked into its own frame, ready for instancing. */
+  async parts(id: string): Promise<{ geometry: THREE.BufferGeometry; material: THREE.Material; name: string }[]> {
+    const g = await this.get(id);
+    g.updateMatrixWorld(true);
+    const out: { geometry: THREE.BufferGeometry; material: THREE.Material; name: string }[] = [];
+    g.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      const geometry = (o.geometry as THREE.BufferGeometry).clone().applyMatrix4(o.matrixWorld);
+      out.push({ geometry, material: o.material as THREE.Material, name: o.name });
+    });
+    return out;
+  }
+}

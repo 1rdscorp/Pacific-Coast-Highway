@@ -1,0 +1,96 @@
+/* The route map: a printed park map. The sea on the left holds the title and the reading. */
+
+.map {
+  --focus: var(--green);
+  display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; overflow: hidden; border-radius: 0.85rem; background: var(--white); box-shadow: var(--lift);
+}
+/* Title, reading and credit share the first row with the map and lie on its open sea. */
+.map > :not(.strip) { z-index: 1; grid-area: 1 / 1; }
+.map > .map-land { z-index: 0; position: relative; min-width: 0; overflow: hidden; }
+.map-land.on-road { cursor: pointer; }
+.map-land canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+.map-title { place-self: start; max-width: 19rem; margin: 1.45rem 1.7rem; pointer-events: none; }
+.map-title h2 { font-size: 1.95rem; font-weight: 800; line-height: 1; }
+.map-title p { margin-top: 0.6rem; line-height: 1.35; }
+.map .button { place-self: start end; margin: 1.1rem; background: var(--white); box-shadow: var(--lift); }
+.map-readout { place-self: end start; display: flex; align-items: center; gap: 0.95rem; max-width: 24rem; margin: 0 1.7rem 3rem; pointer-events: none; }
+.map-readout p:last-child { display: grid; gap: 0.12rem; line-height: 1.2; }
+.map-readout p:last-child b { font-size: 1.25rem; font-weight: 800; }
+.map .credit { place-self: end start; margin: 0 1.7rem 0.75rem; font-size: 0.85rem; }
+
+/* Lettered as on a printed chart */
+.map-sea { position: absolute; left: 24%; top: 47%; font-size: 1.5rem; letter-spacing: 0.34em; color: #47717f; pointer-events: none; }
+
+.map-names button {
+  position: absolute; translate: 0 -50%; padding: 0.12rem 0.35rem 0.08rem; border: 0; border-radius: 0.3rem; background: none;
+  font-size: 1.02rem; font-weight: 600; line-height: 1.2; white-space: nowrap;
+}
+.map-names button:hover { background: var(--white); }
+
+/* You are here: a dart that points the way the car faces. */
+.map-car { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
+.map-car::before, .map-car::after { content: ''; position: absolute; clip-path: polygon(50% 0, 100% 100%, 50% 80%, 0 100%); }
+.map-car::before { left: -0.72rem; top: -1.25rem; width: 1.44rem; height: 2.35rem; background: var(--ink); }
+.map-car::after { left: -0.42rem; top: -0.72rem; width: 0.84rem; height: 1.42rem; background: var(--yellow); }
+.map-pin { position: absolute; left: 0; top: 0; pointer-events: none; }
+.map-pin::before {
+  content: ''; position: absolute; left: -0.65rem; top: -0.65rem; width: 1.3rem; height: 1.3rem; border: 0.24rem solid var(--ink); border-radius: 50%;
+  box-shadow: 0 0 0 0.16rem var(--white), inset 0 0 0 0.16rem var(--white);
+}
+
+/* North arrow and scale */
+.map-scale {
+  position: absolute; right: 1.1rem; bottom: 1.1rem; display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.7rem 0.35rem; border-radius: 0.4rem;
+  background: var(--white); font-size: 0.9rem; font-weight: 600; line-height: 1; pointer-events: none;
+}
+.map-scale b { display: grid; justify-items: center; gap: 0.15rem; padding-right: 0.3rem; font-weight: 800; }
+.map-scale b::before { content: ''; width: 0.7rem; height: 0.7rem; background: var(--ink); clip-path: polygon(50% 0, 100% 100%, 50% 75%, 0 100%); }
+.map-scale i { height: 0.5rem; border: solid var(--ink); border-width: 0 0.13rem 0.13rem; }
+
+/* Elevation along the road */
+.strip { position: relative; overflow: hidden; height: 9.2rem; margin: 0.35rem 1.7rem 0.5rem; }
+.strip canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.strip-plot { position: absolute; inset: 0; cursor: pointer; }
+.strip-slider { position: absolute; inset: 0; width: 100%; margin: 0; opacity: 0; pointer-events: none; }
+.strip:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 0; border-radius: 0.3rem; }
+.strip-car, .strip-pin { position: absolute; left: 0; top: 0; pointer-events: none; }
+.strip-car::before {
+  content: ''; position: absolute; left: -0.6rem; top: -0.6rem; width: 1.2rem; height: 1.2rem; border: 0.22rem solid var(--ink); border-radius: 50%;
+  background: var(--yellow); box-shadow: 0 0 0 0.13rem var(--white);
+}
+.strip-pin::before {
+  content: ''; position: absolute; left: -0.45rem; top: -0.45rem; width: 0.9rem; height: 0.9rem; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 0.13rem var(--white);
+}
+/* hairline that ties the spot to the scale below */
+.strip-pin::after { content: ''; position: absolute; left: -0.5px; top: -20rem; width: 1px; height: 40rem; background: var(--ink); }
+
+/* Shallow panes */
+@media (max-height: 620px) {
+  .strip { height: 7.2rem; }
+  .map-title { max-width: 17.5rem; }
+  .map-readout { max-width: 20rem; margin-bottom: 2.7rem; }
+  .map-readout p:last-child b { font-size: 1.1rem; }
+  .map-sea { display: none; }
+}
+@media (max-height: 460px) {
+  .map-title p { display: none; }
+  .map > .credit { max-width: 19rem; }
+  .map-readout { margin-bottom: 3.6rem; }
+}
+/* Narrow panes: there is no open sea to write on, so everything gets a row of its own. */
+@media (max-width: 1000px) and (min-height: 621px), (max-width: 799px) {
+  .map { grid-template-rows: auto minmax(20rem, 1fr) auto auto auto; overflow: auto; }
+  .map > .map-title { grid-row: 1; max-width: none; margin: 1.1rem 8.5rem 0.9rem 1.2rem; }
+  .map > .button { grid-row: 1; margin: 0.9rem; box-shadow: inset 0 0 0 0.13rem var(--ink); }
+  .map > .map-land { grid-row: 2; }
+  .map > .map-readout { grid-row: 3; margin: 0.8rem 1.2rem 0.3rem; }
+  .strip { grid-row: 4; margin-inline: 1.2rem; }
+  .map > .credit { grid-row: 5; margin: 0 1.2rem 0.7rem; }
+  .map-scale { top: 0.9rem; bottom: auto; }
+  .map-sea { display: none; }
+}
+@media (max-width: 680px) {
+  .map { border-radius: 0; }
+  .map-title p { font-size: 0.95rem; }
+}

@@ -1,0 +1,7 @@
+/* The interface's styles, one file per screen. */
+@import './base.css';
+@import './loading.css';
+@import './start.css';
+@import './driving.css';
+@import './help.css';
+@import './map/map.css';

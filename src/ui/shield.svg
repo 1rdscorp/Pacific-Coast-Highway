@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 610 636">
+  <!-- California state route marker (Caltrans sign G28), drawn from the published dimensions -->
+  <path fill="#fff" d="M304.8 1A435 435 0 0 1 609.6 416v101.5a98.4 98.4 0 0 1-79.3 95 1143 1143 0 0 1-451 0A98.4 98.4 0 0 1 0 517.5V416A435 435 0 0 1 304.8 1Z"/>
+  <path fill="#006747" d="M304.8 31A406 406 0 0 1 581 416v101.5a70 70 0 0 1-56.5 67 1114 1114 0 0 1-439.4 0A70 70 0 0 1 28.6 517.5V416A406 406 0 0 1 304.8 31Z"/>
+  <path fill="#fff" d="M276 520V262l-62 38v-70l74-50h62v340Z"/>
+</svg>
