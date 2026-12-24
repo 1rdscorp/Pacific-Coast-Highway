@@ -21,7 +21,10 @@ const frames = (count = 1) => page.evaluate(async (n) => {
 }, count);
 /** Runs frames until the land has arrived and the fog lifts. */
 const clear = () => page.evaluate(async () => {
-  for (let t = performance.now(); window.pch.ui.fog.up && performance.now() - t < 45000;) { window.pch.frame(0.11); await new Promise((r) => setTimeout(r, 15)); }
+  for (let t = performance.now(); window.pch.ui.fog.up; await new Promise((r) => setTimeout(r, 15))) {
+    if (performance.now() - t > 180000) throw new Error('The land has not arrived after three minutes. This computer may be busy with something else.');
+    window.pch.frame(0.11);
+  }
 });
 /** What the interface asked the game to do since the last call. */
 const orders = () => page.evaluate(() => window.orders.splice(0));
@@ -75,6 +78,120 @@ check('the car stands before Bixby and driving is on', !u.blocking && u.state ==
 check('the view has the keyboard', u.focus.startsWith('CANVAS'), u.focus);
 await picture('driving');
 
+// ---------------------------------------------------------------- instruments
+/** Lets the display follow made-up readings for a while and tells what it then shows. Boxes are [left, top, right, bottom]. */
+const gauges = (mph, selector, gear, rpm, { lit = [], seconds = 1 } = {}) => page.evaluate(([mph, selector, gear, rpm, lit, seconds]) => {
+  const lamps = Object.fromEntries(['parkingBrake', 'abs', 'stability', 'stabilityOff'].map((name) => [name, lit.includes(name)]));
+  for (let k = 0; k < seconds * 60; k++) window.pch.ui.gauges(1 / 60, mph, { selector, gear, rpm, redline: 6500, maxRpm: 7000, lamps });
+  const box = (node) => { const r = node.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map((v) => Math.round(v * 10) / 10); };
+  const at = (q) => document.querySelector(`.dials ${q}`);
+  const size = (q) => parseFloat(getComputedStyle(at(q)).fontSize);
+  const stretch = (q) => new DOMMatrix(getComputedStyle(at(q)).transform).a;
+  return {
+    speed: at('.mph').textContent, selector: at('.selector').textContent, gear: at('.number').textContent,
+    gearIsLarger: size('.number') > size('.selector'), shift: getComputedStyle(at('.gear')).backgroundColor !== 'rgba(0, 0, 0, 0)',
+    revs: stretch('.revs span i'), redRevs: stretch('.revs .red i'),
+    plate: box(document.querySelector('.dials')), limit: box(document.querySelector('.limit')), unit: box(at('.unit')),
+    lamps: [...document.querySelectorAll('.lamps li')].filter((li) => li.checkVisibility()).map((li) => ({
+      says: li.querySelector('.visually-hidden').textContent, title: li.title, box: box(li),
+      blinks: getComputedStyle(li.querySelector('svg')).animationName !== 'none',
+    })),
+  };
+}, [mph, selector, gear, rpm, lit, seconds]);
+
+let g = await page.evaluate(async () => {
+  const g = window.pch;
+  g.renderer.render = () => {}; // drawing is slow without a graphics card, and not needed here
+  g.input.isHeld = (a) => a === 'throttle';
+  const seen = new Set();
+  for (let k = 0; k < 150; k++) { g.frame(1 / 60); seen.add(document.querySelector('.revs i').style.transform); }
+  delete g.input.isHeld;
+  delete g.renderer.render;
+  const { speed, dash } = g.vehicle;
+  const shown = document.querySelector('.dials').textContent;
+  return { seen: seen.size, mph: speed * 2.23694, shown, expected: `mph${dash.selector}${dash.gear || ''}` };
+});
+check('the rev counter follows the engine more often than ten times a second', g.seen > 35, g);
+check('speed, selector and gear are those of the car', g.mph > 5 && Math.abs(parseInt(g.shown, 10) - g.mph) <= 0.61 && g.shown.endsWith(g.expected), g);
+
+const looks = [];
+for (const [mph, selector, gear] of [[0, 'P', 0], [4, 'R', 0], [0, 'N', 0], [9, 'D', 1], [10, 'D', 2], [99, 'M', 7], [100, 'M', 8], [111, 'M', 1]]) looks.push(await gauges(mph, selector, gear, 2000));
+check('nothing on the plate jumps when figures and letters change', looks.every((l) => String([l.plate, l.limit, l.unit]) === String([looks[0].plate, looks[0].limit, looks[0].unit])), looks);
+check('the gear is small beside a large D and large beside a small M', looks.map((l) => `${l.selector}${l.gear}`).join() === 'P,R,N,D1,D2,M7,M8,M1' && !looks[3].gearIsLarger && looks[5].gearIsLarger, looks);
+g = await gauges(50, 'D', 4, 6750);
+check('the rev counter runs into the red zone', g.revs === 1 && Math.abs(g.redRevs - 0.5) < 0.02 && !g.shift, g);
+g = await gauges(50, 'M', 4, 3250);
+check('half way to the red line it is half full', Math.abs(g.revs - 0.5) < 0.01 && g.redRevs === 0 && !g.shift, g);
+const lights = [];
+for (const rpm of [5700, 5900, 5700, 5500, 5700]) lights.push((await gauges(50, 'M', 4, rpm)).shift);
+check('shifting by hand, the gear lights up near the red line without flickering', lights.join() === 'false,true,true,false,false', lights);
+
+const lamps = async (...lit) => (await gauges(50, 'D', 5, 2000, { lit })).lamps;
+check('no lamp is lit without a reason', (await lamps()).length === 0);
+for (const [name, says] of [['parkingBrake', 'Parking brake on'], ['abs', 'Anti-lock brakes working'], ['stability', 'Stability control working'], ['stabilityOff', 'Stability control off']]) {
+  const list = await lamps(name);
+  check(`${name} has a lamp that says so${name === 'stability' ? ' and blinks' : ''}`, list.length === 1 && list[0].says === says && list[0].title === says && list[0].blinks === (name === 'stability'), list);
+}
+await lamps();
+g = await gauges(50, 'D', 5, 2000, { lit: ['parkingBrake', 'abs', 'stability', 'stabilityOff'], seconds: 1 });
+check('all four lamps fit beside the plates', g.lamps.length === 4 && g.lamps.every(({ box }) => box[0] > g.limit[2] && box[1] >= g.limit[1] - 0.2 && box[3] <= g.limit[3] + 0.2), g);
+await picture('lamps');
+const places = (list) => Object.fromEntries(list.map((l) => [l.says, String(l.box)]));
+const all = places(g.lamps);
+const fewer = places(await lamps('stability', 'stabilityOff'));
+check('a lamp that goes out does not move the others', Object.keys(fewer).length === 2 && Object.entries(fewer).every(([k, box]) => all[k] === box), { all, fewer });
+await lamps();
+g = await gauges(50, 'D', 5, 2000, { lit: ['parkingBrake', 'abs'], seconds: 1 / 60 });
+const flash = [g.lamps.length];
+for (const seconds of [0.5, 0.5]) flash.push((await gauges(50, 'D', 5, 2000, { seconds })).lamps.map((l) => l.says).join());
+check('ABS that works for one frame can be seen, the parking brake goes out at once', flash.join('/') === '2/Anti-lock brakes working/', flash);
+
+for (const [width, height] of [[1080, 720], [760, 560], [400, 800], [320, 568]]) {
+  await page.setViewportSize({ width, height });
+  await frames(1); // the picture follows the window
+  await gauges(104, 'M', 8, 6700, { lit: ['parkingBrake', 'abs', 'stability', 'stabilityOff'] });
+  const touching = await page.evaluate(() => {
+    const boxes = [...document.querySelectorAll('.display :is(.next, .tools, .dials, .limit, .lamps li, .paddle, .spot)')].map((n) => ({ what: n.className || n.title, r: n.getBoundingClientRect() }));
+    const apart = (p, q) => p.right <= q.left + 0.5 || q.right <= p.left + 0.5 || p.bottom <= q.top + 0.5 || q.bottom <= p.top + 0.5;
+    return [
+      ...boxes.filter(({ r }) => r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight).map((b) => `${b.what} outside`),
+      ...boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => !apart(a.r, b.r)).map((b) => `${a.what} on ${b.what}`)),
+    ];
+  });
+  check(`everything has its own place in a window of ${width} by ${height}`, touching.length === 0, touching);
+  await picture(`lamps-${width}`);
+}
+await page.setViewportSize({ width: 1280, height: 720 });
+await frames(1);
+
+const cdp = await page.context().newCDPSession(page);
+await cdp.send('Performance.enable');
+/** How often the browser works out a layout while 60 frames are shown. */
+const layouts = async (faster) => {
+  const count = async () => (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'LayoutCount').value;
+  await gauges(50, 'D', 5, 1000);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const before = await count();
+  await page.evaluate(async (faster) => {
+    const lamps = { parkingBrake: false, abs: false, stability: false, stabilityOff: false };
+    for (let k = 0; k < 60; k++) {
+      window.pch.ui.gauges(1 / 60, 50 + k * faster, { selector: 'D', gear: 5, rpm: 1000 + 90 * k, redline: 6500, maxRpm: 7000, lamps });
+      await new Promise(requestAnimationFrame);
+    }
+  }, faster);
+  return (await count()) - before;
+};
+const still = await layouts(0);
+const rising = await layouts(1);
+check('the moving rev counter gives the browser no layout work', still <= 1 && rising > 40, { still, rising });
+await press('KeyF');
+await frames(2);
+check('the instruments are away while the camera flies', await page.locator('.dials').isHidden() && await page.locator('.limit').isHidden());
+await press('KeyF');
+await clear();
+await frames(2);
+check('and back with the car', await page.locator('.dials').isVisible());
+
 // ---------------------------------------------------------------- pause
 await page.keyboard.down('KeyW');
 await frames(1);
@@ -114,7 +231,7 @@ told = await orders();
 check('ten arrow presses and Enter jump a mile', told[0]?.[0] === 'jump' && Math.abs(told[0][1] - from - 1609) < 170, told);
 await clear();
 await press('KeyM');
-await page.waitForTimeout(150);
+await page.waitForFunction(() => window.pch.ui.built.map.view); // drawn
 const spot = await page.evaluate(() => {
   const { map } = window.pch.ui.built;
   const { view } = map;

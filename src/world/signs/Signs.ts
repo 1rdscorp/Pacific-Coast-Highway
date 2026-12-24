@@ -4,27 +4,27 @@
  */
 import * as THREE from 'three';
 import { loadJson, MANY } from '../../core/files';
-import type { SignInfo } from '../../map/types';
+import type { Breakable } from '../../physics/Breakable';
 import type { ViewInfo, WorldContext, WorldPart } from '../context';
+import { BreakableSign, Copies, THICK, type SignCopies } from './BreakableSign';
 import { FaceAtlas } from './FaceAtlas';
-import { clearance, platesOf, type Plate, type SignFile } from './faces';
+import { platesOf, type SignFile } from './faces';
+import { signLayout } from './layout';
+import { splinters } from './splinters';
 
-interface Placed {
-  matrix: THREE.Matrix4;
-  /** Where its picture is in the atlas. */
-  area?: THREE.Vector4;
-}
-type Lists = Record<'panels' | 'diamonds' | 'paddles' | 'posts' | 'rods', Placed[]>;
-
-const UP = new THREE.Vector3(0, 1, 0);
+/** Everything is drawn in the first frames, so that no shader has to be prepared when the first sign breaks. */
+const WARM_UP = 3;
 
 export class Signs implements WorldPart {
   private readonly group = new THREE.Group();
   private readonly atlas: FaceAtlas;
   private readonly reach = { value: 0 };
   private closed = false;
+  private splinters: Copies | null = null;
+  private warm = WARM_UP;
 
-  constructor(private readonly ctx: WorldContext) {
+  /** Every sign is added to `breakables` once it can be seen. */
+  constructor(private readonly ctx: WorldContext, private readonly breakables: Breakable[]) {
     this.group.name = 'signs';
     ctx.root.add(this.group);
     this.reach.value = ctx.graphics.propDistance * 1.3;
@@ -33,60 +33,40 @@ export class Signs implements WorldPart {
   }
 
   private async build(): Promise<void> {
-    const files = await loadJson<SignFile>(`${this.ctx.assets}signs/index.json`, MANY);
-    const lists: Lists = { panels: [], diamonds: [], paddles: [], posts: [], rods: [] };
-    for (const sign of this.ctx.section.features.signs) this.place(sign, platesOf(sign, files), lists);
+    const { section, ground, models, assets } = this.ctx;
+    const files = await loadJson<SignFile>(`${assets}signs/index.json`, MANY);
+    const copies: SignCopies = {
+      panels: new Copies(), diamonds: new Copies(), paddles: new Copies(), posts: new Copies(), rods: new Copies(), splinters: new Copies(),
+    };
+    const signs = section.features.signs.map((sign) => {
+      const layout = signLayout(sign, platesOf(sign, files), (x, z) => ground.terrain(x, z)?.height);
+      return new BreakableSign(layout, copies, (plate) => this.atlas.add(plate), this.reach.value);
+    });
     const texture = await this.atlas.finish();
-    const { models } = this.ctx;
     const [panel, diamond, post, paddle] = await Promise.all(['sign-panel', 'sign-diamond', 'sign-post', 'postmile-paddle'].map((id) => models.parts(id)));
     if (this.closed) return;
-    this.instance(panel!, lists.panels, texture);
-    this.instance(diamond!, lists.diamonds, texture);
-    this.instance(paddle!.filter((p) => p.name !== 'post'), lists.paddles, texture);
-    this.instance(paddle!.filter((p) => p.name === 'post'), lists.rods, texture);
-    this.instance(post!, lists.posts, texture);
+    this.instance(panel!, copies.panels, texture);
+    this.instance(diamond!, copies.diamonds, texture);
+    this.instance(paddle!.filter((p) => p.name !== 'post'), copies.paddles, texture);
+    this.instance(paddle!.filter((p) => p.name === 'post'), copies.rods, texture);
+    this.instance(post!, copies.posts, texture);
+    const wood = post![0]!.material.clone();
+    wood.vertexColors = true;
+    this.instance([{ geometry: splinters(THICK.sign), material: wood, name: 'splinters' }], copies.splinters, texture);
+    this.splinters = copies.splinters;
+    this.breakables.push(...signs);
   }
 
-  /** Works out where every plate and post of one sign goes. */
-  private place(sign: SignInfo, plates: Plate[], out: Lists): void {
-    const paddle = sign.plates[0] === 'postmile';
-    const { face } = sign;
-    // the front (+z) looks back at the traffic that should read it, turned a few degrees off to avoid glare
-    const yaw = -sign.heading + (face === 1 ? 0 : Math.PI) + 0.06 * (sign.side === 'r' ? 1 : -1) * face;
-    const turn = new THREE.Quaternion().setFromAxisAngle(UP, yaw);
-    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(turn);
-    const front = new THREE.Vector3(0, 0, 1).applyQuaternion(turn);
-    // heights are measured from the road edge or the ground at the post, whichever is higher
-    const base = Math.max(sign.y, sign.road_y - 0.35);
-    const gap = 0.025;
-    let top = base + clearance(sign) + plates.reduce((h, p) => h + p.height, 0) + gap * (plates.length - 1);
-    const highest = top;
-    const width = Math.max(...plates.map((p) => p.width));
-    // wide signs grow away from the road, not over it
-    const outward = (sign.side === 'r' ? 1 : -1) * face * Math.max(0, width / 2 - 0.45);
-    const centre = new THREE.Vector3(sign.x, 0, sign.z).addScaledVector(right, outward);
-    for (const p of plates) {
-      const at = centre.clone().setY(top - p.height / 2).addScaledVector(front, paddle ? 0.012 : 0.065);
-      const list = paddle ? out.paddles : p.shape === 'diamond' ? out.diamonds : out.panels;
-      list.push({ matrix: new THREE.Matrix4().compose(at, turn, new THREE.Vector3(p.width, p.height, 1)), area: this.atlas.add(p) });
-      top -= p.height + gap;
-    }
-    for (const f of width > 1.4 ? [-0.3 * width, 0.3 * width] : [0]) {
-      const at = centre.clone().addScaledVector(right, f);
-      const foot = Math.min(this.ctx.ground.terrain(at.x, at.z)?.height ?? sign.y, sign.y) - 0.5;
-      (paddle ? out.rods : out.posts).push({ matrix: new THREE.Matrix4().compose(at.setY(foot), turn, new THREE.Vector3(1, highest - 0.03 - foot, 1)) });
-    }
-  }
-
-  private instance(parts: { geometry: THREE.BufferGeometry; material: THREE.Material; name: string }[], list: Placed[], texture: THREE.Texture): void {
-    if (!list.length) return;
+  private instance(parts: { geometry: THREE.BufferGeometry; material: THREE.Material; name: string }[], copies: Copies, texture: THREE.Texture): void {
+    const { matrices, areas } = copies;
+    if (!matrices.length) return;
     for (const part of parts) {
       const printed = part.name === 'face';
       const geometry = part.geometry;
       const material = (part.material as THREE.MeshStandardMaterial).clone();
       if (printed) {
-        const area = new Float32Array(list.length * 4);
-        list.forEach((p, i) => p.area!.toArray(area, i * 4));
+        const area = new Float32Array(areas.length * 4);
+        areas.forEach((a, i) => a.toArray(area, i * 4));
         geometry.setAttribute('aArea', new THREE.InstancedBufferAttribute(area, 4));
         material.map = texture;
         material.color.set(0xffffff);
@@ -103,17 +83,22 @@ export class Signs implements WorldPart {
             { float away = distance((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz, cameraPosition);
               transformed *= 1.0 - smoothstep(uReach * 0.92, uReach, away); }`);
       };
-      const mesh = new THREE.InstancedMesh(geometry, material, list.length);
-      list.forEach((p, i) => mesh.setMatrixAt(i, p.matrix));
+      const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
+      matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
       mesh.castShadow = !!this.ctx.graphics.shadows && !printed;
       mesh.receiveShadow = true;
       mesh.name = `signs ${part.name}`;
       mesh.computeBoundingSphere();
+      copies.meshes.push(mesh);
       this.group.add(mesh);
     }
   }
 
-  update(_view: ViewInfo): void {}
+  update(_view: ViewInfo): void {
+    if (!this.splinters) return;
+    if (this.warm > 0) this.warm--;
+    for (const m of this.splinters.meshes) m.visible = this.warm > 0 || this.splinters.broken > 0;
+  }
 
   dispose(): void {
     this.closed = true;

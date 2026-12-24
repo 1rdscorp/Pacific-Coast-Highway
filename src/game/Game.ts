@@ -6,10 +6,12 @@ import { GRAPHICS, type QualityName } from '../config/graphics';
 import { PHYSICS } from '../config/physics';
 import { clamp, MPS_TO_MPH } from '../core/math';
 import { FloatingOrigin } from '../core/origin';
+import { TyreEffects } from '../effects/TyreEffects';
 import { Input, type DriveInput } from '../input/Input';
 import { Ground } from '../map/Ground';
 import { loadCatalog, MapSection } from '../map/MapSection';
 import type { Catalog, Landmark } from '../map/types';
+import { Breakaway } from '../physics/Breakaway';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { StaticColliders } from '../physics/StaticColliders';
 import { TreeColliders } from '../physics/TreeColliders';
@@ -18,9 +20,9 @@ import { Renderer } from '../render/Renderer';
 import { Ui } from '../ui/Ui';
 import { approach, course, METRES_PER_MILE } from '../ui/words';
 import { Autopilot } from '../vehicles/Autopilot';
+import { createSedan } from '../vehicles/Sedan';
 import { SoftShadow } from '../vehicles/SoftShadow';
-import { createTestCar } from '../vehicles/TestCar';
-import type { Vehicle } from '../vehicles/Vehicle';
+import type { Vehicle, VehicleCommand } from '../vehicles/Vehicle';
 import { World } from '../world/World';
 
 /** When the view moves further than this in one go, it has jumped to another place, metres. */
@@ -31,6 +33,8 @@ const AT_PLACE = 350;
 const ROAD_ENDS = 45;
 /** Below this height of its centre of mass a car in the sea is out of sight. */
 const SUNK = -0.9;
+/** Keys that go to the vehicle. */
+const COMMANDS = new Set<string>(['shiftUp', 'shiftDown', 'gearbox', 'stability'] satisfies VehicleCommand[]);
 /** Auto-drive gives up after standing still for this long, seconds. */
 const STUCK_SECONDS = 4;
 
@@ -46,6 +50,8 @@ export class Game {
   physics: PhysicsWorld | null = null;
   colliders: StaticColliders | null = null;
   private trees: TreeColliders | null = null;
+  private breakaway: Breakaway | null = null;
+  private effects: TyreEffects | null = null;
   vehicle: Vehicle | null = null;
   cameras: CameraRig | null = null;
   autopilot: Autopilot | null = null;
@@ -100,6 +106,10 @@ export class Game {
       else if (a === 'reset') this.reset();
       else if (a === 'nextLandmark') this.hop(1);
       else if (a === 'previousLandmark') this.hop(-1);
+      else if (COMMANDS.has(a) && this.cameras?.mode !== 'fly') {
+        const say = this.autodrive && a !== 'stability' ? 'Auto-drive changes gears by itself' : this.vehicle!.command(a as VehicleCommand);
+        if (say) this.ui.toast(say);
+      }
     });
   }
 
@@ -111,7 +121,7 @@ export class Game {
     // On a slow connection the order matters. The car comes along with the map, then the land where the drive starts, and
     // only then the scenery.
     const models = this.library();
-    models.get('test-car').catch(() => {}); // createTestCar() below asks again and deals with a failure
+    models.get('sedan').catch(() => {}); // createSedan() below asks again and deals with a failure
     const [section, physics] = await Promise.all([
       MapSection.load(entry, `${this.assets}maps/`, (f, what) => this.ui.progress(f, what)),
       PhysicsWorld.create(this.origin),
@@ -122,7 +132,7 @@ export class Game {
     section.update(first.x, first.z, GRAPHICS[this.quality].stream);
     this.ui.progress(0.7, 'Parking the car');
     const { scene, origin } = this;
-    this.vehicle = await createTestCar(physics, { scene, origin, ground: new Ground(section), models });
+    this.vehicle = await createSedan(physics, { scene, origin, ground: new Ground(section), models });
     this.autopilot = new Autopilot(section.road, this.vehicle.handling);
     this.buildWorld();
     this.goTo(this.landmarks[0]!.start, 1);
@@ -142,6 +152,8 @@ export class Game {
     this.renderer.attach(this.world);
     this.colliders = new StaticColliders(this.physics!, this.world.ctx);
     this.trees = new TreeColliders(this.physics!, (x, z, reach) => this.world!.trunks(x, z, reach));
+    this.breakaway = new Breakaway(this.physics!, this.world);
+    this.effects = new TyreEffects(this.world.ctx);
     for (const s of this.softShadows) s.dispose();
     this.softShadows = this.vehicle!.bodies.map((b) => new SoftShadow(this.scene, this.origin, this.world!.ctx.ground, b, GRAPHICS[this.quality].shadows ? 0.6 : 0.8));
     const mode = this.cameras?.mode;
@@ -179,6 +191,8 @@ export class Game {
     if (!this.world) return;
     this.colliders?.dispose();
     this.trees?.dispose();
+    this.breakaway?.dispose();
+    this.effects?.dispose();
     this.world.dispose();
     this.buildWorld();
     if (here) this.goTo(here.s, here.direction);
@@ -207,6 +221,7 @@ export class Game {
     this.autodrive = on;
     this.stuckFor = 0;
     if (this.autopilot) this.autopilot.direction = this.where().direction;
+    if (on) this.vehicle?.command('automatic'); // it only knows how to work the pedals
     this.ui.toast(message);
   }
 
@@ -219,6 +234,8 @@ export class Game {
     if (this.autopilot) this.autopilot.direction = direction;
     const { x, z } = road.at(this.arrival.s);
     this.cover(x, z);
+    this.breakaway?.restore();
+    this.effects?.jump();
     this.state = 'arriving';
     this.settle();
     this.cameras?.snap();
@@ -234,7 +251,7 @@ export class Game {
   private settle(): void {
     const { s, direction } = this.arrival;
     const road = this.section!.road;
-    const p = road.offset(s, PHYSICS.autopilot.laneCentre * direction);
+    const p = road.offset(s, PHYSICS.autopilot.laneCenter * direction);
     const h = road.at(s).heading;
     this.origin.focus(p.x, p.z);
     this.vehicle!.place(p.x, p.y, p.z, direction > 0 ? h : h + Math.PI);
@@ -298,7 +315,6 @@ export class Game {
     this.input.update();
     const c = this.commands;
     Object.assign(c, this.input.drive);
-    if (this.input.flying && !this.autodrive) c.handbrake = true; // nobody at the wheel; the brake pedal would back up when in reverse
     if (this.autodrive && this.autopilot) {
       if (c.brake > 0.2 || Math.abs(c.steer) > 0.2 || c.handbrake) this.setAutodrive(false);
       else {
@@ -314,12 +330,14 @@ export class Game {
       v.tick(physics.dt, c);
       physics.step();
       v.afterStep();
+      this.breakaway?.tick(v);
     }
     v.present(this.spare / physics.dt, dt);
+    this.breakaway?.present(this.spare / physics.dt);
     // move the origin between frames, when nothing is halfway through a step
     if (this.origin.focus(this.origin.toMapX(v.object.position.x), this.origin.toMapZ(v.object.position.z))) v.present(this.spare / physics.dt, 0);
     const { x: px, y: py, z: pz } = v.object.position;
-    if (!Number.isFinite(px + py + pz)) this.goTo(this.arrival.s, this.arrival.direction); // should never happen
+    if (!v.bodies[0]!.rigid.isEnabled() || !Number.isFinite(px + py + pz)) this.goTo(this.arrival.s, this.arrival.direction); // should never happen
     else if (py < SUNK) {
       this.ui.toast('Too deep. Back to the road.');
       this.reset();
@@ -333,8 +351,10 @@ export class Game {
       this.camera.updateProjectionMatrix();
     }
     this.input.driving = this.state === 'driving' && !this.ui.blocking;
-    if (!this.ui.blocking || this.state === 'arriving') this.simulate(dt);
+    const running = !this.ui.blocking || this.state === 'arriving';
+    if (running) this.simulate(dt);
     for (const s of this.softShadows) s.update();
+    if (this.vehicle) this.effects?.update(this.vehicle, running ? dt : 0);
     this.cameras?.update(dt, this.vehicle);
     this.input.endFrame();
     if (!this.lost) {
@@ -369,7 +389,7 @@ export class Game {
       this.hint = v.upset || (!w.onRoad && still) ? 'Press R to get back on the road'
         : ending && still ? 'The road is closed here. Turn around, or press M to go somewhere else.' : null;
       this.ui.hud({
-        speedMph: Math.abs(v.speed) * MPS_TO_MPH, gear: v.gear, limitMph: road.nearestValue('limit', w.s),
+        limitMph: road.nearestValue('limit', w.s),
         place: Math.abs(nearest.s - w.s) < AT_PLACE ? nearest.name : `Near ${nearest.name}`, postmile: road.value('postmile', w.s),
         next: ahead ? { name: ahead.name, miles: Math.abs(ahead.s - w.s) / METRES_PER_MILE } : null,
         autodrive: this.autodrive, view: this.cameras?.mode ?? 'chase', s: w.s, direction: w.direction,
@@ -378,13 +398,14 @@ export class Game {
         altitude: this.camera.position.y, hint: this.hint, built: this.world!.built && !this.lost,
       });
     }
+    if (this.vehicle) this.ui.gauges(dt, Math.abs(this.vehicle.speed) * MPS_TO_MPH, this.vehicle.dash);
     if (this.statsAt <= 0) {
       this.statsAt = 0.5;
       const i = this.renderer.gl.info;
       const m = this.section?.stats;
       this.ui.stats(this.showStats && m
         ? `${(1 / Math.max(dt, 1e-3)).toFixed(0)} fps  ${this.frameMs.toFixed(1)} ms CPU  ${i.render.calls} draws  ${(i.render.triangles / 1e6).toFixed(2)} M triangles  ${Math.round(this.pacer.scale * 100)}% size\n`
-          + `${this.world!.terrain.drawnTiles} tiles drawn  ${m.packs} map packs  ${m.loading} loading`
+          + `${this.world!.terrain.drawnTiles} tiles drawn  ${m.packs} map packs  ${m.loading} loading\n${this.vehicle!.details().join('\n')}`
         : null);
     }
   }

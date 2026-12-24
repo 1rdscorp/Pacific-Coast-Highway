@@ -238,7 +238,7 @@ Layer roadSurface(out float cover) {
     // the verge thins out into the landscape along an irregular edge, but loose stone does not climb a bank
     float rim = ${f(verge.edge)} + ${f(verge.wander)} * ((mid.g - 0.5) + 0.9 * (fine.r - 0.5) + 0.5 * (fine.b - 0.5)) + 0.2 * height;
     float foot = ${f(verge.atBank)} + 0.25 * (fine.b - 0.5) + 0.08 * height;
-    rim = mix(max(rim, ${f(verge.least)}), foot, smoothstep(0.35, 0.8, rise()));
+    rim = mix(max(rim, ${f(verge.least)}), foot, smoothstep(${f(verge.bank[0])}, ${f(verge.bank[1])}, rise())); // the bank itself hides the trench
     cover = clamp(0.5 + (rim - vFlags.z) / outPixel, 0.0, 1.0);
   }
   if (paved > 0.0) {

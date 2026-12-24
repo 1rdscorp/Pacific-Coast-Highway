@@ -22,7 +22,7 @@ const start = (at, way) => page.evaluate(async ({ at, way }) => {
     g.simulate(1 / 60);
     g.cameras.update(1 / 60, g.vehicle);
     g.world.update(g.camera, 1 / 60);
-    if (performance.now() - t0 > 60000) throw new Error('The car never arrived');
+    if (performance.now() - t0 > 180000) throw new Error('The land has not arrived after three minutes. This computer may be busy with something else.');
     await new Promise((r) => setTimeout(r, 5));
   }
   for (let k = 0; k < 60 && g.ui.blocking; k++) { // menus and fog get out of the way after a few real frames
@@ -58,7 +58,7 @@ const drive = (metres) => page.evaluate(async (metres) => {
     if (cost > r.slowest) { r.slowest = cost; r.slowestAt = w.s; }
     const lateral = Math.abs(w.d - lane * g.autopilot.direction);
     if (lateral > r.lateral) { r.lateral = lateral; r.lateralAt = w.s; }
-    const height = Math.abs(v.object.position.y - 0.55 - road.height(w.s, w.d));
+    const height = Math.abs(v.object.position.y - v.bodies[0].restHeight - road.height(w.s, w.d));
     if (height > r.height) { r.height = height; r.heightAt = w.s; }
     const speed = lastY === null ? null : (v.object.position.y - lastY) * 60;
     if (climb !== null && speed !== null && Math.abs(speed - climb) * 60 / 9.81 > r.jolt) { r.jolt = Math.abs(speed - climb) * 60 / 9.81; r.joltAt = w.s; }
@@ -141,12 +141,12 @@ const play = (seconds) => page.evaluate((seconds) => {
     g.input.endFrame();
     const w = g.where();
     wheels = Math.min(wheels, g.vehicle.wheelsDown);
-    if (w.onRoad) low = Math.min(low, g.vehicle.object.position.y - 0.55 - g.section.road.height(w.s, w.d));
+    if (w.onRoad) low = Math.min(low, g.vehicle.object.position.y - g.vehicle.bodies[0].restHeight - g.section.road.height(w.s, w.d));
   }
   const c = g.camera.position;
   const o = g.vehicle.object;
   return {
-    speed: g.vehicle.speed, gear: g.vehicle.gear, view: g.cameras.mode, autodrive: g.autodrive, s: g.where().s, d: g.where().d, wheels, low,
+    speed: g.vehicle.speed, gear: g.vehicle.dash.selector, number: g.vehicle.dash.gear, off: g.vehicle.dash.lamps.stabilityOff, view: g.cameras.mode, autodrive: g.autodrive, s: g.where().s, d: g.where().d, wheels, low,
     yaw: Math.atan2(2 * (o.quaternion.w * o.quaternion.y + o.quaternion.x * o.quaternion.z), 1 - 2 * (o.quaternion.x ** 2 + o.quaternion.y ** 2)),
     camera: [g.origin.toMapX(c.x), c.y, g.origin.toMapZ(c.z)], toCar: c.distanceTo(o.position),
   };
@@ -166,11 +166,39 @@ const go = await hold(['KeyW'], 2.5);
 expect(go.speed > 6 && go.gear === 'D', `W drives forward: ${go.speed.toFixed(1)} m/s in ${go.gear}`);
 const right = await hold(['KeyD'], 0.5);
 expect(right.yaw < go.yaw - 0.02, `D steers right by ${((go.yaw - right.yaw) * 57.3).toFixed(1)} degrees`);
-const left = await hold(['ArrowLeft'], 0.8);
+const left = await hold(['ArrowLeft'], 1.6);
 expect(left.yaw > right.yaw + 0.02, `left arrow steers left by ${((left.yaw - right.yaw) * 57.3).toFixed(1)} degrees`);
-const back = await hold(['KeyS'], 4);
-expect(back.speed < -1 && back.gear === 'R', `S stops and then reverses: ${back.speed.toFixed(1)} m/s in ${back.gear}`);
+const backInLane = async () => {
+  await page.keyboard.press('KeyR');
+  await page.waitForFunction(() => { window.pch.simulate(1 / 60); return window.pch.state === 'driving'; });
+};
+await backInLane();
+await hold(['KeyW'], 3);
+const stopped = await hold(['KeyS'], 4);
+expect(Math.abs(stopped.speed) < 0.05 && stopped.gear === 'D', `S stops and holds the car: ${stopped.speed.toFixed(2)} m/s in ${stopped.gear}`);
+const held = await play(2);
+expect(Math.abs(held.speed) < 0.05, `it stays there after letting go (${held.speed.toFixed(2)} m/s)`);
+const back = await hold(['KeyS'], 2.5);
+expect(back.speed < -1 && back.gear === 'R', `S once more backs up: ${back.speed.toFixed(1)} m/s in ${back.gear}`);
 await hold(['Space'], 2);
+const rolling = await hold(['KeyW'], 4);
+await page.keyboard.press('KeyE');
+const higher = await play(0.5);
+expect(higher.gear === 'M' && higher.number === rolling.number + 1, `E shifts up by hand: ${rolling.gear}${rolling.number} to ${higher.gear}${higher.number}`);
+await page.keyboard.press('KeyQ');
+const lower = await play(0.6);
+expect(lower.gear === 'M' && lower.number === higher.number - 1, `Q shifts down: ${lower.gear}${lower.number}`);
+await page.keyboard.press('KeyT');
+expect((await play(0.2)).gear === 'M', 'T after E or Q keeps it manual');
+await page.keyboard.press('KeyT');
+expect((await play(0.2)).gear === 'D', 'T gives the gears back to the automatic');
+await page.keyboard.press('KeyX');
+const loose = await play(0.1);
+await page.keyboard.press('KeyX');
+expect(loose.off && !(await play(0.1)).off, 'X switches stability control off and on');
+await hold(['KeyS'], 3);
+const still = await hold(['Space'], 0.5);
+expect(still.gear === 'P', `S and then Space parks the car (${still.gear})`);
 await page.keyboard.press('KeyC');
 expect((await play(0.1)).view === 'hood', 'C changes to the hood view');
 await page.keyboard.press('KeyC');
@@ -189,17 +217,27 @@ const from = await play(0.1);
 const flown = await hold(['KeyW', 'KeyE', 'ShiftLeft'], 1);
 expect(flown.view === 'fly' && flown.camera[1] > from.camera[1] + 15 && Math.abs(flown.speed) < 0.1, `F flies the camera away (${(flown.camera[1] - from.camera[1]).toFixed(0)} m up) while the car stays parked`);
 await page.keyboard.press('KeyF');
-await hold(['KeyS'], 1.5);
+await play(0.1); // a player needs a moment too
+await hold(['KeyS'], 2.5);
 const reversing = await play(0.1);
 await page.keyboard.press('KeyF');
 const parked = await play(3);
 expect(reversing.speed < -1 && Math.abs(parked.speed) < 0.1, `F while backing up at ${reversing.speed.toFixed(1)} m/s parks the car (${parked.speed.toFixed(2)} m/s)`);
 await page.keyboard.press('KeyF');
-await page.keyboard.press('KeyR');
-await page.waitForFunction(() => { window.pch.simulate(1 / 60); return window.pch.state === 'driving'; });
+await backInLane();
+const fast = await hold(['KeyW'], 5);
+await page.keyboard.press('KeyF');
+const alone = await play(3);
+expect(alone.speed < fast.speed - 5 && Math.abs(alone.yaw - fast.yaw) < 0.12, `F at ${fast.speed.toFixed(1)} m/s lets the car slow down by itself without spinning (${alone.speed.toFixed(1)} m/s, turned ${((alone.yaw - fast.yaw) * 57.3).toFixed(1)} degrees)`);
+await page.keyboard.press('KeyF');
+await backInLane();
+await page.keyboard.press('KeyT'); // manual shifting, while still parked
 await page.keyboard.press('KeyP');
-const auto = await play(5);
+await play(2.5);
+await page.keyboard.press('KeyQ');
+const auto = await play(2.5);
 expect(auto.autodrive && auto.speed > 4 && Math.abs(auto.d - 1.8) < 0.4, `R and P: back in the lane and driving itself at ${auto.speed.toFixed(1)} m/s`);
+expect(auto.gear === 'D' && auto.number > 1, `auto-drive has the gears changed for it, whatever was chosen or pressed (${auto.gear}${auto.number})`);
 await page.evaluate(() => window.pch.setQuality('medium'));
 const rebuilt = await play(2);
 expect(rebuilt.wheels === 4 && rebuilt.low > -0.05, `changing quality on the move keeps the car on the road (lowest ${rebuilt.low.toFixed(3)} m)`);

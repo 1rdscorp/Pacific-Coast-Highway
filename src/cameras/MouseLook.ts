@@ -1,4 +1,4 @@
-/** Looking around by dragging the mouse: the view follows the drag, waits a moment, then eases back. */
+/** Looking around by dragging the mouse: the view follows the drag, stays while the button is held, waits a moment, then eases back. */
 import { clamp, damp } from '../core/math';
 
 /** Radians per pixel dragged. */
@@ -16,14 +16,14 @@ export class MouseLook {
 
   constructor(private readonly maxYaw: number, private readonly minPitch: number, private readonly maxPitch: number) {}
 
-  update(dt: number, drag: { dx: number; dy: number }, speed: number): void {
+  update(dt: number, drag: { dx: number; dy: number; held: boolean }, speed: number): void {
     if (drag.dx || drag.dy) {
       this.idle = 0;
       this.yaw = clamp(this.yaw - drag.dx * DRAG_SPEED, -this.maxYaw, this.maxYaw);
       this.pitch = clamp(this.pitch + drag.dy * DRAG_SPEED, this.minPitch, this.maxPitch);
       return;
     }
-    this.idle += dt;
+    this.idle = drag.held ? 0 : this.idle + dt;
     if (this.idle < (Math.abs(speed) > 1.5 ? WAIT.driving : WAIT.parked)) return;
     const back = 1 - damp(RETURN, dt);
     this.yaw *= back;

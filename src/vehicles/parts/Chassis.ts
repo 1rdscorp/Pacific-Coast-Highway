@@ -1,0 +1,348 @@
+/**
+ * A rigid body standing on its wheels: a car, or the tractor or the trailer of a truck.
+ *
+ * Rapier moves the body and handles everything it bumps into. The wheels are ours. Each feels for the ground with a ray;
+ * then springs, dampers, tyres and spin are worked out in several small steps per physics tick, because a tyre answers far
+ * faster than the body does. The forces, averaged over those steps, go to Rapier.
+ *
+ * Weight transfer is not a formula here. The tyres push at road level, below the centre of mass, so the body leans over,
+ * presses the springs of one side down, and those wheels carry more.
+ */
+import RAPIER from '@dimforge/rapier3d-compat';
+import { Quaternion, Vector3 } from 'three';
+import { PHYSICS } from '../../config/physics';
+import { clamp, smoothstep } from '../../core/math';
+import type { Ground } from '../../map/Ground';
+import type { Surface } from '../../map/types';
+import { COLLIDES, type PhysicsWorld } from '../../physics/PhysicsWorld';
+import { Wheel, type WheelSpec } from './Wheel';
+
+/** The ray starts this far above the hub, so it still finds the ground when the wheel is pushed up into the body, metres. */
+const RAY_ABOVE = 0.45;
+/** At the end of its travel a wheel still hangs a little lower, because its stop gives way. The ray reaches this much further, metres. */
+const HANGS = 0.1;
+/** About once in a million, a ray slips through the seam between two triangles. For so many ticks the ground is taken to go on. */
+const FORGIVEN = 2;
+/** Most a tyre can carry, in multiples of its share at rest. Softens the hardest landings. */
+const MOST_LOAD = 9;
+/** The tread's own damping in seconds, which fades out above walking pace (m/s). Stops a car from rocking after it has stopped. */
+const TREAD_DAMPING = 0.02;
+const WALKING = 2.5;
+/** Slip can wind up to this much standing still, and so much further per m/s of sliding. Else a skid would end with a jump back. */
+const MOST_SLIP = 1.6;
+const MOST_SLIP_PER_SPEED = 8;
+/** From this brake torque on, N m, the suspension links feel the braking in full. */
+const FIRM_BRAKE = 200;
+/** Between these amounts of slip the force turns to point straight against the sliding. */
+const TURNS_FROM = 1.5;
+const TURNS_FULLY = 5;
+
+export class Chassis {
+  readonly wheels: Wheel[];
+  /** Speed of the centre of mass in the body's own directions, and how fast it turns to the left, at the start of the tick. */
+  forward = 0;
+  leftward = 0;
+  yawRate = 0;
+  /** What a loose object inside would feel: the push of road and air in the last tick, forwards and to the left, m/s^2. */
+  accelerating = 0;
+  cornering = 0;
+
+  private readonly mass: number;
+  /** How the body without its wheels gains speed upwards, nose down and over to the right, for each newton and newton metre: 3 x 3. */
+  private readonly answer: number[][];
+  private readonly at = new Vector3();
+  private readonly turn = new Quaternion();
+  private readonly velocity = new Vector3();
+  private readonly turning = new Vector3();
+  private readonly left = new Vector3();
+  private readonly up = new Vector3();
+  private readonly ahead = new Vector3();
+  /** In one small step, and averaged over the tick. */
+  private readonly force = new Vector3();
+  private readonly torque = new Vector3();
+  private readonly meanForce = new Vector3();
+  private readonly meanTorque = new Vector3();
+  private readonly ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+
+  constructor(
+    private readonly physics: PhysicsWorld, readonly body: RAPIER.RigidBody,
+    private readonly inertia: { pitch: number; yaw: number; roll: number },
+    /** Newtons of air drag at 1 m/s. It grows with the square of the speed. */
+    private readonly airDrag: number, specs: WheelSpec[],
+  ) {
+    this.mass = body.mass();
+    this.wheels = specs.map((s) => new Wheel(s));
+    for (const w of this.wheels) w.twin = this.wheels.find((q) => q.spec.z === w.spec.z && q.spec.x === -w.spec.x) ?? w;
+    const m = [[this.mass, 0, 0], [0, inertia.pitch, 0], [0, 0, inertia.roll]];
+    for (const { mass, x, z } of specs) [1, -z, x].forEach((a, i) => [1, -z, x].forEach((b, k) => { m[i]![k]! -= mass * a * b; }));
+    this.answer = inverse(m);
+  }
+
+  get wheelsDown(): number {
+    return this.wheels.reduce((n, w) => n + (w.load > 0 ? 1 : 0), 0);
+  }
+
+  /** Rise of the ground under the wheels per metre in the way the body points. The body itself dives when it brakes, on a level road too. */
+  get slope(): number {
+    f.set(0, 1e-6, 0);
+    for (const w of this.wheels) if (w.touching) f.add(w.normal);
+    return -(f.x * this.ahead.x + f.z * this.ahead.z) / f.y;
+  }
+
+  /** Puts the wheels under a body that has just been put down on the ground, rolling at `speed`. */
+  reset(speed: number, surface: Surface): void {
+    this.look();
+    for (const w of this.wheels) {
+      w.reset(speed);
+      w.surface = surface;
+    }
+  }
+
+  /** Reads where the body is and how it moves. */
+  private look(): void {
+    const { body, left, up, ahead, turn } = this;
+    this.at.copy(body.translation());
+    turn.copy(body.rotation());
+    this.velocity.copy(body.linvel());
+    this.turning.copy(body.angvel());
+    left.set(1, 0, 0).applyQuaternion(turn);
+    up.set(0, 1, 0).applyQuaternion(turn);
+    ahead.set(0, 0, 1).applyQuaternion(turn);
+    this.forward = this.velocity.dot(ahead);
+    this.leftward = this.velocity.dot(left);
+    this.yawRate = this.turning.dot(up);
+    for (const { spec, place } of this.wheels) place.copy(left).multiplyScalar(spec.x).addScaledVector(up, spec.y).addScaledVector(ahead, spec.z);
+  }
+
+  /** Velocity of a point that moves with the body, given from the centre of mass. The answer is only good until the next call. */
+  private speedAt(p: Vector3): Vector3 {
+    return speed.crossVectors(this.turning, p).add(this.velocity);
+  }
+
+  /** Finds the ground under every wheel. Call it once per tick, before anything that wants to know speeds and loads. */
+  feel(ground: Ground): void {
+    this.look();
+    const { at, up, ray, physics } = this;
+    ray.dir = down.copy(up).negate();
+    for (const w of this.wheels) {
+      const { radius, travel } = w.spec;
+      ray.origin = from.copy(at).add(w.place).addScaledVector(up, RAY_ABOVE);
+      const hit = physics.world.castRayAndGetNormal(ray, RAY_ABOVE + radius + travel.down + HANGS, true, undefined, COLLIDES.wheels, undefined, this.body);
+      const found = !!hit && up.dot(hit.normal) > 0.2;
+      w.missed = found ? 0 : w.missed + 1;
+      w.touching = found || (w.touching && w.missed <= FORGIVEN);
+      if (!w.touching) continue;
+      if (hit && found) {
+        w.normal.copy(hit.normal);
+        w.gap = hit.timeOfImpact - RAY_ABOVE;
+      }
+      // a leaning body swings round a point above the road, its roll centre: seen from the body, the wheels move out to that side
+      w.aside = (w.spec.jack * (w.twin.lift - w.lift)) / 2;
+      w.contact.copy(w.place).addScaledVector(up, -w.gap).addScaledVector(this.left, w.aside);
+      const [x, z] = [physics.toMapX(at.x + w.contact.x), physics.toMapZ(at.z + w.contact.z)];
+      w.surface = ground.sample(x, z, at.y + w.contact.y + 0.5)?.surface ?? w.surface;
+      if (found) w.gap -= PHYSICS.surfaces[w.surface].bumps * bumps(x, z);
+    }
+  }
+
+  /**
+   * Moves springs, tyres and wheels on by one tick and pushes the body. `spin` is called in every small step (its length in
+   * seconds is the argument) and has to turn every wheel with `turnWheel`: it knows about engine and gears.
+   */
+  advance(spin: (h: number) => void): void {
+    const { substeps, gravity } = PHYSICS.world;
+    const { body, force, torque, meanForce, meanTorque, velocity, turning, left, up, ahead, inertia } = this;
+    const h = this.physics.dt / substeps;
+    meanForce.set(0, 0, 0);
+    meanTorque.set(0, 0, 0);
+    for (let k = 0; k < substeps; k++) {
+      force.set(0, 0, 0);
+      torque.set(0, 0, 0);
+      for (const w of this.wheels) w.tilt = w.lift - w.twin.lift;
+      for (const w of this.wheels) {
+        this.press(w, h);
+        this.grip(w, h);
+      }
+      spin(h);
+      for (const w of this.wheels) this.push(w);
+      force.addScaledVector(velocity, -this.airDrag * velocity.length());
+      this.bounce(h);
+      meanForce.addScaledVector(force, 1 / substeps);
+      meanTorque.addScaledVector(torque, 1 / substeps);
+      // where the body will be heading by the next small step; Rapier makes the real move
+      velocity.addScaledVector(force, h / this.mass);
+      velocity.y -= gravity * h;
+      const [pitch, yaw, roll] = [torque.dot(left) / inertia.pitch, torque.dot(up) / inertia.yaw, torque.dot(ahead) / inertia.roll];
+      turning.addScaledVector(left, pitch * h).addScaledVector(up, yaw * h).addScaledVector(ahead, roll * h);
+    }
+    body.resetForces(false);
+    body.resetTorques(false);
+    body.addForce(meanForce, true);
+    body.addTorque(meanTorque, true);
+    this.accelerating = meanForce.dot(ahead) / this.mass;
+    this.cornering = meanForce.dot(left) / this.mass;
+  }
+
+  /** Tyre as a spring, and suspension. */
+  private press(w: Wheel, h: number): void {
+    const { spec } = w;
+    const { up } = this;
+    const { gravity } = PHYSICS.world;
+    const rate = w.climb;
+    const facing = w.normal.dot(up);
+    w.load = 0;
+    if (w.touching) {
+      const opening = this.speedAt(w.contact).dot(w.normal) / facing;
+      w.gap += opening * h;
+      const squash = spec.radius - (w.gap + w.lift) * facing;
+      if (squash > 0) w.load = clamp(squash * spec.tyreSpring - (opening + rate) * facing * spec.tyreDamping, 0, MOST_LOAD * spec.weight);
+    }
+    const { bump, rebound, knee, above } = spec.damping;
+    const { up: high, down: low, stop, rubber, metal } = spec.travel;
+    const pace = Math.abs(rate);
+    const damping = Math.sign(rate) * (Math.min(pace, knee) + Math.max(0, pace - knee) * above) * (rate > 0 ? bump : rebound);
+    const pressed = Math.max(0, w.lift - high);
+    const stops = stop * (pressed + (metal - 1) * Math.max(0, pressed - rubber) + Math.min(0, w.lift + low));
+    // the links carry a part of the sideways and braking force straight into the body, past the springs
+    const links = spec.jack * w.fy - spec.antiDive * w.fx * Math.min(1, w.brake / FIRM_BRAKE);
+    w.strut = spec.weight - spec.mass * gravity + spec.spring * w.lift + damping + spec.antiRollBar * w.tilt + stops + links;
+  }
+
+  /**
+   * Moves the wheels up and down against the body. Rapier's body weighs as much as the whole vehicle, wheels included. But they
+   * need not follow it up and down, so what it would take to carry them along is given back to the body here.
+   */
+  private bounce(h: number): void {
+    const { force, torque, up, answer } = this;
+    const { gravity } = PHYSICS.world;
+    const push = [force.dot(up) - this.mass * gravity * up.y, torque.dot(this.left), torque.dot(this.ahead)];
+    const [rise, pitch, roll] = answer.map((row) => row[0]! * push[0]! + row[1]! * push[1]! + row[2]! * push[2]!) as [number, number, number];
+    for (const w of this.wheels) {
+      const { mass, x, z } = w.spec;
+      const body = rise - pitch * z + roll * x; // how fast the body gains speed upwards at this wheel
+      w.climb += ((w.load * w.normal.dot(up) - w.strut) / mass - gravity * up.y - body) * h;
+      w.lift += w.climb * h;
+      f.copy(up).multiplyScalar(mass * body);
+      force.add(f);
+      torque.add(cross.crossVectors(w.place, f));
+    }
+  }
+
+  /** How the contact patch moves over the ground, and the force it gives if the wheel keeps turning as it does. */
+  private grip(w: Wheel, h: number): void {
+    const { spec, load, surface } = w;
+    if (load <= 0) {
+      w.pull = w.gain = w.most = w.fy = w.slip = w.along = w.across = 0;
+      w.heft = spec.inertia;
+      return;
+    }
+    const angle = w.steer + spec.toe * w.lift;
+    w.ahead.copy(this.ahead).multiplyScalar(Math.cos(angle)).addScaledVector(this.left, Math.sin(angle));
+    w.ahead.addScaledVector(w.normal, -w.ahead.dot(w.normal)).normalize();
+    w.left.crossVectors(w.normal, w.ahead);
+    const over = this.speedAt(w.contact);
+    w.vx = over.dot(w.ahead);
+    w.vy = over.dot(w.left) + (spec.jack * (w.twin.climb - w.climb)) / 2;
+
+    // the tread is dragged along by the slip, and lets go again as fresh rubber rolls onto the road
+    const { tyre, carcass } = spec;
+    const r = w.rolling;
+    const [slipX, slipY] = [w.spin * r - w.vx, -w.vy];
+    // share of the old deformation lost per second, which is speed over the way it takes to build up
+    const lossX = Math.abs(w.vx) * (carcass.along / tyre.stiffAlong(load, surface));
+    const lossY = Math.abs(w.vx) * (carcass.across / tyre.stiffAcross(load, surface));
+    w.fresh = 1 + lossX * h;
+    w.along = (w.along + slipX * h) / w.fresh;
+    w.across = (w.across + slipY * h) / (1 + lossY * h);
+    const [mostX, mostY] = [tyre.mostAlong(load, surface), tyre.mostAcross(load, surface)];
+    const [kx, ky] = [carcass.along / mostX, carcass.across / mostY];
+    const calm = TREAD_DAMPING / (1 + Math.abs(w.vx) / WALKING);
+    let x = kx * (w.along + calm * (slipX - lossX * w.along));
+    let y = ky * (w.across + calm * (slipY - lossY * w.across));
+    let slip = Math.hypot(x, y);
+    const sliding = Math.hypot(slipX, slipY);
+    const most = MOST_SLIP + MOST_SLIP_PER_SPEED * sliding;
+    if (slip > most) {
+      const k = most / slip;
+      w.along *= k;
+      w.across *= k;
+      x *= k;
+      y *= k;
+      slip = most;
+    }
+    w.slip = slip;
+    if (slip < 1e-9) x = y = 0;
+    else {
+      x /= slip;
+      y /= slip;
+      const k = smoothstep(TURNS_FROM, TURNS_FULLY, slip);
+      if (k > 0 && sliding > 0.01) {
+        x += (slipX / sliding - x) * k;
+        y += (slipY / sliding - y) * k;
+      }
+    }
+    tyre.curve(slip, surface, curve);
+    w.most = mostX;
+    w.pull = mostX * curve.force * x;
+    w.fy = mostY * curve.force * y;
+    const rise = (slip > 1e-3 ? (curve.force / slip) * (1 - x * x) : 1) + Math.max(0, curve.slope) * x * x;
+    w.gain = mostX * kx * rise * r * (h / w.fresh + calm);
+    w.heft = spec.inertia + h * r * w.gain;
+  }
+
+  /** Torque with which brake and ground hold a turning wheel back, N m. */
+  drag(w: Wheel): number {
+    return w.brake + PHYSICS.surfaces[w.surface].rolling * w.load * w.rolling;
+  }
+
+  /** Changes the spin of one wheel by a torque (N m), against its tyre, its brake and the drag of the ground. */
+  turnWheel(w: Wheel, h: number, torque: number): void {
+    const r = w.rolling;
+    const before = w.spin;
+    w.spin += (h * (torque - w.pull * r)) / w.heft;
+    // a brake can stop a wheel but not turn it backwards
+    const most = (h * this.drag(w)) / w.heft;
+    w.spin -= clamp(w.spin, -most, most);
+    const change = w.spin - before;
+    w.along += (h * r * change) / w.fresh;
+    w.fx = clamp(w.pull + w.gain * change, -w.most, w.most);
+    w.angle += w.spin * h;
+  }
+
+  /** Hands the forces of one wheel to the body. */
+  private push(w: Wheel): void {
+    const { spec } = w;
+    const { force, torque, up } = this;
+    // along the strut: spring, damper and links, and the wheel's own weight, which Rapier has put on the body
+    f.copy(up).multiplyScalar(w.strut + spec.mass * PHYSICS.world.gravity * up.y);
+    force.add(f);
+    torque.add(cross.crossVectors(from.copy(w.place).addScaledVector(this.left, w.aside), f));
+    if (w.load <= 0) return;
+    // everything else goes through the links at road level
+    f.copy(w.normal).addScaledVector(up, -w.normal.dot(up)).multiplyScalar(w.load);
+    f.addScaledVector(w.ahead, w.fx).addScaledVector(w.left, w.fy);
+    force.add(f);
+    torque.add(cross.crossVectors(w.contact, f));
+    const trail = spec.trail * Math.max(0, 1 - w.slip / 3) * clamp(w.vx, -1, 1);
+    torque.addScaledVector(w.normal, -trail * w.fy);
+  }
+}
+
+/** Of a 3 x 3 matrix. */
+function inverse(m: number[][]): number[][] {
+  const at = (i: number, k: number): number => m[i % 3]![k % 3]!;
+  const c = (i: number, k: number): number => at(i + 1, k + 1) * at(i + 2, k + 2) - at(i + 1, k + 2) * at(i + 2, k + 1);
+  const size = at(0, 0) * c(0, 0) + at(0, 1) * c(0, 1) + at(0, 2) * c(0, 2);
+  return [0, 1, 2].map((i) => [0, 1, 2].map((k) => c(k, i) / size));
+}
+
+/** Small bumps of the ground at a place on the map, about -1 to 1. Three crossing waves, 1.1 to 2.6 m long, look random enough. */
+const bumps = (x: number, z: number): number => (Math.sin(2.2 * x + 0.9 * z) + Math.sin(3.9 * z - 1.3 * x) + Math.sin(4.7 * x + 3.1 * z)) / 2.2;
+
+// scratch, reused so that driving makes hardly any garbage
+const speed = new Vector3();
+const from = new Vector3();
+const down = new Vector3();
+const f = new Vector3();
+const cross = new Vector3();
+const curve = { force: 0, slope: 0 };

@@ -196,7 +196,7 @@ export default [{
 }, ...[['boulder', 4, 'near'], ['boulder-far', 1, 'distant']].map(([id, detail, which]) => ({
   id,
   file: `roadside/${id}.glb`,
-  about: `Boulder, ${which} version. About 2 m across and centred on the origin; the game turns, shrinks and half-buries copies of it. The material name "shared:rock" makes the game use the cliff texture.`,
+  about: `Boulder, ${which} version. About 2 m across and centered on the origin; the game turns, shrinks and half-buries copies of it. The material name "shared:rock" makes the game use the cliff texture.`,
   build(m) {
     m.mesh(id, [[boulder(detail), m.material('shared:rock', 0xffffff, { roughness: 0.95 })]]);
   },

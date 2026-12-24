@@ -5,6 +5,11 @@
 import { smoothstep } from '../core/math';
 import type { RoadPath } from './RoadPath';
 
+/**
+ * Metres past the shoulder where its gravel gives way to the landscape. At the foot of a bank it ends sooner, because loose
+ * stone does not climb one: from the first slope (metres of climb per metre) on less, from the second on all the way.
+ */
+export const GRAVEL = { edge: 2.2, atBank: 1.2, bank: [0.35, 0.8] } as const;
 /** The strip rides this far above ground it lies on, so the two never flicker through each other. */
 export const LIFT = 0.025;
 /** Between these distances past the gravel it leaves its own smooth curve and hugs the ground. */

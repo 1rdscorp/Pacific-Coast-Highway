@@ -24,6 +24,10 @@ const CLEARANCE = 0.45;
 const SHORTEST = 0.45;
 /** Places along the boom that are checked for hillsides. */
 const CHECKS = [0.45, 0.6, 0.75, 0.88, 1];
+/** It only follows the heading of a car whose roof points up at least this much: 1 is level, 0.5 is 60 degrees over. */
+const UPRIGHT = 0.5;
+/** It never swings round faster than this, radians per second. */
+const FASTEST = 3.5;
 
 export class ChaseCamera {
   private readonly look = new MouseLook(Math.PI, -0.3, 1.1);
@@ -37,17 +41,17 @@ export class ChaseCamera {
 
   constructor(private readonly origin: FloatingOrigin, private readonly ground: Ground) {}
 
-  update(camera: THREE.PerspectiveCamera, dt: number, vehicle: Vehicle, drag: { dx: number; dy: number }, jump: boolean): void {
+  update(camera: THREE.PerspectiveCamera, dt: number, vehicle: Vehicle, drag: { dx: number; dy: number; held: boolean }, jump: boolean): void {
     const { object, views, speed } = vehicle;
     const ease = (halfLife: number) => (jump ? 1 : damp(halfLife, dt));
     forward.set(0, 0, 1).applyQuaternion(object.quaternion);
-    const upright = Math.abs(forward.y) < 0.9; // a tumbling car has no useful heading, so keep the last one
+    const upright = up.set(0, 1, 0).applyQuaternion(object.quaternion).y > UPRIGHT; // a tumbling car has no useful heading, so keep the last one
     const carYaw = upright ? Math.atan2(forward.x, forward.z) : this.carYaw;
     const turning = jump || dt <= 0 ? 0 : wrapAngle(carYaw - this.carYaw) / dt;
     this.carYaw = carYaw;
     if (jump) this.look.reset();
     this.look.update(dt, drag, speed);
-    this.yaw = jump ? carYaw : this.yaw + wrapAngle(carYaw - this.yaw) * ease(EASE.swing);
+    this.yaw = jump ? carYaw : this.yaw + clamp(wrapAngle(carYaw - this.yaw) * ease(EASE.swing), -FASTEST * dt, FASTEST * dt);
     this.tilt += ((upright ? Math.asin(forward.y) : 0) - this.tilt) * ease(EASE.tilt);
     this.stretch += (clamp(Math.abs(speed) / 30, 0, 1) * STRETCH - this.stretch) * ease(EASE.stretch);
     this.bend += (clamp(turning * BEND_LOOK.seconds, -BEND_LOOK.most, BEND_LOOK.most) - this.bend) * ease(EASE.bend);
@@ -92,5 +96,6 @@ export class ChaseCamera {
 }
 
 const forward = new THREE.Vector3();
+const up = new THREE.Vector3();
 const boom = new THREE.Vector3();
 const angles = new THREE.Euler();

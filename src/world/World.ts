@@ -6,6 +6,7 @@ import type { GraphicsPreset } from '../config/graphics';
 import type { FloatingOrigin } from '../core/origin';
 import { Ground } from '../map/Ground';
 import type { MapSection } from '../map/MapSection';
+import type { Breakable } from '../physics/Breakable';
 import type { Trunk } from '../physics/TreeColliders';
 import { Atmosphere } from './atmosphere/Atmosphere';
 import type { ViewInfo, WorldContext, WorldPart } from './context';
@@ -23,6 +24,8 @@ export class World {
   readonly terrain: Terrain;
   readonly road: Road;
   readonly ocean: Ocean;
+  /** Signs and posts that give way when they are hit. More are added as their models arrive. */
+  readonly breakables: Breakable[] = [];
   private readonly plants: Plants;
   private readonly bridges: Bridges;
   private readonly parts: WorldPart[] = [];
@@ -50,8 +53,8 @@ export class World {
     this.plants = new Plants(this.ctx);
     this.bridges = new Bridges(this.ctx);
     this.parts.push(
-      this.terrain, this.road, this.ocean, this.bridges, new Guardrails(this.ctx),
-      new Signs(this.ctx), new Buildings(this.ctx), this.plants,
+      this.terrain, this.road, this.ocean, this.bridges, new Guardrails(this.ctx, this.breakables),
+      new Signs(this.ctx, this.breakables), new Buildings(this.ctx), this.plants,
     );
     this.view = { camera: null as unknown as THREE.PerspectiveCamera, x: 0, y: 0, z: 0, dt: 0, time: 0 };
   }

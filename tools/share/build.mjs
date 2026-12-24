@@ -13,8 +13,8 @@ const out = resolve(root, 'dist-share');
 await build({ root, logLevel: 'warn', build: { outDir: out, emptyOutDir: true } });
 
 // lets people find the hosted page by searching for what it is
-const ABOUT = 'A driving game on California\'s Highway 1 at Big Sur, built from real map data. Drive 14.7 miles of coast road past '
-  + 'Garrapata, Rocky Creek Bridge, Bixby Bridge, Hurricane Point, the Little Sur River and Point Sur Lighthouse, or let the car drive itself. '
+const ABOUT = 'A driving game on California\'s Highway 1 at Big Sur, built from real map data. Drive a mid-size sedan with realistic tires, '
+  + 'suspension, brakes and gearbox along 14.7 miles of coast road past Garrapata, Rocky Creek Bridge, Bixby Bridge, Hurricane Point, the Little Sur River and Point Sur Lighthouse, or let the car drive itself. '
   + 'Realistic 3D hills, cliffs, sea and bridges, with menus styled like road signs and a route map. Also called a Pacific Coast Highway or PCH driving simulator.';
 const page = resolve(out, 'index.html');
 writeFileSync(page, readFileSync(page, 'utf8').replace('</title>', `</title>\n    <meta name="claude:search" content="${ABOUT}" />`));

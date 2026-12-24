@@ -41,7 +41,7 @@ export async function driveRoute(way: 1 | -1): Promise<Ride> {
   };
   rig.origin.events.on('shift', () => { r.shifts++; });
   const body = rig.body;
-  const half = PHYSICS.testCar.halfTrack + 0.11; // to the outer side of the tyre
+  const half = PHYSICS.sedan.track.rear / 2 + 0.11; // to the outer side of the tyre
   const end = way > 0 ? road.length : 0;
   let s = from;
   let climb = 0;
@@ -66,7 +66,7 @@ export async function driveRoute(way: 1 | -1): Promise<Ride> {
     if (lateral > r.lateral) { r.lateral = lateral; r.lateralAt = s; }
     const room = road.value(at.d < 0 ? 'paved_l' : 'paved_r', s) - Math.abs(at.d) - half;
     if (room < r.room) { r.room = room; r.roomAt = s; }
-    const height = Math.abs(rig.y - PHYSICS.testCar.centreOfMassHeight - road.height(s, at.d));
+    const height = Math.abs(rig.y - PHYSICS.sedan.centerOfMassHeight - road.height(s, at.d));
     if (height > r.height) { r.height = height; r.heightAt = s; }
     r.pull = Math.max(r.pull, (speed ** 2 * Math.abs(road.at(s).curvature)) / PHYSICS.world.gravity);
     r.over = Math.max(r.over, speed / MPH - road.value('limit', s));
@@ -105,7 +105,7 @@ export function followLine(rig: Rig, s0: number, s1: number, side: 1 | -1, line:
   const input = idle();
   for (let k = 0; k < 3600; k++) {
     const at = road.locate(rig.x, rig.z, 100)!;
-    PHYSICS.autopilot.laneCentre = at.s > s0 && at.s < s1 ? line(at.s) : LANE;
+    PHYSICS.autopilot.laneCenter = at.s > s0 && at.s < s1 ? line(at.s) : LANE;
     rig.autopilot.drive(rig.x, rig.z, rig.heading, rig.car.speed, input);
     if (rig.car.speed > top) {
       input.throttle = 0;
@@ -114,11 +114,11 @@ export function followLine(rig: Rig, s0: number, s1: number, side: 1 | -1, line:
     rig.frame(1 / 60, input);
     const ground = rig.ctx.ground.sample(rig.x, rig.z, rig.y)!;
     r.out = Math.max(r.out, at.d * side - road.edge(at.s, side));
-    r.height = Math.max(r.height, Math.abs(rig.y - PHYSICS.testCar.centreOfMassHeight - ground.height));
+    r.height = Math.max(r.height, Math.abs(rig.y - PHYSICS.sedan.centerOfMassHeight - ground.height));
     r.end = at.d * side;
     if ((at.s - to) * side > 0) break;
   }
   rig.onTick = null;
-  PHYSICS.autopilot.laneCentre = LANE;
+  PHYSICS.autopilot.laneCenter = LANE;
   return r;
 }

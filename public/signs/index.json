@@ -1,5 +1,5 @@
 {
-  "about": "Sign faces. Edit or replace any SVG; sizes are millimetres on the real sign. Artwork: California MUTCD 2026 and Caltrans sign specifications (public domain), lettering from the Overpass font.",
+  "about": "Sign faces. Edit or replace any SVG; sizes are millimeters on the real sign. Artwork: California MUTCD 2026 and Caltrans sign specifications (public domain), lettering from the Overpass font.",
   "plates": {
     "W1-1L": {"w": 1038.2, "h": 1038.2, "shape": "diamond", "edge": "#fccc2d"},
     "W1-1R": {"w": 1038.2, "h": 1038.2, "shape": "diamond", "edge": "#fccc2d"},

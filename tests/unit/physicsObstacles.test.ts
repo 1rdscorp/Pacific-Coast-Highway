@@ -13,7 +13,7 @@ beforeAll(async () => { rig = await Rig.create((await TestSection.read()).loadAl
 describe('things beside the road', () => {
   it('the closures at both ends stop a car, wherever it hits them', () => {
     const { road } = rig;
-    for (const { barrier, facing } of roadClosures(road)) {
+    for (const { s: barricades, barrier, facing } of roadClosures(road)) {
       const [left, right] = [-road.edge(barrier, -1), road.edge(barrier, 1)];
       for (const share of [0.15, 0.5, 0.85]) {
         rig.put(barrier + facing * 25, left + (right - left) * share, facing > 0 ? Math.PI : 0, 40 * MPH);
@@ -22,8 +22,9 @@ describe('things beside the road', () => {
           rig.frame(1 / 60, idle());
           furthest = Math.min(furthest, (road.locate(rig.x, rig.z, 60)!.s - barrier) * facing);
         }
-        expect(furthest, `closure at ${barrier}, ${share}`).toBeGreaterThan(PHYSICS.testCar.size.length / 2 - 0.4);
+        expect(furthest, `closure at ${barrier}, ${share}`).toBeGreaterThan(PHYSICS.sedan.size.length / 2 - 0.4);
         expect(furthest, `closure at ${barrier}, ${share}: reached`).toBeLessThan(4);
+        expect((barrier - barricades) * facing, 'the concrete stands in front of the barricades').toBeGreaterThan(1);
         expect(rig.car.upset).toBe(false);
       }
     }
@@ -70,7 +71,7 @@ describe('things beside the road', () => {
     };
     const stopped = run();
     expect(stopped).toBeGreaterThan(24);
-    expect(stopped).toBeLessThan(30 - PHYSICS.testCar.size.length / 2 + 0.6);
+    expect(stopped).toBeLessThan(30 - PHYSICS.sedan.size.length / 2 + 0.6);
     trees.dispose();
     trunk.x += 1000; // felled
     expect(run()).toBeGreaterThan(35);

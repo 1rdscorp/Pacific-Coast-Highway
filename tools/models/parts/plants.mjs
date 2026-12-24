@@ -148,7 +148,7 @@ export default [
     lumps: [[0, 0.5, 0, 0.62, 0.56, 0.62, 13], [0.48, 0.36, 0.2, 0.42, 0.4, 0.44, 7], [-0.42, 0.38, -0.26, 0.46, 0.42, 0.42, 7], [-0.12, 0.3, 0.52, 0.4, 0.34, 0.36, 5]],
     paint: (pic, b, rnd) => spray(pic, b, rnd, { twigs: 300, leaves: 7, length: 11, width: 6.4, dark: colour(0x46532c), light: colour(0x93a05c), stem: colour(0x6b5a40), open: 0.6 }),
   })),
-  entry('sagebrush', 'Loose grey-green shrub with thread-like leaves, 0.85 m tall and 1.4 m wide.', LODS, (m) => shrub(m, {
+  entry('sagebrush', 'Loose gray-green shrub with thread-like leaves, 0.85 m tall and 1.4 m wide.', LODS, (m) => shrub(m, {
     seed: 23, height: 0.88, width: 1.42, card: 0.62, core: 0.66, tilt: 0.95, foot: 0.45, inside: 0x3d4434, fine: 1.5,
     lumps: [[0, 0.36, 0, 0.46, 0.44, 0.44, 11], [0.36, 0.27, -0.2, 0.3, 0.32, 0.32, 6], [-0.34, 0.28, 0.2, 0.32, 0.32, 0.3, 6]],
     paint: (pic, b, rnd) => sprigs(pic, b, rnd, { branches: 26, needles: 34, length: 34, width: 3.4, dark: colour(0x5f6a52), light: colour(0xaab495), stem: colour(0x6d6350), angle: 0.6, tuft: 6 }),
@@ -170,7 +170,7 @@ export default [
     seed: 53, width: 2.4, height: 0.16,
     paint: (pic, b, rnd) => succulentMat(pic, b, rnd, { shoots: 900, dark: colour(0x4b6636), light: colour(0x92aa60), red: colour(0xa2503a), flowers: 26, petals: colour(0xd66aa4) }),
   })),
-  entry('cypress', 'Wind-swept Monterey cypress with a flat top, 9 m tall. It leans towards +Z, away from the wind.', LODS, (m) => tree(m, {
+  entry('cypress', 'Wind-swept Monterey cypress with a flat top, 9 m tall. It leans toward +Z, away from the wind.', LODS, (m) => tree(m, {
     seed: 61, height: 9.4, width: 11, card: 1.75, core: 0.8, tilt: 0.75, floor: -0.2, eye: [0, 4.6, 0.7],
     limbs: [
       [[0, -0.5, -0.9, 0.46], [0.05, 1.2, -0.7, 0.36], [-0.05, 2.9, -0.2, 0.3], [0.1, 4.6, 0.5, 0.22], [0, 7, 1.0, 0.1]],

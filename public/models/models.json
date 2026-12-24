@@ -48,7 +48,7 @@
     },
     "house-view": {
       "file": "buildings/house-view.glb",
-      "about": "House wing with a wall of glass under a roof that rises towards the view (+Z), and a deck in front of it. 9 m along X, 8 m deep without the 2.6 m deck, floor at y = 0. Deck posts reach 8 m down.",
+      "about": "House wing with a wall of glass under a roof that rises toward the view (+Z), and a deck in front of it. 9 m along X, 8 m deep without the 2.6 m deck, floor at y = 0. Deck posts reach 8 m down.",
       "made": "694030a5f1aa8897"
     },
     "cabin": {
@@ -73,7 +73,7 @@
     },
     "guardrail-panel": {
       "file": "roadside/guardrail-panel.glb",
-      "about": "One guardrail panel with its two posts, near version. 3.81 m along X and centred on it, traffic side faces +Z with the front of the steel at z = 0, top of the steel 0.79 m above the ground (y = 0), posts reach 1.35 m into the ground. The game bends copies of it round corners, so keep a few cuts along the length, and call the material of the sheet \"steel\".",
+      "about": "One guardrail panel with its two posts, near version. 3.81 m along X and centered on it, traffic side faces +Z with the front of the steel at z = 0, top of the steel 0.79 m above the ground (y = 0), posts reach 1.35 m into the ground. The game bends copies of it round corners, so keep a few cuts along the length, and call the material of the sheet \"steel\".",
       "made": "715ce19fd25ec0ca"
     },
     "guardrail-panel-far": {
@@ -116,7 +116,7 @@
     },
     "plant-sagebrush": {
       "file": "plants/sagebrush.glb",
-      "about": "Loose grey-green shrub with thread-like leaves, 0.85 m tall and 1.4 m wide.",
+      "about": "Loose gray-green shrub with thread-like leaves, 0.85 m tall and 1.4 m wide.",
       "nodes": [
         "lod0",
         "lod1",
@@ -163,7 +163,7 @@
     },
     "plant-cypress": {
       "file": "plants/cypress.glb",
-      "about": "Wind-swept Monterey cypress with a flat top, 9 m tall. It leans towards +Z, away from the wind.",
+      "about": "Wind-swept Monterey cypress with a flat top, 9 m tall. It leans toward +Z, away from the wind.",
       "nodes": [
         "lod0",
         "lod1",
@@ -198,12 +198,12 @@
     },
     "boulder": {
       "file": "roadside/boulder.glb",
-      "about": "Boulder, near version. About 2 m across and centred on the origin; the game turns, shrinks and half-buries copies of it. The material name \"shared:rock\" makes the game use the cliff texture.",
+      "about": "Boulder, near version. About 2 m across and centered on the origin; the game turns, shrinks and half-buries copies of it. The material name \"shared:rock\" makes the game use the cliff texture.",
       "made": "bdfad705691c013d"
     },
     "boulder-far": {
       "file": "roadside/boulder-far.glb",
-      "about": "Boulder, distant version. About 2 m across and centred on the origin; the game turns, shrinks and half-buries copies of it. The material name \"shared:rock\" makes the game use the cliff texture.",
+      "about": "Boulder, distant version. About 2 m across and centered on the origin; the game turns, shrinks and half-buries copies of it. The material name \"shared:rock\" makes the game use the cliff texture.",
       "made": "58a94d3ccaadaa0d"
     },
     "barricade": {
@@ -226,9 +226,26 @@
       "about": "Orange ROAD CLOSED AHEAD diamond on two posts, 1.22 m along each edge. Front faces +Z, ground at y = 0.",
       "made": "b65fc99f60238d3d"
     },
+    "sedan": {
+      "file": "vehicles/sedan.glb",
+      "about": "The car: Dovemont Whimbrel, a mid-size sedan 4.90 m long. Front faces +Z, ground at y = 0, origin half way between the axles. See [Cars](#cars).",
+      "nodes": [
+        "body",
+        "steering_wheel",
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_rl",
+        "wheel_rr",
+        "caliper_fl",
+        "caliper_fr",
+        "caliper_rl",
+        "caliper_rr"
+      ],
+      "made": "8fb4daa05b39052f"
+    },
     "sign-panel": {
       "file": "signs/panel.glb",
-      "about": "Rectangular sign blank, 1 x 1 m, centred, front faces +Z. Stretched to each sign size; \"face\" receives the printed legend.",
+      "about": "Rectangular sign blank, 1 x 1 m, centered, front faces +Z. Stretched to each sign size; \"face\" receives the printed legend.",
       "nodes": [
         "face",
         "back"
@@ -237,7 +254,7 @@
     },
     "sign-diamond": {
       "file": "signs/diamond.glb",
-      "about": "Diamond warning sign blank, 1 m corner to corner, centred, front faces +Z.",
+      "about": "Diamond warning sign blank, 1 m corner to corner, centered, front faces +Z.",
       "nodes": [
         "face",
         "back"
@@ -260,18 +277,6 @@
         "post"
       ],
       "made": "5117e0a85d899da3"
-    },
-    "test-car": {
-      "file": "vehicles/test-car.glb",
-      "about": "Stage 1 stand-in sedan. 4.85 m long, front faces +Z, ground at y = 0, centred on x and z.",
-      "nodes": [
-        "body",
-        "wheel_fl",
-        "wheel_fr",
-        "wheel_rl",
-        "wheel_rr"
-      ],
-      "made": "2d02f9a0abea039b"
     }
   }
 }

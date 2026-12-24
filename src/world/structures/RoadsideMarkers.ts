@@ -4,7 +4,9 @@ import { random } from '../../core/math';
 import type { RoadPath } from '../../map/RoadPath';
 import type { Features, Side } from '../../map/types';
 import { besideRoad } from '../../map/vergeShape';
+import type { Breakable } from '../../physics/Breakable';
 import type { ViewInfo, WorldContext, WorldPart } from '../context';
+import { RoadsideBreakable } from './RoadsideBreakable';
 import { RoadsidePools, type Placement } from './RoadsideInstances';
 
 const MARKERS = {
@@ -19,6 +21,9 @@ const MARKERS = {
   lean: 0.07,
   /** Drawing distance as a fraction of graphics.propDistance. */
   reach: 0.35,
+  /** Size of the model, metres. */
+  height: 1.2,
+  width: 0.096,
 };
 
 export interface Marker { side: Side; s: number }
@@ -50,7 +55,8 @@ export function markerSpots(road: RoadPath, features: Features): Marker[] {
 export class RoadsideMarkers implements WorldPart {
   private readonly pools: RoadsidePools;
 
-  constructor(ctx: WorldContext) {
+  /** The posts are added to `breakables` once they can be seen. */
+  constructor(ctx: WorldContext, breakables: Breakable[]) {
     this.pools = new RoadsidePools(ctx);
     const road = ctx.section.road;
     const rnd = random(101);
@@ -65,7 +71,12 @@ export class RoadsideMarkers implements WorldPart {
         turn: new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(lean(), facing, lean(), 'YXZ')),
       };
     });
-    void this.pools.add('marker posts', [{ model: 'delineator', upTo: ctx.graphics.propDistance * MARKERS.reach, shadows: true }], posts);
+    const visible = ctx.graphics.propDistance * MARKERS.reach;
+    const post = { x: 0, z: 0, top: MARKERS.height, thick: MARKERS.width };
+    const shape = { kind: 'marker', posts: [post], plates: [], visible } as const;
+    void this.pools.add('marker posts', [{ model: 'delineator', upTo: visible, shadows: true }], posts).then((drawn) => {
+      if (drawn) breakables.push(...posts.map((p) => new RoadsideBreakable(p, drawn, shape)));
+    });
   }
 
   update(view: ViewInfo): void {

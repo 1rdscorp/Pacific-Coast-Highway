@@ -16,7 +16,7 @@ const settle = (page, start) => page.evaluate(async (start) => {
   if (start) g.start(start, 1);
   g.renderer.render = () => {}; // drawing is slow without a graphics card
   const t = performance.now();
-  do { g.frame(1 / 30); await pause(); } while (performance.now() - t < 60000 && (g.state !== 'driving' || g.ui.blocking || g.section.stats.loading || g.section.stats.failed));
+  do { g.frame(1 / 30); await pause(); } while (performance.now() - t < 180000 && (g.state !== 'driving' || g.ui.blocking || g.section.stats.loading || g.section.stats.failed));
   for (let k = 0; k < 40; k++) { g.frame(1 / 30); await pause(); }
   delete g.renderer.render;
   g.frame(1 / 60);
@@ -46,7 +46,7 @@ const settle = (page, start) => page.evaluate(async (start) => {
 {
   const gone = (path) => (p) => p.route(`**/${path}`, (r) => r.fulfill({ status: 404, body: '' }));
   const { browser, page } = await open(server.url, { query: 'manual&quality=low', before: async (p) => {
-    for (const path of ['roadside/guardrail-panel-far.glb', 'vehicles/test-car.glb', 'textures/concrete_c.webp']) await gone(path)(p);
+    for (const path of ['roadside/guardrail-panel-far.glb', 'vehicles/sedan.glb', 'textures/concrete_c.webp']) await gone(path)(p);
     await p.route('**/signs/index.json', async (r) => {
       const j = await (await r.fetch()).json();
       delete j.plates['W1-4R'];

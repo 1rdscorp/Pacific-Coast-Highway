@@ -143,7 +143,7 @@ function steelAndTimber(m) {
 export default [{
   id: 'guardrail-panel',
   file: 'roadside/guardrail-panel.glb',
-  about: 'One guardrail panel with its two posts, near version. 3.81 m along X and centred on it, traffic side faces +Z with the front of the steel at z = 0, top of the steel 0.79 m above the ground (y = 0), posts reach 1.35 m into the ground. The game bends copies of it round corners, so keep a few cuts along the length, and call the material of the sheet "steel".',
+  about: 'One guardrail panel with its two posts, near version. 3.81 m along X and centered on it, traffic side faces +Z with the front of the steel at z = 0, top of the steel 0.79 m above the ground (y = 0), posts reach 1.35 m into the ground. The game bends copies of it round corners, so keep a few cuts along the length, and call the material of the sheet "steel".',
   build(m) {
     const { steel, wood } = steelAndTimber(m);
     const xs = [-0.5, -0.25, 0, 0.25, 0.5].map((t) => t * PANEL);

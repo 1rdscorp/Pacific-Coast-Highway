@@ -12,7 +12,7 @@ beforeAll(async () => { rig = await Rig.create((await TestSection.read()).loadAl
 /** The parts of Input the cameras read, without a browser. */
 function fakeInput() {
   const held = new Set<Action>();
-  return { held, look: { dx: 0, dy: 0, wheel: 0 }, driving: true, flying: false, isHeld: (a: Action) => held.has(a) };
+  return { held, look: { dx: 0, dy: 0, wheel: 0, held: false }, driving: true, flying: false, isHeld: (a: Action) => held.has(a) };
 }
 function setUp() {
   const input = fakeInput();
@@ -86,8 +86,43 @@ describe('chase camera', () => {
     rig.autodrive(1 / 60, drive);
     cameras.update(1 / 60, rig.car);
     expect(view()).toBeLessThan(0.5);
+    // it stays for as long as the button is held, and comes back afterwards
+    input.look.held = true;
+    for (let k = 0; k < 60 * 4; k++) { rig.autodrive(1 / 60, drive); cameras.update(1 / 60, rig.car); }
+    expect(view()).toBeLessThan(0.5);
+    input.look.held = false;
     for (let k = 0; k < 60 * 5; k++) { rig.autodrive(1 / 60, drive); cameras.update(1 / 60, rig.car); }
     expect(view()).toBeGreaterThan(0.9);
+  });
+
+  it('does not whip round when the car rolls over, or lands on its wheels facing another way', () => {
+    const spin = (x: number, y: number, z: number, angle: number) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(x, y, z).normalize(), angle);
+    const three = (k: number) => (k < 240 ? (k / 60) * 5 : 20); // times round in four seconds
+    const ways: Record<string, (k: number) => THREE.Quaternion> = {
+      sideways: (k) => spin(0, 0, 1, three(k)),
+      'head over heels': (k) => spin(1, 0, 0, three(k)),
+      askew: (k) => spin(0.6, 0.1, 0.8, three(k)),
+      'lands facing back': (k) => spin(0, 1, 0, 2.6 * Math.min(1, k / 30)).multiply(spin(0, 0, 1, k < 30 ? Math.min(1.7, k * 0.2) : 0)),
+    };
+    for (const [name, way] of Object.entries(ways)) {
+      const { camera, cameras } = setUp();
+      rig.put(4000, LANE, 0, 0);
+      cameras.snap();
+      cameras.update(1 / 60, rig.car);
+      const start = rig.car.object.quaternion.clone();
+      const before = new THREE.Vector3();
+      const now = new THREE.Vector3();
+      let fastest = 0;
+      for (let k = 0; k < 60 * 6; k++) {
+        rig.car.object.quaternion.copy(start).multiply(way(k));
+        camera.getWorldDirection(before).setY(0).normalize();
+        cameras.update(1 / 60, rig.car);
+        camera.getWorldDirection(now).setY(0).normalize();
+        fastest = Math.max(fastest, now.angleTo(before) * 60);
+      }
+      expect(fastest, name).toBeLessThan(4.2);
+      expect(Math.abs(onScreen(camera).x)).toBeLessThan(0.5);
+    }
   });
 
   it('shows even motion at any frame rate and through origin jumps', () => {

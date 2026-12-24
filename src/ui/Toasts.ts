@@ -13,6 +13,10 @@ export class Toasts {
     this.root.textContent = text;
     this.root.classList.add('shown');
     clearTimeout(this.timer);
-    this.timer = window.setTimeout(() => this.root.classList.remove('shown'), Math.max(LEAST_SECONDS, text.length / LETTERS_PER_SECOND) * 1000);
+    this.timer = window.setTimeout(() => this.hide(), Math.max(LEAST_SECONDS, text.length / LETTERS_PER_SECOND) * 1000);
+  }
+
+  hide(): void {
+    this.root.classList.remove('shown');
   }
 }

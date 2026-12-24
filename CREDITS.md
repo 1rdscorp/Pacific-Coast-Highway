@@ -1,19 +1,19 @@
-# Credits and licences
+# Credits and licenses
 
 Everything in this project may be used commercially. This page lists every outside source, what it is used for and what
-its licence asks of you.
+its license asks of you.
 
 **You must keep one credit visible in the game:** "© OpenStreetMap contributors", with a link to
 <https://www.openstreetmap.org/copyright>. It is on the start screen and the route map. Do not remove it.
 
 ## Map data
 
-| Source | Used for | Licence |
+| Source | Used for | License |
 |---|---|---|
-| [OpenStreetMap](https://www.openstreetmap.org/copyright) | Road line, bridges, building footprints, milepost and landmark positions | [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Credit required. A changed copy of the map database (`road.bin`, `features.json`) must be shared under the same licence; the game code and art need not be |
+| [OpenStreetMap](https://www.openstreetmap.org/copyright) | Road line, bridges, building footprints, milepost and landmark positions | [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Credit required. A changed copy of the map database (`road.bin`, `features.json`) must be shared under the same license; the game code and art need not be |
 | [USGS 3D Elevation Program](https://www.usgs.gov/3d-elevation-program), 1 m lidar, project CA_AZ_FEMA_R9_Lidar_2017_D18 | Terrain, road height, banking and grades | Public domain. Credit: "U.S. Geological Survey" |
 | USGS 3D Elevation Program, 1/3 arc-second | Distant hills | Public domain |
-| [USDA NAIP](https://naip-usdaonline.hub.arcgis.com/) aerial photos, 2024, through the [Microsoft Planetary Computer](https://planetarycomputer.microsoft.com/dataset/naip) | Ground colour, land cover, finding pullouts | Public domain. Credit: "USDA Farm Service Agency" |
+| [USDA NAIP](https://naip-usdaonline.hub.arcgis.com/) aerial photos, 2024, through the [Microsoft Planetary Computer](https://planetarycomputer.microsoft.com/dataset/naip) | Ground color, land cover, finding pullouts | Public domain. Credit: "USDA Farm Service Agency" |
 | [NOAA NCEI](https://www.ncei.noaa.gov/) coastal elevation mosaic | Sea-floor depth offshore | Public domain |
 
 ## Surface textures
@@ -32,14 +32,22 @@ evened out and was repacked by `tools/textures/build.py`.
 | `greengrass` | [Grass Ground](https://polyhaven.com/a/grass_ground) | Charlotte Baglioni, Poly Haven |
 | `rock` | [Marble Cliff 05](https://polyhaven.com/a/marble_cliff_05) | Amal Kumar, Poly Haven |
 
-Licence pages: [ambientCG](https://docs.ambientcg.com/license/), [Poly Haven](https://polyhaven.com/license).
+License pages: [ambientCG](https://docs.ambientcg.com/license/), [Poly Haven](https://polyhaven.com/license).
 
 ## Models
 
 Every GLB in `public/models`, with the leaf, steel and timber pictures inside them, is original work made for this project by
 the scripts in `tools/models`. No real vehicle brands,
-logos or names are used. The lettering on the ROAD CLOSED signs is drawn from the Overpass font (see below). The positions and
+logos or names are used: the sedan's shape, its brand and model name and its license plate are invented. The lettering on the ROAD
+CLOSED signs, and that on the sedan and its plate, is drawn from the Overpass font (see below). The positions and
 footprints of the Point Sur light station buildings, and of all houses, come from OpenStreetMap (ODbL, see above).
+
+## The car
+
+Its weight, springs, tires, engine and gears are facts and measurements looked up in the reports, papers and road tests listed in
+[docs/CAR.md](docs/CAR.md#where-the-numbers-come-from), most of them published by US government agencies. No files, texts or
+pictures from them are in the game. Its brand and model name are invented: they were compared with long lists of real makes and
+models, which is not a trademark search.
 
 ## Road signs
 
@@ -59,7 +67,8 @@ published figures listed in [docs/BRIDGES.md](docs/BRIDGES.md). No drawings or p
 ## Interface
 
 The Highway 1 shield is drawn from Caltrans' published dimensions (public domain sign design). The skyline on the loading
-screen and the relief on the route map are computed from the USGS elevation data listed above.
+screen and the relief on the route map are computed from the USGS elevation data listed above. The symbols of the warning
+lamps (`src/ui/lamps.ts`) were drawn for this game in the shapes usual on dashboards; no icon font or picture is used.
 
 ## Font
 
@@ -68,7 +77,7 @@ screen and the relief on the route map are computed from the USGS elevation data
 
 ## Software in the game
 
-| Package | Licence |
+| Package | License |
 |---|---|
 | [three.js](https://threejs.org/) 0.188 | MIT |
 | [Rapier](https://rapier.rs/) 0.21 (`@dimforge/rapier3d-compat`) | Apache 2.0 |
@@ -79,7 +88,7 @@ written for this game after published methods: the sky after S. Hillaire (2020),
 and others (2010), edge smoothing on Low after FXAA by Timothy Lottes (NVIDIA), and the fine grain that hides bands in the sky
 after J. Jimenez (2014). Waves, foam, kelp and sky are computed; no pictures are used.
 
-The full licence texts for the software and font ship with the game in `public/THIRD_PARTY_LICENSES.txt`.
+The full license texts for the software and font ship with the game in `public/THIRD_PARTY_LICENSES.txt`.
 
 ## Tools used to build it (not shipped with the game)
 

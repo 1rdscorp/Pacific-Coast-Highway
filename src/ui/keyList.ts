@@ -10,23 +10,36 @@ interface Row {
   how?: string;
 }
 
-/** What a new player needs. Shown on the start screen. */
-export const FIRST_CONTROLS: Row[] = [
+const PEDALS_AND_WHEEL: Row[] = [
   { does: 'Accelerate', actions: ['throttle'] },
-  { does: 'Brake, then reverse', actions: ['brake'] },
+  { does: 'Brake, harder when held', actions: ['brake'] },
+  { does: 'Reverse', how: 'Stop, then hold the brake' },
   { does: 'Steer', actions: ['left', 'right'] },
-  { does: 'Handbrake', actions: ['handbrake'] },
+  { does: 'Parking brake', actions: ['handbrake'] },
+];
+
+/** What a new player needs, for the start screen. The map has a button there, and the menu has one on the driving display. */
+export const FIRST_CONTROLS: Row[] = [
+  ...PEDALS_AND_WHEEL,
+  { does: 'Shift by hand', actions: ['shiftUp', 'shiftDown'] },
   { does: 'Auto-drive', actions: ['autodrive'] },
   { does: 'Change view', actions: ['camera'] },
   { does: 'Back on the road', actions: ['reset'] },
-  { does: 'Route map', actions: ['map'] },
   { does: 'All controls', actions: ['help'] },
-  { does: 'Menu', actions: ['pause'] },
 ];
 
 /** Everything, for the controls panel. */
 export const ALL_CONTROLS: { title: string; rows: Row[] }[] = [
-  { title: 'Driving', rows: [...FIRST_CONTROLS.slice(0, 5), { does: 'Back on the road', actions: ['reset'] }] },
+  {
+    title: 'Driving',
+    rows: [
+      ...PEDALS_AND_WHEEL,
+      { does: 'Shift up, down by hand', actions: ['shiftUp', 'shiftDown'] },
+      { does: 'Automatic or manual shifting', actions: ['gearbox'] },
+      { does: 'Stability control on, off', actions: ['stability'] },
+      { does: 'Auto-drive', actions: ['autodrive'] },
+    ],
+  },
   {
     title: 'Looking around',
     rows: [
@@ -42,6 +55,7 @@ export const ALL_CONTROLS: { title: string; rows: Row[] }[] = [
   {
     title: 'Getting around',
     rows: [
+      { does: 'Back on the road', actions: ['reset'] },
       { does: 'Route map', actions: ['map'] },
       { does: 'Next landmark', actions: ['nextLandmark'] },
       { does: 'Previous landmark', actions: ['previousLandmark'] },

@@ -1,11 +1,14 @@
 import { beforeEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
 import { random } from '../../src/core/math';
+import { Ground } from '../../src/map/Ground';
+import type { MapSection } from '../../src/map/MapSection';
 import type { PackInfo } from '../../src/map/types';
+import { GRAVEL } from '../../src/map/vergeShape';
 import { StaticColliders } from '../../src/physics/StaticColliders';
 import { idle, LANE, LONG_MS, report, Rig, SETUP_MS, TestSection } from './physicsRig';
 
-const RIDE = PHYSICS.testCar.centreOfMassHeight;
+const RIDE = PHYSICS.sedan.centerOfMassHeight;
 let map: TestSection;
 beforeAll(async () => { map = await TestSection.read(); }, SETUP_MS);
 beforeEach(() => { for (const p of [...map.loaded]) map.drop(p); });
@@ -18,6 +21,48 @@ function finish(rig: Rig): void {
 const packs = (ring: PackInfo['ring']) => map.manifest.terrain.packs.filter((p) => p.ring === ring);
 
 describe('solid ground', () => {
+  it('feels like gravel as far beyond the shoulder as gravel is drawn', () => {
+    map.loadAll();
+    const ground = new Ground(map as unknown as MapSection);
+    const { road } = map;
+    const seen = { near: new Map<string, number>(), past: new Map<string, number>() };
+    for (let s = 40; s < road.length - 40; s += 25) {
+      if (road.isBridge(s)) continue;
+      for (const side of [-1, 1]) {
+        for (const [where, out] of [['near', 0.9], ['past', GRAVEL.edge + 0.1]] as const) {
+          const p = road.offset(s, side * (road.edge(s, side) + out));
+          const { surface } = ground.sample(p.x, p.z)!;
+          seen[where].set(surface, (seen[where].get(surface) ?? 0) + 1);
+        }
+      }
+    }
+    report(`beside the shoulder: ${JSON.stringify(Object.fromEntries(seen.near))}, beyond the gravel: ${JSON.stringify(Object.fromEntries(seen.past))}`);
+    const total = [...seen.near.values()].reduce((a, b) => a + b, 0);
+    expect(seen.near.get('gravel')! / total).toBeGreaterThan(0.98);
+    expect((seen.past.get('gravel') ?? 0) / total).toBeLessThan(0.02);
+  });
+
+  it('has the same height whether only that is asked for or everything', () => {
+    map.loadAll();
+    const ground = new Ground(map as unknown as MapSection);
+    const { road } = map;
+    const rnd = random(3);
+    let [onRoad, onDeck, underDeck, beside] = [0, 0, 0, 0];
+    for (let s = 2; s < road.length; s += 3.7) {
+      const deck = road.isBridge(s);
+      const p = road.offset(s, (rnd() - 0.5) * (rnd() < 0.5 ? 16 : 80));
+      for (const y of [Infinity, p.y + 1, p.y - 1, p.y - 12]) {
+        const all = ground.sample(p.x, p.z, y);
+        expect(ground.height(p.x, p.z, y), `at ${s}, from ${y}`).toBe(all?.height ?? 0);
+        if (all?.bridge) onDeck++;
+        else if (all?.onRoad) onRoad++;
+        else if (deck && y < p.y - 5) underDeck++;
+        else beside++;
+      }
+    }
+    for (const count of [onRoad, onDeck, underDeck, beside]) expect(count).toBeGreaterThan(100);
+  });
+
   it('is exactly the ground the rest of the game knows, on and off the road', async () => {
     map.loadAll();
     const rig = await Rig.create(map);

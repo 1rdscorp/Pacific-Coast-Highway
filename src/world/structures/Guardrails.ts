@@ -1,6 +1,7 @@
 /** Steel guardrail along the drops, and the smaller things that stand beside the road with it. */
 import * as THREE from 'three';
 import { random } from '../../core/math';
+import type { Breakable } from '../../physics/Breakable';
 import type { ViewInfo, WorldContext, WorldPart } from '../context';
 import { RoadsideBoulders } from './RoadsideBoulders';
 import { RoadsideClosures } from './RoadsideClosures';
@@ -18,9 +19,10 @@ export class Guardrails implements WorldPart {
   private readonly pools: RoadsidePools;
   private readonly companions: WorldPart[];
 
-  constructor(ctx: WorldContext) {
+  /** Marker posts and warning signs are added to `breakables`. */
+  constructor(ctx: WorldContext, breakables: Breakable[]) {
     this.pools = new RoadsidePools(ctx);
-    this.companions = [new RoadsideMarkers(ctx), new RoadsideBoulders(ctx), new RoadsideClosures(ctx)];
+    this.companions = [new RoadsideMarkers(ctx, breakables), new RoadsideBoulders(ctx), new RoadsideClosures(ctx, breakables)];
 
     const steel: Placement[] = [];
     const ends: Record<RailEnd, { plain: Placement[]; mirrored: Placement[] }> = {

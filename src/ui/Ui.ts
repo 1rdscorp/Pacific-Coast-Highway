@@ -8,6 +8,7 @@ import { DEFAULT_KEYS, type Action } from '../config/controls';
 import type { QualityName } from '../config/graphics';
 import type { MapSection } from '../map/MapSection';
 import type { Catalog, Compass, Landmark } from '../map/types';
+import type { Dash } from '../vehicles/Vehicle';
 import { DrivingDisplay } from './DrivingDisplay';
 import { el } from './dom';
 import { Fog } from './Fog';
@@ -26,9 +27,8 @@ export interface UiCallbacks {
   setQuality(quality: QualityName): void;
 }
 
+/** What the signs of the driving display say. The car's instruments get their readings through Ui.gauges(), and more often. */
 export interface HudState {
-  speedMph: number;
-  gear: string;
   limitMph: number;
   /** Nearest named place, and the Caltrans postmile. */
   place: string;
@@ -78,7 +78,7 @@ export class Ui {
     this.fog = new Fog(host.querySelector('.fog')!);
     this.loading = new LoadingScreen(host.querySelector('.loading')!);
     this.display = new DrivingDisplay({ map: () => this.toggleMap(), help: () => this.toggleHelp(), menu: () => this.showMenu() });
-    host.append(this.display.root, this.toasts.root, this.statsBox);
+    host.append(this.statsBox, this.display.root, this.toasts.root); // the statistics lie behind the menus
     window.addEventListener('keydown', (e) => this.menuKey(e), { capture: true });
     // Space or Enter on a focused button presses that button; it must not pull the handbrake as well
     host.addEventListener('keydown', (e) => {
@@ -135,6 +135,11 @@ export class Ui {
     }
     this.display.update(state, trouble);
     map.update(state);
+  }
+
+  /** Called at every frame with what moves fast: the car's speed and the rest of its dashboard. */
+  gauges(dt: number, speedMph: number, dash: Dash): void {
+    if (!this.blocking) this.display.instruments.update(dt, speedMph, dash);
   }
 
   /** The pause key: opens the menu, or closes it again. */
@@ -223,7 +228,10 @@ export class Ui {
     const { start, map, help } = this.built;
     const screenBefore = this.screen;
     const panelBefore = this.panel;
-    if (panel && !panelBefore) this.focusBefore = document.activeElement as HTMLElement | null;
+    if (panel && !panelBefore) {
+      this.focusBefore = document.activeElement as HTMLElement | null;
+      this.toasts.hide(); // in a small window it would lie on top
+    }
     this.screen = screen;
     this.panel = panel;
     if (panel !== 'map') map.close();

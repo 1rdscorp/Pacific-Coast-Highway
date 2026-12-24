@@ -1,6 +1,6 @@
 {
   "name": "pacific-coast-highway",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "A realistic 3D driving simulator of California's Highway 1, built from real map data.",
@@ -11,8 +11,9 @@
     "preview": "vite preview",
     "check": "tsc --noEmit",
     "test": "vitest run",
-    "test:browser": "node tests/e2e/interface.mjs && node tests/e2e/trouble.mjs && node tests/e2e/drive.mjs tests/output/drive",
-    "models": "node tools/models/build.mjs"
+    "test:browser": "node tests/e2e/interface.mjs && node tests/e2e/trouble.mjs && node tests/e2e/drive.mjs tests/output/drive && node tests/e2e/signs.mjs tests/output/signs",
+    "models": "node tools/models/build.mjs",
+    "measure": "node tools/car/print.mjs"
   },
   "engines": {
     "node": ">=22.12"

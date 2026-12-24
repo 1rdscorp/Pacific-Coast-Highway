@@ -16,6 +16,13 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+/** Makes a drawing from its SVG source. Only for drawings that are part of the game, never for text from anywhere else. */
+export function drawing(svg: string): Element {
+  const box = document.createElement('template');
+  box.innerHTML = svg;
+  return box.content.firstElementChild!;
+}
+
 /** Part of the page that is updated many times a second. The page is only touched when something is different. */
 export class Live {
   private shown = '';

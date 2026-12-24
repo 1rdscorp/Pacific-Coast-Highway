@@ -9,7 +9,7 @@ const TIP = 0.045;
 export class HoodCamera {
   private readonly look = new MouseLook(2.6, -0.6, 0.6);
 
-  update(camera: THREE.PerspectiveCamera, dt: number, vehicle: Vehicle, drag: { dx: number; dy: number }, jump: boolean): void {
+  update(camera: THREE.PerspectiveCamera, dt: number, vehicle: Vehicle, drag: { dx: number; dy: number; held: boolean }, jump: boolean): void {
     if (jump) this.look.reset();
     this.look.update(dt, drag, vehicle.speed);
     const car = vehicle.object;

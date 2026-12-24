@@ -7,10 +7,8 @@ import { clamp, lerp, wrapAngle } from '../core/math';
 import type { DriveInput } from '../input/Input';
 import type { RoadPath, RoadPoint } from '../map/RoadPath';
 import { planSpeeds } from './speedPlan';
-import type { Handling } from './steering';
+import type { Handling } from './Vehicle';
 
-/** Seconds of travel it looks ahead when choosing its speed. */
-const LOOK_AHEAD = 0.6;
 /** It can find its way back to the road from this far away, metres. */
 const REACH = 120;
 
@@ -27,32 +25,36 @@ export class Autopilot {
   drive(x: number, z: number, heading: number, speed: number, out: DriveInput): void {
     out.throttle = out.brake = out.steer = 0;
     out.handbrake = false;
+    out.analog = true;
     const at = this.road.locate(x, z, REACH);
     if (!at) {
       out.handbrake = true;
       return;
     }
-    const { laneCentre, steerResponse, returnAngle, returnSpeed, throttle } = PHYSICS.autopilot;
+    const { laneCenter, steerResponse, steerAhead, lookAhead, returnAngle, returnSpeed, pedal, coasting, brake } = PHYSICS.autopilot;
     const way = this.direction;
     /** Metres to the right of the middle of the lane, and radians clockwise of the road. */
-    const off = at.d * way - laneCentre;
+    const off = at.d * way - laneCenter;
     const here = this.road.at(at.s, point);
     const bend = here.curvature * way;
-    // in a bend only the rear axle points exactly along the road; the nose points a little outwards
-    const turned = wrapAngle(heading - here.heading - (way < 0 ? Math.PI : 0)) + bend * this.handling.rearAxle;
+    // slowly round a bend the nose points a little outwards, because the rear wheels cut the corner; fast, the tail hangs out
+    const { rearAxle, rearSlip } = this.handling;
+    const banking = PHYSICS.world.gravity * this.road.value(way > 0 ? 'slope_r' : 'slope_l', at.s); // positive leans the car to the left
+    const turned = wrapAngle(heading - here.heading - (way < 0 ? Math.PI : 0)) + bend * rearAxle - rearSlip * (speed * speed * bend + banking);
+    const coming = this.road.at(clamp(at.s + way * speed * steerAhead, 0, this.road.length), further).curvature * way;
 
     // a critically damped line back to the middle of the lane, on top of the bend itself
     const firm = steerResponse / Math.max(speed, 4);
     const aim = clamp((-off * firm) / 2, -returnAngle, returnAngle);
-    const curvature = bend / (1 - bend * laneCentre) + 2 * firm * (aim - turned);
-    out.steer = clamp(curvature / this.handling.sharpestTurn(speed), -1, 1);
+    const curvature = coming / (1 - coming * laneCenter) + 2 * firm * (aim - turned);
+    out.steer = this.handling.steerFor(curvature, speed * speed * curvature + banking);
 
-    const allowed = Math.min(this.speedAt(at.s), this.speedAt(at.s + way * speed * LOOK_AHEAD));
+    const allowed = Math.min(this.speedAt(at.s), this.speedAt(at.s + way * speed * lookAhead));
     const target = Math.abs(off) > 2.5 || Math.abs(turned) > 0.6 ? Math.min(allowed, returnSpeed) : allowed;
     const slack = target - speed;
     if (target < 0.5 && Math.abs(speed) < 1) out.handbrake = true;
-    else if (slack > 0) out.throttle = clamp(slack * 0.35, 0, throttle);
-    else out.brake = clamp((-slack - 0.4) * 0.3, 0, 1);
+    else if (slack < -coasting) out.brake = clamp((-slack - coasting) * brake, 0, 1);
+    else out.throttle = clamp(pedal.steady + pedal.uphill * Math.max(0, here.grade * way) + pedal.catchUp * slack, 0, pedal.most);
   }
 
   /** Planned speed at `s` for the current direction, m/s. */
@@ -65,3 +67,4 @@ export class Autopilot {
 }
 
 const point = {} as RoadPoint;
+const further = {} as RoadPoint;

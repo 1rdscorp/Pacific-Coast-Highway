@@ -1,8 +1,10 @@
 /** "What is under this point?" for physics, cameras and placing things. Map coordinates. */
+import { lerp, smoothstep } from '../core/math';
 import type { MapSection } from './MapSection';
+import type { RoadLocation } from './RoadPath';
 import { sampleTile } from './tileMesh';
 import type { Surface } from './types';
-import { besideRoad } from './vergeShape';
+import { besideRoad, GRAVEL } from './vergeShape';
 
 export interface GroundSample {
   height: number;
@@ -15,6 +17,11 @@ export interface GroundSample {
   s: number | null;
   d: number | null;
 }
+
+/** The road counts for points up to this far from its centreline, metres. */
+const REACH = 30;
+/** From further below a bridge deck than this, you get the canyon floor. */
+const UNDER_DECK = 2.5;
 
 export class Ground {
   constructor(private readonly section: MapSection) {}
@@ -32,32 +39,52 @@ export class Ground {
    */
   sample(x: number, z: number, y = Infinity): GroundSample | null {
     const road = this.section.road;
-    const at = road.locate(x, z, 30);
-    const land = this.terrain(x, z);
+    const at = road.locate(x, z, REACH);
     if (at) {
       const top = road.surface(at.s, at.d);
-      if (top && (!top.bridge || y > top.height - 2.5)) {
+      if (top && (!top.bridge || y > top.height - UNDER_DECK)) {
         return { height: top.height, nx: top.nx, ny: top.ny, nz: top.nz, surface: top.kind, onRoad: true, bridge: top.bridge, s: at.s, d: at.d };
       }
     }
+    const land = this.terrain(x, z);
     if (!land) return null;
     const len = Math.hypot(land.gx, 1, land.gz);
-    let height = land.height;
-    if (at) {
-      // the terrain is sunk under the road's rim; the verge strip bridges from the gravel to the ground
-      const over = Math.abs(at.d) - road.edge(at.s, at.d);
-      if (over < road.verge && !road.isBridge(at.s)) {
-        height = Math.max(height, besideRoad(road, at.s, Math.sign(at.d), Math.max(0, over), land.height));
-      }
+    const over = at ? this.overEdge(at) : Infinity;
+    const height = this.withVerge(at, over, land.height);
+    let gravel = false;
+    if (at && over < road.verge) {
+      const p = road.at(at.s);
+      const rise = (land.gz * p.tx - land.gx * p.tz) * Math.sign(at.d); // of the ground away from the road
+      gravel = over < lerp(GRAVEL.edge, GRAVEL.atBank, smoothstep(GRAVEL.bank[0], GRAVEL.bank[1], rise));
     }
     return {
-      height, nx: -land.gx / len, ny: 1 / len, nz: -land.gz / len, surface: this.surfaceAt(x, z, Math.hypot(land.gx, land.gz), height),
+      height, nx: -land.gx / len, ny: 1 / len, nz: -land.gz / len, surface: gravel ? 'gravel' : this.surfaceAt(x, z, Math.hypot(land.gx, land.gz), height),
       onRoad: false, bridge: false, s: at?.s ?? null, d: at?.d ?? null,
     };
   }
 
+  /** Only the height of that, for a third of the work. 0 where nothing is loaded. */
   height(x: number, z: number, y = Infinity): number {
-    return this.sample(x, z, y)?.height ?? 0;
+    const road = this.section.road;
+    const at = road.locate(x, z, REACH);
+    if (at && Math.abs(at.d) <= road.edge(at.s, at.d)) {
+      const height = road.height(at.s, at.d);
+      if (!road.isBridge(at.s) || y > height - UNDER_DECK) return height;
+    }
+    const land = this.terrain(x, z);
+    return land ? this.withVerge(at, at ? this.overEdge(at) : Infinity, land.height) : 0;
+  }
+
+  /** Metres from the outer edge of the drivable strip. There is no verge beside a bridge. */
+  private overEdge(at: RoadLocation): number {
+    const { road } = this.section;
+    return road.isBridge(at.s) ? Infinity : Math.abs(at.d) - road.edge(at.s, at.d);
+  }
+
+  /** The terrain is sunk under the road's rim; the verge strip bridges from the gravel to the ground. */
+  private withVerge(at: RoadLocation | null, over: number, land: number): number {
+    const { road } = this.section;
+    return at && over < road.verge ? Math.max(land, besideRoad(road, at.s, Math.sign(at.d), Math.max(0, over), land)) : land;
   }
 
   private surfaceAt(x: number, z: number, slope: number, height: number): Surface {

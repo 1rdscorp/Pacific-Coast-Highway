@@ -16,6 +16,7 @@ import type { FloatingOrigin } from '../core/origin';
 const GROUND = 1;
 const BARRIER = 2;
 const VEHICLE = 4;
+const LOOSE = 8;
 const EVERYTHING = 0xffff;
 const groups = (member: number, touches: number): number => ((member << 16) | touches) >>> 0;
 
@@ -25,6 +26,8 @@ export const COLLIDES = {
   barrier: groups(BARRIER, EVERYTHING),
   vehicle: groups(VEHICLE, EVERYTHING),
   wheels: groups(VEHICLE, GROUND),
+  /** Signs that have been knocked off fall on the ground, but cannot jam under a car: LoosePiece.ts pushes them out of its way. */
+  loose: groups(LOOSE, GROUND | BARRIER),
 };
 
 export class PhysicsWorld {

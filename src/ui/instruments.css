@@ -1,0 +1,76 @@
+/* The car's instruments: a dark plate with revs, speed and gear, and small plates for the warning lamps. */
+
+.dials {
+  /* Nothing on the plate can change its size, so the browser leaves the rest of the page alone when a number changes. */
+  contain: strict; width: 12.9rem; height: 4.8rem;
+  display: grid; grid-template: 0.85rem 1fr / 5.65rem 1fr 3.6rem; align-items: baseline; column-gap: 0.35rem; padding: 0.5rem 0.5rem 0;
+  border-radius: 0.6rem; background: #20282bf0; color: var(--white); box-shadow: var(--lift);
+  line-height: 1; font-variant-numeric: tabular-nums;
+}
+/* There is room for three figures, and they stand on the same line as those on the limit sign. */
+.dials .mph { font-size: 3.2rem; font-weight: 800; line-height: 0.96; text-align: right; }
+.dials .unit { font-size: 0.95rem; }
+.dials.speeding .mph { color: var(--yellow); }
+
+/* The selector is large and the gear it is in small. Shifting by hand it is the other way round. */
+.gear { display: flex; justify-content: center; align-items: baseline; gap: 0.12rem; height: 2.6rem; border-radius: 0.4rem; font-weight: 800; }
+.gear .selector, .by-hand .gear .number { font-size: 2.6rem; }
+.gear .number { font-size: 1.2rem; }
+.by-hand .gear .selector { font-size: 1.1rem; }
+.shift .gear { background: var(--yellow); color: var(--ink); }
+
+/* The rev counter: a ramp that fills up, with a gap at every thousand. The last gap lies beyond the end. */
+.revs {
+  --lit: var(--white);
+  --gap: 0.11rem;
+  position: relative; grid-column: 1 / -1; display: grid; grid-template-columns: var(--redline) 1fr; height: 0.85rem;
+  margin-right: calc(-1 * var(--gap)); clip-path: polygon(0 38%, 100% 0, 100% 100%, 0 100%);
+}
+.revs span { background: #ffffff38; }
+.revs i { display: block; height: 100%; background: var(--lit); transform-origin: 0 0; will-change: transform; }
+.revs .red { --lit: #ff5f4c; background: #a5372d; }
+.shift .revs { --lit: var(--yellow); }
+.revs::after {
+  content: ''; position: absolute; inset: 0;
+  background: repeating-linear-gradient(90deg,
+    #0000 0 calc(var(--thousand) - var(--gap)), #20282b calc(var(--thousand) - var(--gap)) var(--thousand));
+}
+
+/* Warning lamps */
+.lamp {
+  display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 0.45rem; background: #20282bf0; color: var(--yellow);
+}
+.lamp.parkingBrake { color: #ff5f4c; }
+.lamp svg { width: 86%; height: 86%; overflow: visible; fill: currentColor; }
+.lamp .line { fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; }
+.lamp text { font-weight: 800; text-anchor: middle; }
+
+/* While driving. Two lamps are as high as the plates beside them. Instruments.ts gives each lamp its place. */
+.lamps { display: grid; grid-template: repeat(2, 2.25rem) / repeat(2, 2.25rem); gap: 0.3rem; }
+.lamps li { border-radius: 0.45rem; box-shadow: var(--lift); pointer-events: auto; }
+.lamps [data-place='1'] { grid-area: 1 / 1; }
+.lamps [data-place='2'] { grid-area: 2 / 1; }
+.lamps [data-place='3'] { grid-area: 1 / 2; }
+.lamps [data-place='4'] { grid-area: 2 / 2; }
+/* Stability control blinks while it works, a little less than three times a second. */
+.lamps .stability svg { animation: blink 0.36s step-end infinite; }
+@keyframes blink { 50% { opacity: 0.12; } }
+
+/* No room beside the plates: the lamps stand in a row above them. */
+@media (max-width: 760px) {
+  .car { grid-template: 'lamps lamps' 'tag tag' 'dials limit'; }
+  .lamps { grid-template: 2.25rem / repeat(4, 2.25rem); margin-bottom: 0.45rem; }
+  .lamps [data-place='2'] { grid-area: 1 / 2; }
+  .lamps [data-place='3'] { grid-area: 1 / 3; }
+  .lamps [data-place='4'] { grid-area: 1 / 4; }
+}
+@media (max-width: 350px) {
+  .dials { grid-template-columns: 5.65rem 3.6rem; width: 10.6rem; }
+  .dials .unit { display: none; }
+}
+
+/* In high-contrast mode the rev counter and the shift light keep their own colours: they are all there is to see. */
+@media (forced-colors: active) {
+  .revs, .shift .gear { forced-color-adjust: none; }
+  .revs { background: #20282b; }
+}

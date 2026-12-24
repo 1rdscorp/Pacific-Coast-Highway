@@ -1,0 +1,102 @@
+/**
+ * From the driver's hands to the front wheels.
+ *
+ * A key is either down or up, so the game has to play the hands: they turn the wheel at a human pace, and full steering
+ * means "as sharply as this car can corner at this speed", not the end stop. When the car slides, that range moves along
+ * with the way the front wheels travel, so that steering into the slide works as it does in life.
+ */
+import { PHYSICS } from '../../config/physics';
+import { clamp, lerp, smoothstep } from '../../core/math';
+import type { Chassis } from './Chassis';
+import type { TyreNumbers } from './Tyre';
+
+export interface SteeringNumbers {
+  /** Largest angle of the front wheels, radians, and how much more the inner one turns: 1 is geometrically perfect. */
+  maxAngle: number;
+  ackermann: number;
+  /** Radians the front wheels give way for every newton of sideways force on the axle. */
+  compliance: number;
+  /** Fastest the front wheels can be turned, rad/s. */
+  wheelRate: number;
+  /** Share of the tyres' grip that full steering with the keys asks for, and the same backwards. */
+  corneringLimit: number;
+  reversingLimit: number;
+  /** With keys: the front tyres never point further than this from where they are going, in multiples of their best slip angle. */
+  slipLimit: number;
+  /** That fades in between these speeds, m/s. */
+  slipLimitBetween: [number, number];
+  /** Seconds from straight ahead to full steering while a key is held, and back after letting go: parking, and at 30 m/s. */
+  turnTime: { slow: number; fast: number };
+  returnTime: { slow: number; fast: number };
+}
+
+export class Steering {
+  /** -1 full left to 1 full right: where the hands are. */
+  hands = 0;
+  /** Mean angle of the front wheels, radians to the left. */
+  angle = 0;
+
+  /** `understeer` is the extra steering a bend needs, radians per m/s^2 of sideways pull. */
+  constructor(
+    private readonly n: SteeringNumbers, private readonly wheelbase: number, private readonly axleAhead: number, private readonly track: number,
+    private readonly understeer: number, private readonly tyres: Pick<TyreNumbers, 'grip' | 'peakAngle'>,
+  ) {}
+
+  /** Angle of the front wheels with full steering at a speed forwards, radians. Backwards, a car that runs wide turns in instead. */
+  full(speed: number): number {
+    const { maxAngle } = this.n;
+    const limit = (speed < 0 ? this.n.reversingLimit : this.n.corneringLimit) * this.tyres.grip.across * PHYSICS.world.gravity;
+    return Math.min(maxAngle, Math.atan((this.wheelbase * limit) / Math.max(speed * speed, 1)) + Math.sign(speed) * this.understeer * limit);
+  }
+
+  /** Curvature (1 / radius, positive to the left) of the bend that an angle of the front wheels leads to at a speed. */
+  curvature(angle: number, speed: number): number {
+    return Math.tan(angle) / (this.wheelbase + this.understeer * speed * speed);
+  }
+
+  /** Position of a real steering wheel, -1 to 1, for a path of this curvature with this pull of the tyres (positive to the right). */
+  handsFor(curvature: number, pull: number): number {
+    return clamp((Math.atan(curvature * this.wheelbase) + this.understeer * pull) / this.n.maxAngle, -1, 1);
+  }
+
+  reset(): void {
+    this.hands = this.angle = 0;
+  }
+
+  /** Once per tick. `wanted` is -1 (left) to 1 (right): of what makes sense at this speed, or, with a real wheel, of the full lock. */
+  move(dt: number, wanted: number, chassis: Chassis, real: boolean): void {
+    const { n } = this;
+    if (real) {
+      this.hands = clamp(-this.angle / this.full(chassis.forward), -1, 1); // where hands on the keys would take over
+      this.turn(dt, -wanted * n.maxAngle, chassis);
+      return;
+    }
+    const speed = Math.abs(chassis.forward);
+    const fast = clamp(speed / 30, 0, 1);
+    const returning = Math.abs(wanted) < Math.abs(this.hands) || wanted * this.hands < 0;
+    const time = returning ? n.returnTime : n.turnTime;
+    const step = dt / lerp(time.slow, time.fast, fast);
+    this.hands += clamp(wanted - this.hands, -step, step);
+
+    let angle = -this.hands * this.full(chassis.forward);
+    if (chassis.forward > n.slipLimitBetween[0]) {
+      const heading = Math.atan2(chassis.leftward + chassis.yawRate * this.axleAhead, chassis.forward);
+      const room = lerp(1.2, this.tyres.peakAngle * n.slipLimit, smoothstep(...n.slipLimitBetween, speed));
+      angle = clamp(angle, heading - room, heading + room);
+    }
+    this.turn(dt, clamp(angle, -n.maxAngle, n.maxAngle), chassis);
+  }
+
+  private turn(dt: number, angle: number, chassis: Chassis): void {
+    const { n } = this;
+    this.angle += clamp(angle - this.angle, -n.wheelRate * dt, n.wheelRate * dt);
+
+    // the wheel on the inside of the bend runs on a smaller circle; and rubber bushes let both give way a little
+    const [left, right] = chassis.wheels as [typeof chassis.wheels[0], typeof chassis.wheels[0]];
+    const bend = Math.tan(this.angle) / this.wheelbase;
+    const give = n.compliance * (left!.fy + right!.fy);
+    const turned = (side: number) => lerp(this.angle, Math.atan((this.wheelbase * bend) / (1 - (side * bend * this.track) / 2)), n.ackermann) - give;
+    left!.steer = turned(1);
+    right!.steer = turned(-1);
+  }
+}

@@ -1,7 +1,7 @@
 # Road signs
 
 **Faces** are SVG files in `public/signs`. Edit or replace any of them; `index.json` gives each one its real size in
-millimetres and its outline (`rect`, `diamond` or `shield`). Mileposts, street names, park names and distance signs carry text
+millimeters and its outline (`rect`, `diamond` or `shield`). Mileposts, street names, park names and distance signs carry text
 that changes along the road, so the game draws those itself (`src/world/signs/faces.ts`).
 
 **Posts and panels** are GLB models in `public/models/signs`.
@@ -16,3 +16,27 @@ turnout signs, and warnings for slow bends the survey has no sign for.
 
 The 45 mph limit between mileposts 58.2 and 63.3 dates from April 2026. Caltrans announced it as 5.1 miles from south of
 Coast Road to north of Garrapata Creek Bridge without giving mileposts, so its exact ends are an estimate.
+
+## When a vehicle hits one
+
+None of them stops a car dead, just as on the real highway:
+
+- **Road signs** snap off near the ground. The plates and posts stay together, tumble, and lie where they come to rest;
+  splintered stumps stay behind. The car loses about half a mile an hour, up to two with a big sign on two posts. A car that
+  only rolls against one, slower than about 2 mph, is held, and the sign leans over; keep pushing and it falls.
+- **Postmile paddles** do the same and are hardly felt.
+- **White marker posts** are flexible. They lie down under the car and swing back up.
+
+Everything stands again when the car is put somewhere else (R, N, B, the map), and once you have driven so far that you could not
+see it happen. The orange ROAD CLOSED AHEAD signs near both ends of the map break off too; the barricades do not.
+
+Weights, strength and springiness are in `src/config/physics.ts` under `scenery.breakaway`. If you replace a model in
+`public/models` with one of another size, tell the physics:
+
+| Model | Its size is in |
+|---|---|
+| `signs/post.glb`, `signs/postmile.glb` | `THICK` in `src/world/signs/BreakableSign.ts` (how thick the posts are) |
+| `roadside/sign-road-closed-ahead.glb` | `WARNING` in `src/world/structures/RoadsideClosures.ts`. Keep its posts straight and upright: the game cuts them at `stump` |
+| `roadside/delineator.glb` | `MARKERS` in `src/world/structures/RoadsideMarkers.ts` |
+
+Sign plates may have any size; the game takes it from `public/signs/index.json`.

@@ -2,20 +2,30 @@
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 
+const PROJECT = fileURLToPath(new URL('../..', import.meta.url));
 const require = createRequire(import.meta.url);
 let playwright;
-try { playwright = require('playwright'); } catch { playwright = (await import('playwright')).default; }
+try { playwright = require('playwright'); } catch { playwright = (await import('playwright').catch(() => null))?.default; }
+if (!playwright) {
+  console.error('These tests drive the game in a browser and need Playwright. Install it once:\n  npm install --no-save playwright\n  npx playwright install chromium');
+  process.exit(1);
+}
 
 export async function serve(port = Number(process.env.PORT ?? 5199), command = 'dev') {
   const url = `http://localhost:${port}/`;
   const alive = async () => { try { return (await fetch(url)).ok; } catch { return false; } };
   if (await alive()) return { url, stop: () => {} };
-  const args = command === 'dev' ? ['vite', '--port', port, '--strictPort'] : ['vite', 'preview', '--port', port, '--strictPort'];
-  const child = spawn('npx', args.map(String), { stdio: 'ignore', detached: true });
-  for (let k = 0; k < 100; k++) { if (await alive()) break; await sleep(200); }
-  if (!(await alive())) throw new Error('The dev server did not start');
-  return { url, stop: () => { try { process.kill(-child.pid); } catch { /* already gone */ } } };
+  // a server of its own, with its own cache, so that `npm run dev` may go on running in another window
+  const args = ['node_modules/vite/bin/vite.js', ...(command === 'dev' ? ['--bypass-lock'] : ['preview']), '--port', String(port), '--strictPort'];
+  const env = { VITE_CACHE: 'node_modules/.vite-tests', ...process.env };
+  const child = spawn(process.execPath, args, { cwd: PROJECT, env, stdio: ['ignore', 'ignore', 'pipe'] });
+  let said = '';
+  child.stderr.on('data', (text) => { said += text; });
+  for (let k = 0; k < 100 && child.exitCode === null; k++) { if (await alive()) break; await sleep(200); }
+  if (!(await alive())) { child.kill(); throw new Error(`The dev server did not start\n${said}`); }
+  return { url, stop: () => { child.kill(); } };
 }
 
 /**

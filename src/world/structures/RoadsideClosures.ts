@@ -1,20 +1,29 @@
 /** Barricades across both ends of the road, so nobody drives off the end of the map. */
 import * as THREE from 'three';
 import type { RoadPath } from '../../map/RoadPath';
+import type { Breakable } from '../../physics/Breakable';
 import type { ViewInfo, WorldContext, WorldPart } from '../context';
+import { RoadsideBreakable } from './RoadsideBreakable';
 import { RoadsidePools, type Placement, type RoadsideInstances } from './RoadsideInstances';
 
 export const CLOSURE = {
   /** Distance from the end of the road to the barricades, metres. */
   setback: 14,
-  /** The concrete barriers stand this much further back. This is the line that should be solid. */
-  barrierBehind: 1.6,
+  /** The concrete barriers stand this much further back: below 0 in front of the barricades, so that a car stops before it touches them. */
+  barrierBehind: -1.6,
   /** Advance warning signs stand at least this far before the barricades, and not behind a pullout. */
   warning: 150,
   widestShoulder: 6.2,
   /** Flashes per second, and the part of each during which the lamp is lit. */
   flash: 1.1,
   lit: 0.4,
+};
+
+/** Size of the warning sign, a diamond on two steel posts, and the height at which it breaks off when it is hit. Metres. */
+const WARNING = {
+  posts: [-0.32, 0.32].map((x) => ({ x, z: -0.05, top: 2.4, thick: 0.05 })),
+  plates: [{ x: 0, y: 2.4, z: 0, width: 1.72, height: 1.72, diamond: true }],
+  stump: 0.08,
 };
 
 /** Where the row of barriers stands at each end, and which way it faces: -1 towards the start of the route, 1 towards its end. */
@@ -30,7 +39,8 @@ export class RoadsideClosures implements WorldPart {
   private readonly pools: RoadsidePools;
   private barricades: RoadsideInstances | null = null;
 
-  constructor(ctx: WorldContext) {
+  /** The warning signs are added to `breakables` once they can be seen. */
+  constructor(ctx: WorldContext, breakables: Breakable[]) {
     this.pools = new RoadsidePools(ctx);
     const road = ctx.section.road;
     const upTo = Math.min(ctx.graphics.propDistance, 700);
@@ -59,7 +69,14 @@ export class RoadsideClosures implements WorldPart {
     void this.pools.add('barricades', [{ model: 'barricade', upTo, shadows: true }], barricades).then((p) => (this.barricades = p));
     void this.pools.add('barriers', [{ model: 'concrete-barrier', upTo, shadows: true }], barriers);
     void this.pools.add('closed signs', [{ model: 'sign-road-closed', upTo, shadows: true }], closed);
-    void this.pools.add('warning signs', [{ model: 'sign-road-closed-ahead', upTo, shadows: true }], ahead);
+    const { posts, plates, stump: height } = WARNING;
+    const warning = { model: 'sign-road-closed-ahead', upTo, shadows: true };
+    const stumps = ahead.map((p) => ({ ...p, turn: p.turn.clone() }));
+    void this.pools.add('stumps of the warning signs', [{ ...warning, cut: { height, keep: 'below' } }], stumps);
+    void this.pools.add('warning signs', [{ ...warning, cut: { height, keep: 'above' } }], ahead).then((drawn) => {
+      const shape = { kind: 'sign', posts, plates, visible: upTo } as const;
+      if (drawn) breakables.push(...ahead.map((p) => new RoadsideBreakable(p, drawn, shape)));
+    });
   }
 
   update(view: ViewInfo): void {

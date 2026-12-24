@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import type { ViewInfo, WorldContext } from '../context';
 import { BEND, bendable, bendableShadow } from './RoadsideBend';
+import { cutModel } from './RoadsideCut';
 
 /** One copy of a model. */
 export interface Placement {
@@ -36,6 +37,8 @@ export interface Detail {
   buried?: boolean;
   /** Name of the only material that takes on the `tint` of each copy. Without it the whole model does. */
   tinted?: string;
+  /** Draws only the part of the model above or below this height: see RoadsideCut.ts. */
+  cut?: { height: number; keep: 'above' | 'below' };
 }
 
 interface Level {
@@ -130,6 +133,7 @@ export class RoadsideInstances {
       const material = part.material as THREE.MeshStandardMaterial;
       await dressMaterial(this.ctx, material);
       if (d.mirror) mirror(part.geometry);
+      if (d.cut) cutModel(part.geometry, d.cut.height, d.cut.keep);
       if (d.buried) material.shadowSide = THREE.FrontSide;
       const mesh = new THREE.InstancedMesh(part.geometry, d.bend ? bendable(material) : material, 0);
       mesh.instanceMatrix = level.matrix;
@@ -156,6 +160,11 @@ export class RoadsideInstances {
       this.placements.push(p);
       this.stretch = Math.max(this.stretch, p.turn.getMaxScaleOnAxis());
     }
+    this.moved();
+  }
+
+  /** Call after changing the place or the turn of a copy. */
+  moved(): void {
     this.at.x = Infinity; // look again at the next update
   }
 

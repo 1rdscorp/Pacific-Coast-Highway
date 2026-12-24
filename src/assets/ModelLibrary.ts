@@ -49,6 +49,12 @@ export class ModelLibrary {
     return (await model).clone(true) as THREE.Group;
   }
 
+  /** Tells the player about a model that can be read but will not work as it is. */
+  complain(message: string): void {
+    console.warn(message);
+    this.report?.(message);
+  }
+
   /** The meshes of a model baked into its own frame, ready for instancing. */
   async parts(id: string): Promise<{ geometry: THREE.BufferGeometry; material: THREE.Material; name: string }[]> {
     const g = await this.get(id);

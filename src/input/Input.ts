@@ -7,6 +7,11 @@ export interface DriveInput {
   brake: number; // 0..1
   steer: number; // -1 full left .. +1 full right
   handbrake: boolean;
+  /**
+   * True for real pedals and a real steering wheel (Stage 4) and for measurements: the car then does exactly what they
+   * say. Keys are only down or up, so for them the car plays a careful pair of hands and feet.
+   */
+  analog?: boolean;
 }
 
 /**
@@ -17,9 +22,9 @@ const HANDS_OFF_BRAKE = 0.2;
 
 export class Input {
   readonly events = new Emitter<{ press: Action }>();
-  readonly drive: DriveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
+  readonly drive: DriveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, analog: false };
   /** Mouse drag since the last frame, pixels, and wheel notches. Consumed by the cameras. */
-  readonly look = { dx: 0, dy: 0, wheel: 0 };
+  readonly look = { dx: 0, dy: 0, wheel: 0, held: false };
   /** False while a menu is open: actions still fire but driving input is released. */
   driving = true;
   /** True while the free camera has the movement keys. */
@@ -44,18 +49,17 @@ export class Input {
     }, { signal });
     window.addEventListener('keyup', (e) => this.held.delete(e.code), { signal });
     window.addEventListener('blur', () => this.held.clear(), { signal });
-    let dragging = false;
     target.addEventListener('pointerdown', (e) => {
-      dragging = true;
+      this.look.held = true;
       target.setPointerCapture(e.pointerId);
     }, { signal });
     target.addEventListener('pointermove', (e) => {
-      if (!e.buttons) dragging = false; // the button was let go where the browser did not tell us
-      if (!dragging) return;
+      if (!e.buttons) this.look.held = false; // the button was let go where the browser did not tell us
+      if (!this.look.held) return;
       this.look.dx += e.movementX;
       this.look.dy += e.movementY;
     }, { signal });
-    for (const n of ['pointerup', 'pointercancel'] as const) target.addEventListener(n, () => (dragging = false), { signal });
+    for (const n of ['pointerup', 'pointercancel'] as const) target.addEventListener(n, () => (this.look.held = false), { signal });
     target.addEventListener('contextmenu', (e) => e.preventDefault(), { signal });
     target.addEventListener('wheel', (e) => {
       this.look.wheel += Math.sign(e.deltaY);

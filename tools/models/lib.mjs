@@ -1,7 +1,7 @@
 // Small toolkit for generating placeholder GLB models in Node (no browser, no Blender).
 // Conventions, the same as a Blender export with "+Y Up": metres, +Y up, front faces +Z, the model's left is +X.
 import { Document, NodeIO } from '@gltf-transform/core';
-import { EXTMeshGPUInstancing } from '@gltf-transform/extensions';
+import { EXTMeshGPUInstancing, KHRMaterialsClearcoat, KHRMaterialsSpecular } from '@gltf-transform/extensions';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -16,8 +16,11 @@ export class Model {
     this.triangles = 0;
   }
 
-  /** Creates (once) a PBR material. `hex` is an ordinary sRGB colour such as 0x8a8f94. */
-  material(name, hex, { metallic = 0, roughness = 0.8, emissive = null, emissiveStrength = 1, opacity = 1, doubleSided = false, vertexColors = false } = {}) {
+  /**
+   * Creates (once) a PBR material. `hex` is an ordinary sRGB colour such as 0x8a8f94. `lacquer` adds a clear coat, as on cars:
+   * { strength, roughness }. `vertexColors: 'small'` stores the colours of the points as bytes.
+   */
+  material(name, hex, { metallic = 0, roughness = 0.8, emissive = null, emissiveStrength = 1, opacity = 1, doubleSided = false, vertexColors = false, lacquer = null } = {}) {
     if (this.materials.has(name)) return this.materials.get(name);
     const c = new THREE.Color(hex);
     const m = this.doc.createMaterial(name).setBaseColorFactor([c.r, c.g, c.b, opacity]).setMetallicFactor(metallic).setRoughnessFactor(roughness).setDoubleSided(doubleSided);
@@ -25,6 +28,12 @@ export class Model {
     if (emissive !== null) {
       const e = new THREE.Color(emissive);
       m.setEmissiveFactor([e.r, e.g, e.b].map((v) => Math.min(1, v * emissiveStrength)));
+    }
+    if (lacquer) {
+      const coat = this.doc.createExtension(KHRMaterialsClearcoat).createClearcoat();
+      m.setExtension('KHR_materials_clearcoat', coat.setClearcoatFactor(lacquer.strength).setClearcoatRoughnessFactor(lacquer.roughness));
+      // the shine comes from the coat alone; what lies under it would add a second, milky one
+      m.setExtension('KHR_materials_specular', this.doc.createExtension(KHRMaterialsSpecular).createSpecular().setSpecularFactor(0));
     }
     m.userVertexColors = vertexColors;
     this.materials.set(name, m);
@@ -78,8 +87,14 @@ export class Model {
     const p = this.doc.createPrimitive().setMaterial(material)
       .setAttribute('POSITION', acc('VEC3', new Float32Array(g.attributes.position.array)))
       .setAttribute('NORMAL', acc('VEC3', new Float32Array(g.attributes.normal.array)));
-    if (g.attributes.uv) p.setAttribute('TEXCOORD_0', acc('VEC2', new Float32Array(g.attributes.uv.array)));
-    if (g.attributes.color) p.setAttribute('COLOR_0', acc('VEC3', new Float32Array(g.attributes.color.array)));
+    if (g.attributes.uv?.array.some((v) => v !== 0)) p.setAttribute('TEXCOORD_0', acc('VEC2', new Float32Array(g.attributes.uv.array)));
+    // colours may carry a fourth number: how opaque the surface is there, for materials that let light through
+    if (g.attributes.color) {
+      const { array, itemSize } = g.attributes.color;
+      const small = material.userVertexColors === 'small';
+      const colors = small ? Uint8Array.from(array, (v) => Math.round(v * 255)) : new Float32Array(array);
+      p.setAttribute('COLOR_0', acc(itemSize === 4 ? 'VEC4' : 'VEC3', colors).setNormalized(small));
+    }
     const count = g.attributes.position.count;
     const index = g.index ? g.index.array : Uint32Array.from({ length: count }, (_, i) => i);
     p.setIndices(acc('SCALAR', count > 65535 ? new Uint32Array(index) : new Uint16Array(index)));
@@ -88,7 +103,7 @@ export class Model {
   }
 
   async write(path) {
-    await new NodeIO().registerExtensions([EXTMeshGPUInstancing]).write(path, this.doc);
+    await new NodeIO().registerExtensions([EXTMeshGPUInstancing, KHRMaterialsClearcoat, KHRMaterialsSpecular]).write(path, this.doc);
   }
 }
 

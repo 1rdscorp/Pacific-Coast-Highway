@@ -49,7 +49,7 @@ describe('standing still', () => {
     const [x, z] = [rig.x, rig.z];
     rig.run(20, idle());
     expect(Math.hypot(rig.x - x, rig.z - z)).toBeLessThan(0.05);
-    expect(rig.car.gear).toBe('D');
+    expect(rig.car.dash.selector).toBe('D');
   });
 });
 
@@ -80,39 +80,41 @@ describe('pedals and gears', () => {
     expect(stop).toBeLessThan(48);
   });
 
-  it('the brake selects reverse only after a stop, and the throttle goes back to drive', () => {
+  it('the brake stops the car and holds it; pressed once more it backs up, and the throttle goes forward again', () => {
     rig.put(3300, LANE, 0, 8);
     const brake = { ...idle(), brake: 1 };
-    let stopped = 0;
-    for (let k = 0; k < 600 && rig.car.gear !== 'R'; k++) {
-      rig.frame(1 / 60, brake);
-      if (Math.abs(rig.car.speed) < 0.5) stopped += 1 / 60;
-    }
-    expect(rig.car.gear).toBe('R');
-    expect(stopped).toBeGreaterThan(PHYSICS.testCar.reverseDelay * 0.9);
+    rig.run(6, brake);
+    expect(rig.car.dash.selector).toBe('D');
+    expect(Math.abs(rig.car.speed)).toBeLessThan(0.01);
+    rig.run(1, idle());
+    expect(Math.abs(rig.car.speed)).toBeLessThan(0.01);
     rig.run(3, brake);
+    expect(rig.car.dash.selector).toBe('R');
     expect(rig.car.speed).toBeLessThan(-3);
-    expect(rig.car.speed).toBeGreaterThan(-PHYSICS.testCar.maxReverseSpeed - 0.5);
+    expect(rig.car.speed).toBeGreaterThan(-PHYSICS.sedan.reverseTopSpeed - 0.5);
     const go = { ...idle(), throttle: 1 };
     rig.run(3, go);
-    expect(rig.car.gear).toBe('D');
+    expect(rig.car.dash.selector).toBe('D');
     expect(rig.car.speed).toBeGreaterThan(3);
     rig.run(3, { ...idle(), handbrake: true });
-    expect(rig.car.gear).toBe('P');
+    expect(rig.car.dash.selector).toBe('P');
     expect(Math.abs(rig.car.speed)).toBeLessThan(0.05);
   });
 
   it('a light brake slows the car down in either direction and never selects reverse', () => {
     const light = { ...idle(), brake: 0.2 };
     for (const speed of [6, -5]) {
-      rig.put(3300, LANE, 0, speed);
-      if (speed < 0) for (let k = 0; k < 600 && rig.car.speed > speed; k++) rig.frame(1 / 60, { ...idle(), brake: 1 });
-      const [gear, start] = [rig.car.gear, rig.car.speed];
+      rig.put(3300, LANE, 0, Math.max(0, speed));
+      if (speed < 0) {
+        rig.run(0.1, idle());
+        for (let k = 0; k < 600 && rig.car.speed > speed; k++) rig.frame(1 / 60, { ...idle(), brake: 1 });
+      }
+      const [gear, start] = [rig.car.dash.selector, rig.car.speed];
       rig.run(0.5, light);
       expect(Math.abs(rig.car.speed)).toBeLessThan(Math.abs(start) - 0.5);
       rig.run(8, light);
       expect(Math.abs(rig.car.speed)).toBeLessThan(0.05);
-      expect(rig.car.gear).toBe(gear);
+      expect(rig.car.dash.selector).toBe(gear);
     }
   });
 

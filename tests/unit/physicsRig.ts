@@ -17,12 +17,12 @@ import type { PackInfo, TileRef } from '../../src/map/types';
 import { COLLIDES, PhysicsWorld } from '../../src/physics/PhysicsWorld';
 import { StaticColliders } from '../../src/physics/StaticColliders';
 import { Autopilot } from '../../src/vehicles/Autopilot';
-import { createTestCar } from '../../src/vehicles/TestCar';
+import { createSedan } from '../../src/vehicles/Sedan';
 import type { Vehicle } from '../../src/vehicles/Vehicle';
 import type { WorldContext } from '../../src/world/context';
 import { features, loadRoad, manifest, readBuffer, SECTION_DIR } from './helpers';
 
-export const LANE = PHYSICS.autopilot.laneCentre;
+export const LANE = PHYSICS.autopilot.laneCenter;
 export const MPH = 0.44704;
 /** Setting up reads the whole map: about a second, but far more on a busy machine. */
 export const SETUP_MS = 90000;
@@ -142,11 +142,11 @@ export class Rig {
     const physics = await PhysicsWorld.create(origin);
     const map = section as unknown as MapSection;
     const ctx = {
-      scene: new THREE.Scene(), origin, section: map, ground: new Ground(map), models: { get: async () => placeholderModel() },
+      scene: new THREE.Scene(), origin, section: map, ground: new Ground(map), models: { get: async () => placeholderModel(), complain: () => {} },
     } as unknown as WorldContext;
     const rig = new Rig(section, origin, physics, ctx);
     rig.colliders = new StaticColliders(physics, ctx);
-    rig.car = await createTestCar(physics, ctx);
+    rig.car = await createSedan(physics, ctx);
     rig.autopilot = new Autopilot(section.road, rig.car.handling);
     return rig;
   }

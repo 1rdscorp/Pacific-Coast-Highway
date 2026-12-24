@@ -82,7 +82,7 @@ export default [{
 }, {
   id: 'house-view',
   file: 'buildings/house-view.glb',
-  about: 'House wing with a wall of glass under a roof that rises towards the view (+Z), and a deck in front of it. 9 m along X, 8 m deep without the 2.6 m deck, floor at y = 0. Deck posts reach 8 m down.',
+  about: 'House wing with a wall of glass under a roof that rises toward the view (+Z), and a deck in front of it. 9 m along X, 8 m deep without the 2.6 m deck, floor at y = 0. Deck posts reach 8 m down.',
   build(m) {
     const { siding, trim, glass } = materials(m);
     const { walls, roof } = shell(9, [[-4, 2.45], [4, 3.75]], 0.9, 0.2);

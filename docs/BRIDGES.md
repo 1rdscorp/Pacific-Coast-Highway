@@ -17,7 +17,7 @@ lidar. Bixby's span is quoted anywhere from 320 to 360 ft: 330 ft is the invento
 measure to different faces of the pylons.
 
 Bixby's pylons end only 0.3 m above the railing. Each has a small alcove on either side of the road, with a floor level with
-the kerb and a solid wall on three sides. The railings of all four arch bridges finish in solid curved end blocks.
+the curb and a solid wall on three sides. The railings of all four arch bridges finish in solid curved end blocks.
 
 In your own model, an instanced mesh is drawn up to 420 m away. If the model also has a mesh called `railing_distant`, a plain
 band where the railing's openings are, the game shows that band instead of the instances beyond 420 m (55 m on Low, where such

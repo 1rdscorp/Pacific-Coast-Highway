@@ -34,12 +34,12 @@ function rounded(r) {
 export default [
   {
     id: 'sign-panel', file: 'signs/panel.glb', nodes: ['face', 'back'],
-    about: 'Rectangular sign blank, 1 x 1 m, centred, front faces +Z. Stretched to each sign size; "face" receives the printed legend.',
+    about: 'Rectangular sign blank, 1 x 1 m, centered, front faces +Z. Stretched to each sign size; "face" receives the printed legend.',
     build: (m) => panel(m, rounded(0.06)),
   },
   {
     id: 'sign-diamond', file: 'signs/diamond.glb', nodes: ['face', 'back'],
-    about: 'Diamond warning sign blank, 1 m corner to corner, centred, front faces +Z.',
+    about: 'Diamond warning sign blank, 1 m corner to corner, centered, front faces +Z.',
     build: (m) => panel(m, [[0.5, 0.012], [0.012, 0.5], [-0.012, 0.5], [-0.5, 0.012], [-0.5, -0.012], [-0.012, -0.5], [0.012, -0.5], [0.5, -0.012]]),
   },
   {

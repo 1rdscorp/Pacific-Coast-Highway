@@ -89,10 +89,14 @@ export interface Rail {
   height: number;
   /** Points at the foot of its face, in order of increasing s. */
   line: RailPoint[];
+  /** Whether it ends in the open at its first and at its last point, where a car can run into it head-on. */
+  open: [boolean, boolean];
 }
 
 /** The crash terminal at the free end of a guardrail sticks out this far past the last panel. */
 const TERMINAL = 1.6;
+/** Its solid part: width and length, and how far behind the face of the rail, so that nothing catches on it in passing. Metres. */
+const END_BLOCK = { width: 0.45, length: 1.2, behind: 0.03 };
 
 /** Every guardrail and bridge railing on the route. Guardrails follow the very line they are drawn on. */
 export function allRails(road: RoadPath, features: Pick<Features, 'guardrails' | 'bridges'>): Rail[] {
@@ -101,7 +105,8 @@ export function allRails(road: RoadPath, features: Pick<Features, 'guardrails' |
     const line = railLine(road, span);
     if (span.ends[0] === 'terminal') line.unshift(carryOn(line[1]!, line[0]!, TERMINAL));
     if (span.ends[1] === 'terminal') line.push(carryOn(line.at(-2)!, line.at(-1)!, TERMINAL));
-    return { side: span.side === 'l' ? -1 : 1, s0: line[0]!.s, s1: line.at(-1)!.s, height: guardrailHeight, line };
+    const open: Rail['open'] = [span.ends[0] === 'terminal', span.ends[1] === 'terminal'];
+    return { side: span.side === 'l' ? -1 : 1, s0: line[0]!.s, s1: line.at(-1)!.s, height: guardrailHeight, line, open };
   });
   // railings start a little before the deck and follow the narrowing shoulder, so there is no gap to hit
   const lead = 6;
@@ -121,7 +126,7 @@ export function parallelRail(road: RoadPath, side: -1 | 1, s0: number, s1: numbe
     const d = road.edge(s, side) + gap;
     return { ...road.offset(s, side * d), s, d };
   });
-  return { side, s0, s1, height, line };
+  return { side, s0, s1, height, line, open: [false, false] };
 }
 
 /** The point `far` metres beyond `b` on the line from `a`. */
@@ -160,7 +165,22 @@ export function addRail(physics: PhysicsWorld, rail: Rail): RAPIER.RigidBody {
     index.set(side < 0 ? [a, a + 2, a + 1, a + 1, a + 2, a + 3] : [a, a + 1, a + 2, a + 1, a + 3, a + 2], k * 6);
   });
   const shape = RAPIER.ColliderDesc.trimesh(position, index, RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
-  return addFixed(physics, x0, 0, z0, shape, COLLIDES.barrier, PHYSICS.scenery.guardrailFriction);
+  const body = addFixed(physics, x0, 0, z0, shape, COLLIDES.barrier, PHYSICS.scenery.guardrailFriction);
+  // a ribbon has no thickness: a car that meets its open end head-on would drive along inside it
+  const ends: [RailPoint, RailPoint, 1 | -1][] = [[line[0]!, line[1]!, 1], [line.at(-1)!, line.at(-2)!, -1]];
+  ends.forEach(([end, next, way], k) => {
+    if (!rail.open[k]) return;
+    const { width, length, behind } = END_BLOCK;
+    const far = Math.hypot(next.x - end.x, next.z - end.z);
+    const [tx, tz] = [(next.x - end.x) / far, (next.z - end.z) / far]; // along the rail, away from its open end
+    const aside = side * way * (width / 2 + behind); // to the side that is turned away from the road
+    const turn = Math.atan2(tx, tz);
+    physics.world.createCollider(RAPIER.ColliderDesc.cuboid(width / 2, (height + below) / 2, length / 2)
+      .setTranslation(end.x + (tx * length) / 2 - tz * aside - x0, end.y + (height - below) / 2, end.z + (tz * length) / 2 + tx * aside - z0)
+      .setRotation({ x: 0, y: Math.sin(turn / 2), z: 0, w: Math.cos(turn / 2) }).setDensity(0)
+      .setFriction(PHYSICS.scenery.guardrailFriction).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min).setCollisionGroups(COLLIDES.barrier), body);
+  });
+  return body;
 }
 
 export function addBuilding(physics: PhysicsWorld, b: BuildingInfo): RAPIER.RigidBody {

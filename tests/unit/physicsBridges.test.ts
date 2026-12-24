@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
 import { idle, LANE, LONG_MS, report, Rig, SETUP_MS, TestSection } from './physicsRig';
 
-const RIDE = PHYSICS.testCar.centreOfMassHeight;
+const RIDE = PHYSICS.sedan.centerOfMassHeight;
 let rig: Rig;
 beforeAll(async () => { rig = await Rig.create((await TestSection.read()).loadAll()); }, SETUP_MS);
 

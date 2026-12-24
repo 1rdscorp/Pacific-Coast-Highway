@@ -13,36 +13,53 @@ const SPREAD = 0.45;
 const GONE_AT = 1.6;
 /** Height above the ground, just enough not to flicker. */
 const LIFT = 0.025;
+/** The patch bends with the ground at this many places across and along. */
+const BENDS = { across: 5, along: 9 };
 
 export class SoftShadow {
   private readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  private readonly flat: THREE.BufferAttribute;
 
   constructor(
     private readonly scene: THREE.Scene, private readonly origin: FloatingOrigin, private readonly ground: Ground,
     private readonly body: VehicleBody, private readonly strength: number,
   ) {
     const [w, l] = [body.width + 2 * SPREAD, body.length + 2 * SPREAD];
-    const geometry = new THREE.PlaneGeometry(w, l).rotateX(-Math.PI / 2);
+    const geometry = new THREE.PlaneGeometry(w, l, BENDS.across - 1, BENDS.along - 1).rotateX(-Math.PI / 2);
+    this.flat = geometry.getAttribute('position').clone() as THREE.BufferAttribute;
     this.mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
       color: 0x000000, map: patch(w, l), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     }));
     this.mesh.name = 'soft shadow';
     this.mesh.matrixAutoUpdate = false;
+    this.mesh.frustumCulled = false;
     scene.add(this.mesh);
   }
 
   update(): void {
-    const { object, restHeight } = this.body;
-    const { x, y, z } = object.position;
+    const { object, middle, restHeight } = this.body;
+    forward.set(0, 0, 1).applyQuaternion(object.quaternion);
+    const { y } = object.position;
+    const x = object.position.x + forward.x * middle.z;
+    const z = object.position.z + forward.z * middle.z;
     const g = this.ground.sample(this.origin.toMapX(x), this.origin.toMapZ(z), y + 0.5);
     const off = g ? y - restHeight - g.height : Infinity;
     this.mesh.visible = off < GONE_AT;
     if (!g || !this.mesh.visible) return;
     this.mesh.material.opacity = this.strength * (1 - Math.max(0, off) / GONE_AT);
     up.set(g.nx, g.ny, g.nz);
-    forward.set(0, 0, 1).applyQuaternion(object.quaternion);
     forward.addScaledVector(up, -forward.dot(up)).normalize();
-    this.mesh.matrix.makeBasis(left.crossVectors(up, forward), up, forward).setPosition(x, g.height + LIFT, z);
+    left.crossVectors(up, forward);
+    const at = this.mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+    for (let k = 0; k < at.count; k++) {
+      const [u, v] = [this.flat.getX(k), this.flat.getZ(k)];
+      const [dx, dz] = [left.x * u + forward.x * v, left.z * u + forward.z * v];
+      const level = left.y * u + forward.y * v; // of the slope under the middle
+      const h = this.ground.height(this.origin.toMapX(x + dx), this.origin.toMapZ(z + dz), y + 0.5) - g.height;
+      at.setXYZ(k, dx, Math.min(Math.max(h, level - 1), level + 1) + LIFT, dz);
+    }
+    at.needsUpdate = true;
+    this.mesh.matrix.makeTranslation(x, g.height, z);
     this.mesh.matrixWorldNeedsUpdate = true;
   }
 

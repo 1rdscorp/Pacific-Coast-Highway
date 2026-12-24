@@ -12,7 +12,7 @@
  */
 import * as THREE from 'three';
 
-const SLICES = 3;
+export const SLICES = 3;
 /** Where each slice ends, as a share of the shadow distance in the graphics settings. */
 const SLICE_ENDS = [0.07, 0.28, 1];
 /** Share of a slice over which it melts into the next one. */

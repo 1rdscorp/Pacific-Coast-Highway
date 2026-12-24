@@ -17,7 +17,7 @@ pip install -r tools/map/requirements.txt
 ## 2. Draft the settings
 
 Give the helper an id, a name, and the latitude and longitude where the drive starts and ends. It asks the public
-catalogues which lidar and photos exist and writes `tools/map/sections/<id>.json`.
+catalogs which lidar and photos exist and writes `tools/map/sections/<id>.json`.
 
 ```bash
 python tools/map/new_section.py san-simeon "San Simeon" --from 35.7800,-121.3290 --to 35.6430,-121.1900 --direction south --subtitle "Ragged Point to San Simeon"
@@ -61,18 +61,18 @@ Bridge models are built to fit their canyons, so run `npm run models` as well.
 ## What is still limited
 
 - One road, two lanes. Most of Monterey to San Simeon fits. Malibu and Santa Monica have four or more lanes,
-  a centre turn lane and traffic signals, so the road builder and markings need a multi-lane profile first.
-- One section is loaded at a time. Driving from one into the next without a loading screen needs the neighbouring
+  a center turn lane and traffic signals, so the road builder and markings need a multi-lane profile first.
+- One section is loaded at a time. Driving from one into the next without a loading screen needs the neighboring
   section to use the same UTM zone (Monterey, Big Sur and San Simeon all use zone 10; Malibu and Santa Monica use 11).
 - If USGS has no 1 m lidar for an area, download the 1/3 arc-second terrain from
   [The National Map](https://apps.nationalmap.gov/downloader/) and expect to smooth the road by hand.
 
 ## Data sources
 
-| Data | Source | Licence |
+| Data | Source | License |
 |---|---|---|
 | Road, bridges, pullouts, buildings, coastline | [OpenStreetMap](https://www.openstreetmap.org/copyright) | ODbL 1.0, credit required |
 | Terrain near the road, 1 m | [USGS 3DEP](https://www.usgs.gov/3d-elevation-program) | Public domain |
 | Terrain far away, 1/3 arc-second | USGS 3DEP | Public domain |
-| Ground colour | [USDA NAIP](https://naip-usdaonline.hub.arcgis.com/) | Public domain |
+| Ground color | [USDA NAIP](https://naip-usdaonline.hub.arcgis.com/) | Public domain |
 | Sea floor | [NOAA NCEI](https://www.ncei.noaa.gov/) | Public domain |

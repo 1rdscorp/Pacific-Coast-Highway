@@ -5,6 +5,8 @@
  * `tile` is how often a texture repeats. It must fit into 128 m a whole number of times, because
  * the road is built in pieces that long and the pattern has to carry on from one to the next.
  */
+import { GRAVEL } from '../../map/vergeShape';
+
 export const LOOK = {
   paint: {
     yellow: [0.52, 0.3, 0.042], white: [0.56, 0.55, 0.515],
@@ -43,12 +45,10 @@ export const LOOK = {
   },
   concrete: { tile: 128 / 60, mean: [0.258, 0.226, 0.157], colour: [0.268, 0.258, 0.232], mapRough: 0.775, roughness: 0.84, bump: 1.6, jointEvery: 6.4 },
   verge: {
-    /** Metres past the shoulder where gravel gives way to the landscape, and how far that edge wanders. */
-    edge: 2.2, wander: 0.6,
+    /** How far the edge of the gravel wanders, metres. Where it is on average, and at the foot of a rising bank, is in map/vergeShape.ts. */
+    ...GRAVEL, wander: 0.6,
     /** It never ends sooner than this: terrain triangles nearer the road dip into the trench under it. */
     least: 1.9,
-    /** At the foot of a rising bank it ends here instead. The bank itself hides the trench. */
-    atBank: 1.2,
   },
   /** How much of a smooth surface's mirror-like reflection is left. */
   shine: 0.5,
