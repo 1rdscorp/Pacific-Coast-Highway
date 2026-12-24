@@ -1,0 +1,277 @@
+{
+  "format": 1,
+  "models": {
+    "bridge-granite-canyon": {
+      "file": "bridges/granite-canyon.glb",
+      "about": "Granite Canyon Bridge (1932), 88 m long. Origin on the road at the middle of the main span, +Z along the route, +X inland. Leave the road surface out: the game draws it.",
+      "nodes": [
+        "structure"
+      ],
+      "made": "79a1ac93faa21b01"
+    },
+    "bridge-garrapata-creek": {
+      "file": "bridges/garrapata-creek.glb",
+      "about": "Garrapata Creek Bridge (1931), 86 m long. Origin on the road at the middle of the main span, +Z along the route, +X inland. Leave the road surface out: the game draws it.",
+      "nodes": [
+        "structure"
+      ],
+      "made": "ed885f75733bd09f"
+    },
+    "bridge-rocky-creek": {
+      "file": "bridges/rocky-creek.glb",
+      "about": "Rocky Creek Bridge (1932), 152 m long. Origin on the road at the middle of the main span, +Z along the route, +X inland. Leave the road surface out: the game draws it.",
+      "nodes": [
+        "structure"
+      ],
+      "made": "b17f64435f4ee1af"
+    },
+    "bridge-bixby-creek": {
+      "file": "bridges/bixby-creek.glb",
+      "about": "Bixby Creek Bridge (1932), 218 m long. Origin on the road at the middle of the main span, +Z along the route, +X inland. Leave the road surface out: the game draws it.",
+      "nodes": [
+        "structure"
+      ],
+      "made": "b2ee2fe19427201b"
+    },
+    "bridge-little-sur-river": {
+      "file": "bridges/little-sur-river.glb",
+      "about": "Little Sur River Bridge (1953), 80 m long. Origin on the road at the middle of the main span, +Z along the route, +X inland. Leave the road surface out: the game draws it.",
+      "nodes": [
+        "structure"
+      ],
+      "made": "9c927373c5d81649"
+    },
+    "house-long": {
+      "file": "buildings/house-long.glb",
+      "about": "Long low house wing: board walls, shallow pitched roof. 12 m along X, 7 m deep, floor at y = 0, view side faces +Z. The material called \"siding\" is tinted per house.",
+      "made": "00b4597e56aee69a"
+    },
+    "house-view": {
+      "file": "buildings/house-view.glb",
+      "about": "House wing with a wall of glass under a roof that rises towards the view (+Z), and a deck in front of it. 9 m along X, 8 m deep without the 2.6 m deck, floor at y = 0. Deck posts reach 8 m down.",
+      "made": "694030a5f1aa8897"
+    },
+    "cabin": {
+      "file": "buildings/cabin.glb",
+      "about": "Small cabin or garage with a wide door. 6 m along X, 5.5 m deep, floor at y = 0, door faces +Z.",
+      "made": "59d318c5b50dfaf4"
+    },
+    "barn": {
+      "file": "buildings/barn.glb",
+      "about": "Board barn with a steep roof and double doors. 12 m along X, 8 m deep, floor at y = 0, doors face +X and +Z.",
+      "made": "fb785caeb2366a79"
+    },
+    "water-tank": {
+      "file": "buildings/water-tank.glb",
+      "about": "Redwood water tank with iron hoops and a low cone roof. 7.6 m across, 4.6 m tall, floor at y = 0.",
+      "made": "5a3b901c02c67983"
+    },
+    "house-base": {
+      "file": "buildings/house-base.glb",
+      "about": "Foundation: a 1 m cube with its top at y = 0. The game stretches it to the size of a house and down into the slope.",
+      "made": "03e2eab5f89afc72"
+    },
+    "guardrail-panel": {
+      "file": "roadside/guardrail-panel.glb",
+      "about": "One guardrail panel with its two posts, near version. 3.81 m along X and centred on it, traffic side faces +Z with the front of the steel at z = 0, top of the steel 0.79 m above the ground (y = 0), posts reach 1.35 m into the ground. The game bends copies of it round corners, so keep a few cuts along the length, and call the material of the sheet \"steel\".",
+      "made": "715ce19fd25ec0ca"
+    },
+    "guardrail-panel-far": {
+      "file": "roadside/guardrail-panel-far.glb",
+      "about": "The same guardrail panel with very few triangles, for the distance. Same size and origin as guardrail-panel.",
+      "made": "d325f2182a08fad7"
+    },
+    "guardrail-end": {
+      "file": "roadside/guardrail-end.glb",
+      "about": "Crash terminal for the end of a guardrail. The rail meets it at x = 0 and it reaches to x = 1.6, where a striped plate faces oncoming traffic (+X). Traffic side faces +Z, ground at y = 0. The game mirrors it for the other end.",
+      "made": "17d42c74d595f134"
+    },
+    "guardrail-shoe": {
+      "file": "roadside/guardrail-shoe.glb",
+      "about": "Where a guardrail meets a bridge: the rail flattens into a plate with five bolts. The rail meets it at x = 0 and it reaches to x = 0.85. Traffic side faces +Z, ground at y = 0. The game mirrors it for the other end.",
+      "made": "10cbb9324417c8d3"
+    },
+    "point-sur-lighthouse": {
+      "file": "landmarks/point-sur-lighthouse.glb",
+      "about": "Point Sur Lighthouse: square sandstone tower with a black iron lantern between two low wings. 24 x 17 m terrace, 15 m from terrace to the ball on the lantern, front (+Z) faces the sea, terrace at y = 0 with a retaining wall 15 m deep. The empty node \"focus\" marks the light.",
+      "nodes": [
+        "focus"
+      ],
+      "made": "d957faaa48f660a4"
+    },
+    "point-sur-station": {
+      "file": "landmarks/point-sur-station.glb",
+      "about": "The keepers' buildings on top of Point Sur rock, all in one model. Placed without turning: +X is east, +Z is south, y = 0 is sea level, and the origin is below the lighthouse. Foundations reach 9 m down so nothing floats when the rock is drawn coarsely.",
+      "made": "c1fb469b0343cdbe"
+    },
+    "plant-coyote-brush": {
+      "file": "plants/coyote-brush.glb",
+      "about": "Dense rounded evergreen shrub, 1.1 m tall and 1.9 m wide.",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2"
+      ],
+      "made": "dcbebd30129da651"
+    },
+    "plant-sagebrush": {
+      "file": "plants/sagebrush.glb",
+      "about": "Loose grey-green shrub with thread-like leaves, 0.85 m tall and 1.4 m wide.",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2"
+      ],
+      "made": "26077e355308842a"
+    },
+    "plant-coffeeberry": {
+      "file": "plants/coffeeberry.glb",
+      "about": "Tall leafy shrub, 1.9 m tall and 2.3 m wide. Also stands in for willow thickets.",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2"
+      ],
+      "made": "e89da4cb072945a7"
+    },
+    "plant-grass": {
+      "file": "plants/grass.glb",
+      "about": "Tuft of dry grass, 0.5 m tall.",
+      "nodes": [
+        "lod0",
+        "lod1"
+      ],
+      "made": "b4adc50e1ee740ee"
+    },
+    "plant-bunchgrass": {
+      "file": "plants/bunchgrass.glb",
+      "about": "Dense clump of tall grass, 0.95 m tall.",
+      "nodes": [
+        "lod0",
+        "lod1"
+      ],
+      "made": "c377842bf4b0af90"
+    },
+    "plant-ice-plant": {
+      "file": "plants/ice-plant.glb",
+      "about": "Low flowering mat, 2.4 m across and 0.16 m high.",
+      "nodes": [
+        "lod0",
+        "lod1"
+      ],
+      "made": "70e7a8e2d249bb39"
+    },
+    "plant-cypress": {
+      "file": "plants/cypress.glb",
+      "about": "Wind-swept Monterey cypress with a flat top, 9 m tall. It leans towards +Z, away from the wind.",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2"
+      ],
+      "made": "65027443d28b8b35"
+    },
+    "plant-pine": {
+      "file": "plants/pine.glb",
+      "about": "Monterey pine with an open rounded crown, 14 m tall.",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2"
+      ],
+      "made": "713780411fc2f0a1"
+    },
+    "plant-alder": {
+      "file": "plants/alder.glb",
+      "about": "Broadleaf creek tree with a rounded crown, 9.5 m tall.",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2"
+      ],
+      "made": "bfb89b0a21183af2"
+    },
+    "delineator": {
+      "file": "roadside/delineator.glb",
+      "about": "Flexible white marker post for the outside of bends. 1.2 m tall, front faces +Z, ground at y = 0. The material called \"reflector\" is the part that shines in headlights.",
+      "made": "7e35e62683cc99d6"
+    },
+    "boulder": {
+      "file": "roadside/boulder.glb",
+      "about": "Boulder, near version. About 2 m across and centred on the origin; the game turns, shrinks and half-buries copies of it. The material name \"shared:rock\" makes the game use the cliff texture.",
+      "made": "bdfad705691c013d"
+    },
+    "boulder-far": {
+      "file": "roadside/boulder-far.glb",
+      "about": "Boulder, distant version. About 2 m across and centred on the origin; the game turns, shrinks and half-buries copies of it. The material name \"shared:rock\" makes the game use the cliff texture.",
+      "made": "58a94d3ccaadaa0d"
+    },
+    "barricade": {
+      "file": "roadside/barricade.glb",
+      "about": "Type III road closure barricade. 2.44 m wide, 1.52 m tall, front faces +Z, ground at y = 0. The material called \"lamp\" flashes.",
+      "made": "42f7dfb5b6f45cc8"
+    },
+    "concrete-barrier": {
+      "file": "roadside/concrete-barrier.glb",
+      "about": "Movable concrete barrier. 3.05 m long along X, 0.81 m tall, ground at y = 0. The material name \"shared:concrete\" makes the game use the concrete texture.",
+      "made": "7cf7ebbe9d931fd2"
+    },
+    "sign-road-closed": {
+      "file": "roadside/sign-road-closed.glb",
+      "about": "White ROAD CLOSED sign on two posts, 1.52 x 0.76 m plate. Front faces +Z, ground at y = 0.",
+      "made": "4eb9d19425b7fee2"
+    },
+    "sign-road-closed-ahead": {
+      "file": "roadside/sign-road-closed-ahead.glb",
+      "about": "Orange ROAD CLOSED AHEAD diamond on two posts, 1.22 m along each edge. Front faces +Z, ground at y = 0.",
+      "made": "b65fc99f60238d3d"
+    },
+    "sign-panel": {
+      "file": "signs/panel.glb",
+      "about": "Rectangular sign blank, 1 x 1 m, centred, front faces +Z. Stretched to each sign size; \"face\" receives the printed legend.",
+      "nodes": [
+        "face",
+        "back"
+      ],
+      "made": "ead6dd6faf691d89"
+    },
+    "sign-diamond": {
+      "file": "signs/diamond.glb",
+      "about": "Diamond warning sign blank, 1 m corner to corner, centred, front faces +Z.",
+      "nodes": [
+        "face",
+        "back"
+      ],
+      "made": "c6762429b48328be"
+    },
+    "sign-post": {
+      "file": "signs/post.glb",
+      "about": "Timber sign post, 89 mm square and 1 m tall from y = 0. Stretched to the height needed.",
+      "nodes": [
+        "post"
+      ],
+      "made": "9e703559afa9cb3d"
+    },
+    "postmile-paddle": {
+      "file": "signs/postmile.glb",
+      "about": "Caltrans-style postmile paddle: narrow plate on a slim steel post. The plate is 1 x 1 m and is stretched; the post is 1 m tall.",
+      "nodes": [
+        "face",
+        "post"
+      ],
+      "made": "5117e0a85d899da3"
+    },
+    "test-car": {
+      "file": "vehicles/test-car.glb",
+      "about": "Stage 1 stand-in sedan. 4.85 m long, front faces +Z, ground at y = 0, centred on x and z.",
+      "nodes": [
+        "body",
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_rl",
+        "wheel_rr"
+      ],
+      "made": "2d02f9a0abea039b"
+    }
+  }
+}
