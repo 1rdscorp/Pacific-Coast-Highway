@@ -467,6 +467,21 @@ await move(page, 0, { b15: 0 });
 await frames(1);
 is('the map names the button for that', [await text('.map-readout p:last-child span'), await text('.map .button')], ['Press A buttonA to drive from here', 'CloseB buttonB']);
 await picture('map-by-pad');
+/** Where the two pins are, and what the map says about the spot that they mark. */
+const spot = () => page.evaluate(() => {
+  const pins = ['.map-pin', '.strip-pin'].map((n) => document.querySelector(n)).filter((n) => n.checkVisibility()).map((n) => n.getBoundingClientRect());
+  return { pins: pins.flatMap((r) => [r.x, r.y]), says: document.querySelector('.map-readout').textContent };
+});
+for (const [width, height] of [[1200, 700], [1280, 720]]) {
+  await page.setViewportSize({ width, height });
+  await page.waitForTimeout(150);
+  const anew = await spot();
+  await tap('b14');
+  await tap('b15'); // a step back and here again
+  const again = await spot();
+  check(`the map in a window of ${width} by ${height}, drawn anew, still shows the spot that one has picked`,
+    anew.pins.length === 4 && anew.pins.every((v, k) => Math.abs(v - again.pins[k]) < 1) && anew.says === again.says && anew.says.includes('to drive from here'), { anew, again });
+}
 await orders();
 await tap('b0');
 told = await orders();

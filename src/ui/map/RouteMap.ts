@@ -46,6 +46,8 @@ export class RouteMap {
   private relief: Relief | null = null;
   private painting: Promise<void> | null = null;
   private state: HudState | null = null;
+  /** The spot that the pin marks, and what the player can do there. Null while the map tells about the car. */
+  private marked: { s: number; title: string } | null = null;
 
   constructor(private readonly section: MapSection, private readonly actions: MapActions) {
     this.route = new RouteOutline(section.road);
@@ -123,9 +125,10 @@ export class RouteMap {
     this.state = state;
     if (this.root.hidden) return;
     this.showCar();
-    if (this.pin.hidden) this.readCar();
+    if (!this.marked) this.readCar();
   }
 
+  /** Draws everything afresh: when the hills are painted, and in a window of another size. */
   private layout(): void {
     if (this.root.hidden) return;
     const unit = parseFloat(getComputedStyle(document.documentElement).fontSize);
@@ -139,7 +142,8 @@ export class RouteMap {
     (this.names.children[focused] as HTMLElement | undefined)?.focus({ preventScroll: true }); // the names are new, and in the same order
     this.strip.draw(unit);
     this.showCar();
-    this.readCar();
+    if (this.marked) this.preview(this.marked.s, this.marked.title);
+    else this.readCar();
   }
 
   private name(label: PlacedLabel, view: MapView): HTMLElement {
@@ -184,6 +188,7 @@ export class RouteMap {
 
   /** Marks the spot on the road that a click or Enter would take you to. Null goes back to showing the car. */
   private preview(s: number | null, title = 'Click to drive from here'): void {
+    this.marked = s === null ? null : { s, title };
     this.pin.hidden = s === null;
     this.strip.showPin(s);
     if (s === null || !this.view) {
