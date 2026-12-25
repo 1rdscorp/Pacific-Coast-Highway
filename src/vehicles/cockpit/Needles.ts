@@ -3,8 +3,10 @@ import * as THREE from 'three';
 import type { Gauge, Needle } from '../../config/gauges';
 import { clamp, damp } from '../../core/math';
 import { ONLY_MAIN_VIEW } from '../../render/layers';
+import { axisOfNeedle, hasAxle } from '../axes';
+import { Turning } from '../Turning';
 
-interface Hand { name: Needle; gauge: Gauge; node: THREE.Object3D; zero: THREE.Quaternion; shown: number }
+interface Hand { name: Needle; gauge: Gauge; node: THREE.Object3D; pin: Turning; shown: number }
 /** One shape of a needle in a batch: its number there, and how it stands on its needle. */
 interface Blade { node: THREE.Object3D; id: number; stands: THREE.Matrix4 }
 
@@ -20,7 +22,7 @@ export class Needles {
   constructor(private readonly model: THREE.Object3D, gauges: Partial<Record<Needle, Gauge>>) {
     this.hands = (Object.entries(gauges) as [Needle, Gauge][]).flatMap(([name, gauge]) => {
       const node = model.getObjectByName(name);
-      return node ? [{ name, gauge, node, zero: node.quaternion.clone(), shown: gauge.from }] : [];
+      return node && hasAxle(node) ? [{ name, gauge, node, pin: new Turning(node, axisOfNeedle(node, model)), shown: gauge.from }] : [];
     });
     this.gather();
     this.move();
@@ -49,8 +51,7 @@ export class Needles {
       const { from, to, turns, lag } = hand.gauge;
       hand.shown += (readings[hand.name] - hand.shown) * damp(lag, dt);
       const share = clamp((hand.shown - from) / (to - from), -PIN, 1 + PIN);
-      // the own z axis of a needle points away from the driver, as that of the steering wheel does, so for the driver this is clockwise
-      hand.node.quaternion.copy(hand.zero).multiply(turned.setFromAxisAngle(AXIS, (share * turns * Math.PI) / 180));
+      hand.pin.turn((share * turns * Math.PI) / 180);
     }
     this.move();
   }
@@ -103,6 +104,4 @@ export class Needles {
   }
 }
 
-const AXIS = new THREE.Vector3(0, 0, 1);
-const turned = new THREE.Quaternion();
 const place = new THREE.Matrix4();

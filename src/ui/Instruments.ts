@@ -6,28 +6,21 @@
  * like the rev counter, is only ever stretched: the browser has no layout to work out for that.
  */
 import { damp } from '../core/math';
-import type { Dash, Lamp } from '../vehicles/Vehicle';
+import type { Dash } from '../vehicles/Vehicle';
 import { Bar } from './Bar';
 import { el, Live } from './dom';
-import { LAMP_NAMES, LAMPS, lampPlate } from './lamps';
-import { Afterglow, latch, steady } from './steady';
+import { LAMP_NAMES, LAMPS, lampPlate, LEAST_LIT } from './lamps';
+import { timeToShift } from './shiftLight';
+import { Afterglow, steady } from './steady';
 import { TruckGauges } from './TruckGauges';
 
-/** The speed turns yellow when this far over the limit, mph. */
-const SPEEDING_MARGIN = 3;
-/** Shifting by hand, the gear lights up at this share of the red line: time for the next one. */
-const SHIFT_LIGHT = { on: 0.9, off: 0.86 };
 /** Half-life of the rev counter's movement, seconds. Takes out any trembling and is too short to notice. */
 const REV_EASE = 0.03;
-/** ABS and stability control often work for an instant only. Their lamps stay on at least this long, seconds: two blinks. */
-const LEAST_LIT: Partial<Record<Lamp, number>> = { abs: 0.72, stability: 0.72 };
 
 export class Instruments {
   readonly plate: HTMLElement;
   readonly lamps: HTMLElement;
   readonly truck = new TruckGauges();
-  /** The speed limit where the car is. */
-  limitMph = Infinity;
   private readonly speed = new Live(el('b', { class: 'mph' }));
   private readonly selector = new Live(el('span', { class: 'selector' }));
   private readonly gear = new Live(el('span', { class: 'number' }));
@@ -58,13 +51,11 @@ export class Instruments {
     this.speed.text(String(this.mph));
     this.selector.text(dash.selector);
     this.gear.text(dash.gear ? String(dash.gear) : '');
-    const byHand = dash.selector === 'M';
-    this.shift = byHand && latch(dash.rpm / dash.redline, this.shift, SHIFT_LIGHT);
+    this.shift = timeToShift(dash, this.shift);
     const looks = this.plate.classList; // leaves the page alone when a name is already there, or already gone
-    looks.toggle('by-hand', byHand);
+    looks.toggle('by-hand', dash.selector === 'M');
     looks.toggle('tenth', dash.gear > 9); // two figures need more room
     looks.toggle('shift', this.shift);
-    looks.toggle('speeding', this.mph > this.limitMph + SPEEDING_MARGIN);
     this.showLamps(dt, dash);
     this.showRevs(dt, dash);
     if (dash.truck) this.truck.update(dt, dash.truck);

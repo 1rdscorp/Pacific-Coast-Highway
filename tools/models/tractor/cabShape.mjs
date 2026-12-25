@@ -59,7 +59,7 @@ function above(x, y, z) {
 }
 
 /** The lining of the cab lies this far inside, metres. */
-export const LINED = 0.045;
+const LINED = 0.045;
 /** Distance from a lining that lies thick(x, y, z) metres inside: roof, pillars and the doors above the belt, without the overhang of the roof. */
 export const linedBy = (thick) => (x, y, z) => {
   x = Math.abs(x);

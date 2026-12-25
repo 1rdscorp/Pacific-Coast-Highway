@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { Controls } from '../../src/input/Controls';
 import { Devices } from '../../src/input/Devices';
 import { WheelSetup, type SetupStep } from '../../src/input/WheelSetup';
-import { act, CHROME, FakePad, FakeWheel, shelf, type Pretended, type WheelHabits } from './pretendedPads';
+import { act, CHROME, CHROME_LINUX, FakePad, FakeWheel, shelf, type Pretended, type WheelHabits } from './pretendedPads';
 
 const BASE = 'Some Wheel (Vendor: abcd Product: 1234)';
 
@@ -17,10 +17,10 @@ class Scene {
   readonly steps: SetupStep[] = ['rest'];
   readonly wheel: FakeWheel;
 
-  constructor(habits: WheelHabits, readonly others: Pretended[] = [], readonly fps = 60) {
+  constructor(habits: WheelHabits, readonly others: Pretended[] = [], readonly fps = 60, works?: ConstructorParameters<typeof WheelSetup>[2], browser = CHROME) {
     this.wheel = new FakeWheel(habits);
-    this.devices = new Devices(this.controls, () => [this.wheel, ...others].map((d) => (d.plugged ? d.pad : null)), CHROME);
-    this.setup = new WheelSetup(this.devices, this.controls);
+    this.devices = new Devices(this.controls, () => [this.wheel, ...others].map((d) => (d.plugged ? d.pad : null)), browser);
+    this.setup = new WheelSetup(this.devices, this.controls, works);
     this.frame(0.02);
   }
 
@@ -55,6 +55,33 @@ class Scene {
     this.move({ angle: 25 }, 0.3);
     this.move({ angle: 0 }, 0.3);
     this.wait(2);
+  }
+
+  /** Turns it as a hand does, gently at first and at the end, holds it there and trembles a little. */
+  guide(to: number, seconds: number, hold = 1.3): void {
+    const { wheel, fps } = this;
+    const from = wheel.angle;
+    const n = Math.round((seconds + hold) * fps);
+    for (let k = 1; k <= n; k++) {
+      const x = Math.min(1, k / (seconds * fps));
+      wheel.angle = from + (to - from) * x ** 3 * (10 - 15 * x + 6 * x * x) + 0.6 * Math.sin((7 * k) / fps);
+      this.frame(1 / fps);
+    }
+  }
+
+  /** The direction pad, by its eight ways clockwise from up. */
+  direction(way: number): void {
+    this.wheel.hatAt = way;
+    this.wait(0.2);
+    this.wheel.hatAt = null;
+    this.wait(0.6);
+  }
+
+  /** What has been found out for these actions. */
+  found(...actions: ('left' | 'right' | 'throttle' | 'brake' | 'shiftUp' | 'shiftDown')[]): string[] {
+    this.setup.save();
+    this.devices.poll();
+    return actions.map((a) => this.devices.boards.flatMap(({ board }) => this.controls.of(board)[a]).join());
   }
 
   /** By how much a quarter turn misses 90 degrees is up to the caller. */
@@ -171,7 +198,13 @@ describe('sets up a wheel with', () => {
       for (const v of [0.2, 0.4, 0.6, 0.8, 1, 1, 0.6, 0.2, 0]) { way = v; s.wait(0.05); }
       s.wait(0.5);
     };
-    s.wait(8); // nobody presses anything at first
+    trigger(7);
+    trigger(6);
+    expect(s.setup.step).toBe('rest'); // until everything has been let go for a while
+    s.wait(1.5);
+    expect(s.setup.step).toBe('left');
+    trigger(7);
+    expect(s.setup.trouble).toBe('That was a pedal. Turn the wheel.');
     s.turn();
     trigger(7);
     trigger(6);
@@ -182,6 +215,30 @@ describe('sets up a wheel with', () => {
     const [device] = s.devices.list;
     expect(device).toMatchObject({ kind: 'wheel', board: 'Racing Wheel (STANDARD GAMEPAD)', ready: true });
     expect(s.controls.of(device!.board)).toMatchObject({ left: ['a0-'], right: ['a0+'], throttle: ['b7'], brake: ['b6'], shiftUp: ['b5'], shiftDown: ['b4'], handbrake: ['b0'] });
+  });
+
+  it('a wheel that is in the list of the browser twice, one of the two a little late', () => {
+    const said: Gamepad[] = [];
+    const twin: Pretended & { of: FakeWheel | null } = {
+      of: null, get plugged() { return !!this.of; }, get pad() { said.push({ ...this.of!.pad, index: 1 }); return said.length > 2 ? said.shift()! : said[0]!; },
+    };
+    const s = new Scene({ rotation: 270 }, [twin]);
+    twin.of = s.wheel;
+    s.all();
+    expect([s.setup.step, s.setup.rotation, s.troubles]).toEqual(['done', 270, []]);
+    expect(s.found('left', 'throttle', 'brake', 'shiftUp', 'shiftDown')).toEqual(['a0-', 'A2-', 'A5-', 'b4', 'b5']);
+  });
+
+  it('Chrome on Linux, which hides the middle of every axis', () => {
+    for (const rotation of [270, 540, 900]) {
+      const s = new Scene({ id: 'Some Wheel (Vendor: abcd Product: 1234)', rotation, coarse: true, asleep: 'mask', axes: 6, brake: [3, 1, -1] }, [], 60, undefined, CHROME_LINUX);
+      expect(s.devices.list[0]).toMatchObject({ ready: false, note: null }); // first things first
+      s.all();
+      expect([s.setup.step, s.setup.rotation, s.troubles]).toEqual(['done', rotation, []]);
+      s.setup.save();
+      s.devices.poll();
+      expect(s.devices.list[0]).toMatchObject({ ready: true, note: expect.stringMatching(/Firefox/) });
+    }
   });
 
   it('few pictures a second', () => {
@@ -201,6 +258,34 @@ describe('people', () => {
         expect(s.setup.rotation, `${rotation}: ${left}, ${right}`).toBe(rotation);
       }
     }
+  });
+
+  it.each([0.4, 1, 2.5, 5])('turn it as hands do, by a quarter in %s s', (seconds) => {
+    for (const [rotation, offset, trembles] of [[270, 0.01, 0.01], [540, -0.03, 0.002], [900, 0.004, 0], [900, -0.02, 0.003], [1080, 0.008, 0], [2520, 0.002, 0]] as const) {
+      for (const fps of [30, 60, 144]) {
+        const s = new Scene({ rotation, offset, trembles }, [], fps);
+        s.rest();
+        s.guide(-88, seconds);
+        s.guide(91, seconds * 1.6);
+        expect([s.setup.step, s.setup.rotation, s.troubles], `${rotation} degrees, ${fps} pictures a second`).toEqual(['throttle', rotation, []]);
+      }
+    }
+  });
+
+  it('lay it down not quite straight: the middle between the two turns tells that it has not moved', () => {
+    const s = new Scene({});
+    s.rest();
+    s.setup.restart();
+    s.wheel.angle = 14;
+    s.move({ gas: 1 }, 0.3);
+    s.move({ gas: 0 }, 0.3);
+    s.wait(2.5);
+    s.turn();
+    s.pedal('gas');
+    s.pedal('brake');
+    s.paddles();
+    s.setup.save();
+    expect(Object.keys(s.controls.device('abcd-1234').ends!).sort()).toEqual(['A2-', 'A5-']);
   });
 
   it('turn it all the way at first', () => {
@@ -281,15 +366,73 @@ describe('people', () => {
     expect([s.setup.step, s.setup.trouble]).toEqual(['throttle', expect.stringMatching(/That was a button/)]);
     s.pedal('gas');
     s.pedal('gas');
-    expect([s.setup.step, s.setup.trouble]).toEqual(['brake', expect.stringMatching(/same as before/)]);
+    expect([s.setup.step, s.setup.trouble]).toEqual(['brake', 'That is the gas pedal already. Press the brake pedal.']);
     s.pedal('brake');
     s.press(4);
     s.press(4);
-    expect([s.setup.step, s.setup.trouble]).toEqual(['shiftDown', expect.stringMatching(/same as before/)]);
+    expect([s.setup.step, s.setup.trouble]).toEqual(['shiftDown', 'That one shifts up already. Pull the left paddle.']);
     s.press(5);
     s.setup.save();
     s.devices.poll();
     expect(s.controls.of('abcd-1234')).toMatchObject({ throttle: ['A2-'], brake: ['A5-'], shiftUp: ['b4'], shiftDown: ['b5'] });
+  });
+
+  it('let the wheel go after the last turn: that is no mistake, but turning it once more is', () => {
+    const s = new Scene({ rotation: 270 });
+    s.rest();
+    s.turn();
+    s.wait(1);
+    expect([s.setup.step, s.setup.trouble]).toEqual(['throttle', null]);
+    s.move({ angle: 90 });
+    s.wait(0.5);
+    expect(s.setup.trouble).toBe('That was the wheel. Press the gas pedal.');
+  });
+
+  it('turn it back to straight ahead and think that this was the quarter turn to the right, or hold it where it is', () => {
+    const s = new Scene({});
+    s.rest();
+    s.move({ angle: -90 });
+    s.wait(7);
+    expect([s.setup.step, s.setup.trouble]).toEqual(['right', expect.stringMatching(/still turned to the left/)]);
+    s.move({ angle: 0 });
+    s.wait(6);
+    expect([s.setup.step, s.setup.trouble]).toEqual(['right', expect.stringMatching(/straight ahead/)]);
+    s.move({ angle: 90 });
+    s.wait(1);
+    expect([s.setup.step, s.setup.rotation]).toEqual(['throttle', 900]);
+  });
+
+  it.each<[string, WheelHabits]>([['one axis', { hat: [9, 1.2857142857] }], ['two axes', { cross: 6 }]])('walk over the menu with a direction pad that is %s: that is no wheel and no pedal', (_what, habits) => {
+    const s = new Scene(habits);
+    s.rest();
+    for (const way of [6, 2, 4]) s.direction(way);
+    expect([s.setup.step, s.setup.trouble]).toEqual(['left', null]);
+    s.turn();
+    for (const way of [4, 0, 2]) s.direction(way);
+    expect([s.setup.step, s.setup.trouble]).toEqual(['throttle', null]);
+    s.pedal('gas');
+    s.direction(4);
+    s.pedal('brake');
+    s.paddles();
+    expect(s.found('left', 'throttle', 'brake')).toEqual(['a0-', 'A2-', 'A5-']);
+  });
+
+  it('press buttons that work the menu meanwhile: those are no mistakes', () => {
+    const s = new Scene({}, [], 60, (_device, part) => part === 'b0');
+    s.rest();
+    s.press(0);
+    expect(s.setup.trouble).toBe(null);
+    s.press(3);
+    expect(s.setup.trouble).toBe('That was a button. Turn the wheel.');
+    s.turn();
+    s.press(0);
+    expect(s.setup.trouble).toBe(null);
+    s.press(3);
+    expect(s.setup.trouble).toBe('That was a button. Press the gas pedal.');
+    s.pedal('gas');
+    s.pedal('brake');
+    s.press(0); // but this is an answer
+    expect(s.setup.step).toBe('shiftDown');
   });
 
   it('press both pedals together, or hold one for long', () => {
@@ -308,6 +451,18 @@ describe('people', () => {
     s.setup.save();
     s.devices.poll();
     expect(s.controls.of('abcd-1234')).toMatchObject({ throttle: ['A2-'], brake: ['A5-'], shiftUp: [], shiftDown: [] });
+  });
+
+  it('hold a pedal down and wait', () => {
+    const s = new Scene({});
+    s.rest();
+    s.turn();
+    s.move({ gas: 1 }, 0.4);
+    s.wait(4);
+    expect([s.setup.step, s.setup.trouble]).toEqual(['throttle', 'Now let it go.']);
+    s.move({ gas: 0 }, 0.4);
+    s.wait(0.6);
+    expect(s.setup.step).toBe('brake');
   });
 
   it('do not hold the wheel still at first, or turn it further one way than the other', () => {
@@ -341,6 +496,65 @@ describe('people', () => {
     s.setup.save();
     s.devices.poll();
     expect(s.controls.of('abcd-1234')).toMatchObject({ left: ['a0-'], throttle: [], brake: [], shiftUp: ['b4'] });
+  });
+
+  it('have nothing but the wheel in hand, and no button left to say that there are no pedals and no paddles: it goes on by itself', () => {
+    const s = new Scene({ gas: null, brake: null, buttons: 0 });
+    s.rest();
+    s.turn();
+    expect(s.setup.wait).toBeCloseTo(29, 0);
+    s.wait(28);
+    expect(s.setup.step).toBe('throttle');
+    s.wait(3);
+    expect([s.setup.step, s.setup.trouble]).toEqual(['brake', 'Went on without the gas pedal.']);
+    s.wait(31);
+    s.wait(31);
+    s.wait(31);
+    expect([s.setup.step, s.setup.wait, s.setup.missing]).toEqual(['done', null, 'the gas pedal, the brake pedal, shifting up, and shifting down']);
+    expect(s.found('left', 'throttle', 'shiftUp')).toEqual(['a0-', '', '']);
+  });
+
+  it('take their time while they are busy: whatever they do, it waits all over again', () => {
+    const pedals = new FakeWheel({ id: '10c4-8b02-HE SIM PEDALS', index: 2, steers: null, gas: [4, -1, 1], brake: [3, -1, 1], buttons: 0 });
+    pedals.plugged = false;
+    const s = new Scene({ gas: null, brake: null }, [pedals]);
+    s.rest();
+    s.turn();
+    s.wait(25);
+    expect(s.setup.trouble).toMatch(/plug of their own/);
+    pedals.plugged = true;
+    s.wait(25);
+    expect(s.setup.step).toBe('throttle');
+    s.pedal('gas', pedals);
+    s.pedal('brake', pedals);
+    expect([s.setup.step, s.setup.missing]).toEqual(['shiftUp', 'shifting up and shifting down']);
+  });
+
+  it('want to do a step once more, from anywhere', () => {
+    const s = new Scene({});
+    expect(s.setup.back()).toBe(false);
+    s.all();
+    expect(s.setup.missing).toBe(null);
+    const way: string[] = [];
+    while (s.setup.back()) way.push(s.setup.step);
+    expect(way).toEqual(['shiftUp', 'brake', 'throttle', 'left', 'rest']);
+    s.rest();
+    s.move({ angle: -90 });
+    s.wait(1);
+    expect([s.setup.back(), s.setup.step, s.setup.trouble]).toEqual([true, 'left', 'Put the wheel straight first.']);
+    s.wait(3); // it is still turned to the left, and that does not count
+    expect(s.setup.step).toBe('left');
+    s.move({ angle: 0 });
+    s.wait(1);
+    s.turn();
+    s.pedal('brake'); // the wrong one
+    s.setup.back();
+    s.pedal('gas');
+    s.pedal('brake');
+    s.paddles(5, 4); // the wrong way round
+    s.setup.back();
+    s.paddles();
+    expect(s.found('left', 'throttle', 'brake', 'shiftUp', 'shiftDown')).toEqual(['a0-', 'A2-', 'A5-', 'b4', 'b5']);
   });
 
   it('do nothing at all, or pull it out: they are told, and can go on', () => {
@@ -418,7 +632,7 @@ describe('people', () => {
     s.rest();
     s.turn();
     s.setup.restart();
-    expect(s.setup).toMatchObject({ step: 'rest', wheel: null, trouble: null });
+    expect(s.setup).toMatchObject({ step: 'rest', trouble: null });
     s.steps.splice(0, Infinity, 'rest');
     s.all();
     expectWorks(s);
@@ -438,5 +652,63 @@ it('nothing changes before it is kept, and what was set before gives way to it',
   s.controls.bind('abcd-1234', 'throttle', 0, 'b9');
   s.controls.reset('abcd-1234'); // the player wants the defaults back: those are what has been found
   expect(s.controls.of('abcd-1234')).toMatchObject({ throttle: ['A2-'], left: ['a0-'], shiftUp: ['b4'] });
-  expect(s.controls.device('abcd-1234')).toMatchObject({ kind: 'wheel', rotation: 900 });
+  expect(s.controls.device('abcd-1234')).toMatchObject({ kind: 'wheel', measured: 900 });
+});
+
+it('at the end a drawing can follow the wheel and its pedals, even before that is kept, and nothing is lost when the plug comes out', () => {
+  const s = new Scene({ rotation: 540, gas: [2, 0.9, -0.5] });
+  s.all();
+  Object.assign(s.wheel, { angle: -44, gas: 1, brake: 0.5 });
+  s.wait(0.1);
+  const { turned, gas, brake } = s.setup.now;
+  expect([Math.round(turned), gas, brake].map((v) => Math.round(v * 10) / 10)).toEqual([-44, 1, 0.5]);
+  s.setup.rotation = 270; // the player puts that right
+  expect(Math.round(s.setup.now.turned)).toBe(-22);
+  s.wheel.plugged = false;
+  s.wait(0.5);
+  expect([s.setup.step, s.setup.now]).toEqual(['done', { turned: 0, gas: 0, brake: 0 }]);
+  s.wheel.plugged = true;
+  expect(s.found('throttle')).toEqual(['A2-']);
+});
+
+it('where the middle was once is forgotten when it is found somewhere else', () => {
+  const s = new Scene({ rotation: 360, offset: 0.06 });
+  s.all();
+  s.setup.save();
+  expect(Object.keys(s.controls.device('abcd-1234').ends!)).toContain('a0-');
+  Object.assign(s.wheel.how, { offset: 0 });
+  s.setup.restart();
+  s.all();
+  s.setup.save();
+  expect(Object.keys(s.controls.device('abcd-1234').ends!).sort()).toEqual(['A2-', 'A5-']);
+});
+
+it('a paddle that is pulled twice presses nothing in the menu afterwards, but soon every button works again', () => {
+  const s = new Scene({});
+  const wants: boolean[] = [s.setup.wantsButtons];
+  s.rest();
+  s.turn();
+  s.pedal('gas');
+  s.pedal('brake');
+  wants.push(s.setup.wantsButtons);
+  s.press(4);
+  s.wheel.down.add(5);
+  s.wait(0.1);
+  wants.push(s.setup.wantsButtons);
+  s.wheel.down.delete(5);
+  s.wait(1);
+  expect([s.setup.step, ...wants, s.setup.wantsButtons]).toEqual(['done', false, true, true, false]);
+});
+
+it('how far the wheel turns is what was measured, until the player sets something else, and from then on until it is measured again', () => {
+  const s = new Scene({ rotation: 540 });
+  s.controls.setDevice('abcd-1234', { rotation: 1080 });
+  expect([s.devices.rotation('abcd-1234'), s.devices.firstRotation('abcd-1234')]).toEqual([1080, 900]); // most wheels turn that far
+  s.all();
+  s.setup.save();
+  expect([s.devices.rotation('abcd-1234'), s.devices.firstRotation('abcd-1234')]).toEqual([540, 540]);
+  s.controls.setDevice('abcd-1234', { rotation: 720 });
+  expect([s.devices.rotation('abcd-1234'), s.devices.firstRotation('abcd-1234')]).toEqual([720, 540]);
+  const again = new Devices(new Controls(shelf(s.storage.content)), () => [], CHROME);
+  expect([again.rotation('abcd-1234'), again.firstRotation('abcd-1234'), again.firstRotation('044f-b66e')]).toEqual([720, 540, 1080]);
 });

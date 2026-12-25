@@ -230,7 +230,6 @@
       "file": "vehicles/sedan.glb",
       "about": "The car: Dovemont Whimbrel, a mid-size sedan 4.90 m long. Front faces +Z, ground at y = 0, origin half way between the axles. See [Cars](#cars).",
       "nodes": [
-        "body",
         "cabin",
         "cabin_far",
         "steering_wheel",
@@ -247,7 +246,7 @@
         "caliper_rl",
         "caliper_rr"
       ],
-      "made": "4e7c638f5fc01259"
+      "made": "c713499f7f775690"
     },
     "sign-panel": {
       "file": "signs/panel.glb",
@@ -288,7 +287,6 @@
       "file": "vehicles/tractor.glb",
       "about": "The truck: Harraven Homeward, a sleeper-cab tractor 8.65 m long. Front faces +Z, ground at y = 0, origin under the kingpin of the trailer, 5.61 m behind the front axle. See [The truck](#the-truck).",
       "nodes": [
-        "body",
         "cabin",
         "cabin_far",
         "steering_wheel",
@@ -301,8 +299,6 @@
         "needle_air_front",
         "needle_air_rear",
         "needle_braking",
-        "display",
-        "screen",
         "fifth_wheel",
         "lines_cab",
         "lines_hook",
@@ -313,13 +309,12 @@
         "wheel_rl",
         "wheel_rr"
       ],
-      "made": "edaafe99ff98c2ae"
+      "made": "de0d72521aae7bd7"
     },
     "trailer": {
       "file": "vehicles/trailer.glb",
       "about": "The trailer of the semi truck: a 53 ft dry van, 16.15 m long, with a sliding tandem axle. Front faces +Z, ground at y = 0, origin under the kingpin, which is 0.914 m behind the front wall. See [The trailer](#the-trailer).",
       "nodes": [
-        "body",
         "wheel_fl",
         "wheel_fr",
         "wheel_rl",

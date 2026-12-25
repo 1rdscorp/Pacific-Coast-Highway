@@ -1,4 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
+import { NodeIO } from '@gltf-transform/core';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { ModelLibrary } from '../../src/assets/ModelLibrary';
@@ -9,8 +11,13 @@ import type { Ground } from '../../src/map/Ground';
 import { COLLIDES, PhysicsWorld } from '../../src/physics/PhysicsWorld';
 import { CarModel, plainCar } from '../../src/vehicles/CarModel';
 import { whatIsWrong } from '../../src/vehicles/checkModel';
+import type { Wheel } from '../../src/vehicles/parts/Wheel';
 import { createSedan, sedanPlan } from '../../src/vehicles/Sedan';
 import { REAL } from '../../tools/car/TestTrack';
+import { readModel } from './cabinModel';
+import { readBytes } from './helpers';
+import { Shapes } from './lookInside';
+import { LONG_MS } from './physicsRig';
 
 const { wheelbase, track, wheels: { radius: wheelRadius }, weightOnFront, centerOfMassHeight } = PHYSICS.sedan;
 /** Name and place in the model, whose origin is half way between the axles. */
@@ -71,6 +78,24 @@ describe('a car model', () => {
         expect(outside.dot(new THREE.Vector3(turned, 0, 0).transformDirection(car.object.matrixWorld)), `${id} faces the right way, ${name}`).toBeGreaterThan(0.99);
       }
       car.dispose();
+    }
+  });
+
+  it('rolls and steers its wheels about their middle, wherever their origin is', () => {
+    const middle = new THREE.Vector3(0.8, wheelRadius, 1.4);
+    for (const origin of [middle, new THREE.Vector3(0.75, wheelRadius, 1.4), new THREE.Vector3(0.8, wheelRadius - 0.03, 1.4), new THREE.Vector3()]) {
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.2, 24).rotateZ(Math.PI / 2).translate(...middle.clone().sub(origin).toArray()));
+      wheel.name = 'wheel_fl';
+      wheel.position.copy(origin);
+      const model = new THREE.Group().add(wheel);
+      const turned = { lift: 0, steer: 0.5, angle: 2, spin: 0, spec: { weight: 0, tyreSpring: 1 } } as unknown as Wheel;
+      const car = new CarModel(model, [turned], 0);
+      car.remember();
+      car.pose(0, 1, 0);
+      model.updateMatrixWorld(true);
+      const hub = new THREE.Box3().setFromObject(wheel).getCenter(new THREE.Vector3());
+      expect(hub.distanceTo(middle), origin.toArray().join()).toBeLessThan(0.03); // 5 cm out along the axle does not matter: it moves while the wheel steers
+      expect(Math.abs(hub.y - middle.y), 'does not hop').toBeLessThan(0.001);
     }
   });
 
@@ -203,7 +228,7 @@ describe('a mistake in a car model', () => {
 
   it('is named in words that help', () => {
     expect(wrong((car) => { car.getObjectByName('wheel_fr')!.name = 'wheel_fr.001'; })).toMatch(/no object called wheel_fr\./);
-    expect(wrong((car) => { car.children[0]!.name = 'Cube'; })).toMatch(/no object called body\./);
+    for (const [name] of WHEELS) expect(wrong((car) => { car.getObjectByName(name)!.name = 'Cylinder'; })).toMatch(new RegExp(`no object called ${name}\\. The game needs wheel_fl, `));
     const long = size.length.toPrecision(2);
     expect(wrong((car) => car.scale.setScalar(0.01))).toContain(` ${long} cm long, but the settings say ${long} m.`);
     expect(wrong((car) => car.scale.setScalar(100))).toContain(` ${Math.round(size.length * 100)} m long`);
@@ -211,7 +236,7 @@ describe('a mistake in a car model', () => {
     expect(wrong((car) => { car.rotation.y = Math.PI; })).toMatch(/faces backwards/);
     expect(wrong((car) => { car.scale.x = -1; })).toMatch(/Left and right are swapped/);
     expect(wrong((car) => { car.position.z = 1.2; })).toMatch(/origin of your car model is 1\.2 m off/);
-    expect(wrong((car) => { car.getObjectByName('wheel_rl')!.position.z -= 0.25; })).toMatch(/wheel_rl is \d+ cm away.*wheelbase/);
+    expect(wrong((car) => { car.getObjectByName('wheel_rl')!.position.z -= 0.25; })).toMatch(/wheel_rl is 25 cm away .*belongs at X 0\.80, Y 1\.4[12] in Blender\. Move it there, or make wheelbase/);
     expect(wrong((car) => { car.position.y = -wheels.radius; })).toMatch(/33 cm too low.*Z = 0/); // the origin in the hubs, not on the ground
   });
 
@@ -223,7 +248,7 @@ describe('a mistake in a car model', () => {
       scene: new THREE.Scene(), origin, ground: { sample: () => null } as unknown as Ground,
       models: { get: async () => new THREE.Group(), complain: (m: string) => said.push(m) } as unknown as ModelLibrary,
     });
-    expect(said).toEqual([expect.stringMatching(/no object called body or wheel_fl or wheel_fr or wheel_rl or wheel_rr/)]);
+    expect(said).toEqual([expect.stringMatching(/^The game cannot find the wheels of your car model\. It needs objects called wheel_fl, wheel_fr, wheel_rl and wheel_rr\./)]);
     car.place(0, 0, 0, 0);
     car.present(1);
   });
@@ -244,8 +269,12 @@ describe('the cabin of a model', () => {
     model.updateMatrixWorld(true);
     return { model, parts, car: new CarModel(model, [], 0) };
   };
-  /** A place in the scene, so far behind the middle of the cabin. */
-  const behind = (model: THREE.Object3D, far: number) => model.localToWorld(new THREE.Vector3(0, 1, -0.5 - far));
+  /** A camera in the scene, so far behind the middle of the cabin. */
+  const behind = (model: THREE.Object3D, far: number) => {
+    const camera = new THREE.PerspectiveCamera();
+    model.localToWorld(camera.position.set(0, 1, -0.5 - far));
+    return camera;
+  };
 
   it('is drawn finely only for an eye near by; from further away the plain one takes its place', () => {
     const { model, parts: { cabin, cabin_far: plain }, car } = build('body', 'cabin', 'cabin_far');
@@ -253,22 +282,72 @@ describe('the cabin of a model', () => {
     expect(shown(), 'before anybody has looked').toEqual([false, true]);
     // between the two distances it stays as it was, or it would flicker
     for (const [far, near] of [[8, false], [4.8, false], [4.2, true], [4.8, true], [5.2, false], [4.8, false], [0.5, true]] as const) {
-      car.seenFrom(behind(model, far), false);
+      car.seenFrom(behind(model, far), 'outside');
       expect(shown(), `from ${far} m`).toEqual([near, !near]);
     }
-    car.seenFrom(behind(model, 8), false);
-    car.seenFrom(behind(model, 8), true);
-    expect(shown(), 'from the seat and over the hood it always counts as near').toEqual([true, false]);
+    car.seenFrom(behind(model, 8), 'outside');
+    car.seenFrom(behind(model, 8), 'seat');
+    expect(shown(), 'the seat always counts as near').toEqual([true, false]);
   });
 
   it('casts no shadow of its own on the road, and nothing is wrong when one of the two is missing', () => {
     const { parts } = build('body', 'cabin', 'cabin_far');
     expect([parts.body!.castShadow, parts.cabin!.castShadow, parts.cabin_far!.castShadow]).toEqual([true, false, true]);
     const fine = build('body', 'cabin');
-    fine.car.seenFrom(behind(fine.model, 2), false);
-    expect(fine.parts.cabin!.visible).toBe(true);
+    for (const far of [2, 8]) {
+      fine.car.seenFrom(behind(fine.model, far), 'outside');
+      expect(fine.parts.cabin!.visible, `from ${far} m, or the car would be empty`).toBe(true);
+    }
     const plain = build('body', 'cabin_far');
-    plain.car.seenFrom(behind(plain.model, 2), true);
+    plain.car.seenFrom(behind(plain.model, 2), 'seat');
     expect(plain.parts.cabin_far!.visible).toBe(true);
   });
+
+  it.each(['sedan', 'tractor'] as const)('of the %s is drawn from the hood only while one looks back through a window', async (id) => {
+    const { views } = id === 'sedan' ? PHYSICS.sedan : PHYSICS.truck;
+    const model = await readModel(id);
+    const [cabin, plain] = ['cabin', 'cabin_far'].map((name) => model.getObjectByName(name)!);
+    if (!cabin) return; // a model of your own may do without
+    const file = await new NodeIO().registerExtensions(ALL_EXTENSIONS).readBinary(readBytes(`${__dirname}/../../public/models/vehicles/${id}.glb`));
+    const shapes = new Shapes(file.getRoot(), (name) => !/^(wheel|caliper)_|^cabin_far$/.test(name));
+    const inside = new Set<string>();
+    cabin.traverse((o) => { if (o.name) inside.add(o.name); });
+    const car = new CarModel(model, [], 0);
+    model.position.set(120, 30, -400);
+    model.rotation.y = 2;
+    model.updateMatrixWorld(true);
+    const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 1000);
+    const [ray, turn] = [new THREE.Vector3(), new THREE.Quaternion()];
+    let [ahead, back] = [0, 0];
+    for (const yaw of [0, 0.3, 0.6, 0.9, 1.3, 1.7, 2.1, 2.6].flatMap((v) => [v, -v])) {
+      for (const pitch of [-0.4, 0, 0.5]) {
+        const eye = new THREE.Vector3(...(views.hood as [number, number, number]));
+        turn.setFromEuler(new THREE.Euler(-pitch, Math.PI + yaw, 0, 'YXZ'));
+        let seen = false;
+        for (let k = 0; k < 24 * 14 && !seen; k++) {
+          const [x, y] = [((k % 24) + 0.5) / 12 - 1, (Math.floor(k / 24) + 0.5) / 7 - 1];
+          ray.set(x * Math.tan(Math.PI / 6) * camera.aspect, y * Math.tan(Math.PI / 6), -1).normalize().applyQuaternion(turn);
+          const hits = shapes.through(eye, ray, 6);
+          const first = hits.findIndex(({ material }) => material !== 'glass');
+          seen = first > 0 && inside.has(hits[first]!.object); // through glass
+        }
+        camera.position.copy(model.localToWorld(eye));
+        camera.quaternion.copy(model.quaternion).multiply(turn);
+        camera.updateMatrixWorld(true);
+        car.seenFrom(camera, 'hood');
+        const name = `${yaw} to the left and ${pitch} down`;
+        if (seen) expect(cabin.visible, name).toBe(true);
+        if (Math.abs(yaw) < 0.4) expect(cabin.visible, name).toBe(false);
+        expect(plain!.visible, 'the plain one never').toBe(false);
+        if (seen) back++;
+        else if (!cabin.visible) ahead++;
+      }
+    }
+    expect(back, 'ways to look in').toBeGreaterThan(4);
+    expect(ahead, 'ways to look somewhere else').toBeGreaterThan(20);
+    // from the hood straight to a place between the two distances
+    model.localToWorld(camera.position.set(0, 1, -4.7));
+    car.seenFrom(camera, 'outside');
+    expect(cabin.visible !== plain!.visible).toBe(true);
+  }, LONG_MS);
 });

@@ -16,8 +16,8 @@ export const isSlider = (t: Element | null): t is HTMLInputElement => t instance
 export const isSwitch = (t: Element | null): t is HTMLInputElement => t instanceof HTMLInputElement && t.type === 'checkbox';
 
 /** Everything in `scope` that can be pressed or moved now. */
-function things(scope: HTMLElement): Thing[] {
-  return [...scope.querySelectorAll<Thing>(THINGS)]
+function things(scope: HTMLElement, over = THINGS): Thing[] {
+  return [...scope.querySelectorAll<Thing>(over)]
     .filter((t) => !(t as HTMLButtonElement).disabled && t.checkVisibility({ visibilityProperty: true }) && !t.closest('[inert]'));
 }
 
@@ -50,8 +50,8 @@ export function enter(scope: HTMLElement): void {
   go(all.find((t) => t.matches('.primary')) ?? all[0]);
 }
 
-/** One step. `far` is how many notches a slider moves. */
-export function step(scope: HTMLElement, way: Way, far = 1): void {
+/** One step. `far` is how many notches a slider moves. `over` is what one walks over, if not everything: a selector. */
+export function step(scope: HTMLElement, way: Way, { far = 1, over = THINGS }: { far?: number; over?: string } = {}): void {
   const now = focused(scope);
   if (!now) return enter(scope);
   const sideways = way === 'left' || way === 'right';
@@ -70,7 +70,7 @@ export function step(scope: HTMLElement, way: Way, far = 1): void {
   }
   // a row of choices counts as one thing, and one enters it at the choice that is made
   const goals = new Map<Thing, Box>();
-  for (const t of things(scope)) {
+  for (const t of things(scope, over)) {
     if (t === now || row.includes(t)) continue;
     const group = rowOf(t, scope);
     if (!group.length) goals.set(t, boxOf(t));

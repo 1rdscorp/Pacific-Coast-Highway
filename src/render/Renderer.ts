@@ -4,8 +4,8 @@
  * Everything is painted in high dynamic range (real light amounts, not screen colours) with a floating-point,
  * reversed depth buffer, so a dashboard at 0.3 m and a mountain at 30 km can share one picture without
  * flicker: solid things first, then the sky in the gaps, then the sea, which looks at the land behind it, then
- * glass and other see-through things. After that come the pictures in the mirrors. FinalPass turns the result into screen
- * colours.
+ * glass and other see-through things. After that come the pictures in the mirrors whose turn it is, or before it, if somebody
+ * would see an old one otherwise. FinalPass turns the result into screen colours.
  */
 import * as THREE from 'three';
 import type { GraphicsPreset } from '../config/graphics';
@@ -15,6 +15,7 @@ import { CabinSun } from './CabinSun';
 import { FinalPass } from './FinalPass';
 import { LandView } from './LandView';
 import { Mirrors } from './Mirrors';
+import { VehicleSky } from './VehicleSky';
 
 export class Renderer {
   readonly gl: THREE.WebGLRenderer;
@@ -29,6 +30,7 @@ export class Renderer {
   /** What the mirrors of the vehicle show. */
   readonly mirrors: Mirrors;
   private readonly cabinSun = new CabinSun();
+  private readonly vehicleSky = new VehicleSky();
   private target: THREE.WebGLRenderTarget | null = null;
   private world: World | null = null;
   private newWorld = false;
@@ -63,6 +65,7 @@ export class Renderer {
   carry(vehicle: Vehicle): void {
     this.mirrors.carry(vehicle);
     this.cabinSun.carry(vehicle);
+    this.vehicleSky.carry(vehicle);
   }
 
   setPreset(preset: GraphicsPreset): void {
@@ -102,10 +105,12 @@ export class Renderer {
     const { gl, target, world } = this;
     gl.info.reset();
     if (world) {
-      world.ctx.atmosphere.prepare(gl);
+      const { atmosphere } = world.ctx;
+      atmosphere.prepare(gl);
       world.ocean.prepare(gl);
-      const { sunDirection, shadows } = world.ctx.atmosphere;
-      this.cabinSun.prepare(gl, camera, sunDirection, shadows?.distance);
+      this.vehicleSky.wear(atmosphere.sky);
+      this.cabinSun.prepare(gl, camera, atmosphere.sunDirection, atmosphere.shadows?.distance);
+      this.paintMirrors(scene, camera, world, 'before');
     }
     gl.setRenderTarget(target);
     if (this.newWorld) {
@@ -114,16 +119,20 @@ export class Renderer {
       this.newWorld = false;
     }
     gl.render(scene, camera);
-    if (world) this.paintMirrors(scene, world);
+    if (world) this.paintMirrors(scene, camera, world, 'after');
     gl.setRenderTarget(null);
     this.finalPass.draw(gl, target!, this.exposure);
     this.mirrors.show(gl, this.finalPass, this.exposure);
   }
 
-  private paintMirrors(scene: THREE.Scene, world: World): void {
-    // nothing has moved since the main view was painted, and the shadows are borrowed from it
-    this.gl.shadowMap.autoUpdate = scene.matrixWorldAutoUpdate = false;
-    this.mirrors.paint(this.gl, scene, world.ctx.atmosphere.shadows);
-    this.gl.shadowMap.autoUpdate = scene.matrixWorldAutoUpdate = true;
+  /** Before the main view of a frame, or after it. The shadows are borrowed from the main view that was painted last. */
+  private paintMirrors(scene: THREE.Scene, camera: THREE.Camera, world: World, when: 'before' | 'after'): void {
+    const { gl, mirrors } = this;
+    const pictures = mirrors.wanted(when, camera);
+    if (!pictures.length) return;
+    if (when === 'before') scene.updateMatrixWorld(); // afterwards everything is in its place already
+    gl.shadowMap.autoUpdate = scene.matrixWorldAutoUpdate = false;
+    mirrors.paint(gl, scene, world.ctx.atmosphere.shadows, pictures);
+    gl.shadowMap.autoUpdate = scene.matrixWorldAutoUpdate = true;
   }
 }

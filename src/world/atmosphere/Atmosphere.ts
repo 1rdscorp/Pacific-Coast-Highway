@@ -28,8 +28,10 @@ export class Atmosphere {
   readonly sun = new SunLight(0xffffff, 1);
   /** Null on Low. */
   readonly shadows: SunShadows | null;
-  /** Ambient light on Low. Medium and High use a photo of the sky instead (scene.environment). */
+  /** Ambient light on Low. Medium and High use a photo of the sky instead (scene.environment), and so does every material that wears it by itself. */
   readonly ambient = new THREE.HemisphereLight(0xffffff, 0xffffff, 1);
+  /** That photo. On Low only the vehicles wear it (render/VehicleSky.ts). */
+  sky: THREE.Texture | null = null;
   readonly dome: SkyDome;
   /** Light on a surface facing the sun, and light from the whole sky on flat ground. */
   readonly sunlight = new THREE.Color();
@@ -38,7 +40,6 @@ export class Atmosphere {
   private readonly hazeAmount: HazeAmount = { ...HAZE };
   private readonly fog = new THREE.FogExp2(0xffffff);
   private readonly captured = new THREE.Vector3();
-  private readonly useCapture: boolean;
 
   constructor(private readonly scene: THREE.Scene, preset: GraphicsPreset) {
     this.shadows = preset.shadows && new SunShadows(preset.shadows.mapSize, preset.shadows.distance);
@@ -46,8 +47,7 @@ export class Atmosphere {
       this.sun.shadow = this.shadows as unknown as SunLightShadow;
       this.sun.castShadow = true;
     }
-    this.useCapture = preset.name !== 'low';
-    this.ambient.visible = !this.useCapture;
+    this.ambient.visible = preset.name === 'low';
     this.dome = new SkyDome(this.sunDirection);
     scene.background = null;
     scene.fog = this.fog; // switches haze on in every material; haze.ts decides what it looks like
@@ -95,9 +95,10 @@ export class Atmosphere {
 
   /** The renderer calls this before drawing a frame. */
   prepare(gl: THREE.WebGLRenderer): void {
-    if (!this.useCapture || this.captured.angleTo(this.sunDirection) < RECAPTURE_ANGLE) return;
-    this.scene.environment = this.dome.capture(gl);
+    if (this.captured.angleTo(this.sunDirection) < RECAPTURE_ANGLE) return;
+    this.sky = this.dome.capture(gl);
     this.captured.copy(this.sunDirection);
+    if (!this.ambient.visible) this.scene.environment = this.sky;
   }
 
   /** Called every frame. The sun stands still for now, so there is nothing to do. */
@@ -110,4 +111,12 @@ export class Atmosphere {
     this.dome.dispose();
     this.sun.dispose();
   }
+}
+
+// ---------------------------------------------------------------- tell three.js that nothing needs both: the photo of the sky and the ambient light
+const chunks = THREE.ShaderChunk as Record<string, string>;
+for (const name of ['lights_pars_begin', 'lights_fragment_begin']) {
+  const before = chunks[name]!;
+  chunks[name] = before.replace('#if ( NUM_HEMI_LIGHTS > 0 )', '#if ( NUM_HEMI_LIGHTS > 0 ) && ! defined( USE_ENVMAP )');
+  if (chunks[name] === before) throw new Error(`three.js r${THREE.REVISION} changed how it adds up ambient light; Atmosphere.ts needs a look`);
 }

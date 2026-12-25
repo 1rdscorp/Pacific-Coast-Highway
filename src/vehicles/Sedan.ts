@@ -24,7 +24,7 @@ import { Cockpit } from './Cockpit';
 import { FORESIGHT, moveSelector, putDown, refusal, touchDown } from './common';
 import { FRONT, MIDDLE, REAR, shell, slipAngle, understeer, wheelSpecs } from './sedanSpec';
 import { SmoothPose } from './SmoothPose';
-import type { Dash, Handling, MirrorView, TyreContact, Vehicle, VehicleBody, VehicleCommand, VehicleContext, VehicleViews } from './Vehicle';
+import type { Dash, Handling, MirrorView, Outlook, TyreContact, Vehicle, VehicleBody, VehicleCommand, VehicleContext, VehicleViews } from './Vehicle';
 
 const CAR = PHYSICS.sedan;
 const G = PHYSICS.world.gravity;
@@ -138,7 +138,7 @@ export class Sedan implements Vehicle {
       else gearbox.byHand(true);
       return gearbox.manual ? 'Manual shifting: {shiftUp} up, {shiftDown} down' : 'Automatic shifting';
     }
-    if (what === 'engineBrake' || what === 'trailer') return 'Only the truck has that';
+    if (what === 'engineBrake' || what === 'trailer' || what === 'antiLock') return 'Only the truck has that';
     const step = what === 'shiftUp' ? 1 : -1;
     const moved = moveSelector(step, gearbox, this.speed, feet);
     if (moved) return moved;
@@ -227,8 +227,8 @@ export class Sedan implements Vehicle {
     this.looks.light('reverselight', this.gearbox.selector === 'R');
   }
 
-  seenFrom(eye: THREE.Vector3, inside: boolean): void {
-    this.looks.seenFrom(eye, inside);
+  seenFrom(camera: THREE.PerspectiveCamera, from: Outlook): void {
+    this.looks.seenFrom(camera, from);
   }
 
   place(x: number, y: number, z: number, heading: number, speed = 0): void {
@@ -262,7 +262,7 @@ export function sedanPlan(): ModelPlan {
   return {
     what: 'car', length: size.length, wheels: WHEEL_NAMES,
     places: [1, -1].flatMap((end) => [1, -1].map((side) => ({ x: (side * (end > 0 ? track.front : track.rear)) / 2, z: (end * wheelbase) / 2, radius: wheels.radius }))),
-    origin: 'on the ground, half way between the axles and between left and right', settings: 'wheelbase and track under sedan',
+    origin: 'on the ground, half way between the axles and between left and right', settings: 'wheelbase and track under sedan', eyes: CAR.views.driver,
   };
 }
 

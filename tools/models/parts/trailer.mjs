@@ -44,7 +44,7 @@ export default [{
   file: 'vehicles/trailer.glb',
   about: 'The trailer of the semi truck: a 53 ft dry van, 16.15 m long, with a sliding tandem axle. Front faces +Z, ground at y = 0, origin under '
     + 'the kingpin, which is 0.914 m behind the front wall. See [The trailer](#the-trailer).',
-  nodes: ['body', 'wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr', 'landing_gear', 'lines_trailer'],
+  nodes: ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr', 'landing_gear', 'lines_trailer'],
   build(m) {
     const material = Object.fromEntries(Object.entries(MATERIALS).map(([name, look]) => [name, m.material(name, ...look)]));
     const [grime, relief] = [texture(m, 'dirt', dirt()), texture(m, 'rivets', rivets())];

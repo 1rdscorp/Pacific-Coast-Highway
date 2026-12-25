@@ -65,8 +65,9 @@ export interface WheelHabits {
   combined?: readonly [axis: number, throttle: number, brake: number];
   /** Axes that always read the same, such as a clutch that is not there. */
   stuck?: Readonly<Record<number, number>>;
-  /** A direction pad: its axis, and what it reads when nobody touches it. */
+  /** A direction pad: its axis, and what it reads when nobody touches it. Or the first of two axes, as on Linux. */
   hat?: readonly [axis: number, idle: number];
+  cross?: number;
   axes?: number;
   buttons?: number;
   trembles?: number;
@@ -74,6 +75,8 @@ export interface WheelHabits {
   bits?: readonly [pedals: number, wheel: number];
   /** What it says until it is first moved, or 'mask': Chrome on Linux says 0 for each axis until that has been near its middle once. */
   asleep?: number | 'mask';
+  /** Chrome on Linux keeps the middle of every axis to itself, and stretches the rest. */
+  coarse?: boolean;
   /** An axis that never lies still. */
   restless?: number;
 }
@@ -96,7 +99,7 @@ export class FakeWheel implements Pretended {
 
   /** What the device itself reports. */
   private report(): number[] {
-    const { rotation = 900, steers = 0, inverted = false, offset = 0, gas = [2, 1, -1], brake = [5, 1, -1], combined, stuck = {}, hat, axes = 10, trembles = 0, bits = [8, 16], restless } = this.how;
+    const { rotation = 900, steers = 0, inverted = false, offset = 0, gas = [2, 1, -1], brake = [5, 1, -1], combined, stuck = {}, hat, cross, axes = 10, trembles = 0, bits = [8, 16], restless } = this.how;
     const out = Array.from({ length: axes }, () => 0);
     const step = (v: number, b: number) => { const most = 2 ** b - 1; return (Math.round((Math.max(-1, Math.min(1, v)) * 0.5 + 0.5) * most) / most) * 2 - 1; };
     const shaky = (v: number) => v + (this.rnd() * 2 - 1) * trembles;
@@ -109,13 +112,15 @@ export class FakeWheel implements Pretended {
     }
     for (const [axis, value] of Object.entries(stuck)) out[Number(axis)] = value;
     if (hat) out[hat[0]] = this.hatAt === null ? hat[1] : -1 + (2 * this.hatAt) / 7;
+    if (cross !== undefined && this.hatAt !== null) [out[cross], out[cross + 1]] = [[0, 1, 1, 1, 0, -1, -1, -1][this.hatAt]!, [-1, -1, 0, 1, 1, 1, 0, -1][this.hatAt]!];
     if (restless !== undefined) out[restless] = this.rnd() * 2 - 1;
     return out;
   }
 
   get pad(): Gamepad {
-    const { id = 'Some Wheel (Vendor: abcd Product: 1234)', mapping = '', index = 0, buttons = 24, asleep } = this.how;
+    const { id = 'Some Wheel (Vendor: abcd Product: 1234)', mapping = '', index = 0, buttons = 24, asleep, coarse } = this.how;
     let axes = this.report();
+    if (coarse) axes = axes.map((v) => Math.sign(v) * Math.min(1, Math.max(0, Math.abs(v) - 0.125) / 0.75));
     this.touched ||= !!this.angle || !!this.gas || !!this.brake || this.down.size > 0 || this.hatAt !== null;
     if (asleep === 'mask') axes = axes.map((v, k) => { if (Math.abs(v) < 0.1) this.seen.add(k); return this.seen.has(k) ? v : 0; });
     else if (asleep !== undefined && !this.touched) axes = axes.map(() => asleep);
@@ -133,4 +138,44 @@ export function act<T extends object>(thing: T, to: Partial<Record<keyof T, numb
     for (const [k, v] of Object.entries(to)) (thing as Record<string, number>)[k] = from[k]! + ((v as number) - from[k]!) * (f / frames);
     frame(1 / fps);
   }
+}
+
+/** Somebody stamps on a pedal, right onto its stop, stays there for a moment and lets go. */
+export function stamp(w: FakeWheel, pedal: 'gas' | 'brake', frame: (dt: number) => void, fps = 60): void {
+  act(w, { [pedal]: 1 }, 0.15, frame, fps);
+  act(w, {}, 0.4, frame, fps);
+  act(w, { [pedal]: 0 }, 0.2, frame, fps);
+  act(w, {}, 0.1, frame, fps);
+}
+
+/** A foot that goes down to some place of its own: it slows down before it stops there, and never stands quite still. */
+export function tread(w: FakeWheel, pedal: 'gas' | 'brake', to: number, frame: (dt: number) => void, { rise = 0.3, hold = 1, fps = 60 } = {}): void {
+  const from = w[pedal];
+  for (let t = 1 / fps; t < rise + hold; t += 1 / fps) {
+    const x = Math.min(1, t / rise);
+    w[pedal] = from + (to - from) * x ** 3 * (10 - 15 * x + 6 * x * x) + (t > rise ? 0.008 * Math.sin(9 * (t - rise)) : 0);
+    frame(1 / fps);
+  }
+}
+
+/** What brings a steering wheel back to the middle, degrees per second squared: its spring, in full from `within` degrees on, and what friction takes. */
+export interface Centring { pull: number; within: number; drag: number }
+
+/** Somebody lets go of a steering wheel: it comes back to the middle by itself and swings past it until it lies still. Returns how far past it got, degrees. */
+export function letGo(w: FakeWheel, { pull, within, drag }: Centring, seconds: number, frame: (dt: number) => void, fps = 60): number {
+  const from = Math.sign(w.angle);
+  const steps = Math.round(1200 / fps);
+  const dt = 1 / fps / steps;
+  let [speed, past] = [0, 0];
+  for (let t = 0; t < seconds; t += 1 / fps) {
+    for (let k = 0; k < steps; k++) {
+      const push = -pull * Math.max(-1, Math.min(1, w.angle / within));
+      if (Math.abs(speed) < drag * dt && Math.abs(push) <= drag) speed = 0;
+      else speed += (push - Math.sign(speed || push) * drag) * dt;
+      w.angle += speed * dt;
+      past = Math.max(past, -from * w.angle);
+    }
+    frame(1 / fps);
+  }
+  return past;
 }

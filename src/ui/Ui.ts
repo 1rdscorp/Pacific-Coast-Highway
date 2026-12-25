@@ -7,11 +7,14 @@
 import type { CameraMode } from '../cameras/CameraRig';
 import type { Action } from '../config/controls';
 import type { QualityName } from '../config/graphics';
+import type { Cabin } from '../game/DisplaySwitch';
+import type { Device } from '../input/Devices';
 import type { Input } from '../input/Input';
 import type { MapSection } from '../map/MapSection';
 import type { Catalog, Compass, Landmark } from '../map/types';
 import type { VehicleId } from '../vehicles/catalog';
 import type { Dash } from '../vehicles/Vehicle';
+import { Arrangement } from './Arrangement';
 import { ControlsPanel } from './controls/ControlsPanel';
 import { Departure } from './Departure';
 import { DrivingDisplay } from './DrivingDisplay';
@@ -25,6 +28,7 @@ import { codesOf } from './prompts';
 import { RouteMap } from './map/RouteMap';
 import { StartScreen, type WayOut } from './StartScreen';
 import { Toasts } from './Toasts';
+import { enter, focused } from './walk';
 
 export interface UiCallbacks {
   /** Start (or restart) driving at a landmark. `direction` is +1 along the route, -1 back. */
@@ -35,13 +39,15 @@ export interface UiCallbacks {
   setQuality(quality: QualityName): void;
   /** Brings another vehicle. Tells which one is there when that is done: the old one if the new one could not be loaded. */
   setVehicle(vehicle: VehicleId): Promise<VehicleId>;
-  /** Shows the view from the driver's seat behind the controls screen, or what was there before. */
-  seat(on: boolean): void;
+  /** Shows the view from the driver's seat behind the controls screen, or what was there before. Tells whether that can be seen now. */
+  seat(on: boolean): boolean;
 }
 
 /** What the signs of the driving display say. The car's instruments get their readings through Ui.gauges(), and more often. */
 export interface HudState {
   limitMph: number;
+  /** The vehicle is clearly faster than that. */
+  tooFast: boolean;
   /** Nearest named place, and the Caltrans postmile. */
   place: string;
   postmile: number;
@@ -50,6 +56,8 @@ export interface HudState {
   view: CameraMode;
   /** Whether speed, gears, gauges and warning lamps are on the screen. */
   instruments: boolean;
+  /** What is behind all this in the picture from the driver's seat. */
+  cabin: Cabin;
   /** Distance along the route in metres, and direction of travel: +1 along it, -1 back. */
   s: number;
   direction: 1 | -1;
@@ -86,6 +94,7 @@ export class Ui {
   private readonly loading: LoadingScreen;
   private readonly display: DrivingDisplay;
   private readonly toasts = new Toasts();
+  private readonly arrangement: Arrangement;
   /** The truck's mirrors. */
   readonly mirrors = new MirrorFrames();
   private readonly statsBox = el('pre', { class: 'stats', hidden: true });
@@ -106,9 +115,13 @@ export class Ui {
     this.loading = new LoadingScreen(host.querySelector('.loading')!);
     this.display = new DrivingDisplay({ map: () => this.toggleMap(), help: () => this.toggleHelp(), menu: () => this.showMenu() });
     this.display.root.append(...this.mirrors.housings);
+    this.arrangement = new Arrangement(this.display, this.toasts.root);
     host.append(this.statsBox, this.display.root, this.toasts.root); // the statistics lie behind the menus
     this.padMenu = new PadMenu(this, host, input.devices);
     window.addEventListener('keydown', (e) => this.menuKey(e), { capture: true });
+    // whoever comes back to the window can go on with the keyboard at once, and a button on the gamepad brings them back as well
+    window.addEventListener('focus', () => this.takeFocus());
+    input.events.on('back', () => this.takeFocus());
     // Space or Enter on a focused button presses that button; it must not pull the handbrake as well
     host.addEventListener('keydown', (e) => {
       if (e.code === 'Space' || e.code === 'Enter') e.stopPropagation();
@@ -145,10 +158,7 @@ export class Ui {
     const help = new HelpPanel(section.manifest.attribution, { close: () => this.toggleHelp(), controls: () => this.toggleControls() });
     const controls = new ControlsPanel(this.input, this.canvas, {
       close: () => this.toggleControls(),
-      seat: (on) => {
-        this.seated = on;
-        this.callbacks.seat(on);
-      },
+      seat: (on) => (this.seated = this.callbacks.seat(on)),
     });
     this.built = { section, start, map, help, controls };
     this.toasts.root.before(start.root, map.root, help.root, controls.root);
@@ -178,6 +188,7 @@ export class Ui {
       map.prepare();
     }
     this.display.update(state, trouble);
+    this.arrange();
     map.update(state);
   }
 
@@ -230,6 +241,15 @@ export class Ui {
     return this.panel === 'controls' && this.built!.controls.listening;
   }
 
+  /** A steering wheel is being set up there. */
+  get settingUp(): boolean {
+    return this.panel === 'controls' && this.built!.controls.settingUp;
+  }
+
+  ignores(device: Device, part: string): boolean {
+    return this.panel === 'controls' && this.built!.controls.ignores(device, part);
+  }
+
   /** The menu or panel that lies on top, for whoever walks over it with a gamepad. */
   get top(): HTMLElement | null {
     if (!this.built || !this.menu) return null;
@@ -248,6 +268,7 @@ export class Ui {
 
   toast(text: string): void {
     this.toasts.show(text);
+    this.arrange();
   }
 
   stats(text: string | null): void {
@@ -342,6 +363,11 @@ export class Ui {
     return true;
   }
 
+  /** Gamepads whose buttons nobody knows, and such wheels, are good for the menus as well. From then on the page names their buttons. */
+  use({ kind }: Device): void {
+    this.input.use(kind);
+  }
+
   /** One step back: out of a panel, or from the menu to the road. */
   back(): void {
     if (this.panel === 'controls') {
@@ -381,13 +407,29 @@ export class Ui {
       this.truckExplained ||= first;
       help.open(first ? 'Truck' : undefined, panelBefore === 'controls');
     } else if (panel === 'controls' && panelBefore !== 'controls') controls.open();
-    else if (!panel && screen === 'driving') this.canvas.focus({ preventScroll: true });
-    else if (!panel && panelBefore) this.focusBefore?.focus({ preventScroll: true });
+    else if (!panel && panelBefore && screen !== 'driving') this.focusBefore?.focus({ preventScroll: true });
+    else if (!panel && this.input.front) this.takeFocus(); // or somebody who writes in the page around the game would go on writing here
+  }
+
+  /** Gives the keyboard to the main button of the menu, or to whatever has had it there, or on the road to the game. */
+  private takeFocus(): void {
+    if (!this.built) return;
+    const { top } = this;
+    const now = top ? focused(top) : this.canvas;
+    if (now) now.focus({ preventScroll: true });
+    else enter(top!);
+  }
+
+  /** Every sign on the picture gets its place. */
+  private arrange(): void {
+    if (this.blocking) this.arrangement.clear();
+    else if (this.last) this.arrangement.update(this.last);
   }
 
   /** Hides the driving display under anything that covers the view, and keeps the Tab key inside what is open. */
   private refresh(): void {
     this.display.root.hidden = this.blocking;
+    this.arrange();
     this.canvas.tabIndex = this.blocking ? -1 : 0;
     if (this.built) this.built.start.root.inert = this.panel !== null;
   }

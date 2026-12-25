@@ -4,14 +4,13 @@
  * and help do the same here as on the road, and Game answers to them.
  */
 import type { Device, Devices } from '../input/Devices';
+import { RELEASED } from '../input/Pressed';
 import { commandOf, type Command } from './menuButtons';
 import type { Way } from './nearest';
 import { enter, focused, isSlider, scroller, step } from './walk';
 
 /** Held down, the direction pad goes on by itself after `first` seconds, then every `next` seconds. Sliders go faster after `long` seconds. */
 const REPEAT = { first: 0.5, next: 0.1, long: 1.5, notches: 5 };
-/** A part counts as let go from here on. */
-const RELEASED = 0.35;
 /** The right stick scrolls so many windows a second when it is all the way there, and nothing in its dead zone. */
 const SCROLL = 1.6;
 const REST = 0.2;
@@ -21,6 +20,10 @@ export interface MenuHost {
   readonly top: HTMLElement | null;
   /** A new button is being asked for. The menu must not react to any. */
   readonly listening: boolean;
+  /** What is pressed there is no command: a steering wheel is being set up. */
+  ignores(device: Device, part: string): boolean;
+  /** The player works the menu with this. */
+  use(device: Device): void;
   back(): void;
   /** To the next or the previous page of a panel. */
   turn(way: 1 | -1): void;
@@ -36,7 +39,8 @@ export class PadMenu {
   constructor(private readonly host: MenuHost, private readonly page: HTMLElement, private readonly devices: Devices) {
     devices.events.on('found', ({ index }) => this.fresh.add(index));
     devices.events.on('down', ({ device, part }) => {
-      const command = this.host.top && !this.host.listening && !this.fresh.has(device.index) ? commandOf(devices, device, part) : null;
+      if (!host.top || host.listening || this.fresh.has(device.index) || host.ignores(device, part)) return;
+      const command = commandOf(devices, device, part);
       if (command) this.pressed.push({ device, part, command });
     });
     // the ring around whatever has the focus follows the gamepad, until somebody takes the keys or the mouse
@@ -62,6 +66,7 @@ export class PadMenu {
   private obey(device: Device, part: string, command: Command): void {
     const { host, page } = this;
     const top = host.top!;
+    host.use(device);
     page.classList.add('by-pad');
     if (command === 'back') host.back();
     else if (command === 'next') host.turn(1);
@@ -100,7 +105,7 @@ export class PadMenu {
     held.seconds += dt;
     if (held.seconds < held.next) return;
     held.next = held.seconds + REPEAT.next;
-    step(host.top!, held.way, held.seconds > REPEAT.long && isSlider(focused(host.top!)) ? REPEAT.notches : 1);
+    step(host.top!, held.way, { far: held.seconds > REPEAT.long && isSlider(focused(host.top!)) ? REPEAT.notches : 1 });
   }
 
   private scroll(dt: number): void {

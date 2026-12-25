@@ -1,14 +1,16 @@
 /** What the controls screen does with keys and buttons, and what it says. */
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_KEYS, DEFAULT_PAD, DIALS, type Action, type DialName } from '../../src/config/controls';
+import { DEFAULT_KEYS, DEFAULT_PAD, DIALS, type Action, type Bindings as Buttons, type DialName } from '../../src/config/controls';
+import { AS_GAMEPAD, WHEELS } from '../../src/config/wheels';
 import { Controls } from '../../src/input/Controls';
 import { ACTION_NAMES } from '../../src/ui/actionNames';
-import { Bindings, type Said } from '../../src/ui/controls/Bindings';
+import { Bindings, type News } from '../../src/ui/controls/Bindings';
 import { DIAL_TEXTS, dialsOn } from '../../src/ui/controls/dialTexts';
 import { whyNotKey, whyNotPart } from '../../src/ui/controls/refusals';
+import { PAD, wheel, type Command } from '../../src/ui/menuButtons';
 
 /** The line as a player reads it, with keys and buttons in square brackets. */
-const text = (said: Said): string => said.map((part) => (typeof part === 'string' ? part : `[${part.code.replace('Key', '')}]`)).join('');
+const text = ({ says }: News): string => says.map((part) => (typeof part === 'string' ? part : `[${part.code.replace('Key', '')}]`)).join('');
 const key = (code: string) => ({ board: 'keys', code });
 const keyboard = () => {
   const controls = new Controls(null);
@@ -28,13 +30,23 @@ describe('giving keys away', () => {
   it('says what has lost it, and takes it back', () => {
     const { controls, keys } = keyboard();
     keys.give('flyUp', 0, key('KeyY'));
-    expect(text(keys.give('camera', 0, key('KeyE')))).toBe('[E] was Shift up. Shift up has no key now.');
-    expect([keys.isBare('shiftUp'), keys.isBare('camera'), keys.isChanged('shiftUp'), keys.canUndo]).toEqual([true, false, true, true]);
-    keys.undo();
-    expect([controls.of('keys').camera, controls.of('keys').shiftUp, controls.of('keys').flyUp, keys.canUndo]).toEqual([['KeyC'], ['KeyE'], ['KeyY'], false]);
-    expect(text(keys.give('camera', 0, key('KeyW')))).toBe('[W] was Accelerate. Accelerate still has [ArrowUp].');
-    keys.undo();
+    const first = keys.give('camera', 0, key('KeyE'));
+    expect(text(first)).toBe('[E] was Shift up. Shift up has no key now.');
+    expect([keys.isBare('shiftUp'), keys.isBare('camera'), keys.isChanged('shiftUp')]).toEqual([true, false, true]);
+    first.undo!();
+    expect([controls.of('keys').camera, controls.of('keys').shiftUp, controls.of('keys').flyUp]).toEqual([['KeyC'], ['KeyE'], ['KeyY']]);
+    const second = keys.give('camera', 0, key('KeyW'));
+    expect(text(second)).toBe('[W] was Accelerate. Accelerate still has [ArrowUp].');
+    second.undo!();
     expect(controls.of('keys').throttle).toEqual(['KeyW', 'ArrowUp']);
+  });
+
+  it('takes back what it has changed, and nothing that was set afterwards', () => {
+    const { controls, keys } = keyboard();
+    const { undo } = keys.give('camera', 0, key('KeyY'));
+    controls.turn('keySteering', 1.5);
+    undo!();
+    expect([controls.of('keys').camera, controls.dial('keySteering')]).toEqual([['KeyC'], 1.5]);
   });
 
   it('lets a key do two things that never meet, and names both when it is taken', () => {
@@ -44,12 +56,21 @@ describe('giving keys away', () => {
     expect(text(keys.give('camera', 0, key('KeyE')))).toBe('[E] was Shift up and Fly up. Both have no key now.');
   });
 
+  it('shows what has lost its key to one that the player had given away before as if that had just happened', () => {
+    const { controls, keys } = keyboard();
+    keys.give('autodrive', 0, key('KeyY'));
+    controls.introduce('keys', { ...DEFAULT_KEYS, nextLandmark: ['KeyY'] }); // as a later version of the game may do
+    expect([keys.placesOf('nextLandmark'), keys.isBare('nextLandmark'), keys.isChanged('nextLandmark'), keys.isBare('autodrive')]).toEqual([[], true, true, false]);
+    expect(text(keys.reset('nextLandmark'))).toBe('Next landmark is [Y] again. Auto-drive has no key now.');
+  });
+
   it('takes a key away, but never the way out', () => {
     const { controls, keys } = keyboard();
     expect(text(keys.take('brake', 1))).toBe('Brake still has [S].');
     expect(text(keys.take('brake', 0))).toBe('Brake has no key now.');
-    expect(text(keys.take('pause', 0))).toBe('[Escape] always opens the menu, so that there is a way out.');
-    expect([controls.of('keys').pause, keys.canUndo]).toEqual([['Escape'], false]);
+    const { undo, ...news } = keys.take('pause', 0);
+    expect(text(news)).toBe('[Escape] always opens the menu, so that there is a way out.');
+    expect([controls.of('keys').pause, undo]).toEqual([['Escape'], undefined]);
   });
 
   it('puts one action back, and says who pays for it', () => {
@@ -66,10 +87,24 @@ describe('giving keys away', () => {
     keys.give('camera', 0, key('KeyE'));
     controls.turn('keyPedals', 1.5);
     controls.turn('seatView', 70); // on another page
-    expect(text(keys.resetAll())).toBe('Everything on this page is as it was at first.');
+    const news = keys.resetAll();
+    expect(text(news)).toBe('Everything on this page is as it was at first.');
     expect([controls.of('keys'), controls.dial('keyPedals'), controls.dial('seatView'), keys.changed]).toEqual([DEFAULT_KEYS, 1, 70, false]);
-    keys.undo();
+    news.undo!();
     expect([controls.of('keys').camera, controls.of('keys').shiftUp, controls.dial('keyPedals')]).toEqual([['KeyE'], [], 1.5]);
+  });
+
+  it('counts what is no key and no dial, such as how far a wheel turns', () => {
+    const controls = new Controls(null);
+    let degrees = 1080;
+    const buttons = new Bindings(controls, 'button', () => [], ['brakePressure'], () => [{ now: () => degrees, first: () => 1080, set: (value) => { degrees = value; } }]);
+    expect(buttons.changed).toBe(false);
+    degrees = 540;
+    expect(buttons.changed).toBe(true);
+    const { undo } = buttons.resetAll();
+    expect([degrees, buttons.changed]).toEqual([1080, false]);
+    undo!();
+    expect(degrees).toBe(540);
   });
 
   it('undoes anything', () => {
@@ -79,14 +114,10 @@ describe('giving keys away', () => {
     for (let k = 0; k < 400; k++) {
       const before = JSON.stringify(controls.of('keys'));
       const action = actions[(k * 7) % actions.length]!;
-      if (k % 5 === 0) keys.take(action, k % 2);
-      else if (k % 7 === 0) keys.reset(action);
-      else keys.give(action, k % 2, key(codes[(k * 3) % codes.length]!));
-      if (!keys.canUndo) expect(JSON.stringify(controls.of('keys')), `${k}`).toBe(before);
-      else if (k % 3 === 0) {
-        keys.undo();
-        expect(JSON.stringify(controls.of('keys')), `${k}`).toBe(before);
-      }
+      const { undo } = k % 5 === 0 ? keys.take(action, k % 2) : k % 7 === 0 ? keys.reset(action) : keys.give(action, k % 2, key(codes[(k * 3) % codes.length]!));
+      if (undo && k % 3) continue;
+      undo?.();
+      expect(JSON.stringify(controls.of('keys')), `${k}`).toBe(before);
     }
   });
 });
@@ -99,9 +130,10 @@ describe('buttons of several devices at once', () => {
     const buttons = new Bindings(controls, 'button', () => ['wheel', 'pedals'], []);
     expect(text(buttons.give('brake', 0, { board: 'pedals', code: 'A1-' }))).toBe('Brake is now [A1-].');
     expect([controls.of('wheel').brake, controls.of('pedals').brake]).toEqual([[], ['A1-']]);
-    expect(text(buttons.give('reset', 0, { board: 'wheel', code: 'b2' }))).toBe('[b2] was Next view. Next view has no button now.');
+    const news = buttons.give('reset', 0, { board: 'wheel', code: 'b2' });
+    expect(text(news)).toBe('[b2] was Next view. Next view has no button now.');
     expect(buttons.isBare('mirrors')).toBe(false); // it never had one
-    buttons.undo();
+    news.undo!();
     expect(controls.of('wheel').camera).toEqual(['b2']);
     expect(text(buttons.reset('brake'))).toBe('Brake is [A5-] again.');
     expect(controls.of('pedals').brake).toEqual([]);
@@ -109,7 +141,8 @@ describe('buttons of several devices at once', () => {
 });
 
 describe('what the game does not take', () => {
-  const press = (code: string, held: Partial<Record<'ctrlKey' | 'metaKey' | 'altKey', boolean>> = {}) => whyNotKey({ code, ctrlKey: false, metaKey: false, altKey: false, ...held });
+  const press = (code: string, held: Partial<Record<'ctrlKey' | 'metaKey' | 'altKey', boolean>> = {}, action: Action = 'camera') =>
+    whyNotKey({ code, ctrlKey: false, metaKey: false, altKey: false, ...held }, action);
 
   it('gives a reason for keys that belong to the browser or the computer', () => {
     for (const code of ['F5', 'F11', 'F12', 'Tab', 'CapsLock', 'MetaLeft', 'MetaRight', 'OSLeft', 'ControlLeft', 'AltRight', 'NumLock', 'PrintScreen', 'AudioVolumeUp', 'BrowserBack', 'ContextMenu', 'Unidentified', '']) {
@@ -123,13 +156,25 @@ describe('what the game does not take', () => {
     for (const code of [...Object.values(DEFAULT_KEYS).flat(), 'Enter', 'Backspace', 'Delete', 'Numpad5', 'F1', 'F6', 'IntlBackslash', 'PageUp', 'Quote']) expect(press(code), code).toBeNull();
   });
 
-  it('keeps the buttons that move about in the menus free from what works there as well', () => {
+  it('keeps what works the menus free from what is there in the menus as well', () => {
     for (const action of ['pause', 'map', 'help'] as const) {
-      for (const part of ['b0', 'b1', 'b4', 'b5', 'b12', 'b13', 'b14', 'b15', 'a0-', 'a1+', 'h9u']) expect(whyNotPart(action, part), `${action} ${part}`).toMatch(/menus/);
-      for (const part of ['b2', 'b3', 'b8', 'b9', 'b10', 'b16', 'a2+']) expect(whyNotPart(action, part), `${action} ${part}`).toBeNull();
-      expect(DEFAULT_PAD[action].filter((part) => whyNotPart(action, part)), action).toEqual([]);
+      for (const code of ['Enter', 'NumpadEnter', 'Space', 'ArrowUp', 'ArrowRight', 'Delete', 'Backspace']) expect(press(code, {}, action), `${action} ${code}`).toMatch(/menus/);
+      for (const code of ['Numpad8', 'KeyY', 'PageUp', 'F1']) expect(press(code, {}, action), `${action} ${code}`).toBeNull();
+      for (const command of ['press', 'back', 'clear', 'next', 'up', 'left'] as const) expect(whyNotPart(action, command), `${action} ${command}`).toMatch(/menus/);
+      expect(whyNotPart(action, null), action).toBeNull();
     }
-    expect(whyNotPart('camera', 'b0')).toBeNull();
+    expect([press('Space', {}, 'handbrake'), press('ArrowUp', {}, 'throttle'), whyNotPart('camera', 'press'), whyNotPart('shiftDown', 'clear')]).toEqual([null, null, null, null]);
+  });
+
+  it('would take every key and button for the map, help and the menu that they have at first', () => {
+    const boards: [string, Partial<Buttons>, Readonly<Record<string, Command>>][] = [
+      ['gamepad', DEFAULT_PAD, PAD], ['a wheel like a gamepad', AS_GAMEPAD, PAD],
+      ...Object.values(WHEELS).map(({ name, does = {}, names = {} }): [string, Partial<Buttons>, Readonly<Record<string, Command>>] => [name, does, wheel((part) => names[part] ?? null)]),
+    ];
+    for (const action of ['pause', 'map', 'help'] as const) {
+      expect(DEFAULT_KEYS[action].map((code) => press(code, {}, action)), action).toEqual([null]);
+      for (const [name, does, commands] of boards) for (const part of does[action] ?? []) expect(whyNotPart(action, commands[part] ?? null), `${name}: ${action}`).toBeNull();
+    }
   });
 });
 
@@ -150,6 +195,6 @@ describe('texts', () => {
       if (says) expect(says, name).toMatch(/^[A-Z].{10,75}\.$/);
       expect([least, start, most].map(show).join(), name).toMatch(isSwitch ? /^Off,(On|Off),On$/ : /^\d+[%°],\d+[%°],\d+[%°]$/);
     }
-    expect((['keyboard', 'gamepad', 'wheel', 'view'] as const).map((page) => dialsOn(page).length)).toEqual([2, 5, 3, 5]);
+    expect((['keyboard', 'gamepad', 'wheel', 'view'] as const).map((page) => dialsOn(page).length)).toEqual([2, 5, 3, 6]);
   });
 });

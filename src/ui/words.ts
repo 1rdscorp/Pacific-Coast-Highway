@@ -3,7 +3,6 @@ import { M_TO_FT } from '../core/math';
 import type { Compass, Landmark } from '../map/types';
 import type { VehicleId } from '../vehicles/catalog';
 
-export const METRES_PER_MILE = 1609.344;
 const FEET_PER_MILE = 5280;
 
 /** "12 mi", "1.2 mi", and in feet when close, as on real signs. */

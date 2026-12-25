@@ -42,7 +42,7 @@ it('survives wild driving: no part flies off, sinks into the ground or freezes',
         if (any() < 0.1) input.brake = any() < 0.2 ? 1 : 0;
         if (any() < 0.3) input.steer = Math.floor(any() * 3) - 1;
         input.handbrake = any() < 0.01;
-        if (any() < 0.02) truck.command('stability');
+        if (any() < 0.02) truck.command('antiLock');
         if (any() < 0.03) truck.command('engineBrake');
         if (any() < 0.03) truck.command('shiftUp');
         if (any() < 0.03) truck.command('shiftDown');

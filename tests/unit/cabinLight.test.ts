@@ -1,13 +1,16 @@
 /** Light inside a cabin: what the tools work out when a model is made, and what the game makes of it. */
-import { Document, type Node, type Primitive } from '@gltf-transform/core';
+import { Document, type Material, type Node, type Primitive } from '@gltf-transform/core';
+import { KHRMaterialsTransmission } from '@gltf-transform/extensions';
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { random } from '../../src/core/math';
 import { CabinSun } from '../../src/render/CabinSun';
 import { cabinUniforms, isInside, lightCabin } from '../../src/vehicles/cabinLight';
 import type { Vehicle } from '../../src/vehicles/Vehicle';
 
-let shadeCabin: (doc: Document, options?: Record<string, number>) => number;
-beforeAll(async () => { ({ shadeCabin } = await import(new URL('../../tools/models/shared/bake.mjs', import.meta.url).href)); });
+let shadeCabin: (doc: Document, options?: Record<string, number | Record<string, number>>) => number;
+let hasCabin: (doc: Document) => boolean;
+beforeAll(async () => { ({ shadeCabin, hasCabin } = await import(new URL('../../tools/models/shared/bake.mjs', import.meta.url).href)); });
 
 /** A flat piece from `at` along two edges, with four corners, facing where their cross product points. */
 interface Piece { material: string; at: number[]; u: number[]; v: number[]; node?: string }
@@ -154,6 +157,24 @@ describe('the daylight that gets into a cabin', () => {
     }
   });
 
+  it('is given to the far cabin as well if that is asked for: as if the near one were not there, and with settings of its own', () => {
+    const inside = ROOM.filter(({ material }) => material.startsWith('interior'));
+    const both = [...ROOM.filter((p) => !inside.includes(p)), ...['cabin', 'cabin_far'].flatMap((node) => inside.map((p) => ({ ...p, node })))];
+    const lid: Piece = { material: 'interior', at: [-1, 0.02, -1], u: [0, 0, 2], v: [2, 0, 0], node: 'cabin' }; // close above the near floor
+    const floors = [both, [...both, lid]].map((list) => {
+      const doc = model(list);
+      shadeCabin(doc, { rounds: 1, far: { rounds: 0 } });
+      return ['cabin', 'cabin_far'].map((node) => lit(named(doc, 'interior', node)[0]!)) as [ReturnType<typeof lit>, ReturnType<typeof lit>];
+    });
+    const [[open], [covered, plain]] = floors as [(typeof floors)[0], (typeof floors)[0]];
+    expect(near(open!, 0, 0, 0)).toBeGreaterThan(1.5 * near(covered!, 0, 0, 0));
+    expect(plain!.length, 'no new corners').toBe(4);
+    for (const { at, share, color } of plain!) {
+      expect(share).toBeCloseTo(near(open!, at[0]!, at[1]!, at[2]!), 2);
+      expect(color.map((v) => Math.round(v * 255))).toEqual([200, 100, 50]);
+    }
+  });
+
   it('does not depend on how the file stores the points', () => {
     const [plain, packed] = [model(ROOM), model(ROOM, true)];
     shadeCabin(plain, { rays: 60 });
@@ -164,6 +185,70 @@ describe('the daylight that gets into a cabin', () => {
       expect(Math.abs(b.length - a.length), 'as many new corners, more or less').toBeLessThan(4);
       for (const i of [0, 1, 2, 3]) expect(Math.abs(b[i]!.share - a[i]!.share)).toBeLessThan(0.03);
     });
+  });
+
+  it('is worked out for each linked copy of a seat by itself', () => {
+    const seat = (node: string, z: number): Piece => ({ material: 'interior_cloth', at: [-0.3, 0.3, z], u: [0, 0, 0.2], v: [0.6, 0, 0], node }); // facing up
+    const shares = (linked: boolean) => {
+      const doc = model([...ROOM, seat('front', 0.75), seat('rear', -0.95)]);
+      const [front, rear] = ['front', 'rear'].map((name) => doc.getRoot().listNodes().find((n) => n.getName() === name)!);
+      if (linked) rear!.setMesh(front!.getMesh()).setTranslation([0, 0, -1.7]); // as Alt+D stores them
+      shadeCabin(doc);
+      return [front, rear].map((n) => lit(n!.getMesh()!.listPrimitives()[0]!).reduce((sum, { share }, _, { length }) => sum + share / length, 0));
+    };
+    const [near, far] = shares(true);
+    expect(near!).toBeGreaterThan(1.5 * far!);
+    expect([near, far]).toEqual(shares(false).map((v) => expect.closeTo(v, 2)));
+  });
+
+  it('counts on the side that is in the light if a sheet is painted from both sides', () => {
+    const lining = (bothSides: boolean, turned: boolean) => {
+      const roof: Piece = { material: 'paint', at: [-1, 1.2, -1], u: [0, 0, 2], v: [2, 0, 0] };
+      const [u, v] = [[1.4, 0, 0], [0, 0, 1.4]]; // facing down
+      const doc = model([...ROOM.filter((_, k) => k !== 1), roof, { material: 'interior_lining', at: [-0.7, 1.19, -0.7], u: turned ? v! : u!, v: turned ? u! : v! }]);
+      doc.getRoot().listMaterials().find((m) => m.getName() === 'interior_lining')!.setDoubleSided(bothSides);
+      shadeCabin(doc, { rounds: 0 });
+      return near(lit(named(doc, 'interior_lining')[0]!), 0.7, 1.19, -0.7);
+    };
+    const right = lining(false, false);
+    expect(lining(false, true), 'one that shows its back to the cabin').toBeLessThan(0.7 * right);
+    expect(lining(true, true)).toBeCloseTo(right, 2);
+    expect(lining(true, false)).toBeCloseTo(right, 2);
+  });
+
+  it('comes in through every kind of glass: with an Alpha below 1 or with Transmission', () => {
+    const floor = (change: (glass: Material, doc: Document) => void) => {
+      const doc = model(ROOM);
+      change(doc.getRoot().listMaterials().find((m) => m.getName() === 'glass')!.setAlphaMode('OPAQUE'), doc);
+      shadeCabin(doc, { rays: 60 });
+      return near(lit(named(doc, 'interior')[0]!), 0, 0, 0);
+    };
+    const open = floor((glass) => glass.setAlphaMode('BLEND'));
+    expect(floor(() => {})).toBeLessThan(open / 2);
+    expect(floor((glass) => glass.setAlpha(0.4))).toBe(open);
+    expect(floor((glass, doc) => glass.setExtension('KHR_materials_transmission', doc.createExtension(KHRMaterialsTransmission).createTransmission().setTransmissionFactor(1)))).toBe(open);
+  });
+
+  it('reaches what hangs elsewhere, too, if its material says that it is inside', () => {
+    const doc = model([...ROOM.map((p) => ({ ...p, node: p.material.startsWith('interior') ? 'cabin' : 'body' })),
+      { material: 'interior_black', at: [-0.1, 0.6, 0.2], u: [0.2, 0, 0], v: [0, 0.2, 0], node: 'steering_wheel' }]);
+    shadeCabin(doc);
+    expect(pieces(doc, 'steering_wheel')[0]!.getAttribute('COLOR_0')!.getType()).toBe('VEC4');
+  });
+
+  it('reaches everything solid that hangs in the cabin, whatever its material is called, and is not taken in by names that Blender has changed', () => {
+    const { at, u, v } = ROOM[0]!;
+    const inside: Piece[] = [ROOM[1]!, ROOM[2]!, { material: 'Carpet', at, u, v }, { material: 'Gauge.002', at: [-0.1, 0.6, 0], u: [0.2, 0, 0], v: [0, 0.2, 0] }].map((p) => ({ ...p, node: 'Cabin.001' }));
+    const doc = model([...ROOM.slice(3), ...inside]);
+    expect(hasCabin(doc)).toBe(true);
+    shadeCabin(doc);
+    const type = (material: string, node?: string) => named(doc, material, node)[0]!.getAttribute('COLOR_0')!.getType();
+    expect(['Carpet', 'Gauge.002', 'interior'].map((name) => type(name, 'Cabin.001'))).toEqual(['VEC4', 'VEC3', 'VEC4']);
+    expect(type('paint')).toBe('VEC3');
+    expect(hasCabin(model(ROOM.slice(3)))).toBe(false);
+    const numbered = model(ROOM.map((p) => ({ ...p, material: p.material === 'interior' ? 'Interior.003' : p.material })));
+    shadeCabin(numbered);
+    expect(near(lit(named(numbered, 'Interior.003')[0]!), 0, 0, 0)).toBeGreaterThan(0.08);
   });
 
   it('is the same all round on a part that turns', () => {
@@ -184,6 +269,27 @@ describe('the daylight that gets into a cabin', () => {
     shadeCabin(doc);
     const shares = pieces(doc, 'steering_wheel').map((p) => lit(p)[0]!.share);
     expect(Math.max(...shares) - Math.min(...shares)).toBeLessThan(0.02);
+  });
+
+  it('is so too on what hangs on such a part, which stops no light', () => {
+    const spoke = (node: string, y: number): Piece => ({ material: 'interior', at: [0, y, 0.6], u: [0.02, 0, 0], v: [0, 0.02, 0], node }); // facing the window
+    const spokes = [...ROOM, spoke('low', 0.15), spoke('high', 1.05)]; // the first behind the parapet, the second above it
+    const pad: Piece = { material: 'interior', at: [-1, 0.02, -1], u: [0, 0, 2], v: [2, 0, 0], node: 'pad' }; // a lid close above the floor
+    const hang = (doc: Document, ...names: string[]) => {
+      const find = (name: string) => doc.getRoot().listNodes().find((n) => n.getName() === name)!;
+      const wheel = doc.createNode('Steering Wheel').setTranslation([0, 0.61, 0.6]);
+      doc.getRoot().listScenes()[0]!.addChild(wheel);
+      for (const name of names) wheel.addChild(find(name).setTranslation([0, -0.61, -0.6]));
+      shadeCabin(doc);
+      return doc;
+    };
+    const share = (doc: Document, node: string) => lit(pieces(doc, node)[0]!)[0]!.share;
+    const [still, turning] = [hang(model(spokes)), hang(model(spokes), 'low', 'high')];
+    expect(share(still, 'high')).toBeGreaterThan(1.3 * share(still, 'low'));
+    expect(share(turning, 'high')).toBeCloseTo(share(turning, 'low'), 1.5);
+    const floor = (doc: Document) => near(lit(named(doc, 'interior')[0]!), 0, 0, 0);
+    expect(floor(hang(model([...ROOM, pad])))).toBeLessThan(0.7 * floor(still));
+    expect(floor(hang(model([...ROOM, pad]), 'pad'))).toBeCloseTo(floor(still), 2);
   });
 });
 
@@ -213,14 +319,21 @@ describe('the sun in a cabin', () => {
     object.updateMatrixWorld(true);
     return { object, views: { driver: new THREE.Vector3(0, 0.8, -0.3) } } as unknown as Vehicle & { object: THREE.Group };
   }
-  /** Counts what is painted. */
+  /** Keeps what is painted: the vehicle as the sun sees it, and from which picture of that into which one the gaps are closed. */
   function card() {
-    const painted: { stage: THREE.Scene; camera: THREE.OrthographicCamera }[] = [];
+    const painted: { stage: THREE.Scene; camera: THREE.OrthographicCamera; into: THREE.Texture }[] = [];
+    const closed: { from: THREE.Texture; into: THREE.Texture }[] = [];
+    let into: THREE.Texture;
     const gl = {
-      state: { buffers: { depth: { getReversed: () => true } } }, getRenderTarget: () => null, setRenderTarget: () => {},
-      render: (stage: THREE.Scene, camera: THREE.OrthographicCamera) => { painted.push({ stage, camera }); },
+      state: { buffers: { depth: { getReversed: () => true } } }, getRenderTarget: () => null,
+      setRenderTarget: (picture: THREE.WebGLRenderTarget | null) => { if (picture) into = picture.depthTexture!; },
+      render: (stage: THREE.Scene, camera: THREE.OrthographicCamera) => {
+        const { material } = stage.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+        if (material.name === 'CabinGaps') closed.push({ from: material.uniforms.seen!.value, into });
+        else painted.push({ stage, camera, into });
+      },
     } as unknown as THREE.WebGLRenderer;
-    return { gl, painted };
+    return { gl, painted, closed };
   }
   const SUN = new THREE.Vector3(-0.62, 0.62, 0.48).normalize();
   const looksFrom = (v: Vehicle, x: number, y: number, z: number) => {
@@ -246,11 +359,11 @@ describe('the sun in a cabin', () => {
     expect(w).toBeGreaterThan(12);
     expect(w).toBeLessThan(40);
     const ray = SUN.clone().applyQuaternion(v.object.quaternion.clone().invert());
-    for (const [x, y, z] of [[0, 0, 0], [0.9, 0.1, -0.9], [-0.9, 1.1, 0.9], [0.3, 0.6, 0.5]] as const) {
+    for (const [x, y, z] of [[0, 0, 0], [0.9, 0.1, -0.9], [-0.9, 0.7, 0.9], [0.3, 0.6, 0.5]] as const) {
       const here = onPicture(v, x, y, z);
       for (const c of here.toArray()) {
-        expect(c).toBeGreaterThan(0.02);
-        expect(c).toBeLessThan(0.98);
+        expect(c).toBeGreaterThan(0);
+        expect(c).toBeLessThan(1);
       }
       const higher = onPicture(v, x + ray.x, y + ray.y, z + ray.z);
       expect([higher.x, higher.y]).toEqual([expect.closeTo(here.x, 5), expect.closeTo(here.y, 5)]);
@@ -258,12 +371,37 @@ describe('the sun in a cabin', () => {
     }
   });
 
+  it('has a picture that is just large enough for what is inside, whichever way the vehicle faces', () => {
+    const v = vehicle();
+    const { gl } = card();
+    const sun = new CabinSun();
+    sun.carry(v);
+    // floor and steering wheel: from edge to edge and from 1 cm below the floor to the top of the rim
+    const corners = [-1, 1].flatMap((x) => [-0.01, 0.82].flatMap((y) => [-1, 1].map((z) => [x, y, z] as const)));
+    const rnd = random(4);
+    for (let k = 0; k < 50; k++) {
+      v.object.rotation.set(0.1 * rnd(), 6.3 * rnd(), 0.1 * rnd());
+      v.object.updateMatrixWorld(true);
+      sun.prepare(gl, looksFrom(v, 0, 0.8, -0.3), SUN);
+      const places = corners.map((corner) => onPicture(v, ...corner));
+      for (const axis of ['x', 'y'] as const) {
+        const [from, to] = [Math.min(...places.map((p) => p[axis])), Math.max(...places.map((p) => p[axis]))];
+        expect(from).toBeGreaterThan(0);
+        expect(from).toBeLessThan(0.03);
+        expect(to).toBeGreaterThan(0.97);
+        expect(to).toBeLessThan(1);
+      }
+    }
+  });
+
   it('is stopped by everything solid near the cabin, but not by the windows', () => {
     const v = vehicle();
-    const { gl, painted } = card();
+    const { gl, painted, closed } = card();
     const sun = new CabinSun();
     sun.carry(v);
     sun.prepare(gl, looksFrom(v, 0, 0.8, -0.3), SUN);
+    expect(closed.map(({ from }) => from), 'nor does it get in through gaps as thin as a hair').toEqual([painted[0]!.into]);
+    expect(cabinUniforms.cabinPicture.value).toBe(closed[0]!.into);
     const box = new THREE.Box3();
     let triangles = 0;
     for (const mesh of painted[0]!.stage.children as THREE.Mesh[]) {
@@ -297,7 +435,7 @@ describe('the sun in a cabin', () => {
     expect(frames(() => {}), 'after the graphics card has lost everything').toBe(1);
   });
 
-  it('costs nothing from further away, where everything is lit as it always was', () => {
+  it('costs nothing from further away', () => {
     const v = vehicle();
     const { gl, painted } = card();
     const sun = new CabinSun();
@@ -306,7 +444,7 @@ describe('the sun in a cabin', () => {
       painted.length = 0;
       sun.prepare(gl, looksFrom(v, x, y, z), SUN.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), x + z)); // another place in the sky each time
       expect([painted.length, cabinUniforms.cabinSeen.value]).toEqual([near, near]);
-      if (near) expect(cabinUniforms.cabinInside.value).toBe(inside);
+      expect(cabinUniforms.cabinInside.value).toBe(inside);
       expect(Math.hypot(...cabinUniforms.cabinAway.value.toArray()) > 2).toBe(!!near);
     }
     const fine = new THREE.Group(); // comes and goes by itself, and so does its light
@@ -324,6 +462,35 @@ describe('the sun in a cabin', () => {
     expect(cabinUniforms.cabinSeen.value).toBe(0);
   });
 
+  it('goes on for the plain cabin where the world has no shadows, and fades out further away, if that one knows its daylight', () => {
+    const v = vehicle();
+    const { gl } = card();
+    const sun = new CabinSun();
+    const fine = new THREE.Group();
+    fine.name = 'cabin';
+    fine.visible = false;
+    v.object.add(fine);
+    const plain = v.object.getObjectByName('cabin_far') as THREE.Mesh;
+    /** How much the picture counts for an eye so far in front of the vehicle, metres. */
+    const seen = (ahead: number, shadows = 0) => {
+      sun.carry(v);
+      sun.prepare(gl, looksFrom(v, 0, 0.6, ahead), SUN, shadows);
+      return cabinUniforms.cabinSeen.value;
+    };
+    expect(seen(5), 'it is lit like everything else').toBe(0);
+    plain.geometry.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(plain.geometry.getAttribute('position').count * 4), 4));
+    expect(seen(5), 'where the fine one takes its place').toBe(1);
+    expect(cabinUniforms.cabinInside.value).toBe(0);
+    const [near, far] = [seen(5.5), seen(6)];
+    expect(near).toBeLessThan(1);
+    expect(near).toBeGreaterThan(far);
+    expect(far).toBeGreaterThan(0);
+    expect(seen(6.5), 'as far as the view from behind the car').toBe(0);
+    expect(seen(5, 160), 'on Medium and High the shadows of the world do it').toBe(0);
+    plain.visible = false;
+    expect(seen(1.5), 'over the hood nothing of the inside can be seen').toBe(0);
+  });
+
   it('gets into the shader of three.js at all the places that it needs', () => {
     const material = new THREE.MeshStandardMaterial({ name: 'interior_cloth' });
     expect(isInside(material)).toBe(true);
@@ -337,7 +504,8 @@ describe('the sun in a cabin', () => {
     expect(Object.keys(shader.uniforms)).toEqual(Object.keys(cabinUniforms));
     expect(shader.vertexShader).toMatch(/#include <shadowmap_vertex>[\s\S]*vCabin = \(cabinView/);
     const { fragmentShader } = shader;
-    expect(fragmentShader).toMatch(/getSunLightInfo\( sunLight, directLight \);\s*directLight\.color \*= cabinSun\(\);/);
+    expect(fragmentShader).toMatch(/getSunLightInfo\( sunLight, directLight \);\s*if \(indoors\) directLight\.color \*= cabinSun\(share\);/);
+    expect(fragmentShader.indexOf('bool indoors'), 'known before the first light').toBeLessThan(fragmentShader.indexOf('getSunLightInfo( sunLight, directLight )'));
     expect(fragmentShader.indexOf('irradiance = mixed(irradiance)')).toBeGreaterThan(fragmentShader.indexOf('#include <lights_fragment_maps>'));
     expect(fragmentShader.indexOf('irradiance = mixed(irradiance)')).toBeLessThan(fragmentShader.indexOf('#include <lights_fragment_end>'));
   });

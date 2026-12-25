@@ -168,14 +168,30 @@ export const WHEELS: Readonly<Record<string, KnownWheel>> = {
   '0f0d-00a4': wheel('Hori Racing Wheel Apex', 270),
 };
 
-/** What the direction pad of a wheel does at first: it looks around, and up does the first of these things that no button does. */
+/**
+ * What the direction pad of a wheel does at first: it looks around, and up does the first of these things that no button does. In the view from all
+ * around up and down go closer and further away, unless up is needed to get out of that view.
+ */
 export function padActions([up, right, down, left]: NonNullable<Axes['pad']>, buttons: KnownWheel['does'] = {}): Partial<Record<Action, string[]>> {
   const free = (['camera', 'trailer', 'instruments'] as const).find((a) => !buttons[a])!;
-  return { [free]: [up], lookRight: [right], lookBack: [down], lookLeft: [left] };
+  return { [free]: [up], lookRight: [right], lookBack: [down], lookLeft: [left], ...(free === 'camera' ? {} : { zoomIn: [up], zoomOut: [down] }) };
 }
 
-/** A wheel that browsers take for a gamepad: some makers build them that way. Its pedals are then the triggers, its paddles the bumpers. */
+/**
+ * What is known about any wheel that browsers take for a gamepad: some makers build them that way. It has the buttons of one, and its pedals are the
+ * triggers. The one from Hori turns by 270 degrees, says its manual, and so do other small wheels. One that turns further than this steers too calmly
+ * until the player says how far, but never too sharply.
+ */
+export const GAMEPAD_WHEEL: Partial<KnownWheel> = {
+  rotation: 270,
+  names: {
+    b0: 'A', b1: 'B', b2: 'X', b3: 'Y', b4: 'LB', b5: 'RB', b6: 'Brake', b7: 'Throttle', b8: 'View', b9: 'Menu', b10: 'LSB', b11: 'RSB',
+    b12: 'Pad up', b13: 'Pad down', b14: 'Pad left', b15: 'Pad right',
+  },
+};
+/** And what its buttons do at first. Its paddles are mostly the bumpers. */
 export const AS_GAMEPAD: Readonly<Partial<Record<Action, string[]>>> = {
   left: ['a0-'], right: ['a0+'], throttle: ['b7'], brake: ['b6'], shiftUp: ['b5'], shiftDown: ['b4'], handbrake: ['b0'], camera: ['b1'], engineBrake: ['b2'], stability: ['b2'],
   reset: ['b3'], map: ['b8'], pause: ['b9'], gearbox: ['b10'], autodrive: ['b11'], trailer: ['b12'], lookRight: ['b15'], lookBack: ['b13'], lookLeft: ['b14'],
+  zoomIn: ['b12'], zoomOut: ['b13'],
 };

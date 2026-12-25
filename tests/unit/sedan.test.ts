@@ -371,6 +371,7 @@ describe('stability control', () => {
     expect(t.car.stability.off).toBe(true);
     expect(t.car.command('stability')).toMatch(/on/);
     expect(t.car.stability.off).toBe(false);
+    for (const what of ['antiLock', 'engineBrake', 'trailer'] as const) expect(t.car.command(what), what).toBe('Only the truck has that');
   });
 
   it('brakes the inner rear wheel, and no other, when the nose runs wide', async () => {

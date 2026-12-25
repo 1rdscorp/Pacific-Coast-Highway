@@ -2,15 +2,15 @@
 import { ease, evenly, lerp } from '../../shared/curves.mjs';
 import { block, contour, facing, lid, loft, net, oblong, outline, placed, slab } from '../../shared/forms.mjs';
 import { ribbon } from '../../shared/surfaces.mjs';
-import { rearFoot } from '../lines.mjs';
 import { onTop } from '../fittings.mjs';
+import { rearFoot } from '../lines.mjs';
 import { belt } from '../shape.mjs';
 import { FRONT, REAR } from './doors.mjs';
-import { FLOOR, HEX, SEAT, surfaces } from './plan.mjs';
+import { aheadTo, backTo, BETWEEN, FLOOR, HEX, SEAT, surfaces, wallAt } from './plan.mjs';
 
 /** Carpet from the wall behind the engine down over the floor to the rear seat; under the middle of the car it rises for the exhaust. */
 function carpet() {
-  const path = [[1.03, 0.62], [1.01, 0.44], [0.90, 0.290], [0.76, FLOOR], [0.30, FLOOR], [-0.22, FLOOR], [-0.62, FLOOR + 0.01]];
+  const path = [[1.03, 0.62], [0.99, 0.44], [0.90, 0.290], [0.76, FLOOR], [0.30, FLOOR], [-0.22, FLOOR], [-0.62, FLOOR + 0.01]];
   const xs = [-0.80, -0.62, -0.38, -0.16, -0.115, 0.115, 0.16, 0.38, 0.62, 0.80];
   const hump = (x) => 0.10 * ease(0.20, 0.11, Math.abs(x));
   const rows = path.map(([z, y]) => xs.map((x) => ({ p: [x, y + hump(x), z], n: [0, 1, z > 0.80 ? -1 : 0] })));
@@ -69,33 +69,35 @@ function pillar() {
     const [a, b] = [lerp(from, -0.140, t), lerp(to, -0.196, t)];
     return contour([[a + 0.007, 0.070], [a - 0.010, 0.004, 0.010], [(a + b) / 2, 0, 0.3], [b + 0.010, 0.004, 0.010], [b - 0.030, 0.012]], { steps: 2 });
   };
-  return surfaces.of('hard', HEX.plastic, loft(ys.map(row), (k, z, off) => [x(ys[k]) + off, ys[k], z]));
+  return surfaces.of('hard', HEX.plastic, loft(ys.map(row), (k, z, off) => [Math.min(x(ys[k]) + off, wallAt(ys[k], z)), ys[k], z]));
 }
 
 /** Plates over the sills, where one steps in. */
-const sills = () => [FRONT, REAR].flatMap(([from, to]) => surfaces.of('hard', HEX.plastic, loft([from + 0.02, to - 0.02].map(() => (
-  contour(
-    [[0.835, 0.30], [0.832, 0.318, 0.006], [0.760, 0.312, 0.018], [0.735, FLOOR]], { steps: 3, flip: true },
-  ))), (k, x, y) => [x, y, [from + 0.02, to - 0.02][k]])));
+const sills = () => [FRONT, REAR].flatMap(([from, to]) => {
+  const ends = [from + 0.02, Math.max(to - 0.02, backTo(0.30))];
+  return surfaces.of('hard', HEX.plastic, loft(ends.map(() => (
+    contour(
+      [[0.835, 0.30], [0.832, 0.318, 0.006], [0.760, 0.312, 0.018], [0.735, FLOOR]], { steps: 3, flip: true },
+    ))), (k, x, y) => [x, y, ends[k]]));
+});
 
-/** Beside the rear seat, over the wheels, up to the shelf. */
+/** From the edge of the rear door inwards to the backrest, and beside that up to the shelf: the housing of the wheel is hidden behind it. */
 function quarter() {
-  const zs = [REAR[1] + 0.004, REAR[1] + 0.003, -1.16, -1.27, -1.38, -1.46]; // the first one is the flange behind the edge of the door
+  const zs = [REAR[1] + 0.004, REAR[1] + 0.003, REAR[1] - 0.012, -1.2, -1.33, -1.46]; // it begins with a flange behind the edge of the door
   const rows = zs.map((z, k) => {
     const b = belt(z) + 0.02;
-    const x = lerp(0.708, 0.695, ease(-1.06, -1.4, z)) + (k ? 0 : 0.07);
-    return contour(
-      [[0.815, b - 0.002], [x + 0.035, b - 0.004, 0.022], [x, b - 0.09, 0.06], [x - 0.006, 0.70, 0.1], [x - 0.020, 0.30]], { steps: 3, flip: true },
-    );
+    const x = [0.778, 0.703][k] ?? BETWEEN;
+    const below = [0.60, 0.50, 0.42, 0.35, 0.30].map((y) => [x, y]); // often enough to follow the curve of the housing
+    return contour([[0.840, b - 0.002], [x + 0.035, b - 0.004, 0.022], [x, b - 0.09, 0.06], ...below], { steps: 3, flip: true });
   });
-  return surfaces.of('soft', HEX.dash, loft(rows, (k, x, y) => [x, y, zs[k]]));
+  return surfaces.of('soft', HEX.dash, loft(rows, (k, x, y) => [Math.min(x, wallAt(y, zs[k])), y, k < 3 ? Math.max(zs[k], backTo(y) - 0.001 * k) : zs[k]]));
 }
 
 /** The shelf between the rear seat and the rear window, which it rises to, with two loudspeakers under grilles. */
 function shelf() {
   const heightAt = (z) => lerp(0.990, 1.066, ease(-1.40, -1.74, z));
   const end = (x) => rearFoot(Math.min(0.6, Math.abs(x))) + 0.010 + 0.45 * Math.max(0, Math.abs(x) - 0.6);
-  const rows = evenly(-0.73, 0.73, 14).map((x) => [0, 0.17, 0.42, 0.72, 1, 1.04].map((t) => { // its far edge rises to the foot of the window
+  const rows = evenly(-0.79, 0.79, 16).map((x) => [0, 0.17, 0.42, 0.72, 1, 1.04].map((t) => { // its far edge rises to the foot of the window
     const back = lerp(-1.365, end(x), t);
     const under = onTop(Math.abs(x), back).p[1] - 0.0045;
     return { p: [x, t > 1 ? under : Math.min(heightAt(back), under), back], n: [0, 1, 0.2] };
@@ -112,10 +114,16 @@ function shelf() {
 
 /** Walls that nobody should see through: under the dashboard to the engine, and under the rear seat. */
 function closing() {
-  const wall = (z, y0, y1, half, way) => lid([[half, y0], [half, y1], [-half, y1], [-half, y0]].map(([x, y]) => ({ p: [x, y, z] })), [0, 0, way]);
-  const side = [0.60, 0.80, 1.03].map((z) => [0.26, 0.45, 0.70, 0.90].map((y) => ({ p: [0.80, y, z], n: [-1, 0, 0] })));
+  /** Half the outline as [to the left, up], from below to the top; the other half is the same. */
+  const wall = (z, half, way) => lid([...half, ...half.map(([x, y]) => [-x, y]).reverse()].map(([x, y]) => ({ p: [x, y, z] })), [0, 0, way]);
+  const AHEAD = 1.03;
+  const side = [0.60, 0.80, AHEAD].map((z) => [0.26, 0.45, 0.70, 0.90].map((y) => ({ p: [0.80, y, Math.min(z, aheadTo(y))], n: [-1, 0, 0] })));
   return {
-    one: surfaces.of('carpet', HEX.carpet, wall(1.03, 0.5, 0.97, 0.82, -1), wall(-0.62, FLOOR - 0.01, 0.40, 0.80, 1)),
+    one: surfaces.of(
+      // between the housings of the front wheels it reaches further down, and its upper corners stay under the fenders
+      'carpet', HEX.carpet, wall(AHEAD, [[0.45, 0.50], [0.45, 0.55], [0.82, 0.55], [0.82, 0.85], [0.70, 0.95], [0.45, 0.965]], -1),
+      wall(-0.62, [[0.80, FLOOR - 0.01], [0.80, 0.40]], 1),
+    ),
     sided: surfaces.of('carpet', HEX.carpet, net(side)),
   };
 }

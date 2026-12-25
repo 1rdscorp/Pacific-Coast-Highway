@@ -5,13 +5,14 @@
  * shows these pictures, and so do the two panels that the page has for the truck. (three.js has ready-made mirrors, but with the
  * reversed depth buffer of this game everything that they should show gets lost.)
  *
- * What one sees in a real mirror changes with the place of the head. These pictures do not follow it: each is right for the driver's
- * eyes, and in a flat mirror those seem to be as far behind the glass as they are in front of it. So the camera can stand there.
+ * What one sees in a real mirror changes with the place of the head. These pictures do not follow it. Those of the car are right for the
+ * driver's eyes, which seem to be as far behind a flat glass as they are in front of it: so the camera stands there. In the truck, true pictures
+ * would show too little of the trailer to judge it by, and the camera stands in the glass itself (`curve` in MirrorView).
  *
- * Seeing the world a second time is expensive. So the pictures are painted in turns, and none while nobody can see a mirror. They show
- * the land in the detail that was chosen for the main view, with every other vertex left out (TileView). They borrow the shadows of the
- * main view (SunShadows), have simpler plants of their own (Plants), show small things only near by (inView.ts) and leave out what is
- * too small to be seen in them (layers.ts), and everything of the vehicle itself that a mirror cannot see.
+ * Seeing the world a second time is expensive. So a picture is painted the more often the larger it is on the page, never too many in one frame, and
+ * none while nobody can see a mirror. They show the land in the detail that was chosen for the main view, with every other vertex left out
+ * (TileView). They borrow the shadows of the main view (SunShadows), have simpler plants of their own (Plants), show small things only near by
+ * (inView.ts) and leave out what is too small to be seen in them (layers.ts), and everything of the vehicle itself that a mirror cannot see.
  *
  * A mirror swaps left and right. A camera cannot do that without turning every surface inside out, so the pictures are painted the
  * plain way and swapped where they are shown.
@@ -29,12 +30,20 @@ import { behindGlass, MirrorGlass } from './MirrorGlass';
 
 /** What is closer to the glass than this is left out: the housing of the mirror and its arms. Metres. */
 const NEAR = 0.5;
-/** Glass in the model shows live pictures from this height on, as a share of the height of the page. If it is smaller nobody can tell. */
-const LEGIBLE = 0.035;
-/** While no glass in sight is higher than this, one picture in two frames is enough: the driver of the truck who looks ahead sees only the small ones on the hood. */
-const SMALL = 0.065;
-/** While neither panels nor legible glass are in sight, a picture that is still wanted is painted every so many frames only. */
-const SELDOM = 4;
+/**
+ * Glass in the model that is as high as this gets a new picture in every frame, as a share of the height of the page. For smaller glass it is the
+ * less often the smaller its area is: one frame in four at half the height. So a picture costs what it is worth, and none ever stands still.
+ */
+const LARGE = 0.1;
+/** Smaller than this, three pixels of a thousand, nobody can tell whether the glass shows anything. */
+const LEAST = 0.003;
+/** While fog hides the view, each picture is painted in one frame out of so many. Then nothing has to be prepared when somebody sees it. */
+const IN_FOG = 16;
+/**
+ * A picture that has missed so many turns shows a place that the vehicle has left. The glass was out of sight, or so small until now that it had a
+ * turn only now and then. Such a picture is painted before anybody sees it. While all is well, none misses more than four.
+ */
+const LATE = 5;
 /** Parts of the vehicle itself that fill less of a picture than this are left out of it, 0 to 1. */
 const TRIFLE = 0.0025;
 /** Everything looks smaller in a picture that shows more than this from side to side, radians. So it shows things less far away. */
@@ -60,11 +69,16 @@ interface Mirror {
   behind: number;
   camera: THREE.PerspectiveCamera;
   picture: THREE.WebGLRenderTarget | null;
-  /** Nothing has been painted into it so far. */
-  blank: boolean;
+  /** So many frames ago it was painted. Infinite if nothing is in it so far, or another place. */
+  age: number;
+  /** How many turns it has missed since, at the size in which it is seen in this frame. 0 while nobody can see it. */
+  late: number;
   /** Where the model shows it. */
   glasses: MirrorGlass[];
 }
+
+/** The pictures that are painted in one frame: before the main view those that are too old to be seen, and after it those whose turn it is. */
+type Plan = Readonly<Record<'before' | 'after', readonly Mirror[]>>;
 
 export class Mirrors {
   /** Set these for every frame: where the panels are, or null while there are none; and whether fog hides the whole view. */
@@ -72,14 +86,15 @@ export class Mirrors {
   covered = false;
   private mirrors: Mirror[] = [];
   private vehicle: Vehicle | null = null;
+  /** For this frame, or null while that has not been decided. */
+  private plan: Plan | null = null;
   /** Sees all that the mirrors show together. */
   private readonly sweep = new THREE.PerspectiveCamera();
-  private turn = 0;
-  private pause = 0;
+  /** How many pictures may be painted now, mostly a part of one. */
+  private allowed = 0;
+  /** The vehicle has jumped, or is another one, and the shadows of the last main view know nothing of that. */
+  private jumped = false;
   private painting = false;
-  /** Whether any picture was wanted in the last frame, and whether the panels were there. */
-  private used = false;
-  private shown = false;
 
   constructor(private preset: GraphicsPreset) {}
 
@@ -99,7 +114,7 @@ export class Mirrors {
       const camera = new THREE.PerspectiveCamera((2 * Math.atan(Math.tan(view.across / 2) / view.shape) * 180) / Math.PI, view.shape, behind + NEAR);
       camera.layers.enable(ONLY_MIRRORS);
       camera.layers.enable(ONE_MIRROR + i);
-      return { name, view, at, behind, camera, picture: null, blank: true, glasses: [own, ...others].filter((g) => !!g) };
+      return { name, view, at, behind, camera, picture: null, age: Infinity, late: 0, glasses: [own, ...others].filter((g) => !!g) };
     });
     this.leaveOut(vehicle);
     this.widen();
@@ -158,19 +173,58 @@ export class Mirrors {
       m.picture = new THREE.WebGLRenderTarget(width, Math.round(width / m.camera.aspect), {
         type: THREE.HalfFloatType, samples: preset.mirrors.samples, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter,
       });
-      m.blank = true;
       m.camera.far = preset.viewDistance;
       m.camera.updateProjectionMatrix();
       for (const glass of m.glasses) glass.picture = m.picture.texture;
     }
+    this.jump();
   }
 
-  /** A camera that sees everything that the mirrors show, so that the plants there can be got ready. Null while no picture is needed. */
-  get behind(): THREE.PerspectiveCamera | null {
-    const [mirror] = this.mirrors;
-    if (!mirror || !(this.used || this.panels)) return null;
-    this.hang(this.sweep, ray.copy(mirror.at).setX(0), 0, 0);
+  /** The vehicle has been put down at another place, or is another one. */
+  jump(): void {
+    for (const m of this.mirrors) m.age = Infinity;
+    this.jumped = !!this.preset.shadows;
+  }
+
+  /** What is painted in this frame depends on how large this camera sees each glass, and on how old its picture is. */
+  private decide(camera: THREE.Camera): Plan {
+    const { panels, covered } = this;
+    camera.updateMatrixWorld();
+    let earned = 0;
+    for (const m of this.mirrors) {
+      const height = panels ? LARGE : Math.max(0, ...m.glasses.map((glass) => glass.height(camera)));
+      const share = covered ? 1 / IN_FOG : height > LEAST ? Math.min(1, (height / LARGE) ** 2) : 0;
+      m.age++;
+      m.late = share && m.age * share;
+      earned += share;
+    }
+    const seen = this.mirrors.filter((m) => m.late).sort((a, b) => b.late - a.late);
+    const before = covered ? [] : seen.filter((m) => m.late > LATE);
+    this.allowed = before.length ? 0 : this.allowed + Math.min(earned, this.preset.mirrors.perFrame);
+    const count = Math.floor(this.allowed);
+    this.allowed -= count;
+    return { before, after: seen.slice(0, count) };
+  }
+
+  /**
+   * Call this in every frame when vehicle and camera are in their places. It gives a camera that sees everything that the mirrors are going to show, so that
+   * the land and the plants there can be got ready. Null if no picture is painted in this frame.
+   */
+  behind(camera: THREE.Camera): THREE.PerspectiveCamera | null {
+    const { before, after } = (this.plan = this.decide(camera));
+    if (!before.length && !after.length) return null;
+    this.hang(this.sweep, ray.copy(this.mirrors[0]!.at).setX(0), 0, 0);
     return this.sweep;
+  }
+
+  /** What to paint before the main view that is seen through this camera, and what after it. */
+  wanted(when: keyof Plan, camera: THREE.Camera): readonly Mirror[] {
+    const { [when]: pictures } = (this.plan ??= this.decide(camera));
+    if (when === 'after') { // the main view has been painted, and the next frame is another matter
+      this.plan = null;
+      this.jumped = false;
+    }
+    return pictures;
   }
 
   /** Puts a camera in its place on the vehicle, or so far behind that. */
@@ -181,25 +235,9 @@ export class Mirrors {
     camera.quaternion.copy(object.quaternion).multiply(turned);
   }
 
-  /**
-   * Paints the pictures whose turn it is. Call this once the main view has been painted: only then is it known which glass the player
-   * sees, and are there shadows to borrow.
-   */
-  paint(gl: THREE.WebGLRenderer, scene: THREE.Scene, shadows: SunShadows | null): void {
-    const { panels } = this;
-    const height = (m: Mirror) => Math.max(0, ...m.glasses.map((g) => g.height));
-    // While fog hides the view all of them are painted too. Then nothing has to be prepared when the panels appear.
-    const wanted = this.mirrors.filter((m) => panels || this.covered || m.blank || height(m) > LEGIBLE);
-    const largest = Math.max(0, ...wanted.map(height));
-    const every = panels || largest > SMALL ? 1 : largest > LEGIBLE ? 2 : SELDOM;
-    for (const { glasses } of this.mirrors) for (const glass of glasses) glass.height = 0;
-    this.used = wanted.length > 0;
-    const appearing = !!panels && !this.shown;
-    this.shown = !!panels;
-    if (!this.used || (!appearing && ++this.pause % every)) return;
-    // when the panels appear all at once, or they would show where the truck was before
-    const count = appearing ? wanted.length : every === 1 ? Math.min(this.preset.mirrors.perFrame, wanted.length) : 1;
-    for (let k = 0; k < count; k++) this.paintOne(gl, scene, shadows, wanted[this.turn++ % wanted.length]!);
+  /** Paints these pictures, with the shadows that were painted last: for the main view of this frame, or of the one before. */
+  paint(gl: THREE.WebGLRenderer, scene: THREE.Scene, shadows: SunShadows | null, pictures: readonly Mirror[]): void {
+    for (const mirror of pictures) this.paintOne(gl, scene, shadows, mirror);
   }
 
   private paintOne(gl: THREE.WebGLRenderer, scene: THREE.Scene, shadows: SunShadows | null, mirror: Mirror): void {
@@ -212,7 +250,7 @@ export class Mirrors {
     gl.render(scene, camera);
     this.painting = false;
     paintingMirror(null);
-    mirror.blank = false;
+    mirror.age = this.jumped ? Infinity : 0; // with the wrong shadows it is good for one frame
   }
 
   /** Paints the panels over the finished picture on the canvas. */

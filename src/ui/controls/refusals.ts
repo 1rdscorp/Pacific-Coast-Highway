@@ -1,4 +1,6 @@
-/** Keys that the game cannot have, or should not take away from the player, and why. */
+/** Keys and buttons that the game cannot have, or should not take away from the player, and why. */
+import type { Action } from '../../config/controls';
+import type { Command } from '../menuButtons';
 
 const BROWSER = 'Ctrl, Alt and Cmd belong to the browser: Ctrl+W would close the game.';
 const COMPUTER = 'The computer keeps this key for itself.';
@@ -15,17 +17,19 @@ const REASONS: [codes: RegExp, why: string][] = [
   [/^(Unidentified)?$/, 'The browser does not know this key.'],
 ];
 
-/** Null if the game can have this key. */
-export function whyNotKey(e: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey'>): string | null {
+/** These work in the menus as well, so they need keys and buttons that do nothing else there. */
+const EVERYWHERE = new Set<Action>(['pause', 'map', 'help']);
+/** What presses buttons, moves about and takes keys away in the menus. */
+const MENU_KEYS = /^(Enter|NumpadEnter|Space|Arrow(Up|Down|Left|Right)|Delete|Backspace)$/;
+const NEEDED = 'The menus need this one.';
+
+/** Null if this action can have this key. */
+export function whyNotKey(e: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey'>, action: Action): string | null {
   const why = REASONS.find(([codes]) => codes.test(e.code))?.[1];
-  return why ?? (e.ctrlKey || e.metaKey || e.altKey ? BROWSER : null);
+  if (why) return why;
+  if (e.ctrlKey || e.metaKey || e.altKey) return BROWSER;
+  return EVERYWHERE.has(action) && MENU_KEYS.test(e.code) ? NEEDED : null;
 }
 
-/** What moves around in the menus: direction pad, left stick, A, B and the bumpers. */
-const MENU_PARTS = /^(b(0|1|4|5|12|13|14|15)|a[01][-+]|h\d+[urdl])$/;
-/** These work in the menus as well, so they need buttons that do nothing else there. */
-const EVERYWHERE = new Set<string>(['pause', 'map', 'help']);
-
-/** Null if this action can have this button of a gamepad or a wheel. */
-export const whyNotPart = (action: string, part: string): string | null =>
-  (EVERYWHERE.has(action) && MENU_PARTS.test(part) ? 'This one is for moving around in the menus.' : null);
+/** Null if this action can have a button that does this in the menus. */
+export const whyNotPart = (action: Action, command: Command | null): string | null => (EVERYWHERE.has(action) && command ? NEEDED : null);

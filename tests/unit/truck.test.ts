@@ -117,6 +117,27 @@ describe('the trailer', () => {
     }
   });
 
+  it('does not send the truck off when it has been picked up in a reverse selected by hand, and the pedal is still down', async () => {
+    for (const controls of [REAL, KEYS]) {
+      const t = await TestTrack.truck('empty');
+      const { car } = t;
+      car.command('trailer');
+      t.run(3.5);
+      leaveTrailerFrom(t, 8);
+      car.command('shiftDown');
+      Object.assign(t.input, { ...controls, brake: 0, throttle: 0.25 });
+      t.until(() => car.dash.truck.trailer === 'on', 60);
+      expect(car.dash.truck.trailer).toBe('on');
+      t.run(5);
+      expect([car.dash.selector, Math.abs(car.speed) < 0.05], 'with the pedal still down').toEqual(['P', true]);
+      t.input.throttle = 0;
+      t.run(0.1);
+      t.input.throttle = 0.6;
+      t.run(5);
+      expect(car.speed, 'pressed anew').toBeGreaterThan(1);
+    }
+  });
+
   it('is only picked up when the kingpin meets the jaws, not beside them and not in passing', async () => {
     for (const [aside, coupled] of [[0.12, true], [-0.12, true], [0.45, false]] as const) {
       const t = await TestTrack.truck('empty');
@@ -160,7 +181,7 @@ describe('the trailer', () => {
       const at = t.body.translation();
       t.body.setTranslation({ x: at.x + aside, y: at.y, z: at.z }, true); // +x is to the left of the driver, who looks along +z
       t.run(0.2);
-      expect(car.hint).toMatch(aside === 0 ? /^Kingpin \d+ ft back, straight behind you$/ : aside > 0 ? /^Kingpin \d+ ft back, 4 ft to the right$/ : /^Kingpin \d+ ft back, 4 ft to the left$/);
+      expect(car.hint).toMatch(aside === 0 ? /^Kingpin \d+ ft back, straight behind you$/ : aside > 0 ? /^Kingpin \d+ ft back, 4 ft toward the passenger's side$/ : /^Kingpin \d+ ft back, 4 ft toward the driver's side$/);
       const rush = (away: number) => {
         t.body.setTranslation({ x: at.x + aside, y: at.y, z: t.body.translation().z + car.hitch.apart(new Vector3()).z + away }, true);
         t.body.setLinvel({ x: 0, y: 0, z: -2.5 }, true);
@@ -260,7 +281,7 @@ describe('with keys', () => {
     const folds = async (aids: boolean) => {
       const t = await TestTrack.truck('empty');
       t.put(45 * MPH);
-      if (!aids) t.car.command('stability');
+      if (!aids) t.car.command('antiLock');
       t.input.steer = 1;
       t.run(1);
       t.input.brake = 1;
@@ -386,9 +407,18 @@ describe('the gauges', () => {
     const { lamps } = t.car.dash;
     t.input.throttle = 1;
     expect(t.until(() => lamps.stability, 10), 'traction control at work').toBeLessThan(10);
-    t.car.command('stability');
+    t.car.command('antiLock');
     t.run(0.1);
     expect(lamps).toMatchObject({ stability: false, antiLockOff: true });
+  });
+
+  it('stay as they are when somebody looks for the switch that only the car has', async () => {
+    const t = await TestTrack.truck('empty');
+    t.run(0.1);
+    const { selector, lamps } = structuredClone(t.car.dash);
+    expect(t.car.command('stability')).toBe('Only the car has that');
+    t.run(0.1);
+    expect(t.car.dash).toMatchObject({ selector, lamps });
   });
 
   it('leave out the brakes of a trailer that was left behind', async () => {

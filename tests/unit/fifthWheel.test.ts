@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { PHYSICS } from '../../src/config/physics';
 import { FifthWheel } from '../../src/vehicles/FifthWheel';
 
 /** A tractor whose plate looks up, and a trailer, both level at first. */
@@ -41,6 +42,33 @@ describe('the plate of the fifth wheel', () => {
     expect(angle(5)).toBeCloseTo(-Math.sin(0.19), 6);
     expect(angle(1.05)).toBeGreaterThan(angle(5));
     expect(angle(0.9)).toBeCloseTo(0, 6);
+  });
+
+  it('tips about a line 8.5 cm below its top, wherever its origin is and whatever it hangs on', () => {
+    const { height } = PHYSICS.truck.fifthWheel;
+    const tractor = new THREE.Group();
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.05, 0.7).translate(0, height - 0.025, 0)); // its origin is on the ground
+    plate.name = 'fifth_wheel';
+    const frame = new THREE.Group();
+    frame.rotation.set(0.4, -1.1, 2);
+    frame.position.set(0, 1, 3);
+    tractor.add(frame, plate);
+    tractor.updateMatrixWorld(true);
+    frame.attach(plate);
+    const wheel = new FifthWheel(tractor);
+    /** Where the middle of its top is, and its ends. */
+    const top = (away: number) => {
+      wheel.show(tractor, new THREE.Group(), away);
+      tractor.updateMatrixWorld(true);
+      return [0, 0.35, -0.35].map((z) => plate.localToWorld(new THREE.Vector3(0, height, z)));
+    };
+    const [middle] = top(0);
+    expect(middle!.toArray()).toEqual([0, height, 0].map((v) => expect.closeTo(v, 6)));
+    const [tipped, front, back] = top(5);
+    const pivot = new THREE.Vector3(0, height - 0.085, 0);
+    expect(tipped!.distanceTo(pivot)).toBeCloseTo(0.085, 6);
+    expect(tipped!.z).toBeCloseTo(-0.085 * Math.sin(0.19), 6);
+    expect(front!.y - back!.y, 'the ramps hang down behind').toBeCloseTo(0.7 * Math.sin(0.19), 6);
   });
 
   it('does without a model that has no such part', () => {

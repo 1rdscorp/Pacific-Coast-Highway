@@ -28,7 +28,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ==============================================================================
-Minimal AgX film curve, used in src/render/FinalPass.ts (MIT)
+Minimal AgX film curve, used in src/render/film.ts (MIT)
 https://iolite-engine.com/blog_posts/minimal_agx_implementation
 The same curve is part of three.js. The notice below is as given in public copies of the code.
 ==============================================================================

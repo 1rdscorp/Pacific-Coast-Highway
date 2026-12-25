@@ -1,8 +1,11 @@
 // Looks at the dashboards of the car and the truck in a real browser: whether the needles point where they should on their dials, whether
 // display and navigation screen show what was drawn for them, the right way round and in the right colours, when they are drawn, what that
-// costs, and whether they survive a change of picture quality and the loss of the graphics card. Takes pictures from the driver's seat.
+// costs, and whether they survive a change of picture quality and the loss of the graphics card. And whether the plain insides, which take the
+// place of the fine ones further away, look like them from outside. At last the same with a car that was made in the usual ways of Blender
+// (tests/blender/car.py). Takes pictures from the driver's seat.
 //   node tests/e2e/cockpit.mjs out-dir
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { open, serve } from './harness.mjs';
 
 const [out] = process.argv.slice(2);
@@ -21,14 +24,14 @@ const check = (what, ok, detail = '') => {
 
 /**
  * Opens the game with a vehicle on the road and the player in its seat. `poor` takes away what some computers and browsers lack: the precise depth
- * buffer, and painting several needles at once.
+ * buffer, and painting several needles at once. `car` is the file of another car.
  */
-async function drive(vehicle, { poor = false } = {}) {
+async function drive(vehicle, { poor = false, car = null } = {}) {
   const game = await open(server.url, {
     width: 1280, height: 720, query: `manual&quality=low&vehicle=${vehicle}`,
     before: async (page) => {
       for (const file of ['sedan.glb', 'tractor.glb']) {
-        const other = MODELS.map((folder) => `${folder}/${file}`).find(existsSync);
+        const other = (file === 'sedan.glb' && car) || MODELS.map((folder) => `${folder}/${file}`).find(existsSync);
         if (other) await page.route(`**/models/vehicles/${file}`, (route) => route.fulfill({ contentType: 'model/gltf-binary', body: readFileSync(other) }));
       }
       if (poor) await page.addInitScript(() => {
@@ -78,7 +81,6 @@ async function drive(vehicle, { poor = false } = {}) {
     };
     /** Gives the needles time to reach their readings. */
     t.rest = () => { for (let k = 0; k < 40; k++) g.vehicle.cockpit.update(0.1, Math.abs(g.vehicle.speed) * 2.23694, g.vehicle.dash, g.camera.position); };
-    const model = () => g.vehicle.object.getObjectByName('steering_wheel').parent;
     /** The meshes that the game draws on. Their materials have lost the names that they had in the model. */
     t.sheets = () => {
       const { display, map } = g.vehicle.cockpit;
@@ -160,14 +162,12 @@ async function drive(vehicle, { poor = false } = {}) {
     t.needle = (name, reading) => {
       const kind = g.vehicle.dash.truck ? 'truck' : 'car';
       const { from, to, turns } = GAUGES[kind][name];
-      const node = model().getObjectByName(name);
+      const node = g.vehicle.object.getObjectByName(name);
       const at = node.getWorldPosition(new V());
       const { w, h, place, colour } = t.zoom(at, 7);
-      // up and to the right on the face of the dial, as the driver sees it
-      const zero = node.parent.getWorldQuaternion(node.quaternion.clone()).multiply(g.vehicle.cockpit.needles.hands.find((q) => q.name === name).zero);
-      const start = new V(0, 1, 0).applyQuaternion(zero);
-      const away = new V(0, 0, 1).applyQuaternion(zero);
-      const top = start.clone().applyAxisAngle(away, ((turns / 2) * Math.PI) / 180);
+      // out of the back of the dial, and up on its face. That is the middle of its scale
+      const away = g.vehicle.cockpit.needles.hands.find((q) => q.name === name).pin.axis.along.clone().transformDirection(node.parent.matrixWorld);
+      const top = new V(0, 1, 0).applyQuaternion(g.vehicle.object.quaternion).projectOnPlane(away).normalize();
       const [x0, y0] = place(at);
       let [best, angle] = [0, null];
       for (let k = -200; k <= 200; k++) { // looks along every ray from the middle for the longest line in the colour of needles
@@ -196,7 +196,7 @@ async function drive(vehicle, { poor = false } = {}) {
     };
     /** A place on a needle, two thirds of the way to its tip. */
     const tip = (name) => {
-      const node = model().getObjectByName(name);
+      const node = g.vehicle.object.getObjectByName(name);
       return node.localToWorld(new V(0, new THREE.Box3().setFromObject(node).getSize(new V()).length() * 0.5, 0));
     };
     /** Colours on the navigation screen: far to the left and to the right of the vehicle, half way up. */
@@ -206,6 +206,72 @@ async function drive(vehicle, { poor = false } = {}) {
       const spots = where(mesh);
       const spot = (u, v) => colour(...place(spots(u, v)));
       return { left: spot(0.06, 0.55), right: spot(0.94, 0.55), vehicle: spot(0.5, 0.3), strip: spot(0.6, 0.98) };
+    };
+    /** The colours of the display or the navigation screen as they are seen, at places spread evenly over it, or over its part above some height, 0 to 1. */
+    t.face = (name, above = 0) => {
+      const { mesh } = t.sheets()[name];
+      const { place, colour } = t.zoom(middle(mesh), 14);
+      const spots = where(mesh);
+      return Array.from({ length: 2500 }, (_, k) => spots((k * 0.754877666) % 1, above + (1 - above) * ((k * 0.569840296) % 1)))
+        .filter(Boolean).map((spot) => colour(...place(spot)));
+    };
+    /**
+     * Compares the plain inside with the fine one, as they are seen through the windows from some places outside: how much brighter it is on average, and by how
+     * much the two differ at one spot or another, 0 to 255. A place is where the camera is and what it looks at, in the frame of the model, metres.
+     */
+    t.insides = (places) => {
+      const c = g.camera;
+      const [fine, plain] = ['cabin', 'cabin_far'].map((name) => g.vehicle.object.getObjectByName(name));
+      const look = (shown) => {
+        for (const inside of [fine, plain]) inside.visible = inside === shown;
+        g.scene.updateMatrixWorld(true);
+        for (let k = 0; k < 2; k++) g.renderer.render(g.scene, c); // the first one paints the shadows
+        const context = gl.getContext();
+        const px = new Uint8Array(context.drawingBufferWidth * context.drawingBufferHeight * 4);
+        context.readPixels(0, 0, context.drawingBufferWidth, context.drawingBufferHeight, context.RGBA, context.UNSIGNED_BYTE, px);
+        return (k) => 0.3 * px[k] + 0.59 * px[k + 1] + 0.11 * px[k + 2];
+      };
+      let [count, brighter, off] = [0, 0, 0];
+      for (const [from, to] of places) {
+        const [eye, there] = [from, to].map((p) => plain.parent.localToWorld(new V(...p)));
+        c.position.copy(eye);
+        c.lookAt(there);
+        c.fov = 30;
+        c.updateProjectionMatrix();
+        const [none, near, far] = [null, fine, plain].map(look);
+        const { drawingBufferWidth: w, drawingBufferHeight: h } = gl.getContext();
+        for (let k = 0; k < w * h * 4; k += 4) {
+          if (Math.abs(near(k) - none(k)) < 3 && Math.abs(far(k) - none(k)) < 3) continue; // not behind a window, or nothing is there
+          count++;
+          brighter += far(k) - near(k);
+          off += Math.abs(far(k) - near(k));
+        }
+      }
+      return { count, brighter: brighter / count, off: off / count };
+    };
+    /** How many pixels look different, seen from the driver's eyes at a mesh or from where the camera is, while some meshes are hidden. */
+    t.hidden = (meshes, at = null) => {
+      const look = () => {
+        if (at) t.zoom(middle(at), 9);
+        else g.renderer.render(g.scene, g.camera);
+        const context = gl.getContext();
+        const px = new Uint8Array(context.drawingBufferWidth * context.drawingBufferHeight * 4);
+        context.readPixels(0, 0, context.drawingBufferWidth, context.drawingBufferHeight, context.RGBA, context.UNSIGNED_BYTE, px);
+        return px;
+      };
+      const all = look();
+      for (const mesh of meshes) mesh.visible = false;
+      const without = look();
+      for (const mesh of meshes) mesh.visible = true;
+      let count = 0;
+      for (let k = 0; k < all.length; k += 4) if ([0, 1, 2].some((c) => Math.abs(all[k + c] - without[k + c]) > 3)) count++;
+      return count;
+    };
+    /** All meshes of the vehicle whose material has such a name. */
+    t.made = (name) => {
+      const list = [];
+      g.vehicle.object.traverse((o) => { if (o.isMesh && name.test(o.material.name)) list.push(o); });
+      return list;
     };
     /** How often each picture is drawn while the vehicle drives for so many seconds. */
     t.draws = (seconds) => {
@@ -238,6 +304,11 @@ async function drive(vehicle, { poor = false } = {}) {
 const sea = ([r, , b]) => b > r + 15;
 const land = ([r, green, b]) => green > b && green > r - 3;
 const good = (r) => r.places > 500 && r.colours > 1 && r.typical <= 3 && r.nearlyAll <= 10;
+/** Places about 5 m from the middle of the cabin: in front on both sides, beside the left door, and behind the car. The camera, and what it looks at. */
+const AROUND = {
+  car: [[[2.9, 2.0, 3.7], [0, 1.05, 0]], [[-2.9, 2.0, 3.7], [0, 1.05, 0]], [[4.7, 2.0, 0.6], [0.4, 1.0, -0.2]], [[1.2, 1.9, -4.9], [0, 1.1, -0.6]]],
+  truck: [[[2.9, 2.7, 7.9], [0.1, 2.3, 4.2]], [[-2.9, 2.7, 7.9], [-0.1, 2.3, 4.2]], [[4.9, 2.5, 4.9], [0.6, 2.2, 3.9]]],
+};
 
 for (const vehicle of ['car', 'truck-full']) {
   const what = vehicle === 'car' ? 'car' : 'truck';
@@ -267,6 +338,36 @@ for (const vehicle of ['car', 'truck-full']) {
     busy.display > 3 && busy.display < 200 && busy.screen > 0 && busy.screen < 20 && busy.ms < 0.5, busy);
   r = await trial("g.cameras.mode = 'chase'; for (let k = 0; k < 3; k++) g.frame(1 / 60); const seen = t.draws(5); const batch = g.vehicle.object.getObjectByName('needles'); return { ...seen, needles: batch.visible };");
   check(`${what}: from outside nothing of it is drawn`, r.display === 0 && r.screen === 0 && !r.needles, r);
+  r = await trial(`
+    g.goTo(arg, 1);
+    await t.settle(1);
+    g.cameras.mode = 'seat';
+    g.frame(1 / 60);
+    const first = t.face('screen');
+    t.play(1);
+    const later = t.face('screen');
+    return { spots: first.length, others: first.filter((colour, k) => colour.some((v, q) => Math.abs(v - later[k][q]) > 40)).length };`, PLACE + 1500);
+  check(`${what}: back in the seat the very first picture shows the map of the place where it is by now (${r.others} of ${r.spots} spots change in the next second)`,
+    r.spots > 2000 && r.others < 0.05 * r.spots, r);
+  if (what === 'car') {
+    r = await trial(`
+      const { road } = g.section;
+      const { x, y, z } = road.offset(arg, 1.8);
+      const yellow = (mph) => {
+        g.vehicle.place(x, y, z, road.at(arg).heading, mph / 2.23694, (back) => road.offset(arg - back, 1.8));
+        t.play(0.5);
+        // below the speed there may be warning lamps
+        return t.face('display', 0.35).filter(([red, green, blue]) => red > 150 && green > 110 && blue < 0.6 * green).length;
+      };
+      return { limit: road.nearestValue('limit', arg), allowed: yellow(54), tooFast: yellow(66) };`, PLACE);
+    check('car: faster than allowed its speed turns yellow on the display', r.limit === 55 && r.allowed === 0 && r.tooFast > 10, r);
+  }
+  const alike = async (quality) => {
+    r = await trial('return t.insides(arg);', AROUND[what]);
+    check(`${what}: from outside both insides look alike on ${quality} (off by ${r.off.toFixed(1)} of 255, the plain one brighter by ${r.brighter.toFixed(1)})`,
+      r.count > 50000 && r.off < 10 && Math.abs(r.brighter) < 5, r);
+  };
+  await alike('Low');
   await trial('await t.go(arg, -1);', PLACE);
   r = await trial('return t.map();');
   check(`${what}: going north the sea is on the left`, sea(r.left) && land(r.right), r);
@@ -286,6 +387,7 @@ for (const vehicle of ['car', 'truck-full']) {
   await trial("g.setQuality('medium'); await t.settle(3);");
   r = await trial('return t.compare();');
   check(`${what}: on Medium the display goes on (off by ${r.typical}, at most ${r.nearlyAll})`, good(r), r);
+  await alike('Medium');
   await trial("g.setQuality('low'); await t.settle(3); t.stopper = g.renderer.gl.getContext().getExtension('WEBGL_lose_context'); t.stopper.loseContext();");
   await page.waitForTimeout(300);
   await trial('for (let k = 0; k < 8; k++) g.frame(1 / 30); t.stopper.restoreContext();');
@@ -316,6 +418,37 @@ for (const vehicle of ['car', 'truck-full']) {
   check(`without the precise depth buffer nothing shows through the display (off by at most ${Math.max(...r.list)})`, !r.precise && Math.max(...r.list) <= 10, r);
   r = await trial("t.rest(); return t.needle('needle_revs', g.vehicle.dash.rpm);");
   check(`painted one by one the needles are in their places too (${r.seen?.toFixed(0)} degrees, wanted ${r.wanted.toFixed(0)})`, r.long > 12 && Math.abs(r.seen - r.wanted) < 5, r);
+  await browser.close();
+}
+
+// ---- a car that was made in the usual ways of Blender
+{
+  const { browser, page, problems, trial } = await drive('car', { car: fileURLToPath(new URL('../blender/car.glb', import.meta.url)) });
+  await trial('g.setAutodrive(true); t.play(14);');
+  await page.screenshot({ path: `${out}/blender-seat.png` });
+  let r = await trial('return t.compare();');
+  check(`car from Blender: its display is seen, in the right place and colours (off by ${r.typical}, at most ${r.nearlyAll} of 255)`, good(r), r);
+  r = await trial('return t.map();');
+  check('car from Blender: so is its map', sea(r.right) && land(r.left) && r.vehicle[0] > 200, r);
+  for (const [needle, reading] of [['needle_speed', 'Math.abs(g.vehicle.speed) * 2.23694'], ['needle_revs', 'g.vehicle.dash.rpm']]) {
+    r = await trial(`t.rest(); return t.needle(arg, ${reading});`, needle);
+    check(`car from Blender: ${needle} is seen at ${r.seen?.toFixed(0)} degrees and belongs at ${r.wanted.toFixed(0)}`, r.long > 12 && Math.abs(r.seen - r.wanted) < 5, r);
+  }
+  r = await trial('return ["inside", "left", "right"].map((side) => { const glass = t.made(new RegExp(`^mirror_${side}$`)); return glass.length === 1 ? t.hidden(glass, glass[0]) : 0; });');
+  check('car from Blender: the driver sees all three mirrors', r.every((count) => count > 2000), r);
+  r = await trial(`
+    const glass = t.made(/^window_glass$/);
+    g.cameras.mode = 'seat';
+    for (let k = 0; k < 3; k++) g.frame(1 / 60);
+    const inside = t.hidden(glass);
+    g.camera.position.copy(g.vehicle.object.localToWorld(new g.camera.position.constructor(2, 1.2, 4)));
+    g.camera.lookAt(g.vehicle.object.position);
+    return { panes: glass.length, inside, outside: t.hidden(glass) };
+  `);
+  await page.screenshot({ path: `${out}/blender-outside.png` });
+  check('car from Blender: its windows are seen from outside, and the driver looks out through clear glass', r.panes === 2 && r.inside === 0 && r.outside > 2000, r);
+  const bad = [...new Set(problems)].filter((p) => !/GPU stall|GL Driver|no object called cabin_far or caliper_/i.test(p));
+  check('car from Blender: nothing in the console but what is optional', bad.length === 0, bad.slice(0, 3));
   await browser.close();
 }
 

@@ -1,6 +1,6 @@
 /** What the player can set on the controls screen, and how it is kept. */
 import { describe, expect, it } from 'vitest';
-import { canShare, DEFAULT_KEYS, DEFAULT_PAD, DIALS, suits, type Action, type DialName } from '../../src/config/controls';
+import { canShare, DEFAULT_KEYS, DEFAULT_PAD, DIALS, meant, suits, type Action, type DialName } from '../../src/config/controls';
 import { Controls, MENU_KEY, SLOTS, type Storage } from '../../src/input/Controls';
 
 const ACTIONS = Object.keys(DEFAULT_KEYS) as Action[];
@@ -25,21 +25,31 @@ describe('default keys and buttons', () => {
   it('a gamepad has everything that driving needs', () => {
     for (const a of [
       'throttle', 'brake', 'left', 'right', 'handbrake', 'shiftUp', 'shiftDown', 'gearbox', 'stability', 'engineBrake', 'trailer', 'mirrors', 'autodrive', 'camera', 'reset', 'pause', 'map',
-      'lookLeft', 'lookRight', 'lookUp', 'lookDown', 'lookBack',
+      'lookLeft', 'lookRight', 'lookUp', 'lookDown', 'lookBack', 'zoomIn', 'zoomOut',
     ] as const) expect(DEFAULT_PAD[a], a).toHaveLength(1);
     expect(Object.values(DEFAULT_PAD).flat(), 'the left stick is pressed by accident').not.toContain('b10');
   });
 
-  it('two actions share a button only if they never meet: driving and flying, or one for the car and one for the truck', () => {
-    expect([canShare('shiftUp', 'flyUp'), canShare('stability', 'mirrors'), canShare('trailer', 'flyDown')]).toEqual([true, true, true]);
+  it('two actions share a button only if they never meet: driving and flying, one for the car and one for the truck, or zooming and what can wait', () => {
+    expect([canShare('shiftUp', 'flyUp'), canShare('stability', 'mirrors'), canShare('stability', 'antiLock'), canShare('trailer', 'flyDown'), canShare('autodrive', 'zoomIn'), canShare('zoomOut', 'mirrors')]).toEqual(Array(6).fill(true));
+    for (const needed of ['camera', 'viewChase', 'reset', 'pause', 'map', 'lookLeft', 'throttle', 'left', 'handbrake', 'shiftUp', 'gearbox', 'zoomOut'] as const) expect(canShare('zoomIn', needed), needed).toBe(false);
     expect([canShare('shiftUp', 'shiftDown'), canShare('engineBrake', 'mirrors'), canShare('gearbox', 'trailer'), canShare('camera', 'flyUp'), canShare('reset', 'pause')]).toEqual([false, false, false, false, false]);
     for (const a of ACTIONS) {
       expect(suits(a, 'car') || suits(a, 'truck'), a).toBe(true);
       for (const b of ACTIONS) {
         expect(canShare(a, b), `${a} and ${b}`).toBe(canShare(b, a));
-        if (canShare(a, b)) expect((['car', 'truck'] as const).filter((v) => suits(a, v) && suits(b, v) && !/^fly/.test(a) && !/^fly/.test(b)), `${a} and ${b}`).toEqual([]);
+        if (!canShare(a, b) || /^(fly|zoom)/.test(a) || /^(fly|zoom)/.test(b)) continue;
+        expect((['car', 'truck'] as const).filter((v) => suits(a, v) && suits(b, v)), `${a} and ${b}`).toEqual([]);
       }
     }
+  });
+
+  it('of those that share a button, zooming is meant in the view from all around, and nowhere else', () => {
+    const up: Action[] = ['autodrive', 'zoomIn'];
+    const down: Action[] = ['stability', 'mirrors', 'zoomOut'];
+    expect([meant(up, 'car', false), meant(up, 'car', true), meant(down, 'car', false), meant(down, 'truck', false), meant(down, 'truck', true)])
+      .toEqual([['autodrive'], ['zoomIn'], ['stability'], ['mirrors'], ['zoomOut']]);
+    expect([meant(['shiftUp', 'flyUp'], 'car', true), meant(['zoomIn'], 'car', false), meant(['engineBrake'], 'car', true)], 'alone it always does what it does').toEqual([['shiftUp', 'flyUp'], ['zoomIn'], ['engineBrake']]);
   });
 
   it('every dial starts inside its range and on one of its steps', () => {
@@ -126,6 +136,43 @@ describe('changing them', () => {
   }, 60000);
 });
 
+describe('a later version of the game', () => {
+  /** What the player has set with the keys of today, in a game that begins with other ones. */
+  const later = (set: (c: Controls) => void, keys: Partial<Record<Action, string[]>>) => {
+    const place = shelf();
+    set(new Controls(place));
+    const c = new Controls(place);
+    c.introduce('keys', { ...DEFAULT_KEYS, ...keys });
+    return { c, place };
+  };
+
+  it('may give a key to something new that the player has given away: it stays where the player has put it', () => {
+    const mine = (old: Controls) => old.bind('keys', 'autodrive', 0, 'KeyY');
+    const { c, place } = later(mine, { nextLandmark: ['KeyY'] });
+    expect([c.of('keys').autodrive, c.of('keys').nextLandmark]).toEqual([['KeyY'], []]);
+    expect(later(mine, { stats: ['KeyY', 'F3'] }).c.of('keys').stats, 'the other key is still there').toEqual(['F3']);
+    expect(later(mine, { flyFast: ['KeyY'] }).c.of('keys').flyFast, 'these two never meet').toEqual(['KeyY']);
+    c.bind('keys', 'camera', 0, 'KeyK'); // whatever is changed next
+    const again = new Controls(place);
+    again.introduce('keys', c.first('keys'));
+    expect(again.of('keys')).toEqual(c.of('keys'));
+    c.reset('keys', 'nextLandmark'); // unless the player wants it otherwise
+    expect([c.of('keys').autodrive, c.of('keys').nextLandmark]).toEqual([[], ['KeyY']]);
+    c.reset('keys');
+    expect(c.of('keys').nextLandmark).toEqual(['KeyY']);
+  });
+
+  it('never makes one key do two things at once, whatever has been set', () => {
+    const actions = ACTIONS.filter((a) => a !== 'pause');
+    for (let round = 0; round < 200; round++) {
+      const pick = (k: number) => actions[(round * 7 + k * 11) % actions.length]!;
+      const code = (k: number) => `Key${String.fromCharCode(65 + ((round * 5 + k * 3) % 26))}`;
+      const { c } = later((old) => { for (let k = 0; k < 6; k++) old.bind('keys', pick(k), k % 2, code(k)); }, { [pick(9)]: [code(1), code(2)], [pick(10)]: [code(4)] });
+      for (const a of ACTIONS) for (const b of ACTIONS) if (a < b && !canShare(a, b)) expect(c.of('keys')[a].filter((k) => c.of('keys')[b].includes(k)), `${round}: ${a} and ${b}`).toEqual([]);
+    }
+  });
+});
+
 describe('dials and devices', () => {
   it('stay inside their range and come back after a reload', () => {
     const place = shelf();
@@ -135,7 +182,7 @@ describe('dials and devices', () => {
     c.turn('headMovement', NaN);
     const again = new Controls(place);
     expect(['seatView', 'vibration', 'headMovement', 'mouseLook'].map((n) => again.dial(n as DialName))).toEqual([DIALS.seatView.most, 0.25, DIALS.headMovement.start, 1]);
-    again.resetDials(['seatView', 'vibration']);
+    again.turn('vibration', again.start('vibration'));
     expect(new Controls(place).dial('vibration')).toBe(DIALS.vibration.start);
   });
 

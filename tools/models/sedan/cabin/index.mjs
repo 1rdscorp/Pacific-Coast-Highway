@@ -1,4 +1,7 @@
-// Puts the cabin together: everything that is only worth seeing from near by, in the object 'cabin' with the parts that move as its children.
+// Puts the cabin together: everything that is only worth seeing from near by, in the object 'cabin' with the parts that move as its children, and the plain one
+// for the view from further away, 'cabin_far'.
+import { paint } from '../../parts/roadside.mjs';
+import { placed } from '../../shared/forms.mjs';
 import { texture } from '../../shared/pictures.mjs';
 import { mirrored } from '../../shared/skin.mjs';
 import { weld } from '../../shared/surfaces.mjs';
@@ -7,24 +10,28 @@ import { centre } from './centre.mjs';
 import { cluster } from './cluster.mjs';
 import { dashboard } from './dashboard.mjs';
 import { doors } from './doors.mjs';
+import { farCabin } from './far.mjs';
 import { floor } from './floor.mjs';
 import { gauges } from './gauges.mjs';
 import { insideMirror } from './mirror.mjs';
 import { overhead } from './overhead.mjs';
-import { surfaces, WHEEL } from './plan.mjs';
+import { HEX, surfaces, WHEEL } from './plan.mjs';
 import { linings } from './roof.mjs';
 import { seats } from './seats.mjs';
 import { things } from './things.mjs';
 import { column, steeringWheel } from './wheel.mjs';
 
-/** Adds the cabin to a model. `net` is the skin of the bodywork, which the linings follow. */
+/** What the flat things that show a picture look like from further away: the dials, the map, which shines by itself, and the mirror. */
+const FLAT = { dials: HEX.gloss, map: 0x566054, mirror: 0x7b8084 };
+
+/** Adds both cabins to a model. `net` is the skin of the bodywork, which the linings follow. */
 export async function addCabin(m, net) {
   const line = linings(net);
   const trims = doors();
   const ground = floor();
   const more = [
     ...things(), ...seats(), ...overhead(), ...belts(), ...belts().map(mirrored), ...ground.interior, ...ground.sided, ...ground.sided.map(mirrored),
-    ...trims.sided, ...trims.sided.map(mirrored), ...trims.left, ...trims.right.map(mirrored), ...line, ...line.map(mirrored),
+    ...trims.sided, ...trims.sided.map(mirrored), ...trims.left, ...trims.right.map(mirrored),
   ];
   const look = surfaces.material(m, 'interior', { vertexColors: 'small' });
   const dials = await gauges();
@@ -37,12 +44,16 @@ export async function addCabin(m, net) {
     ...dashboard(), ...front.interior, ...dials.rings, ...middle.interior, ...middle.sided, ...middle.sided.map(mirrored), ...column(), ...mirror.interior,
     ...more,
   ];
+  const flat = (colour, shapes) => paint(colour, shapes.map((g) => g.clone()));
+  const plain = farCabin([
+    ...inside, ...placed(steeringWheel(), WHEEL.at, [WHEEL.tilt, 0, 0]),
+    ...flat(FLAT.dials, dials.panel), ...flat(FLAT.map, middle.screen), ...flat(FLAT.mirror, mirror.glass),
+  ], line);
   const cabin = m.node('cabin');
-  m.mesh(
-    'cabin_still', [[weld(inside), look], [dials.panel, gauge], [front.display, display], [middle.screen, screen], [mirror.glass, reflecting]],
-    { parent: cabin, packed: true },
-  );
+  m.mesh('cabin_still', [
+    [weld([...inside, ...line, ...line.map(mirrored)]), look], [dials.panel, gauge], [front.display, display], [middle.screen, screen], [mirror.glass, reflecting],
+  ], { parent: cabin, packed: true });
   m.mesh('steering_wheel', [[weld(steeringWheel()), look]], { parent: cabin, position: WHEEL.at, rotation: [WHEEL.tilt, 0, 0] });
   for (const [name, shapes, place] of dials.needles) m.mesh(name, [[shapes, gauge]], { parent: cabin, ...place });
-  return cabin;
+  m.mesh('cabin_far', [[weld(plain), m.material('interior_far', 0xffffff, { roughness: 0.85, vertexColors: 'small', compact: true })]], { packed: true });
 }

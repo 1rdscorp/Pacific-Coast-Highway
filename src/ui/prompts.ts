@@ -5,21 +5,25 @@
  */
 import type { Action, DialName } from '../config/controls';
 import { Emitter } from '../core/events';
-import { Controls, type Board } from '../input/Controls';
+import { Controls, MENU_KEY, type Board } from '../input/Controls';
 import type { Device } from '../input/Devices';
 import type { Input, Using } from '../input/Input';
 import { ACTION_NAMES } from './actionNames';
 import { drawing, el } from './dom';
 import { keyNames, learnKeys } from './keyNames';
 import { partFor, type Command } from './menuButtons';
-import { otherPart, padPart, printsOn, type PartName } from './partNames';
+import { otherPart, padPart, printsOn, roundStick, strangePart, type PartName } from './partNames';
 
 /** One key or part, and the board that it is on. */
 export interface Place { board: Board; code: string }
 
 /** What works the menus on the keyboard. On gamepads and wheels see menuButtons.ts. */
-const MENU_KEYS = { enter: { key: 'Enter', command: 'press' }, delete: { key: 'Delete', command: 'clear' } } as const;
+const MENU_KEYS = { enter: { key: 'Enter', command: 'press' }, delete: { key: 'Delete', command: 'clear' }, back: { key: MENU_KEY, command: 'back' } } as const;
 type MenuKey = keyof typeof MENU_KEYS;
+/** Four actions that are mostly done with one thing: a stick. */
+const LOOKS: readonly Action[] = ['lookLeft', 'lookRight', 'lookUp', 'lookDown'];
+/** What a text can name in curly brackets. */
+type Named = Action | MenuKey | 'look';
 
 /** Without a page there are only the keys that everybody begins with. */
 let controls = new Controls(null);
@@ -34,7 +38,12 @@ export const prompts = new Emitter<{ change: null }>();
 export function followInput(playing: Input): void {
   input = playing;
   ({ controls } = playing);
-  controls.events.on('change', (board) => { if (board !== null) refresh(); });
+  let reverses = dialNow('brakeReverses'); // of all sliders and switches this one matters: the lists say how one backs up
+  controls.events.on('change', (board) => {
+    const before = reverses;
+    reverses = dialNow('brakeReverses');
+    if (board !== null || reverses !== before) refresh();
+  });
   playing.events.on('using', refresh);
   playing.devices.events.on('change', refresh);
   playing.devices.events.on('down', ({ device }) => {
@@ -64,9 +73,19 @@ export function placesOf(action: Action, orKeys = true): Place[] {
   return [];
 }
 
+/** What gets the player back from the air to the vehicle. The keys for the views do so as well, and gamepads have a button for the next view. */
+export function landing(): Action {
+  const ways: Action[] = ['fly', 'camera', 'viewSeat', 'viewHood', 'viewChase', 'viewOrbit'];
+  return ways.find((a) => placesOf(a, false).length) ?? ways.find((a) => placesOf(a).length) ?? 'fly';
+}
+
+/** How to look around and get closer in the view from all around: with the mouse, or with what the player has in hand if there is something for it. */
+export const lookingAround = (): string => (inHand() !== 'keys' && placesOf('lookLeft', false).length
+  ? 'Look around with {look}. {zoomIn} goes closer, {zoomOut} farther away.' : 'Drag to look around. Scroll to go closer or farther away.');
+
 /** What does this in the menus on the gamepad or wheel in hand, or null if the player has the keyboard in hand. */
 function menuPlace(command: Command): Place | null {
-  const [device] = devicesInHand();
+  const device = devicesInHand().find((d) => input!.devices.gamepad(d)?.buttons.length); // pedals with a plug of their own have none
   const code = device && partFor(input!.devices, device, command);
   return code ? { board: device.board, code } : null;
 }
@@ -83,8 +102,13 @@ export function padPrints(): ReturnType<typeof printsOn> {
 
 /** The name of a button or another part. What it is for helps to name the pedals. */
 function partOf({ board, code }: Place, action?: Action): PartName {
-  return board === 'pad' ? padPart(code, padPrints()) : otherPart(code, input?.devices.partName(board, code) ?? null, action);
+  if (board === 'pad') return padPart(code, padPrints());
+  const name = input?.devices.partName(board, code) ?? null;
+  return isGamepad(board) ? strangePart(code, name) : otherPart(code, name, action);
 }
+
+/** Also one that the browser does not know. */
+export const isGamepad = (board: Board): boolean => board === 'pad' || !!input?.devices.isPad(board);
 
 /** In words, for labels that are only read aloud. */
 export const placeName = (place: Place, action?: Action): string => (place.board === 'keys' ? keyNames.of(place.code, true) : partOf(place, action).says);
@@ -105,6 +129,9 @@ function keycap(code: string, exact: boolean): HTMLElement {
   return way ? el('kbd', {}, el('span', { class: 'visually-hidden' }, name), el('i', { class: way.toLowerCase() })) : el('kbd', {}, name);
 }
 
+/** In the place of a key that an action has not got. Without `says` it is an empty box. */
+export const noKey = (says: string): HTMLElement => el('kbd', { class: 'none' }, says || el('span', { class: 'visually-hidden' }, 'no key'));
+
 export function partCap({ says, print, icon, look }: PartName): HTMLElement {
   return el('kbd', { class: look || null }, el('span', { class: 'visually-hidden' }, says),
     icon ? drawing(`<svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>`) : el('span', { 'aria-hidden': 'true' }, print!));
@@ -118,18 +145,28 @@ export const wayBack = (action: Action): HTMLElement => follow(action, 'back');
 /** In a sentence, an action without any key is called by its name, so that the sentence still says something. */
 type Kind = 'shortcut' | 'back' | 'mention';
 
-function follow(what: Action | MenuKey, kind: Kind): HTMLElement {
+function follow(what: Named, kind: Kind): HTMLElement {
   const node = el('span', { class: 'does', 'data-does': what, 'data-kind': kind });
   fill(node);
   return node;
 }
 
 function fill(node: HTMLElement): void {
-  const { does, kind } = node.dataset as { does: Action | MenuKey; kind: Kind };
+  const { does, kind } = node.dataset as { does: Named; kind: Kind };
   node.replaceChildren(...capsFor(does, kind));
 }
 
-function capsFor(what: Action | MenuKey, kind: Kind): HTMLElement[] {
+/** What the player has in hand for looking around, or else the keys for it. A stick is one thing, though it does all four. */
+function lookCaps(): (HTMLElement | string)[] {
+  const own = LOOKS.map((a) => placesOf(a, false)[0]);
+  const places = own.some(Boolean) ? own : LOOKS.map((a) => placesOf(a)[0]);
+  const axis = ['a0-', 'a2-'].indexOf(places[0]?.code ?? '') * 2;
+  const isStick = places.every((p) => p?.board === 'pad') && places.map((p) => p!.code).join() === `a${axis}-,a${axis}+,a${axis + 1}-,a${axis + 1}+`;
+  return isStick ? [partCap(roundStick(axis))] : places.flatMap((place, i) => (place ? [cap(place, LOOKS[i]), ' '] : [])).slice(0, -1);
+}
+
+function capsFor(what: Named, kind: Kind): (HTMLElement | string)[] {
+  if (what === 'look') return lookCaps();
   if (what in MENU_KEYS) {
     const { key, command } = MENU_KEYS[what as MenuKey];
     return [cap(menuPlace(command) ?? { board: 'keys', code: key })];
@@ -137,7 +174,7 @@ function capsFor(what: Action | MenuKey, kind: Kind): HTMLElement[] {
   const action = what as Action;
   const place = (kind === 'back' && menuPlace('back')) || placesOf(action, kind === 'mention')[0];
   if (place) return [cap(place, action)];
-  return kind === 'mention' ? [el('kbd', { class: 'none' }, `${ACTION_NAMES[action]} (no key)`)] : [];
+  return kind === 'mention' ? [noKey(`${ACTION_NAMES[action]} (no key)`)] : [];
 }
 
 function refresh(): void {
@@ -145,9 +182,12 @@ function refresh(): void {
   prompts.emit('change', null);
 }
 
-/** Text with keys or buttons in the place of {actions}. {enter} is what presses a button in the menus, {delete} what takes a key away. */
+/**
+ * Text with keys or buttons in the place of {actions}. {enter} is what presses a button in the menus, {delete} what takes a key away, {back} what goes
+ * back, and {look} what looks around.
+ */
 export const withKeys = (text: string): (Node | string)[] =>
-  text.split(/\{(\w+)\}/).map((part, i) => (i % 2 ? follow(part as Action | MenuKey, 'mention') : part)).filter((part) => part !== '');
+  text.split(/\{(\w+)\}/).map((part, i) => (i % 2 ? follow(part as Named, 'mention') : part)).filter((part) => part !== '');
 
 /** A line that may name {actions} and changes often. The page is only touched when it says something else. */
 export class LiveLine {

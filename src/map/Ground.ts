@@ -24,7 +24,7 @@ const REACH = 30;
 const UNDER_DECK = 2.5;
 
 export class Ground {
-  constructor(private readonly section: MapSection) {}
+  constructor(readonly section: MapSection) {}
 
   /** Bare terrain height, ignoring the road. Null where nothing is loaded. */
   terrain(x: number, z: number): { height: number; gx: number; gz: number } | null {

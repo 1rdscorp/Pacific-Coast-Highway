@@ -7,7 +7,7 @@
 //   await unplug(page, 0);
 //
 // Browsers count the axes of a wheel differently on Windows and on Linux, and the game goes by the name of the browser. The test browser usually runs
-// on Linux. A test that wants Windows says pads(page, 'windows') before the page loads.
+// on Linux. A test that wants Windows says pads(page, 'windows') before the page loads, or 'safari' for the browser of a Mac.
 
 const stick = { axes: [0, 0, 0, 0], buttons: 17 };
 export const XBOX = { id: 'Xbox 360 Controller (XInput STANDARD GAMEPAD)', mapping: 'standard', ...stick };
@@ -20,18 +20,32 @@ export const DUALSENSE = { id: 'DualSense Wireless Controller (STANDARD GAMEPAD 
 export const G29 = { id: 'Logitech G29 Driving Force Racing Wheel (Vendor: 046d Product: c24f)', axes: [0, 1, 1, 1, 0, 0], buttons: 25, asleep: true };
 /** The same on Windows: gas a2, brake a5, clutch a1, and the direction pad a9, which reads 1.2857 while nobody touches it, and -1, -0.4286, 0.1429 and 0.7143 for up, right, down and left. */
 export const G29_WINDOWS = { ...G29, id: 'G29 Driving Force Racing Wheel (Vendor: 046d Product: c24f)', axes: [0, 1, 1, 0, 0, 1, 0, 0, 0, 1.2857142686843872] };
+/** A Logitech G920 on Linux: gas a1, brake a2, direction pad a4 and a5. The gas pedal of the one that somebody has measured lies on its stop at -0.45. */
+export const G920 = { id: 'Logitech G920 Driving Force Racing Wheel for Xbox One (Vendor: 046d Product: c262)', axes: [0, 1, 1, 1, 0, 0], buttons: 18, asleep: true };
+/** A small wheel that browsers take for a gamepad. */
+export const LIKE_A_GAMEPAD = { ...XBOX, id: 'Small Wheel (STANDARD GAMEPAD Vendor: 2222 Product: 3333)' };
 /** A wheel that nobody knows. Its gas pedal is a1, its brake a2; both rest at -1. */
 export const UNKNOWN_WHEEL = { id: 'Speedster Racing Wheel (Vendor: 1111 Product: 2222)', axes: [0, -1, -1], buttons: 12, asleep: true };
+/** A gamepad that the browser does not know. Its direction pad is a9. */
+export const UNKNOWN_PAD = { id: 'USB Gamepad (Vendor: 0079 Product: 0006)', axes: [0.004, 0.004, 0.004, 0, 0, 0.004, 0, 0, 0, 1.2857142686843872], buttons: 12 };
+/** Of these the game knows the name and what has to be done first: a Logitech wheel without its maker's software, and a Thrustmaster without its driver. */
+export const WITHOUT_G_HUB = { id: 'Driving Force (Vendor: 046d Product: c294)', axes: [0.004, 0.004, 0, 0, 0, 0, 0, 0, 0, 1.2857142686843872], buttons: 12 };
+export const WITHOUT_DRIVER = { id: 'Thrustmaster FFB Wheel (Vendor: 044f Product: b65d)', axes: [0.004, 0, 0], buttons: 13 };
 
 function install() {
   if (window.fakePads) return;
   window.fakePads = [null, null, null, null];
   Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [...window.fakePads] });
 }
-const pretendWindows = () => Object.defineProperty(navigator, 'userAgent', { configurable: true, value: navigator.userAgent.replace(/\([^)]*\)/, '(Windows NT 10.0; Win64; x64)') });
+/** What browsers call themselves on other computers. */
+const NAMES = {
+  windows: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/160.0.0.0 Safari/537.36',
+  safari: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
+};
+const pretend = (name) => Object.defineProperty(navigator, 'userAgent', { configurable: true, value: name });
 
 export async function pads(page, system = '') {
-  if (system === 'windows') await page.addInitScript(pretendWindows);
+  if (system) await page.addInitScript(pretend, NAMES[system]);
   await page.addInitScript(install);
   await page.evaluate(install);
 }

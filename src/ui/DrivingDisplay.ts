@@ -4,26 +4,37 @@ import type { HudState } from './Ui';
 import { el, Live } from './dom';
 import { HintLine } from './HintLine';
 import { Instruments } from './Instruments';
-import { placesOf, shortcut } from './prompts';
+import { landing, shortcut } from './prompts';
 import { bound, distance, feet, postmile } from './words';
 
-/** The key for the next view comes back to the vehicle as well, and gamepads have a button for that. */
-const flyingHint = (): string => `Flying. Move as if driving, and drag to look. Press ${placesOf('fly', false).length ? '{fly}' : '{camera}'} to drive again.`;
+const flyingHint = (): string => `Flying. Move as if driving, and drag to look. Press {${landing()}} to drive again.`;
+/** So many warning lamps can be lit at once. */
+const LAMPS = { car: 4, truck: 6 };
 
 export interface DisplayActions { map(): void; help(): void; menu(): void }
 
 export class DrivingDisplay {
-  readonly root: HTMLElement;
+  readonly hint = new HintLine();
   private readonly instruments = new Instruments();
   private readonly nextName = new Live(el('span'));
   private readonly nextMiles = new Live(el('b'));
   private readonly nextSign = new Live(el('p', { class: 'sign next' }, this.nextName.node, this.nextMiles.node));
-  private readonly limit = new Live(el('b'));
-  private readonly auto = new Live(el('p', { class: 'auto' }, 'Auto-drive'));
+  private readonly limitMph = new Live(el('b'));
+  private readonly autodrive = new Live(el('p', { class: 'auto' }, 'Auto-drive'));
   private readonly postmile = new Live(el('b'));
   private readonly place = new Live(el('b'));
   private readonly course = new Live(el('span'));
-  private readonly hint = new HintLine();
+  // The signs, for whoever looks for a place for them. `car` and `where` stand in two corners, and together in `signs` when the instruments are away.
+  readonly root: HTMLElement;
+  readonly next = this.nextSign.node;
+  readonly tools: HTMLElement;
+  readonly auto = this.autodrive.node;
+  readonly limit = el('p', { class: 'plate limit' }, el('span', {}, 'SPEED LIMIT'), this.limitMph.node);
+  readonly paddle = el('p', { class: 'plate paddle' }, el('span', {}, 'PM'), this.postmile.node);
+  readonly spot = el('p', { class: 'spot' }, this.place.node, this.course.node);
+  readonly car = el('div', { class: 'car' }, this.auto, this.instruments.truck.plate, this.instruments.plate, this.limit, this.instruments.lamps);
+  readonly where = el('div', { class: 'where' }, this.paddle, this.spot);
+  readonly signs = el('div', { class: 'signs' }, this.car, this.where);
   private view: HudState['view'] | null = null;
   /** The instruments are on the screen. Otherwise the player reads them off the dashboard. */
   private shown = true;
@@ -31,26 +42,26 @@ export class DrivingDisplay {
 
   constructor(actions: DisplayActions) {
     const tool = (name: string, action: () => void, key: HTMLElement) => el('button', { type: 'button', onclick: action }, name, key);
-    this.root = el('div', { class: 'display', hidden: true },
-      this.nextSign.node,
-      el('nav', { class: 'tools', 'aria-label': 'Game' },
-        tool('Map', actions.map, shortcut('map')),
-        tool('Help', actions.help, shortcut('help')),
-        tool('Menu', actions.menu, shortcut('pause')),
-      ),
-      this.hint.node,
-      el('div', { class: 'car' },
-        this.auto.node,
-        this.instruments.truck.plate,
-        this.instruments.plate,
-        el('p', { class: 'plate limit' }, el('span', {}, 'SPEED LIMIT'), this.limit.node),
-        this.instruments.lamps,
-      ),
-      el('div', { class: 'where' },
-        el('p', { class: 'plate paddle' }, el('span', {}, 'PM'), this.postmile.node),
-        el('p', { class: 'spot' }, this.place.node, this.course.node),
-      ),
+    this.tools = el('nav', { class: 'tools', 'aria-label': 'Game' },
+      tool('Map', actions.map, shortcut('map')),
+      tool('Help', actions.help, shortcut('help')),
+      tool('Menu', actions.menu, shortcut('pause')),
     );
+    this.root = el('div', { class: 'display', hidden: true }, this.next, this.tools, this.hint.node, this.signs);
+  }
+
+  /** The signs in one of the two corners, with a place for every lamp that can be lit. */
+  signsIn(corner: HTMLElement): HTMLElement[] {
+    if (corner === this.where) return [this.paddle, this.spot];
+    const { truck, plate, lamps } = this.instruments;
+    return [this.auto, truck.plate, plate, this.limit, ...([...lamps.children] as HTMLElement[]).slice(0, LAMPS[this.vehicle ?? 'car'])];
+  }
+
+  /** Which signs there are, and everything that their sizes depend on, in short. All figures are equally wide. */
+  get looks(): string {
+    const { root, vehicle, next, auto, spot, hint } = this;
+    const mirrors = !!root.querySelector('.mirror:not([hidden])');
+    return [vehicle, next.hidden, next.textContent, auto.hidden, spot.textContent, hint.words, mirrors].join('|').replace(/\d/g, '0');
   }
 
   /** What moves fast: called at every frame. */
@@ -63,9 +74,9 @@ export class DrivingDisplay {
   /** `warning` takes the place of the game's own hint. */
   update(state: HudState, warning: string | null): void {
     const flying = state.view === 'fly';
-    this.instruments.limitMph = state.limitMph;
-    this.limit.text(String(state.limitMph));
-    this.auto.hide(!state.autodrive);
+    this.limitMph.text(String(state.limitMph));
+    this.root.classList.toggle('speeding', state.tooFast);
+    this.autodrive.hide(!state.autodrive);
     this.postmile.text(postmile(state.postmile));
     this.place.text(flying ? 'Free camera' : state.place);
     this.course.text(flying ? `${feet(state.altitude)} above the sea` : bound(state.course));
@@ -76,7 +87,7 @@ export class DrivingDisplay {
       this.nextMiles.text(distance(state.next.miles));
     }
 
-    this.hint.show(warning ?? state.hint ?? (flying ? flyingHint() : ''));
+    this.hint.show(warning ?? (flying ? flyingHint() : state.hint ?? '')); // from the air nobody drives, so the hints for that can wait
 
     if (state.view !== this.view) this.root.dataset.view = this.view = state.view;
     if (state.instruments !== this.shown) {

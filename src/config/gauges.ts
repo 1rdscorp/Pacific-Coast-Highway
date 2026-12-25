@@ -40,6 +40,6 @@ export const GAUGES: Record<'car' | 'truck', Partial<Record<Needle, Gauge>>> = {
     needle_boost: { from: 0, to: 40, turns: 240, lag: 0.2 },
     needle_air_front: { from: 0, to: 150, turns: 240, lag: 0.2 },
     needle_air_rear: { from: 0, to: 150, turns: 240, lag: 0.2 },
-    needle_braking: { from: 0, to: 100, turns: 240, lag: 0.1 },
+    needle_braking: { from: 0, to: 150, turns: 240, lag: 0.1 },
   },
 };

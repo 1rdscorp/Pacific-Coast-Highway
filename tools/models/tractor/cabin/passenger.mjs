@@ -5,6 +5,7 @@ import { tube } from '../../shared/bars.mjs';
 import { evenly } from '../../shared/curves.mjs';
 import { letters } from '../../shared/letters.mjs';
 import { onto } from '../../shared/onto.mjs';
+import { sheet, towards } from '../../shared/solids.mjs';
 import { NAMES } from '../fittings.mjs';
 import { cab } from '../cabShape.mjs';
 import { face, topAt, TRAY } from './dash.mjs';
@@ -40,15 +41,36 @@ function laid(g, x, z, roll) {
   return flat;
 }
 
+/**
+ * A plate on the face of the dashboard that follows its curve: `wide` by `high` round x and y, `thick`, with round corners (r). A flat one would stand
+ * off where the dashboard turns away in front of the door, and sink in where it turns towards the driver.
+ */
+function plate(x, y, wide, high, thick, r) {
+  const edge = Math.min(0.0025, thick / 2); // rounded off by so much in front
+  const corner = evenly(0, Math.PI / 2, 3).map((a) => ({ along: r * (1 - Math.cos(a)), half: high / 2 - r * (1 - Math.sin(a)), out: a ? thick : thick - edge }));
+  const end = [{ ...corner[0], out: SUNK }, ...corner];
+  const middle = evenly(r, wide - r, 14).slice(1, -1).map((along) => ({ along, half: high / 2, out: thick }));
+  const rows = [...end, ...middle, ...[...end].reverse().map((row) => ({ ...row, along: wide - row.along }))].map(({ along, half, out }) => {
+    const at = x - wide / 2 + along;
+    const [side, front] = [Math.min(out, thick - edge), Math.max(half - edge, half / 2)];
+    return [[-half, SUNK], [-half, side], [-front, out], [front, out], [half, side], [half, SUNK]].map(([up, off]) => [at, y + up, face(at, y + up) - off]);
+  });
+  return sheet(rows, towards(0, 0, -1), 0.9);
+}
+/** The edges of such a plate reach so far into the dashboard, which is not quite as round as its curve, metres. */
+const SUNK = -0.004;
+
 /** The lid with a dark joint round it, a latch, the name of the truck, and a strip of brushed metal over it. */
 function gloveBox(kit) {
-  const lid = onFace(-0.535, 1.788);
-  kit.add(lid, 'hard', 'night', around(rectangle(0.506, 0.166, 0.022, 4), [[0, -0.004], [0, 0.0010], [0.006, 0.0010]], { lid: null }));
-  kit.add(lid, 'hard', 'slate', block(0.499, 0.159, 0.0065, { r: 0.0195, e: 0.004, crown: 0.002 }));
-  kit.add(on(lid, 0, 0.048, 0.0078), 'hard', 'black', block(0.092, 0.030, 0.0022, { r: 0.010, e: 0.0015 }));
-  kit.add(on(lid, 0, 0.050, 0.0085, { lean: -0.12 }), 'satin', 'dim', block(0.080, 0.018, 0.0055, { r: 0.007, e: 0.0025 }));
-  kit.add(on(lid, 0.150, -0.055, 0.0088), 'satin', 'metal', letters(NAMES.model.toUpperCase(), 0.0095, 0.30));
-  kit.add(onFace(-0.535, 1.889), 'satin', 'dim', block(0.62, 0.012, 0.0045, { r: 0.005, e: 0.002 }));
+  const [x, y, front] = [-0.535, 1.788, 0.0098];
+  kit.interior.push(
+    ...made('hard', 'night', plate(x, y, 0.507, 0.167, 0.0052, 0.022)), ...made('hard', 'slate', plate(x, y, 0.499, 0.159, front, 0.0195)),
+    ...made('satin', 'dim', plate(x, y + 0.101, 0.62, 0.012, 0.0055, 0.005)),
+  );
+  const latch = onFace(x, y + 0.048);
+  kit.add(on(latch, 0, 0, front - 0.0004), 'hard', 'black', block(0.092, 0.030, 0.0022, { r: 0.010, e: 0.0015 }));
+  kit.add(on(latch, 0, 0.002, front + 0.0004, { lean: -0.12 }), 'satin', 'dim', block(0.080, 0.018, 0.0055, { r: 0.007, e: 0.0025 }));
+  kit.add(on(onFace(x - 0.150, y - 0.055), 0, 0, front + 0.0006), 'satin', 'metal', letters(NAMES.model.toUpperCase(), 0.0095, 0.30));
 }
 
 /** In the tray over it: a rubber liner, a torch and a pair of gloves. */

@@ -9,6 +9,7 @@ export const damp = (halfLife: number, dt: number): number => 1 - Math.pow(0.5, 
 export const wrapAngle = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 export const MPS_TO_MPH = 2.2369362920544;
 export const M_TO_FT = 3.280839895;
+export const METRES_PER_MILE = 1609.344;
 
 /** Small, fast, repeatable random numbers (mulberry32). */
 export function random(seed: number): () => number {

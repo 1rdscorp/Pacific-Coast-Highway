@@ -1,6 +1,6 @@
 /* The pages of the help panel. They lie on top of each other, so the plate has the size of the largest and stays as it is. */
 
-.help .page { columns: 3; column-gap: 2.2rem; }
+.help .page { min-width: 0; columns: 3; column-gap: 2.2rem; }
 .help .page[inert] { visibility: hidden; }
 .help section { break-inside: avoid; margin-bottom: 1.3rem; }
 .help .keys div { min-height: 1.95rem; }
@@ -19,6 +19,9 @@
 .letters div { display: flex; gap: 0.6rem; }
 .letters dt { flex: none; width: 1.1em; font-weight: 800; text-align: center; }
 .gauges { display: grid; gap: 0.4rem; }
+.dials-in-words div { margin-top: 0.4rem; font-size: 0.92rem; }
+.dials-in-words :is(dt, dd) { display: inline; }
+.dials-in-words dt { margin-right: 0.3em; font-weight: 800; }
 .gauges dt { font-weight: 800; }
 
 /* Going downhill, and the trailer */
@@ -32,7 +35,7 @@
 .help ol { display: grid; gap: 0.4rem; margin: 0; padding-left: 1.4em; }
 .help p + ol { margin-top: 0.6rem; }
 .help li::marker { font-weight: 800; }
-.help li kbd { height: 1.4em; min-width: 1.4em; margin: -0.2em 0; }
+.help :is(p, li) kbd:not(.bare) { height: 1.4em; min-width: 1.4em; margin: -0.2em 0; }
 
 @media (min-width: 60.0625em) { [data-page='Truck'] section:is(:nth-child(3), :nth-child(5)) { break-before: column; } } /* what belongs together */
 @media (max-width: 60em) { .help .page { columns: 2; } }

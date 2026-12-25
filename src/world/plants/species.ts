@@ -126,6 +126,8 @@ export const DRAWING = {
   shine: 0.2,
   /** Distant plants blend into the ground between these fractions of their reach. */
   blend: [0.12, 0.85] as const,
+  /** Close to the camera that goes round the vehicle, plants fade away: from the second distance to their leaves on, and at the first they are gone. */
+  clear: [0.8, 2.5] as const,
   /** The terrain draws its photo this bright. Must follow TerrainMaterial.ts, or distant plants stand out. */
   groundBrightness: 0.9,
 };

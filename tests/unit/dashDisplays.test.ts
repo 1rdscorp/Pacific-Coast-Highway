@@ -1,11 +1,14 @@
 /** What the screens on a dashboard say, and how often they have to be drawn for that. */
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
 import type { MapSection } from '../../src/map/MapSection';
+import { Cockpit } from '../../src/vehicles/Cockpit';
 import { CarDisplay } from '../../src/vehicles/cockpit/CarDisplay';
 import { FlatPiece } from '../../src/vehicles/cockpit/FlatPiece';
 import { MapScreen, type Here } from '../../src/vehicles/cockpit/MapScreen';
+import type { Pen } from '../../src/vehicles/cockpit/pen';
+import type { Picture } from '../../src/vehicles/cockpit/Sheet';
 import { Telltales } from '../../src/vehicles/cockpit/Telltales';
 import { TruckDisplay } from '../../src/vehicles/cockpit/TruckDisplay';
 import { warning } from '../../src/vehicles/cockpit/warnings';
@@ -21,6 +24,29 @@ const TRUCK: TruckDash = {
   engineBrake: 0, engineBrakeSteps: 3, retarding: false, trailer: 'on', oil: 40, boost: 5,
 };
 const truck = (more: Partial<TruckDash> = {}, dash: Partial<Dash> = {}): Dash => car({ gear: 9, ...dash, truck: { ...TRUCK, ...more } });
+
+/** What a picture has where, millimetres from its left and its upper edge. Words are `long`, and are made narrower if that is more than `most`. */
+interface Drawing {
+  words: { text: string; x: number; long: number; most: number; colour: string }[];
+  fields: { x: number; width: number; colour: string }[];
+  symbols: { x: number; y: number }[];
+}
+/** Draws a picture `wide` millimetres wide with a pen that only takes notes. */
+function drawing(picture: Picture, wide: number, high = 66): Drawing {
+  // there is no page here to read symbols with
+  vi.stubGlobal('document', { createElement: () => ({ content: { firstElementChild: { children: [] } } }) });
+  vi.stubGlobal('Path2D', class {});
+  const out: Drawing = { words: [], fields: [], symbols: [] };
+  const own = {
+    font: '', fillStyle: '',
+    measureText: (text: string) => ({ width: text.length * Number(/([\d.]+)px/.exec(own.font)![1]) * 0.6 }), // as wide as the real letters, more or less
+    fillText: (text: string, x: number, _y: number, most = Infinity) => out.words.push({ text, x, long: own.measureText(text).width, most, colour: own.fillStyle }),
+    roundRect: (x: number, _y: number, width: number) => out.fields.push({ x, width, colour: own.fillStyle }),
+    translate: (x: number, y: number) => out.symbols.push({ x, y }),
+  };
+  picture.draw(new Proxy(own, { get: (pen, name) => Reflect.get(pen, name) ?? (() => {}) }) as unknown as Pen, wide, high);
+  return out;
+}
 
 /** How often a display would be drawn anew, if `at` tells what happens at every moment. */
 function drawings(display: CarDisplay | TruckDisplay, seconds: number, at: (t: number) => [mph: number, dash: Dash], fps = 60): number {
@@ -42,9 +68,9 @@ describe('warnings in words', () => {
     expect(warning(20, car(brake))?.words).toBe('PARKING BRAKE');
     expect(warning(0, car(brake))).toBeNull(); // that is what it is for
     expect(warning(8, car({ ...brake, selector: 'P' }))).toBeNull();
-    expect(warning(50, car({ fuel: 0.06 }))).toEqual({ words: 'FUEL LOW', urgent: false });
-    expect(warning(50, truck({ drum: 500 }))).toEqual({ words: 'BRAKES HOT', urgent: false });
-    expect(warning(50, truck({ drum: 750 }, { fuel: 0.06 }))).toEqual({ words: 'BRAKES TOO HOT', urgent: true });
+    expect(warning(50, car({ fuel: 0.06 }))).toMatchObject({ words: 'FUEL LOW', urgent: false });
+    expect(warning(50, truck({ drum: 500 }))).toMatchObject({ words: 'BRAKES HOT', urgent: false });
+    expect(warning(50, truck({ drum: 750 }, { fuel: 0.06 }))).toMatchObject({ words: 'BRAKES TOO HOT', urgent: true });
     expect(warning(50, truck({ drum: 750 }, { lamps: { ...DARK, lowAir: true, parkingBrake: true } }))?.words).toBe('LOW AIR');
   });
 
@@ -58,16 +84,31 @@ describe('lamps on a display', () => {
 
   it('keep their place while others come and go', () => {
     const lamps = new Telltales();
+    expect(lamps.places).toBe(0);
     lamps.update(1 / 60, lit('stabilityOff'));
-    expect(lamps.few).toBe(true);
+    expect(lamps.places).toBe(1);
     lamps.update(1 / 60, lit('stabilityOff', 'parkingBrake'));
     expect(lamps.looks()).toMatch(/^stabilityOff,parkingBrake,/);
-    expect(lamps.few).toBe(false);
+    expect(lamps.places).toBe(2);
     lamps.update(1 / 60, lit('parkingBrake'));
     expect(lamps.looks()).toMatch(/^,parkingBrake,/);
-    expect(lamps.few).toBe(false); // it still stands where the miles would be
+    expect(lamps.places, 'it still stands where the miles would be').toBe(2);
     lamps.update(1 / 60, lit('parkingBrake', 'lowAir'));
     expect(lamps.looks()).toMatch(/^lowAir,parkingBrake,/);
+  });
+
+  it('move up when all of them have been calm for a second', () => {
+    const lamps = new Telltales();
+    const wait = (seconds: number, names: Lamp[]) => {
+      for (let k = 0; k < seconds * 60; k++) lamps.update(1 / 60, lit(...names));
+      return lamps.looks();
+    };
+    wait(5, ['parkingBrake', 'antiLockOff', 'hotBrakes']);
+    expect(wait(0.5, ['antiLockOff', 'hotBrakes'])).toMatch(/^,antiLockOff,hotBrakes,/);
+    expect(wait(0.9, ['antiLockOff', 'hotBrakes', 'lowAir']), 'another change: the time starts again').toMatch(/^lowAir,antiLockOff,hotBrakes,/);
+    expect(wait(0.9, ['hotBrakes'])).toMatch(/^,,hotBrakes,/);
+    expect(wait(0.2, ['hotBrakes'])).toMatch(/^hotBrakes,,/);
+    expect(lamps.places).toBe(1);
   });
 
   it('stay on long enough to be seen; the one for stability control blinks', () => {
@@ -88,7 +129,58 @@ describe('lamps on a display', () => {
   });
 });
 
+afterEach(() => vi.unstubAllGlobals());
+
 describe('the driver\'s displays', () => {
+  it('show a warning in words beside the lamps that are lit, not in their place', () => {
+    /** What is said in words, the lamps that have to be seen beside it, and one that says the same. */
+    type Case = [says: string, lamps: Lamp[], same: Lamp | null, mph: number, dash: Dash];
+    const cases: Case[] = [
+      ['BRAKES HOT', [], 'hotBrakes', 40, truck({ drum: 500 })],
+      ['BRAKES HOT', ['abs'], 'hotBrakes', 40, truck({ drum: 500 })],
+      ['BRAKES HOT', ['antiLockOff', 'parkingBrake'], 'hotBrakes', 0, truck({ drum: 500 })],
+      ['BRAKES TOO HOT', ['parkingBrake'], 'hotBrakes', 0, truck({ drum: 750 })],
+      ['TOO HOT', ['antiLockOff', 'parkingBrake'], 'hotBrakes', 0, truck({ drum: 750 })],
+      ['LOW AIR', ['parkingBrake'], 'lowAir', 0, truck()],
+      ['LOW AIR', ['parkingBrake', 'antiLockOff', 'hotBrakes'], 'lowAir', 30, truck({ drum: 750 })],
+      ['PARKING BRAKE', [], 'parkingBrake', 20, car()],
+      ['PARK BRAKE', ['stabilityOff'], 'parkingBrake', 20, car()],
+      ['FUEL LOW', ['parkingBrake'], null, 0, car({ fuel: 0.05 })],
+      ['FUEL LOW', ['parkingBrake', 'stabilityOff'], null, 0, car({ fuel: 0.05 })],
+      ['FUEL', ['parkingBrake', 'stabilityOff', 'antiLockOff'], null, 0, car({ fuel: 0.05 })],
+    ];
+    for (const [says, lamps, same, mph, dash] of cases) {
+      const name = `${says} beside ${lamps.join(' and ') || 'nothing'}`;
+      for (const lamp of [...lamps, ...(same ? [same] : [])]) dash.lamps[lamp] = true;
+      const [display, wide] = dash.truck ? [new TruckDisplay({ air: true, braking: true }), 100] : [new CarDisplay(), 84];
+      display.update(1 / 60, mph, dash);
+      for (const word of [says.split(' ').at(-1)!, ...lamps]) expect(display.looks(), name).toContain(word);
+      const { words, fields, symbols } = drawing(display, wide);
+      const [text, field] = [words.at(-1)!, fields.at(-1)!];
+      const places = symbols.filter(({ y }) => y > 45).map(({ x }) => x); // the lowest line
+      expect(text.text, name).toBe(says);
+      expect(places.length, name).toBe(lamps.length);
+      for (const x of places) expect(x + 15, `${name}: nothing covers a lamp`).toBeLessThan(field.x);
+      expect(field.x + field.width, name).toBeCloseTo(wide - 2, 5);
+      expect(text.most, name).toBeLessThan(field.width);
+      expect(text.most / text.long, `${name}: share of their width that is left for the letters`).toBeGreaterThan(0.6);
+    }
+  });
+
+  it('have the miles again when a single lamp is left, whatever was lit first', () => {
+    for (const [display, wide, off, dash] of [
+      [new CarDisplay(), 84, 'stabilityOff', car], [new TruckDisplay({ air: true, braking: true }), 100, 'antiLockOff', (more: Partial<Dash>) => truck({}, more)],
+    ] as const) {
+      const after = (seconds: number, ...lamps: Lamp[]) => {
+        for (let k = 0; k < seconds * 60; k++) display.update(1 / 60, 0, dash({ lamps: { ...DARK, ...Object.fromEntries(lamps.map((name) => [name, true])) } }));
+        return drawing(display, wide).words.some(({ text }) => text === 'mi');
+      };
+      expect(after(1, 'parkingBrake')).toBe(true);
+      expect(after(3, 'parkingBrake', off), 'no room beside two').toBe(false);
+      expect(after(2, off)).toBe(true);
+    }
+  });
+
   it('are drawn anew only when something in them changes', () => {
     // a minute at a steady speed that trembles a little: only the miles go on, a tenth every 6.5 seconds
     const steady = (t: number): [number, Dash] => [55 + 0.4 * Math.sin(t * 9), car({ odometer: 11204.02 + (55 * t) / 3600, rpm: 1500 + 20 * Math.sin(t * 5) })];
@@ -99,14 +191,49 @@ describe('the driver\'s displays', () => {
     expect(drawings(new TruckDisplay({ air: false, braking: true }), 20, slowing)).toBeGreaterThan(15);
   });
 
-  it('tell when to change up by hand', () => {
+  it('light up the gear when it is time to change up by hand', () => {
+    for (const [display, wide, { redline, truck: more }] of [
+      [new CarDisplay(), 84, car()], [new TruckDisplay({ air: true, braking: true }), 100, truck({}, { redline: 2100 })],
+    ] as const) {
+      /** Colour of the field with the gear, at a share of the red line. */
+      const field = (share: number, selector: Dash['selector']) => {
+        display.update(1 / 60, 30, car({ rpm: share * redline, redline, selector, gear: 2, ...(more && { truck: more }) }));
+        return { looks: display.looks(), colour: drawing(display, wide).fields[0]!.colour };
+      };
+      const [calm, late] = [field(0.7, 'M'), field(0.92, 'M')];
+      expect(late.colour).not.toBe(calm.colour);
+      expect(late.looks, 'and that is drawn').not.toBe(calm.looks);
+      expect(field(0.88, 'M').colour, 'it does not flicker').toBe(late.colour);
+      expect(field(0.8, 'M').colour).toBe(calm.colour);
+      expect(field(0.92, 'D').colour, 'the automatic knows by itself').toBe(calm.colour);
+    }
+  });
+
+  it('of the car shows the speed in yellow when it is too fast', () => {
     const display = new CarDisplay();
-    const at = (rpm: number, selector: Dash['selector']) => {
-      display.update(1 / 60, 50, car({ rpm, selector, gear: 2 }));
-      return display.looks();
+    display.update(1 / 60, 67, car());
+    const figures = () => drawing(display, 84).words.filter(({ text }) => /^[67]$/.test(text)).map(({ colour }) => colour);
+    const [looks, usual] = [display.looks(), figures()];
+    display.tooFast = true;
+    expect(display.looks(), 'and that is drawn').not.toBe(looks);
+    expect(figures()).toEqual(['#fccc2d', '#fccc2d']);
+    expect(usual).toEqual(['#edf0ed', '#edf0ed']);
+  });
+
+  it('of the truck says in words when there is no trailer, and nothing else beside that', () => {
+    const says = (trailer: TruckDash['trailer'], selector: Dash['selector'], gear: number) => {
+      const display = new TruckDisplay({ air: true, braking: true });
+      display.update(1 / 60, 0, truck({ trailer }, { selector, gear }));
+      const words = drawing(display, 100).words.map(({ text }) => text);
+      return words.slice(0, words.indexOf('ENG BRAKE')); // the first two lines
     };
-    expect(at(6000, 'M')).not.toBe(at(5000, 'M'));
-    expect(at(6000, 'D')).toBe(at(5000, 'D'));
+    expect(says('on', 'D', 4)).toEqual(['D4', 'AUTO']);
+    expect(says('on', 'M', 4)).toEqual(['M4', 'MANUAL']);
+    expect(says('on', 'P', 0)).toEqual(['P']);
+    expect(says('off', 'D', 4)).toEqual(['D4', 'NO TRAILER']);
+    expect(says('off', 'M', 4)).toEqual(['M4', 'NO TRAILER']);
+    expect(says('off', 'P', 0)).toEqual(['P', 'NO TRAILER']);
+    expect(says('busy', 'P', 0)).toEqual(['P', 'TRAILER', 'WAIT']);
   });
 
   it('of the truck does not flicker while a gear is changed, and shows a step when auto-drive uses the engine brake', () => {
@@ -185,5 +312,39 @@ describe.skipIf(!hasMap)('the navigation screen', async () => {
     expect(looks(0.05)).toMatch(/0$/);
     expect(looks(-0.05)).toMatch(/0$/);
     expect(looks(0, { next: null })).toBe('Near here||PM 57.2|0');
+  });
+
+  it('shows where the vehicle is from the first moment that somebody looks at it, wherever it was the last time', () => {
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.236, 0.133).rotateY(Math.PI), new THREE.MeshStandardMaterial({ name: 'screen' }));
+    const cockpit = Cockpit.find(new THREE.Group().add(mesh), {})!;
+    const place = () => (mesh.material as unknown as THREE.ShaderMaterial).uniforms.at!.value as THREE.Vector2;
+    const [seat, behind] = [new THREE.Vector3(0.3, 0.2, -0.6), new THREE.Vector3(0, 2, -9)];
+    const drive = (s: number, eye: THREE.Vector3) => {
+      cockpit.update(1 / 60, 50, car(), eye);
+      const seen = place().clone();
+      cockpit.guide(section, at(s, 1));
+      return seen;
+    };
+    drive(9000, seat);
+    drive(9000, seat);
+    for (let s = 9000; s <= 9600; s += 100) drive(s, behind);
+    expect(place().distanceTo(new THREE.Vector2(road.at(9000).x, road.at(9000).z)), 'it rests while nobody looks').toBeLessThan(0.1);
+    expect(drive(9602, seat).distanceTo(new THREE.Vector2(road.at(9600).x, road.at(9600).z))).toBeLessThan(0.1);
+  });
+
+  it('begins with the distance: the right end of the one in the truck is not in the picture while one looks ahead', () => {
+    const { map } = screen();
+    for (const miles of [0.1, 1.5, 12]) {
+      map.guide(section, at(9000, 1, { next: { name: 'Bixby Creek Bridge', miles } }));
+      const [far, name] = drawing(map, 180, 108).words;
+      expect(far!.text).toMatch(/ (mi|ft)$/);
+      expect(far!.x).toBeLessThan(10);
+      expect(far!.x + far!.long, 'up to here it has to be in the picture: see tractorCabin.test.ts').toBeLessThan(60);
+      expect(name!.text).toBe('Bixby Creek Bridge');
+      expect(name!.x).toBeGreaterThan(far!.x + far!.long + 3);
+      expect(name!.x + Math.min(name!.long, name!.most)).toBeLessThan(175);
+    }
+    map.guide(section, at(9000, 1, { next: null }));
+    expect(drawing(map, 180, 108).words[0]).toMatchObject({ text: 'Near here', x: 7 });
   });
 });

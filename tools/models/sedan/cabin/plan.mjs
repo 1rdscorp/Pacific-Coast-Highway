@@ -1,8 +1,10 @@
 // Where everything in the cabin is, and what it is made of. Metres as in shape.mjs: x to the left, y above the road, z ahead of the middle between the axles.
 import { evenly } from '../../shared/curves.mjs';
 import { Surfaces } from '../../shared/surfaces.mjs';
-import { onTop } from '../fittings.mjs';
+import { HOUSING, housingReach } from '../chassis.mjs';
+import { onSide, onTop } from '../fittings.mjs';
 import { frontFoot } from '../lines.mjs';
+import { AXLE } from '../shape.mjs';
 
 /** The driver's eyes, as `views.driver` in src/config/physics.ts has them. */
 export const EYE = [0.37, 1.18, -0.02];
@@ -64,6 +66,16 @@ export function glassFoot(x) {
   const z = frontFoot(a);
   return { z, y: onTop(a, z).p[1] - 0.004 };
 }
+
+/** How far from the middle the side windows and the inner face of the bodywork are, at a height y and a place z. Nothing in the cabin may reach further out. */
+export const wallAt = (y, z) => onSide(y, z).p[0] - 0.0045;
+/**
+ * The housings of the wheels take room from the cabin: how far it may reach ahead at a height y, and how far back beside the rear seat. Further back than that it
+ * has to stay within so many metres from the middle.
+ */
+export const aheadTo = (y) => AXLE.front - housingReach(y) - 0.010;
+export const backTo = (y) => AXLE.rear + housingReach(y) + 0.012;
+export const BETWEEN = HOUSING.inner.rear - 0.006;
 
 /** x of every section that a part from `from` to `to` is made of, no further apart than `step`. */
 export const across = (from, to, step = 0.045) => evenly(from, to, Math.max(1, Math.ceil(Math.abs(to - from) / step)));

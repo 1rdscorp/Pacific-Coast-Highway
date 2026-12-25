@@ -25,8 +25,8 @@ const BEND = { seconds: 0.35, most: 0.15, prompt: 3 };
 const FORWARDS = [0.5, 3] as const;
 /** The eyes keep to the cabin when its roof does not point up any more: 1 is level, 0.5 is 60 degrees over. */
 const UPRIGHT = [0.4, 0.8] as const;
-/** At this setting of its dial the eyes are as calm as they get. Above it only the head moves more. */
-const CALM = 0.5;
+/** From this setting of its dial on they look into bends as far as they ever do. Above it only the head moves more. */
+const LOOKS = 0.5;
 
 export class Head {
   /** Where the head has gone from its place, in the cabin: metres to the left, up and ahead. */
@@ -41,7 +41,10 @@ export class Head {
   private readonly turn = new Spring();
   private readonly before = new THREE.Vector3();
 
-  /** `eyes` is their place in the vehicle's own frame, and `dial` how much of all this the player wants, 0 to 1. */
+  /**
+   * `eyes` is their place in the vehicle's own frame, and `dial` how much the player wants the head to move and to look into bends, 0 to 1. The horizon
+   * is as steady at 0 as at 1: whoever feels unwell while driving needs that most.
+   */
   update(dt: number, { object, bodies, speed }: Vehicle, eyes: THREE.Vector3, dial: number, jump: boolean): void {
     if (dt <= 0 && !jump) return; // the game stands still, for example behind a menu
     const { rigid } = bodies[0]!;
@@ -62,16 +65,15 @@ export class Head {
     up.set(0, 1, 0).applyQuaternion(object.quaternion);
     ahead.set(0, 0, 1).applyQuaternion(object.quaternion);
     const upright = smoothstep(UPRIGHT[0], UPRIGHT[1], up.y);
-    const calm = Math.min(1, dial / CALM);
     const late = (spring: Spring, angle: number): number => {
       const behind = wrapAngle(spring.to(angle, EYES.prompt, dt, jump || upright === 0) - angle);
-      return EYES.most * Math.tanh(behind / EYES.most) * calm * upright;
+      return EYES.most * Math.tanh(behind / EYES.most) * upright;
     };
     const nose = late(this.pitch, Math.asin(clamp(ahead.y, -1, 1)));
     const side = late(this.lean, Math.atan2(left.y, up.y));
     this.steady.setFromEuler(angles.set(-nose, 0, side)); // about the cabin's own axes, x to the left and z ahead
     const wanted = clamp(w.y * BEND.seconds, -BEND.most, BEND.most) * smoothstep(FORWARDS[0], FORWARDS[1], speed) * upright;
-    this.bend = this.turn.to(wanted, BEND.prompt, dt, jump) * calm;
+    this.bend = this.turn.to(wanted, BEND.prompt, dt, jump) * Math.min(1, dial / LOOKS);
   }
 }
 

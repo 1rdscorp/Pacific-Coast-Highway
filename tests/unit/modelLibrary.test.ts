@@ -1,0 +1,65 @@
+/** What the player is told about a file that is no model, and what happens to one that is, before the game gets it. */
+import { Document, NodeIO } from '@gltf-transform/core';
+import type * as THREE from 'three';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ModelLibrary } from '../../src/assets/ModelLibrary';
+
+/** A model with one empty object of each name. `extension` is one that it cannot do without. */
+async function glb(names: string[], extension?: string): Promise<Uint8Array> {
+  const doc = new Document();
+  const scene = doc.createScene();
+  for (const name of names) scene.addChild(doc.createNode(name));
+  const { json } = await new NodeIO().writeJSON(doc);
+  if (extension) json.extensionsUsed = json.extensionsRequired = [extension];
+  const text = new TextEncoder().encode(JSON.stringify(json).padEnd(4096)); // chunks end at a multiple of four bytes
+  const file = new Uint8Array(20 + text.length);
+  const head = new DataView(file.buffer);
+  [0x46546c67, 2, file.length, text.length, 0x4e4f534a].forEach((v, k) => head.setUint32(4 * k, v, true));
+  file.set(text, 20);
+  return file;
+}
+
+const said: string[] = [];
+const logged: string[] = [];
+const prepared: string[] = [];
+/** A library with one model, `file`, in which the game looks for three objects. */
+function library(file: Uint8Array | string): ModelLibrary {
+  const files = { 'models.json': JSON.stringify({ format: 1, models: { car: { file: 'car.glb', about: '', nodes: ['cabin', 'wheel_fl', 'wheel_fr'] } } }), 'car.glb': file };
+  vi.stubGlobal('fetch', async (url: string) => new Response(files[url as keyof typeof files] as BodyInit));
+  return new ModelLibrary('', (message) => said.push(message), (id, model) => prepared.push(`${id}: ${model.children.map((o) => o.name).join()}`));
+}
+
+beforeEach(() => {
+  for (const list of [said, logged, prepared]) list.length = 0;
+  vi.stubGlobal('self', globalThis);
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation((text: string) => logged.push(text));
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('the library of models', () => {
+  it('tells how to export if the file is something else', async () => {
+    for (const other of ['{"asset":{"version":"2.0"}}', 'BLENDER-v500', 'solid']) {
+      await expect(library(other).get('car')).rejects.toThrow();
+      expect(said.pop()).toBe('Model car.glb is not a GLB file. In Blender choose File, Export, glTF 2.0, with the format glTF Binary (.glb).');
+    }
+  });
+
+  it('tells so if it cannot read a compressed one', async () => {
+    await expect(library(await glb([], 'KHR_draco_mesh_compression')).get('car')).rejects.toThrow();
+    expect(said).toEqual([expect.stringMatching(/^Model car\.glb could not be read: .* Export it with compression off\.$/)]);
+  });
+
+  it('puts the names right, names in one line what is missing, and prepares a model once for all who want it', async () => {
+    const models = library(await glb(['Wheel FL.001', 'door']));
+    const names = (model: THREE.Object3D) => model.children.map((o) => o.name);
+    expect(names(await models.get('car'))).toEqual(['wheel_fl', 'door']);
+    expect(names(await models.get('car'))).toEqual(['wheel_fl', 'door']);
+    expect(prepared).toEqual(['car: wheel_fl,door']);
+    expect(logged).toEqual(['Model car.glb has no object called cabin or wheel_fr (see docs/MODELS.md)']);
+    expect(said).toEqual([]);
+  });
+});

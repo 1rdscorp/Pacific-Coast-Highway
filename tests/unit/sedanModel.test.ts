@@ -7,6 +7,8 @@ import { describe, expect, it } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
 import { shell } from '../../src/vehicles/sedanSpec';
 import { readBytes } from './helpers';
+import { Shapes } from './lookInside';
+import { bodywork, objectCalled } from './ownModel';
 
 const CAR = PHYSICS.sedan;
 const MODELS = `${__dirname}/../../public/models`;
@@ -15,18 +17,18 @@ const root = (await new NodeIO().registerExtensions(ALL_EXTENSIONS).readBinary(f
 /** You have put your own car there. It only has to fit the physics. */
 const { made } = JSON.parse(new TextDecoder().decode(readBytes(`${MODELS}/models.json`))).models.sedan;
 const replaced = createHash('sha256').update(file).digest('hex').slice(0, 16) !== made;
-const node = (name: string): Node => root.listNodes().find((n) => n.getName() === name)!;
+const node = (name: string): Node => objectCalled(root, name);
 
-/** Every corner of a part and what hangs on it, where it is in the car: metres, y = 0 on the road, z = 0 half way between the axles. */
-function corners(part: Node, out: THREE.Vector3[] = []): THREE.Vector3[] {
+/** Every corner of a part, where it is in the car: metres, y = 0 on the road, z = 0 half way between the axles. */
+function own(part: Node): THREE.Vector3[] {
   const place = new THREE.Matrix4().fromArray(part.getWorldMatrix());
-  for (const p of part.getMesh()?.listPrimitives() ?? []) {
+  return (part.getMesh()?.listPrimitives() ?? []).flatMap((p) => {
     const at = p.getAttribute('POSITION')!;
-    for (let k = 0; k < at.getCount(); k++) out.push(new THREE.Vector3().fromArray(at.getElement(k, [])).applyMatrix4(place));
-  }
-  for (const c of part.listChildren()) corners(c, out);
-  return out;
+    return Array.from({ length: at.getCount() }, (_, k) => new THREE.Vector3().fromArray(at.getElement(k, [])).applyMatrix4(place));
+  });
 }
+/** With those of what hangs on it. */
+const corners = (part: Node): THREE.Vector3[] => [...own(part), ...part.listChildren().flatMap(corners)];
 
 describe('the sedan in public/models', () => {
   // if you have replaced the model, make these numbers in config/physics.ts fit it: track, wheelbase, wheels.radius, size, bodyAhead
@@ -43,7 +45,7 @@ describe('the sedan in public/models', () => {
   });
 
   it('is as big as the solid body', () => {
-    const box = new THREE.Box3().setFromPoints(corners(node('body')));
+    const box = new THREE.Box3().setFromPoints(bodywork(root).flatMap(own));
     expect(box.max.z - box.min.z).toBeCloseTo(CAR.size.length, 1);
     expect((box.max.z + box.min.z) / 2).toBeCloseTo(CAR.bodyAhead, 1);
     expect(box.max.y).toBeCloseTo(CAR.size.height, 1);
@@ -56,6 +58,16 @@ describe('the sedan in public/models', () => {
     const sticksOut = (p: THREE.Vector3): number => Math.max(...hull.faces.map((f) => f.normal.dot(p) - f.constant));
     const outside = corners(node('body')).filter((p) => !mirror(p) && p.y > CAR.groundClearance + 0.05);
     expect(outside.reduce((far, p) => Math.max(far, sticksOut(p)), 0)).toBeLessThan(0.06);
+  });
+
+  it.skipIf(replaced)('has a strip of chrome under the side windows that goes on without a break to the front edge of the door', async () => {
+    /** Height of the lower edge of the windows. */
+    const { belt } = await import(new URL('../../tools/models/sedan/shape.mjs', import.meta.url).href) as { belt: (z: number) => number };
+    const shapes = new Shapes(root, (name) => name === 'body');
+    for (const side of [1, -1]) for (let z = 0.46; z < 0.77; z += 0.01) { // further back the mirror hides it
+      const [first] = shapes.through(new THREE.Vector3(side * 1.4, belt(z) + 0.0075, z), new THREE.Vector3(-side, 0, 0));
+      expect(Math.min(...first!.colour), `how bright it is at ${side}, ${z.toFixed(2)}`).toBeGreaterThan(0.5);
+    }
   });
 
   it.skipIf(replaced)('has every part and lamp that the game can move and light', () => {

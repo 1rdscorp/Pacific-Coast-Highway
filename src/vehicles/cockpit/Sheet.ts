@@ -39,6 +39,11 @@ export class Sheet {
     this.rest -= dt;
   }
 
+  /** Somebody looks at it again after a while: it does not have to rest before it is drawn. */
+  wake(): void {
+    this.rest = 0;
+  }
+
   /** The main view is about to show it. */
   refresh(): void {
     if (this.canvas && this.rest > 0) return;

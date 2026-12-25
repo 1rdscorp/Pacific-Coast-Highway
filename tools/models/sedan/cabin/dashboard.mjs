@@ -9,6 +9,8 @@ import { onTop } from '../fittings.mjs';
 import { HOOD, panelAt } from './cluster.mjs';
 import { across, CENTRE, DASH_END, edgeOf, glassFoot, grained, HEX, surfaces, topOf } from './plan.mjs';
 
+/** The top ends so far behind the foot of the windscreen: ahead of that is the recess for the wipers, and its floor lies lower than the dashboard. */
+const SHORT = 0.038;
 /**
  * Sections through the parts of the dashboard at a distance x from the middle of the car, as [z, y, radius], from the windscreen towards the people and down. e
  * is the near edge there and h the height of the top. `steps` are the pieces of every rounded corner.
@@ -18,8 +20,9 @@ const SECTIONS = {
     steps: 3,
     at: (x, e, h) => {
       const glass = glassFoot(x);
+      const high = lerp(glass.y, h, SHORT / 0.09) + 0.002; // it rises towards the glass at both ends of the dashboard
       return [
-        [glass.z + 0.022, glass.y - 0.024], [glass.z + 0.004, glass.y + 0.0012, 0.006], [glass.z - 0.09, h + 0.002, 0.3], [e + 0.06, h + 0.0015, 0.3],
+        [glass.z - SHORT, high - 0.024], [glass.z - SHORT, high, 0.006], [glass.z - 0.09, h + 0.002, 0.3], [e + 0.06, h + 0.0015, 0.3],
         [e, h - 0.007, 0.019], [e + 0.012, h - 0.071, 0.009], [e + 0.05, h - 0.079],
       ];
     },
@@ -43,6 +46,16 @@ function spot(name, x, k, share) {
   const row = drawn(name, x);
   const [a, b] = [row[k * (steps + 1)], row[k * (steps + 1) + 1]];
   return { p: [x, lerp(a.q[1], b.q[1], share), lerp(a.q[0], b.q[0], share)], n: [0, a.n[1], a.n[0]] };
+}
+
+/** From the far end of the dashboard up to the black edge of the windscreen, and as black. Or one would see the recess for the wipers along the dashboard. */
+function seal() {
+  const rows = across(DASH_END, -DASH_END).map((x) => {
+    const { p: [, y, z] } = spot('top', x, 1, 0);
+    const ahead = z + 0.003;
+    return [[y - 0.004, z], [onTop(Math.abs(x), ahead).p[1] - 0.0042, ahead]].map(([up, at]) => ({ p: [x, up, at], n: [0, 0.2, -1] }));
+  });
+  return surfaces.of('gloss', HEX.gloss, net(rows));
 }
 
 /** Where the hood over the dials stands: the parts beside it end in the middle of its wall. */
@@ -179,5 +192,5 @@ export function dashboard() {
   const word = facing(
     surfaces.of('paper', HEX.pressed, words('AIRBAG', 0.0065)), [-0.59, topOf(0.59) - 0.052, edgeOf(0.59) + 0.0075], { lean: -0.185, turn: 0.134 },
   );
-  return [...parts, ...word, ...defroster(), ...gloveBox(), ...controls()];
+  return [...parts, ...word, ...seal(), ...defroster(), ...gloveBox(), ...controls()];
 }

@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { loadBytes, loadJson, LostDownload, MANY } from '../core/files';
+import { putRight } from './fromBlender';
 
 /** `made` and `custom` are for tools/models/build.mjs, which must not overwrite your own models. */
 export interface ModelEntry { file: string; about: string; nodes?: string[]; made?: string; custom?: boolean }
@@ -15,8 +16,11 @@ export class ModelLibrary {
   private readonly cache = new Map<string, Promise<THREE.Group>>();
   private readonly loader = new GLTFLoader();
 
-  /** `report` tells the player about a model that cannot be used; without it only the browser console does. */
-  constructor(private readonly base: string, private readonly report?: (message: string) => void) {}
+  /**
+   * `report` tells the player about a model that cannot be used; without it only the browser console does. `prepare` gets every model once, when it has
+   * arrived, and may change it.
+   */
+  constructor(private readonly base: string, private readonly report?: (message: string) => void, private readonly prepare?: (id: string, model: THREE.Group) => void) {}
 
   /** A fresh copy of a model. Geometry and materials are shared between copies. */
   async get(id: string): Promise<THREE.Group> {
@@ -30,13 +34,16 @@ export class ModelLibrary {
         const entry = m.models[id];
         if (!entry) throw new Error(`models.json has no entry called "${id}"`);
         const bytes = await loadBytes(this.base + entry.file, MANY);
+        if (new TextDecoder().decode(bytes.subarray(0, 4)) !== 'glTF') {
+          throw new Error(`Model ${entry.file} is not a GLB file. In Blender choose File, Export, glTF 2.0, with the format glTF Binary (.glb).`);
+        }
         const gltf = await this.loader.parseAsync(bytes.buffer, this.base).catch((e: unknown) => {
           const why = e instanceof Error ? e.message : String(e);
-          throw new Error(`Model ${entry.file} could not be read: ${why}${/draco|meshopt/i.test(why) ? ' Export it with Compression off.' : ''}`);
+          throw new Error(`Model ${entry.file} could not be read: ${why}${/draco|meshopt|ktx/i.test(why) ? ' Export it with compression off.' : ''}`);
         });
-        for (const n of entry.nodes ?? []) {
-          if (!gltf.scene.getObjectByName(n)) console.warn(`Model ${entry.file} is missing the node "${n}" (see docs/MODELS.md)`);
-        }
+        const missing = putRight(gltf.scene, entry.nodes ?? []);
+        if (missing.length) console.warn(`Model ${entry.file} has no object called ${missing.join(' or ')} (see docs/MODELS.md)`);
+        this.prepare?.(id, gltf.scene);
         return gltf.scene as THREE.Group;
       });
       this.cache.set(id, model);

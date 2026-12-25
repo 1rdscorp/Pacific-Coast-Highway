@@ -6,7 +6,7 @@
 /** Everything that a key or a button can do. */
 export type Action =
   | 'throttle' | 'brake' | 'left' | 'right' | 'handbrake' | 'shiftUp' | 'shiftDown' | 'gearbox' | 'stability'
-  | 'engineBrake' | 'trailer' | 'mirrors' | 'autodrive' | 'reset'
+  | 'engineBrake' | 'trailer' | 'mirrors' | 'antiLock' | 'autodrive' | 'reset'
   | 'camera' | 'viewSeat' | 'viewHood' | 'viewChase' | 'viewOrbit' | 'instruments'
   | 'lookLeft' | 'lookRight' | 'lookUp' | 'lookDown' | 'lookBack' | 'zoomIn' | 'zoomOut'
   | 'fly' | 'flyUp' | 'flyDown' | 'flyFast'
@@ -29,6 +29,7 @@ export const DEFAULT_KEYS: Bindings = {
   engineBrake: ['KeyV'],
   trailer: ['KeyG'],
   mirrors: ['KeyZ'],
+  antiLock: ['KeyX'], // the truck has no stability control, so there X is for its anti-lock brakes
   autodrive: ['KeyP'],
   reset: ['KeyR'],
   camera: ['KeyC'],
@@ -73,6 +74,7 @@ export const DEFAULT_PAD: Bindings = {
   engineBrake: ['b4'], // left bumper
   trailer: ['b14'], // left on the direction pad
   mirrors: ['b13'], // down on the direction pad, in the truck
+  antiLock: [],
   autodrive: ['b12'], // up on the direction pad
   reset: ['b3'], // Y
   camera: ['b5'], // right bumper
@@ -86,8 +88,8 @@ export const DEFAULT_PAD: Bindings = {
   lookUp: ['a3-'],
   lookDown: ['a3+'],
   lookBack: ['b11'], // right stick pressed
-  zoomIn: [],
-  zoomOut: [],
+  zoomIn: ['b12'], // in the view from all around, up and down on the direction pad go closer and further away
+  zoomOut: ['b13'],
   fly: [],
   flyUp: ['b1'], // while flying, the buttons for shifting go up and down, as on the keyboard
   flyDown: ['b2'],
@@ -101,20 +103,33 @@ export const DEFAULT_PAD: Bindings = {
 };
 
 /**
- * Some actions matter only while driving, or only in one of the vehicles, or only while flying. Two of them may share a key if they never meet.
- * In the truck, stability is the switch for its anti-lock brakes. Nobody misses that there if something for the truck is on the same button.
+ * Some actions matter only while driving, or only in one of the vehicles, or only while flying. Two of them may share a key if they never meet. Zooming
+ * only matters in the view from all around. There it goes before anything on the same button that can wait until the player looks from somewhere else:
+ * parking brake and gears cannot, but what is 'aside' can, and so can the switches of one vehicle.
  */
-const ONLY: Partial<Record<Action, 'driving' | 'car' | 'truck' | 'flying'>> = {
-  handbrake: 'driving', shiftUp: 'driving', shiftDown: 'driving', gearbox: 'driving', stability: 'car', engineBrake: 'truck', trailer: 'truck',
-  mirrors: 'truck', autodrive: 'driving', instruments: 'driving', lookBack: 'driving', flyUp: 'flying', flyDown: 'flying', flyFast: 'flying',
+type Group = 'driving' | 'aside' | 'car' | 'truck' | 'flying' | 'around';
+const ONLY: Partial<Record<Action, Group>> = {
+  handbrake: 'driving', shiftUp: 'driving', shiftDown: 'driving', gearbox: 'driving', stability: 'car', engineBrake: 'truck', trailer: 'truck', mirrors: 'truck',
+  antiLock: 'truck', autodrive: 'aside', instruments: 'aside', lookBack: 'aside', flyUp: 'flying', flyDown: 'flying', flyFast: 'flying', zoomIn: 'around', zoomOut: 'around',
+};
+const APART: Record<Group, readonly Group[]> = {
+  driving: ['flying'], aside: ['flying', 'around'], car: ['truck', 'flying', 'around'], truck: ['car', 'flying', 'around'],
+  flying: ['driving', 'aside', 'car', 'truck', 'around'], around: ['aside', 'car', 'truck', 'flying'],
 };
 export const canShare = (a: Action, b: Action): boolean => {
   const [one, other] = [ONLY[a], ONLY[b]];
-  if (!one || !other || one === other) return false;
-  return one === 'flying' || other === 'flying' || (one !== 'driving' && other !== 'driving');
+  return !!one && !!other && APART[one].includes(other);
 };
 /** Whether an action is for this vehicle. */
 export const suits = (a: Action, vehicle: 'car' | 'truck'): boolean => ONLY[a] !== (vehicle === 'car' ? 'truck' : 'car');
+
+/** Of several actions on one key: those that are meant in this vehicle, and in the view from all around or in another one. */
+export function meant(all: readonly Action[], vehicle: 'car' | 'truck', around: boolean): readonly Action[] {
+  const [zooms, others] = [all.filter((a) => ONLY[a] === 'around'), all.filter((a) => ONLY[a] !== 'around')];
+  if (around ? zooms.length : !others.length) return zooms;
+  const suited = others.filter((a) => suits(a, vehicle));
+  return suited.length ? suited : others;
+}
 
 /** Sliders and switches of the controls screen: the least and the most that can be set, and what they are at first. A switch is 0 or 1. */
 export interface Dial { least: number; most: number; step: number; start: number }
@@ -139,8 +154,12 @@ export const DIALS = {
   stickLook: dial(0.25, 3, 0.05, 1),
   /** Pulling the mouse or a stick back looks up, as in an airplane. */
   invertLook: onOff(0),
-  /** From the driver's seat: how much one sees, degrees from bottom to top, and how much the head moves with the vehicle. */
+  /**
+   * From the driver's seat: how much one sees, degrees from bottom to top, and how much the head moves with the vehicle. The truck begins with a little more
+   * than the car: then the mirror on the left door is in the picture, and in it the side of the trailer. With still more its gauges would be hard to read.
+   */
   seatView: dial(35, 80, 1, 55),
+  truckSeatView: dial(35, 80, 1, 62),
   headMovement: dial(0, 1, 0.05, 0.5),
 };
 export type DialName = keyof typeof DIALS;

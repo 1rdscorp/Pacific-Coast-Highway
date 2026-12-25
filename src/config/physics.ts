@@ -462,6 +462,8 @@ export const PHYSICS = {
        * left side; the right one is the same the other way round. `out` is how far they look away from the trailer, `down` how far down to
        * the road, and `across` how much they show from one side to the other, all in radians. `shape` is the width of the picture compared
        * with its height. It is taken from the middle of the glass in the model, or from `at` if the model has no such glass.
+       *
+       * On purpose the flat ones show two to four times as much as real glass of that size would, because nobody can lean over here to see more.
        */
       mirrors: {
         flat: { at: [1.42, 2.23, 5.05], shape: 0.45, out: 0.09, down: 0.115, across: 0.31 },
@@ -624,8 +626,13 @@ export const PHYSICS = {
       brakingTo: 2000,
       brakingFrom: 1450,
       brakingOver: 1.1,
-      /** It only goes up if the engine then turns at least this fast, rpm, and can hold the speed with this share of its torque. */
+      /**
+       * It only goes up if the engine then turns at least this fast, rpm, and can hold the speed with `spare` of its torque. With the engine
+       * at its highest speed `leastAtTop` is enough: on a steep hill the truck loses so much speed while the gear is changed that it would
+       * howl on in 1st gear otherwise.
+       */
       least: 1150,
+      leastAtTop: 800,
       spare: 0.92,
       /** It keeps a gear for so many seconds, and in a bend with more sideways pull than this, m/s^2. */
       keep: 1.2,

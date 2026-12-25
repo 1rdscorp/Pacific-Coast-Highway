@@ -64,6 +64,7 @@ export class Trailer {
     this.object.add(model);
     this.looks = new CarModel(model, this.chassis.wheels, sag);
     this.shownLegs = model.getObjectByName('landing_gear') ?? null;
+    if (this.shownLegs) model.attach(this.shownLegs); // down is down, whatever they hang on in the model
     this.legsAt = this.shownLegs?.position.y ?? 0;
     const { size } = VAN;
     const height = size.height - VAN.floor;

@@ -31,6 +31,8 @@ export interface ViewInfo {
   x: number; y: number; z: number;
   /** A camera that sees everything that the mirrors show, or null while nobody can see them. */
   behind: THREE.PerspectiveCamera | null;
+  /** Plants right in front of the camera shall not be in the way. */
+  clearing: boolean;
   dt: number;
   time: number;
 }

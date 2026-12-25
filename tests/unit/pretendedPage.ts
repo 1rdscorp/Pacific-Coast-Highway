@@ -8,6 +8,18 @@ import { CHROME, type Pretended } from './pretendedPads';
 class Window extends EventTarget { readonly performance = globalThis.performance; }
 class Picture extends EventTarget { setPointerCapture(): void {} }
 
+/** A document that can be hidden, as when another tab is in front. It is there for as long as `use` runs. */
+export function withDocument(use: (hide: (hidden: boolean) => void) => void): void {
+  const page = Object.assign(new EventTarget(), { hidden: false });
+  (globalThis as { document?: unknown }).document = page;
+  try {
+    use((hidden) => {
+      page.hidden = hidden;
+      page.dispatchEvent(new Event('visibilitychange'));
+    });
+  } finally { delete (globalThis as { document?: unknown }).document; }
+}
+
 export class Page {
   readonly window = new Window();
   readonly input: Input;

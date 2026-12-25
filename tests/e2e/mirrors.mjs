@@ -130,6 +130,11 @@ await page.evaluate(async () => {
     };
     g.look(onMap(views.driver.clone()), onMap(glass.middle.clone()));
     const painted = [...new Set(t.frames(9).slice(1).flatMap((f) => f.painted))].sort();
+    const place = t.onPage(glass);
+    return { painted, place, near: t.find('magenta', place), far: t.find('green', place) };
+  };
+  /** Where a piece of glass is on the page, CSS pixels. */
+  t.onPage = (glass) => {
     const box = new THREE.Box2();
     const p = new THREE.Vector3();
     for (const mesh of glass.meshes) {
@@ -139,8 +144,46 @@ await page.evaluate(async () => {
         box.expandByPoint(new THREE.Vector2(((p.x + 1) / 2) * innerWidth, ((1 - p.y) / 2) * innerHeight));
       }
     }
-    const place = { left: box.min.x, top: box.min.y, width: box.max.x - box.min.x, height: box.max.y - box.min.y };
-    return { painted, place, near: t.find('magenta', place), far: t.find('green', place) };
+    return { left: box.min.x, top: box.min.y, width: box.max.x - box.min.x, height: box.max.y - box.min.y };
+  };
+  /** The colours in the middle of such a piece, red, green and blue of 5 x 5 fields. */
+  t.colours = (glass) => {
+    const c = gl.getContext();
+    const { left, top, width, height } = t.onPage(glass);
+    const [sx, sy] = [c.drawingBufferWidth / innerWidth, c.drawingBufferHeight / innerHeight];
+    const [w, h] = [Math.floor(width * 0.7 * sx), Math.floor(height * 0.7 * sy)];
+    const px = new Uint8Array(w * h * 4);
+    c.readPixels(Math.round((left + width * 0.15) * sx), Math.round((innerHeight - top - height * 0.85) * sy), w, h, c.RGBA, c.UNSIGNED_BYTE, px);
+    const [sums, counts] = [new Array(75).fill(0), new Array(75).fill(0)];
+    for (let k = 0; k < w * h; k++) {
+      const field = Math.floor((Math.floor(k / w) * 5) / h) * 5 + Math.floor(((k % w) * 5) / w);
+      for (let i = 0; i < 3; i++) {
+        sums[field * 3 + i] += px[k * 4 + i];
+        counts[field * 3 + i]++;
+      }
+    }
+    return sums.map((sum, i) => sum / counts[i]);
+  };
+  /**
+   * What the driver sees in these mirrors in the very first frame after something has changed: how bright it is, and how far from what they
+   * show when all of them have been painted several times while the world stood still, 0 to 255.
+   */
+  t.atOnce = (names) => {
+    const pieces = names.map((name) => g.renderer.mirrors.mirrors.find((m) => m.name === name).glasses.at(-1));
+    g.frame(0);
+    const first = pieces.map(t.colours);
+    for (let k = 0; k < 16; k++) g.frame(0);
+    return pieces.map((glass, k) => {
+      const later = t.colours(glass);
+      const mean = (list) => list.reduce((sum, v) => sum + v, 0) / list.length;
+      return { bright: Math.round(mean(first[k])), off: Math.round(mean(first[k].map((v, i) => Math.abs(v - later[i])))) };
+    });
+  };
+  /** Lets so many frames pass without drawing them. */
+  t.pass = (count) => {
+    g.renderer.render = () => {};
+    for (let k = 0; k < count; k++) g.frame(1 / 60);
+    delete g.renderer.render;
   };
   /** Turns the trailer round the kingpin by so many degrees. With more than 0 its tail swings out to the left of the truck. */
   t.fold = (degrees) => {
@@ -254,13 +297,14 @@ await page.evaluate(async () => {
 const trial = (code, arg) => page.evaluate(([code, arg]) => new Function('g', 't', 'arg', `return (async () => { ${code} })()`)(window.pch, window.trial, arg), [code, arg]);
 
 // ---------------------------------------------------------------- the first drive: nothing left to prepare when they appear
-await trial("g.start('garrapata', 1); await t.settle(20);"); // while nobody can see them all four are painted once
+await trial("g.start('garrapata', 1); await t.settle(20);"); // all four are painted once, for the small glass that one sees from behind
 check('behind the truck there are no mirrors while it stands or drives ahead', !(await trial('return t.shown();')));
-const idle = await trial('return t.frames(12);');
-check('and none is painted', idle.every((f) => f.painted.length === 0), idle);
+const idle = await trial('return t.frames(24);');
+check('and hardly any is painted', idle.filter((f) => f.painted.length).length < 3, idle);
 const first = await trial(`
   const programs = () => g.renderer.gl.info.programs.length;
   const before = programs();
+  t.pass(9); // what will do for small glass is too old for large pictures
   g.input.events.emit('press', 'mirrors');
   const list = t.frames(9);
   return { list: list.map((f) => f.painted), before, after: programs(), said: document.querySelector('.toast').textContent };
@@ -278,7 +322,7 @@ await picture('1-hood');
 const sky = await trial(`
   const { camera, world } = g;
   camera.lookAt(camera.position.clone().add(new t.THREE.Vector3(0, 1, 0.3)));
-  world.update(camera, 0, g.renderer.mirrors.behind);
+  world.update(camera, 0, g.renderer.mirrors.behind(camera));
   const { mesh } = world.ocean;
   const seen = mesh.visible;
   world.update(camera, 0, null);
@@ -436,6 +480,26 @@ for (const [side, sign] of [['left', 1], ['right', -1]]) {
 }
 await trial('t.clear();');
 
+// ---------------------------------------------------------------- nobody ever sees a blank glass, or one that shows a place behind the last bend
+const atOnce = async (when, code, names) => {
+  const seen = await trial(`${code}\nreturn t.atOnce(${JSON.stringify(names)});`, level);
+  check(`${when}, the mirrors show in the very first frame what is behind`, seen.every(({ bright, off }) => bright > 25 && off < 6), seen);
+};
+const HOOD = ['left_wide', 'right_wide'];
+// while one saw them only small, from behind, the truck has driven on to another place
+await trial("await t.go(arg - 700, 1, 'seat'); g.cameras.mode = 'chase'; t.pass(60);", level);
+await atOnce('sitting down in the truck', `
+  const { road } = g.section;
+  const lane = (back) => road.offset(arg - 600 - back, 1.8);
+  const { x, y, z } = lane(0);
+  g.vehicle.place(x, y, z, road.at(arg - 600).heading, 0, lane);
+  g.vehicle.present(1, 0);
+  g.cameras.mode = 'seat';
+`, HOOD);
+await atOnce('put down a little further on', "g.goTo(arg - 500, 1); if (g.ui.covered) throw new Error('there is fog');", HOOD);
+await atOnce('in another vehicle', "await g.setVehicle('car');", ['inside']);
+await atOnce('back in the truck', "await g.setVehicle('truck-full');", HOOD);
+
 // ---------------------------------------------------------------- the same picture as the main view would be
 const same = async (quality, places) => {
   for (const [s, way] of places) {
@@ -514,9 +578,9 @@ check('and Z says where they are', state.said === "In the car, look at the mirro
 state = await trial(`
   g.cameras.mode = 'chase';
   await t.settle();
-  return { frames: t.frames(12), glass: g.renderer.mirrors.mirrors.filter((m) => m.glasses.length).map((m) => m.name) };
+  return { painted: t.frames(80).flatMap((f) => f.painted), glass: g.renderer.mirrors.mirrors.filter((m) => m.glasses.length).map((m) => m.name) };
 `);
-check('from behind they cost nothing', !live(state.frames), state.frames);
+check('from behind they cost next to nothing, but none stands still', state.painted.length < 9 && ['left', 'right'].every((name) => state.painted.includes(name)), state.painted);
 check('the model of the car has glass for all three', state.glass.join() === 'inside,left,right', state.glass);
 for (const [name, near, far] of [['inside', -0.9, 0.9], ['left', 2, 3], ['right', -2, -3]]) {
   await fromSeat(name, { near, far, up: 0.9, back: 12, radius: 0.3 }, 0.002);

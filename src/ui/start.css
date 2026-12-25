@@ -92,7 +92,8 @@
 .keys { font-size: 0.97rem; }
 .keys div { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.2rem 0; }
 .keys div + div { border-top: 1px solid var(--hairline); }
-.keys dd { flex: none; display: flex; align-items: center; gap: 0.3rem; font-size: 0.9rem; white-space: nowrap; }
+.keys :is(dd, dd > span:not(.does)) { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.3rem; }
+.keys dd { font-size: 0.9rem; white-space: nowrap; }
 .setup .keys { margin: 0.35rem 0 0.7rem; }
 .more { display: flex; gap: 0.4rem; margin-bottom: 0.95rem; }
 .more .button { min-height: 2.4rem; }

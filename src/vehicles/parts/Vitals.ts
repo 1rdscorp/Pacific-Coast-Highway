@@ -7,7 +7,7 @@
  * up in the water. The thermostat lets more of that through to the radiator the hotter it is, so the needle rests where the two are
  * even: a little higher on a long climb, and up and down with the fan while the vehicle stands.
  */
-import { clamp } from '../../core/math';
+import { clamp, METRES_PER_MILE } from '../../core/math';
 import { table } from './Engine';
 
 export interface VitalsNumbers {
@@ -62,8 +62,6 @@ export interface Burner {
   /** What it takes to turn it without fuel: [rpm, N m]. */
   readonly n: { readonly drag: [number, number][] };
 }
-
-const METRES_PER_MILE = 1609.344;
 
 export class Vitals {
   /** In the tank, 0 to 1. */

@@ -6,13 +6,12 @@ import { THREE } from '../lib.mjs';
 
 /** Materials of the cabin. Everything else that is not see-through only stands in the way of the light. */
 const INSIDE = /^interior(_|$)/;
+/** What has a light of its own although it hangs in the cabin. The game knows the same names (src/vehicles/prepareModel.ts). */
+export const SPECIAL = /^(gauge(_.*)?|display|screen|plate|reflector|(tail|brake|head|reverse|marker)light|indicator_(left|right)|mirror(_inside|(_left|_right)?(_wide|_hood)?))$/;
 /** Parts that the game moves. They stop no light, because they do not stay where they are; those that turn get the average over a whole turn. */
 const MOVES = /^(wheel_|caliper_|steering_wheel|needle_)/;
 const TURNS = /^(steering_wheel|needle_)/;
-/**
- * If a model has two cabins, the game shows `cabin` from close by and `cabin_far`, a plain one, from further away, where nobody can tell how it is lit.
- * So only the first one gets this light, and the other one is not in its way.
- */
+/** If a model has two cabins, the game shows `cabin` from close by and `cabin_far`, a plain one, from further away. Neither is in the way of the other's light. */
 const NEAR = 'cabin';
 const FAR = 'cabin_far';
 
@@ -165,14 +164,30 @@ function directions(count) {
 /** How bright it is outside in a direction, compared with straight up: the ground gives back about a third of what the sky sends. */
 const outside = (d) => 0.35 + 0.65 * THREE.MathUtils.smoothstep(d.y, -0.15, 0.25);
 
-/** Tells how much of the light that a surface at p, facing n, would get in the open reaches it among these blockers: 0 to 1. */
+/** Whether any light gets to a place is seen from one direction in so many. */
+const GLIMPSE = 8;
+/** A side of a sheet with less than this share of the daylight may be the one that nobody sees. */
+const DIM = 0.1;
+
+/**
+ * Tells how much of the light that a surface at p, facing n, would get in the open reaches it among these blockers: 0 to 1. Its `none` tells quickly whether there
+ * is next to nothing, as inside a solid part or on the side on which something lies.
+ */
 function daylight(blockers, { rays, reach, bounce, darkest, off }) {
   const fan = directions(rays);
   const known = new Map();
   /** What stood in the way in each direction at the last place. Most likely it does so again. */
   const last = new Int32Array(rays).fill(-1);
   const [turn, up, d] = [new THREE.Quaternion(), new THREE.Vector3(0, 0, 1), new THREE.Vector3()];
-  return (p, n) => {
+  const none = (p, n) => {
+    turn.setFromUnitVectors(up, n);
+    for (let k = 0; k < rays; k += GLIMPSE) {
+      d.copy(fan[k]).applyQuaternion(turn);
+      if (blockers.hit(p.x + n.x * off, p.y + n.y * off, p.z + n.z * off, d.x, d.y, d.z, reach) < 0) return false;
+    }
+    return true;
+  };
+  return Object.assign((p, n) => {
     const key = [...p.toArray().map((v) => Math.round(v * SAME)), ...n.toArray().map((v) => Math.round(v * 8))].join();
     let share = known.get(key);
     if (share !== undefined) return share;
@@ -191,15 +206,17 @@ function daylight(blockers, { rays, reach, bounce, darkest, off }) {
     share = darkest + (1 - darkest) * (direct / (1 - bounce * (1 - direct)));
     known.set(key, share);
     return share;
-  };
+  }, { none });
 }
 
 /** The triangles of one material on one part of the model, with everything that belongs to their corners. */
 class Piece {
-  constructor(node, primitive) {
+  /** `axis` is for a part that turns: { at, along } in the frame of the model. */
+  constructor(node, primitive, axis) {
     this.primitive = primitive;
-    this.turns = TURNS.test(node.getName());
+    this.axis = axis;
     this.place = new THREE.Matrix4().fromArray(node.getWorldMatrix());
+    this.bothSides = !!primitive.getMaterial().getDoubleSided();
     this.normals = new THREE.Matrix3().getNormalMatrix(this.place);
     const at = primitive.getAttribute('POSITION');
     const read = (accessor) => Array.from({ length: accessor.getCount() }, (_, k) => accessor.getElement(k, []));
@@ -270,15 +287,22 @@ class Piece {
     }
   }
 
-  /** On a part that turns it is the average over a whole turn about its own z axis. */
+  /** A sheet that is painted from both sides may have been made either way round. The side that nobody sees is in the dark, as the inside of a solid part is. */
   look(light, p, n) {
-    if (!this.turns) return light(p, n);
-    const middle = new THREE.Vector3().setFromMatrixPosition(this.place);
-    const axis = new THREE.Vector3(0, 0, 1).transformDirection(this.place);
+    const front = this.lookFrom(light, p, n);
+    const back = n.clone().negate();
+    if (!this.bothSides || (front > DIM && light.none(p, back))) return front;
+    return Math.max(front, this.lookFrom(light, p, back));
+  }
+
+  /** On a part that turns it is the average over a whole turn. */
+  lookFrom(light, p, n) {
+    if (!this.axis) return light(p, n);
+    const { at, along } = this.axis;
     let sum = 0;
     for (let k = 0; k < TURN_STEPS; k++) {
-      const turn = new THREE.Quaternion().setFromAxisAngle(axis, (2 * Math.PI * k) / TURN_STEPS);
-      sum += light(p.clone().sub(middle).applyQuaternion(turn).add(middle), n.clone().applyQuaternion(turn));
+      const turn = new THREE.Quaternion().setFromAxisAngle(along, (2 * Math.PI * k) / TURN_STEPS);
+      sum += light(p.clone().sub(at).applyQuaternion(turn).add(at), n.clone().applyQuaternion(turn));
     }
     return sum / TURN_STEPS;
   }
@@ -374,31 +398,58 @@ const INWARD = 0.012;
 const nameOf = (p) => [p.x, p.y, p.z].map((v) => Math.round(v * 1e4)).join();
 const edgeOf = (p, q) => (p < q ? `${p} ${q}` : `${q} ${p}`);
 
+/** A name as the game reads it (src/assets/fromBlender.ts): without the number that Blender gives to the second thing of a name, whatever is written large. */
+const nameIn = (thing) => (thing?.getName() ?? '').trim().replace(/\.\d{3,}$/, '').replace(/[\s.-]+/g, '_').toLowerCase();
+/** The first node with such a name on the way from this one up, or null. */
+const belongsTo = (names, node) => (!node || names.test(nameIn(node)) ? node : belongsTo(names, node.getParentNode()));
+/** A part that turns does so about its own z axis, unless somebody knows better. */
+const ownAxis = (node) => {
+  const place = new THREE.Matrix4().fromArray(node.getWorldMatrix());
+  return { at: new THREE.Vector3().setFromMatrixPosition(place), along: new THREE.Vector3(0, 0, 1).transformDirection(place) };
+};
 /** Whether a node has this name, or hangs under one that has. */
-const under = (name, node) => !!node && (node.getName() === name || under(name, node.getParentNode()));
+const under = (name, node) => !!belongsTo(new RegExp(`^${name}$`), node);
+
+/** Windows let the light in: an Alpha below 1 or some Transmission makes one. */
+const isWindow = (material) => !!material && (material.getAlphaMode() === 'BLEND' || (material.getAlphaMode() === 'OPAQUE' && material.getAlpha() < 1)
+  || material.getExtension('KHR_materials_transmission')?.getTransmissionFactor() > 0);
+/** Whether something is part of the cabin: it says so itself, or it hangs under one, is solid and is not something special. */
+const isInside = (node, material) => INSIDE.test(nameIn(material))
+  || ((under(NEAR, node) || under(FAR, node)) && !isWindow(material) && !SPECIAL.test(nameIn(material)));
+/** Tells whether there is anything in a model that shadeCabin() can light. */
+export const hasCabin = (doc) => doc.getRoot().listNodes().some((node) => node.getMesh()?.listPrimitives().some((p) => isInside(node, p.getMaterial())));
 
 /**
- * Works out the light on everything in a model whose material is called `interior` or `interior_something`, and tells how many triangles
- * were added for it. A model without such a material stays as it is. The windows have to be see-through (alpha mode BLEND).
+ * Works out the light on everything inside a model, and tells how many triangles were added for it. A model without a cabin stays as it is. A plain
+ * cabin for the view from further away does too, unless `far` is given: settings like the others, for that one alone.
+ */
+export function shadeCabin(doc, { far = null, ...settings } = {}) {
+  const two = doc.getRoot().listNodes().some((node) => nameIn(node) === NEAR);
+  giveOwnMeshes(doc);
+  const added = shade(doc, (node) => !two || !under(FAR, node), FAR, settings);
+  return far ? added + shade(doc, (node) => under(FAR, node), NEAR, { ...settings, ...far }) : added;
+}
+
+/**
+ * The same for the nodes that `wanted` tells, as if what hangs under the node called `absent` were not there.
  *
  * `rays` are sent from every corner, up to `reach` metres. `bounce` is the share of light that the cabin itself throws back, which fills
  * the corners. `darkest` is what is left where no light from outside gets to at all. Edges longer than `shortest` get a new corner in the
- * middle where the light there differs by more than `step` from what the two ends would make of it.
+ * middle where the light there differs by more than `step` from what the two ends would make of it. `axisOf` tells about which line a node that turns does so.
  */
-export function shadeCabin(doc, { rays = 160, reach = 4, bounce = 0.35, darkest = 0.05, off = 0.004, shortest = 0.035, step = 0.04, rounds = 4 } = {}) {
+function shade(doc, wanted, absent, { rays = 160, reach = 4, bounce = 0.35, darkest = 0.05, off = 0.004, shortest = 0.035, step = 0.04, rounds = 4, axisOf = ownAxis } = {}) {
   const inside = [];
   const others = [];
   const walls = [];
-  const nodes = doc.getRoot().listNodes();
-  const two = nodes.some((node) => node.getName() === NEAR);
-  for (const node of nodes) {
-    if (under(FAR, node)) continue;
+  for (const node of doc.getRoot().listNodes()) {
+    if (under(absent, node)) continue;
     for (const primitive of node.getMesh()?.listPrimitives() ?? []) {
       const material = primitive.getMaterial();
       const shape = solid(node, primitive);
-      if (INSIDE.test(material?.getName() ?? '') && (!two || under(NEAR, node))) inside.push(new Piece(node, primitive));
+      const turner = belongsTo(TURNS, node);
+      if (isInside(node, material) && wanted(node)) inside.push(new Piece(node, primitive, turner && axisOf(turner)));
       else others.push(shape);
-      if (material?.getAlphaMode() !== 'BLEND' && !MOVES.test(node.getName())) walls.push(shape);
+      if (!isWindow(material) && !belongsTo(MOVES, node)) walls.push(shape);
     }
   }
   if (!inside.length) return 0;
@@ -425,6 +476,21 @@ export function shadeCabin(doc, { rays = 160, reach = 4, bounce = 0.35, darkest 
   }
   for (const piece of inside) piece.store(doc, light);
   return (inside.reduce((sum, { index }) => sum + index.length, 0) - before) / 3;
+}
+
+/** Linked copies of a seat share one mesh. Each of them gets one of its own, because the light on them is not the same. */
+function giveOwnMeshes(doc) {
+  const taken = new Set();
+  for (const node of doc.getRoot().listNodes()) {
+    const mesh = node.getMesh();
+    if (!mesh?.listPrimitives().some((p) => isInside(node, p.getMaterial()))) continue;
+    if (taken.has(mesh)) {
+      const own = mesh.clone();
+      for (const p of mesh.listPrimitives()) own.swap(p, p.clone());
+      node.setMesh(own);
+    }
+    taken.add(mesh);
+  }
 }
 
 /** The edges where the cabin meets surfaces that stay as they are. A new corner on one side of such an edge only could open a crack. */

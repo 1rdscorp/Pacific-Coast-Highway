@@ -1,10 +1,10 @@
-/**
- * How much of a camera's picture a mesh would fill if nothing were in the way: 0 to 1, or more where it lies behind itself. This looks at every
- * triangle, which is far too slow for every frame. It is for finding out once about things that never move for that camera, such as a vehicle
- * in its own mirrors.
- */
+/** What there is of a thing in the picture of a camera if nothing is in the way. `toPicture` leads from the frame of the thing to the picture. */
 import * as THREE from 'three';
 
+/**
+ * How much of the picture a mesh would fill: 0 to 1, or more where it lies behind itself. This looks at every triangle, which is far too slow for every
+ * frame. It is for finding out once about things that never move for that camera, such as a vehicle in its own mirrors.
+ */
 export function couldSee(camera: THREE.PerspectiveCamera, mesh: THREE.Mesh): number {
   const { geometry, material } = mesh;
   const at = geometry.getAttribute('position');
@@ -25,9 +25,25 @@ export function couldSee(camera: THREE.PerspectiveCamera, mesh: THREE.Mesh): num
 }
 
 /**
- * How much of the width of a box is in a picture and not beside it: 0 to 1, and 0 if all of it is above, below or behind. `toPicture` leads from
- * the frame of the box to the picture.
+ * Whether anything may be in the picture of many shapes that have so many `corners` each, one after the other in the list. A shape is not in it if all of
+ * its corners are beyond the same side, or behind the camera.
  */
+export function inSight(list: readonly THREE.Vector3[], corners: number, toPicture: THREE.Matrix4): boolean {
+  for (let k = 0; k < list.length; k += corners) {
+    let same = ~0;
+    for (let i = k; same && i < k + corners; i++) {
+      const { x, y, z } = list[i]!;
+      same &= sidesOf(point.set(x, y, z, 1).applyMatrix4(toPicture));
+    }
+    if (!same) return true;
+  }
+  return false;
+}
+
+/** The sides that a corner is beyond, as bits. */
+const sidesOf = (p: THREE.Vector4): number => SIDES.reduce((bits, beyond, i) => bits | (Number(beyond(p)) << i), Number(p.w <= 0) << SIDES.length);
+
+/** How much of the width of a box is in a picture and not beside it: 0 to 1, and 0 if all of it is above, below or behind. */
 export function inPicture({ min, max }: THREE.Box3, toPicture: THREE.Matrix4): number {
   box.forEach((p, i) => p.set(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z, 1).applyMatrix4(toPicture));
   if (SIDES.some((beyond) => box.every(beyond)) || box.some(({ w }) => w <= 0)) return 0;
@@ -59,5 +75,6 @@ function areaOf(shape: readonly THREE.Vector4[]): number {
 const SIDES: readonly ((p: THREE.Vector4) => boolean)[] = [(p) => p.x < -p.w, (p) => p.x > p.w, (p) => p.y < -p.w, (p) => p.y > p.w];
 const within = (v: number): number => Math.max(-1, Math.min(1, v));
 const corners = [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()];
+const point = new THREE.Vector4();
 const box = Array.from({ length: 8 }, () => new THREE.Vector4());
 const toView = new THREE.Matrix4();

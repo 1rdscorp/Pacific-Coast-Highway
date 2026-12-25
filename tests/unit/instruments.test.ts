@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_KEYS, type Action } from '../../src/config/controls';
+import { DEFAULT_KEYS, suits, type Action } from '../../src/config/controls';
 import { Departure } from '../../src/ui/Departure';
 import { allControls, firstControls, groupsOfActions } from '../../src/ui/keyList';
+import { tooFast } from '../../src/ui/speeding';
 import { Afterglow, latch, steady } from '../../src/ui/steady';
 
 /** What is on display after each of the readings. */
@@ -40,6 +41,15 @@ describe('readings on the display', () => {
     const atOnce = new Afterglow(0);
     expect([true, false, true, false].map((on) => atOnce.update(on, 1 / 60))).toEqual([true, false, true, false]);
   });
+
+  it('turns yellow for whoever is clearly too fast, and does not come and go at a steady speed', () => {
+    const at = (limit: number, ...speeds: number[]) => run(speeds, false, (mph, before) => tooFast(mph, limit, before));
+    expect(at(55, 50, 55, 58, 59, 62, 58, 57, 58)).toEqual([false, false, false, true, true, true, false, false]);
+    expect(at(25, 25, 28, 29)).toEqual([false, false, true]);
+    expect([at(55, 48), at(45, 48), at(35, 48)], 'where a lower limit begins').toEqual([[false], [false], [true]]);
+    const cruising = Array.from({ length: 600 }, (_, k) => 58.5 + 0.4 * Math.sin(k / 9));
+    expect(changes(at(55, ...cruising))).toBeLessThanOrEqual(1);
+  });
 });
 
 describe('lists of controls', () => {
@@ -48,16 +58,17 @@ describe('lists of controls', () => {
   it('names every key in the help panel', () => {
     const groups = allControls();
     const listed = groups.flatMap((group) => actions(group.rows));
-    const twice = listed.filter((action, i) => listed.indexOf(action) !== i);
-    expect(new Set(listed)).toEqual(new Set(Object.keys(DEFAULT_KEYS)));
-    expect(twice).toEqual(['stability']); // it does one thing in the car and another in the truck
-    for (const group of groups) expect(new Set(actions(group.rows)).size, group.title).toBe(actions(group.rows).length);
+    expect(listed.slice().sort()).toEqual(Object.keys(DEFAULT_KEYS).sort()); // and none twice
   });
 
-  it('has every action once on the controls screen, in the same groups', () => {
-    const groups = groupsOfActions();
-    expect(groups.map(({ title }) => title)).toEqual(allControls().map(({ title }) => title));
-    expect(groups.flatMap((group) => group.actions).sort()).toEqual(Object.keys(DEFAULT_KEYS).sort());
+  it('has the same groups on the controls screen', () => {
+    expect(groupsOfActions()).toEqual(allControls().map(({ title, rows }) => ({ title, actions: actions(rows) })));
+  });
+
+  it('says under "Only in the truck" what is only for the truck', () => {
+    for (const { title, rows } of allControls()) {
+      for (const action of actions(rows)) expect(suits(action, 'car'), `${title}: ${action}`).toBe(title !== 'Only in the truck');
+    }
   });
 
   it('shows on the start screen what matters for the chosen vehicle', () => {

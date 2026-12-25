@@ -14,6 +14,7 @@
 .line p.news { background: #0067471f; font-weight: 600; }
 .line kbd { margin: -0.2em 0.1em; background: var(--white); }
 .line .figure { display: inline-block; min-width: 1ch; font-variant-numeric: tabular-nums; }
+.lost { margin-top: 0.15rem; font-size: 0.92rem; font-weight: 600; }
 
 /* The band on top */
 .band, .dials-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.9rem 2.2rem; margin-bottom: 1.3rem; }
@@ -23,10 +24,12 @@
 .feel > .button { justify-self: start; }
 .choices { display: flex; flex-wrap: wrap; align-content: start; gap: 0.5rem; }
 .note { grid-column: 1 / -1; font-weight: 600; }
-[data-page='Wheel'] .choices { grid-column: 1 / -1; }
+.note.warns { padding: 0.42rem 0.8rem 0.36rem; border-radius: 0.45rem; background: var(--yellow); }
+:is([data-page='Wheel'], .unknown) .choices { grid-column: 1 / -1; }
 .unknown .note { order: -2; }
 .unknown .choices { order: -1; }
 .limits { grid-column: 1 / -1; font-size: 0.86rem; line-height: 1.3; text-wrap: pretty; }
+.limits + .limits { margin-top: -0.6rem; }
 
 /* A slider: a road with a yellow marker, like the one that says "you are here" on the route map */
 .dial { display: grid; grid-template-columns: 1fr auto; align-content: start; align-items: baseline; gap: 0.1rem 0.8rem; }
@@ -84,13 +87,13 @@
 }
 .slot kbd:not(.bare) { background: var(--white); }
 .slot:hover { background: #14191b1f; }
-.slot.empty { box-shadow: inset 0 0 0 1px #14191b2e; }
-.slot.empty:hover { box-shadow: inset 0 0 0 0.1rem var(--ink); }
 .slot:focus-visible, .by-pad .slot:focus { outline-offset: 0; }
-.slot.empty { padding: 0 0.5rem; font-weight: 400; color: #14191ba6; }
+.slot.empty { padding: 0 0.5rem; box-shadow: inset 0 0 0 1px #14191b80; font-weight: 400; color: #14191ba6; }
+.slot.empty:hover { box-shadow: inset 0 0 0 0.1rem var(--ink); color: var(--ink); }
+.frame + .frame .slot.empty { font-size: 1.05rem; } /* a plus sign */
 /* It has lost its key. */
 .bindings .bare .slot { background: #fccc2d80; box-shadow: none; font-weight: 600; color: var(--ink); }
-.bindings .bare .slot:empty { display: none; }
+.bindings .bare .frame + .frame { display: none; }
 .ear {
   display: grid; place-items: center; min-height: 1.7rem; padding: 0 0.6rem; border-radius: 0.35rem; background: var(--yellow);
   font-size: 0.86rem; font-weight: 800; animation: ask 1s ease-in-out infinite alternate;
@@ -136,15 +139,24 @@
 .angle { display: block; margin-top: 0.4rem; font-weight: 800; font-variant-numeric: tabular-nums; text-align: center; }
 
 /* Setting up a wheel, one step at a time */
-.assistant { display: grid; justify-items: center; gap: 0.7rem; max-width: 34rem; margin: 0 auto; text-align: center; }
-.assistant .device-picture { width: 100%; max-width: 24rem; }
-.assistant .turning { transition: transform 0.6s; }
+.assistant { display: grid; justify-items: center; gap: 0.6rem; max-width: 34rem; margin: 0 auto; text-align: center; }
+.assistant .title { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 1rem; }
+.assistant h3 { margin: 0; }
 .step-number { font-weight: 600; }
-.step { min-height: 2.6em; font-size: 1.3rem; font-weight: 800; line-height: 1.25; text-wrap: balance; }
+.step { min-height: 2.5em; font-size: 1.3rem; font-weight: 800; line-height: 1.25; text-wrap: balance; }
+/* What went wrong stands right below what to do. There is always room for a line of it, so that nothing moves when it comes. */
+.trouble { min-height: 2.1rem; padding: 0.42rem 0.8rem 0.36rem; border-radius: 0.45rem; font-weight: 600; line-height: 1.25; text-wrap: balance; }
+.trouble:not(:empty) { background: var(--yellow); }
+.look { width: 100%; max-width: 24rem; }
+.assistant:not(.done) .turning { transition: transform 0.6s; }
+.assistant:not(.done) .angle { display: none; }
 .way { width: 100%; max-width: 24rem; height: 0.9rem; border-radius: 0.3rem; background: #14191b26; --lit: var(--green); }
-.trouble { min-height: 1.3em; font-weight: 600; }
 .assistant .dial { width: 100%; max-width: 24rem; text-align: left; }
-.ways-on { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.6rem; }
+.ways-on { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.6rem; margin-top: 0.3rem; }
+.ways-on .button { flex-direction: column; gap: 0.05rem; }
+.ways-on small { font-size: 0.8rem; font-weight: 400; }
+/* The button of a wheel that closes a panel goes one step back there. */
+.controls:has(.page:not([inert]) .assistant:not([hidden])) .top > .button .does { display: none; }
 
 /* The view from the driver's seat, small and alive */
 .controls [data-page='View'] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.2rem 2.2rem; align-items: start; }
@@ -156,21 +168,35 @@
 }
 .seat-picture:active { cursor: grabbing; }
 .controls figcaption { margin-top: 0.4rem; font-size: 0.92rem; }
+.away { grid-column: 2 / -1; padding: 1.1rem 1.3rem; border-radius: 0.4rem; background: #14191b14; font-weight: 600; text-wrap: pretty; }
 
+/* The picture stands beside the text if there is room, or in a low window one would have to scroll for what went wrong and for the buttons. */
+@media (min-width: 36em) {
+  .assistant { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); justify-items: start; column-gap: 2.2rem; max-width: 56rem; text-align: left; }
+  .assistant > :not(.look) { grid-column: 2; }
+  .look { grid-area: 1 / 1 / span 6; }
+  .step { min-height: 0; }
+  .assistant .title, .ways-on { justify-content: flex-start; }
+}
+@media (max-height: 32em) and (min-width: 36em) {
+  .assistant { grid-template-columns: minmax(0, 1fr) minmax(0, 1.75fr); row-gap: 0.35rem; }
+  .step { font-size: 1.15rem; }
+  .ways-on .button { min-height: 2.4rem; padding: 0.3rem 0.75rem; }
+}
 @media (max-width: 60em) {
   .bindings { columns: 2; }
   .band, .dials-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .doing { height: auto; min-height: 2rem; }
   .feel { grid-column: 2; grid-template-columns: minmax(0, 1fr); }
   .controls [data-page='View'] { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
-  .controls figure { grid-column: 2; }
+  :is(.controls figure, .away) { grid-column: 2; }
 }
 @media (max-width: 42.5em) {
   .panel.controls { height: 100%; }
   .line p { flex-basis: 10rem; }
   .bindings { columns: 1; }
   .band, .dials-row, .controls [data-page='View'] { grid-template-columns: minmax(0, 1fr); }
-  .feel, .controls figure { grid-column: 1; }
+  .feel, :is(.controls figure, .away) { grid-column: 1; }
   .line p { margin-left: 0; }
 }
 @media (forced-colors: active) {

@@ -33,7 +33,16 @@ export class MirrorFrames {
     this.measuredFor = '';
   }
 
-  /** Call at every frame. Returns where the pictures belong, or null while there are none: the stylesheet may have no room for them. */
+  /** Whether the stylesheet has room for them in this window, shown or not. */
+  get hasRoom(): boolean {
+    const [housing] = this.housings as [HTMLElement];
+    housing.hidden = false;
+    const { width } = housing.getBoundingClientRect();
+    housing.hidden = !this.shown;
+    return width > 0;
+  }
+
+  /** Call at every frame. Returns where the pictures belong, or null while there are none: there may be no room for them. */
   show(on: boolean): MirrorPlaces | null {
     if (on !== this.shown) {
       this.shown = on;

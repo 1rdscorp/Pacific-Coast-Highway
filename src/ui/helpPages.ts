@@ -30,6 +30,13 @@ const GAUGES: [name: string, says: string][] = [
   ['Trailer', 'On, off, or wait while its legs move.'],
 ];
 
+/** The small dials on the dashboards, by what is written on them. What cannot happen to engine and tank follows from `vitals` in src/config/physics.ts. */
+const DIALS: [vehicle: string, says: string][] = [
+  ['Car:', 'C to H is how hot the engine is, E to F the fuel. Neither can leave you stranded.'],
+  ['Truck:', 'Water is how hot the engine is, oil and boost the pressure of the oil and the turbo, brake how hard you brake. Only the air can stop you: with front or rear '
+    + 'air in the red, wait until it has filled up.'],
+];
+
 /** Small scenes from the roadside, 300 by 92 in the unit of the side views. */
 const scene = (parts: string): Element => drawing(`<svg class="scene" viewBox="0 0 300 92" aria-hidden="true">${parts}</svg>`);
 const HILLS = '<path class="far" d="M-40 64C-6 40 22 22 52 26s36 20 62 18 44-26 74-24 40 24 66 26 36-8 86-2v60H-40z"/>';
@@ -67,9 +74,12 @@ export function helpPages(attribution: string[], change: () => void): Page[] {
       name: 'Dashboard',
       content: [
         section('Speed and gears', sample.plate,
-          el('p', {}, 'The bar shows how fast the engine turns. Each block is 1,000 turns a minute, and the red end is too fast.'), terms(SELECTOR, 'letters')),
-        section('Postmiles (PM)', el('p', {}, 'The numbers on the white paddles beside the road: miles from the south end of the county.')),
+          el('p', {}, 'The bar is the engine speed, 1,000 turns a minute for each block. Red is too fast.'), terms(SELECTOR, 'letters')),
+        section('In the driver\'s seat',
+          el('p', {}, ...withKeys('When you can read the dashboard, speed, lamps and gauges leave the screen. {instruments} brings them back. '
+            + 'Its display says what is wrong.')), terms(DIALS, 'dials-in-words')),
         section('Warning lamps', el('ul', { class: 'legend' }, ...LAMP_NAMES.map((name) => el('li', {}, lampPlate(name), LAMPS[name].says)))),
+        section('Postmiles (PM)', el('p', {}, 'The numbers on the white paddles beside the road: miles from the south end of the county.')),
         section('Truck gauges', sample.truck.plate, terms(GAUGES, 'gauges')),
       ],
     },
@@ -87,13 +97,14 @@ export function helpPages(attribution: string[], change: () => void): Page[] {
         section('Uncoupling the trailer', SCENES.uncoupling,
           steps('Stop on level ground.',
             'Press {trailer}. The trailer sets its own brakes and lowers its legs.',
-            'Wait until the gauge says Off.',
+            'Wait until the gauge, or the display in the cabin, says that it is off.',
             'Pull ahead slowly.')),
         section('Backing up',
-          el('p', {}, 'The trailer goes the other way: to send its tail to the left, steer to the right. Correct early and gently. '
-            + 'If it folds, pull ahead to straighten it.')),
+          el('p', {}, ...withKeys('The trailer goes the other way: to send its tail to the left, steer to the right. Correct early and gently. '
+            + 'If it folds, pull ahead to straighten it. In the driver\'s seat, look into the door mirrors with {lookLeft} and {lookRight}, or hold {lookBack} to lean '
+            + 'out of the window.'))),
         section('Coupling the trailer', SCENES.coupling,
-          steps('Line up straight ahead of it.',
+          steps('Line up straight ahead of it. In the driver\'s seat, hold {lookBack} to see it.',
             'Back up slowly. The yellow box on the screen says where the kingpin is, the steel pin under the front of the trailer.',
             'Within 12 inches of the middle it locks by itself. Wait until the legs are up.',
             'Missed it? Pull ahead and try again, or press {reset} to get the whole truck back.')),

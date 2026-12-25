@@ -15,6 +15,9 @@
 }
 @keyframes note { from { opacity: 0; } }
 .fog.lifted .fog-note, .fog:has(~ .loading) .fog-note { display: none; }
+/* On the start screen it stands between the two signs. In a small window there is no room for it, and whoever drives off sees it then. */
+.fog:has(~ .start:not([hidden])) .fog-note { left: calc((100% + 8.5rem) / 2); max-width: calc(100% - 57rem); text-wrap: balance; }
+@media (max-width: 60em) { .fog:has(~ .start:not([hidden])) .fog-note { display: none; } }
 /* Lower hills leave clear sky behind longer text. */
 .fog.low, .fatal { background-position: 50% calc(100% + 26vh), 0 0; }
 

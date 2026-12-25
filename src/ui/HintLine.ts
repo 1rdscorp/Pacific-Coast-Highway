@@ -12,7 +12,7 @@ export class HintLine {
   readonly node = el('p', { class: 'hint', role: 'status', hidden: true });
   private text = '';
   /** The text without its figures. Keys, such as {reset}, belong to the words. */
-  private words = '';
+  words = '';
   private updates = 0;
 
   /** Called at every update of the display, about ten times a second. An empty text hides the line. */
@@ -40,9 +40,14 @@ export class HintLine {
     node.classList.toggle('counts', counts);
     // from one line with figures to the next the box may grow, but it does not shrink again
     if (!counts || !counted) style.minWidth = style.minHeight = '';
-    if (!counts) return;
+  }
+
+  /** Once the line has its place: while its figures change, the box stays as large as it is there. */
+  hold(): void {
+    const { node } = this;
+    if (!node.querySelector('.figure')) return;
     const { width, height } = node.getBoundingClientRect();
-    style.minWidth = `min(var(--most), ${Math.ceil(width)}px)`;
-    style.minHeight = `${Math.ceil(height)}px`;
+    node.style.minWidth = `min(var(--most), ${Math.ceil(width)}px)`;
+    node.style.minHeight = `${Math.ceil(height)}px`;
   }
 }

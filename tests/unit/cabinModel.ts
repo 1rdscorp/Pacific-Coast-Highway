@@ -1,21 +1,26 @@
 /** The models in public/models as the driver sees them from inside, for tests: read from disk, without a browser. */
 import { NodeIO, type Node } from '@gltf-transform/core';
-import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { ALL_EXTENSIONS, type Transmission } from '@gltf-transform/extensions';
 import * as THREE from 'three';
+import { putRight } from '../../src/assets/fromBlender';
 import { PHYSICS } from '../../src/config/physics';
+import { prepareModel } from '../../src/vehicles/prepareModel';
 import type { Vehicle } from '../../src/vehicles/Vehicle';
 import { readBytes } from './helpers';
 
 const { sedan: CAR, truck: TRUCK } = PHYSICS;
 const vector = ([x, y, z]: number[]): THREE.Vector3 => new THREE.Vector3(x, y, z);
 
-/** Reads a model with the names of its objects and materials. Windows are see-through. */
+/** The objects that the game looks for. */
+const WANTED = ['cabin', 'cabin_far', 'steering_wheel', 'needle_speed', 'needle_revs'];
+
+/** Reads a model with the names of its objects and materials, and understands them as the game does. Windows are see-through. */
 export async function readModel(id: 'sedan' | 'tractor'): Promise<THREE.Group> {
   const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
   const root = (await io.readBinary(readBytes(`${__dirname}/../../public/models/vehicles/${id}.glb`))).getRoot();
   const make = (node: Node): THREE.Object3D => {
     const group = new THREE.Group();
-    group.name = node.getName();
+    group.name = group.userData.name = node.getName();
     group.applyMatrix4(new THREE.Matrix4().fromArray(node.getMatrix()));
     for (const p of node.getMesh()?.listPrimitives() ?? []) {
       const at = p.getAttribute('POSITION')!;
@@ -24,15 +29,18 @@ export async function readModel(id: 'sedan' | 'tractor'): Promise<THREE.Group> {
       const index = p.getIndices();
       if (index) geometry.setIndex(Array.from({ length: index.getCount() }, (_, k) => index.getScalar(k)));
       const made = p.getMaterial();
-      const side = made?.getDoubleSided() ? THREE.DoubleSide : THREE.FrontSide;
-      group.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ name: made?.getName() ?? '', transparent: made?.getAlphaMode() === 'BLEND', side })));
+      group.add(new THREE.Mesh(geometry, new THREE.MeshPhysicalMaterial({
+        name: made?.getName() ?? '', side: made?.getDoubleSided() ? THREE.DoubleSide : THREE.FrontSide, transparent: made?.getAlphaMode() === 'BLEND', opacity: made?.getAlpha() ?? 1,
+        transmission: made?.getExtension<Transmission>('KHR_materials_transmission')?.getTransmissionFactor() ?? 0,
+      })));
     }
     for (const c of node.listChildren()) group.add(make(c));
     return group;
   };
   const model = new THREE.Group();
   for (const node of root.listScenes()[0]!.listChildren()) model.add(make(node));
-  model.updateMatrixWorld(true);
+  putRight(model, WANTED);
+  prepareModel(id, model);
   return model;
 }
 
@@ -42,8 +50,8 @@ export async function parked(kind: 'car' | 'truck'): Promise<Vehicle & { pull: T
   const speed = new THREE.Vector3();
   const object = await readModel(kind === 'car' ? 'sedan' : 'tractor');
   return {
-    object, speed: 0, dash: {}, pull: speed,
-    bodies: [{ object, width: size.width, rigid: { linvel: () => speed, angvel: () => ({ x: 0, y: 0, z: 0 }) } }],
+    object, speed: 0, dash: kind === 'car' ? {} : { truck: {} }, pull: speed,
+    bodies: [{ object, width: size.width, restHeight: 0, rigid: { linvel: () => speed, angvel: () => ({ x: 0, y: 0, z: 0 }) } }],
     views: { driver: vector(views.driver), back: { ...views.back, at: vector(views.back.at) } },
   } as unknown as Vehicle & { pull: THREE.Vector3 };
 }

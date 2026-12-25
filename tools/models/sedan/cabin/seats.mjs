@@ -4,7 +4,7 @@ import { cushion } from '../../shared/solids.mjs';
 import { ease, evenly, lerp } from '../../shared/curves.mjs';
 import { block, contour, facing, flowing, lengthOf, lid, loft, oblong, placed, slab, spun, walked } from '../../shared/forms.mjs';
 import { ribbon } from '../../shared/surfaces.mjs';
-import { HEX, SEAT, surfaces } from './plan.mjs';
+import { BETWEEN, HEX, SEAT, surfaces } from './plan.mjs';
 
 /** Half of the pleated panel in the middle of a seat, metres; the bolsters begin there. */
 const PANEL = 0.150;
@@ -124,10 +124,12 @@ const up = (h, d) => [-1.085 - Math.sin(REAR) * h + Math.cos(REAR) * d, 0.452 + 
 const REST = contour(
   [[...up(0, 0.006)], [...up(0.22, 0.020), 0.5], [...up(0.620, 0.0), 0.036], [...up(0.622, -0.090), 0.03], [...up(0.55, -0.12)]], { steps: 4, flip: true },
 );
-/** From the middle of the car outwards: half of the narrow seat, a groove, the wide seat with a soft edge at the door. */
-const benchAcross = (high) => [
-  [0, 0.004], [0.150, 0.004], [0.198, -0.001], [0.206, -0.007], [0.214, 0], [0.260, 0.007 * high], [0.420, 0.002], [0.590, 0.010 * high], [0.655, 0.004],
-  [0.690, -0.030], [0.696, -0.075],
+/** Half the width of the backrest, which stands between the housings of the wheels, and of the cushion in front of them. */
+const [NARROW, WIDE] = [BETWEEN - 0.003, 0.696];
+/** From the middle of the car outwards: half of the narrow seat, a groove, the wide seat with a soft edge, which ends `half` from the middle. */
+const benchAcross = (high, half) => [
+  [0, 0.004], [0.150, 0.004], [0.198, -0.001], [0.206, -0.007], [0.214, 0], [0.260, 0.007 * high], [0.420, 0.002], [half - 0.106, 0.010 * high],
+  [half - 0.041, 0.004], [half - 0.006, -0.030], [half, -0.075],
 ];
 
 function bench() {
@@ -141,8 +143,8 @@ function bench() {
   }));
   return [
     ...surfaces.of(
-      'leather', HEX.leather, cover(BENCH, [0, 0.3, 0.6, 0.72, 0.78, 0.84, 1], () => benchAcross(1), { pieces: wide }),
-      cover(REST, [0, 0.25, 0.5, 0.7, 0.76, 0.80, 0.84, 0.92, 1], (t) => benchAcross(1 - ease(0.75, 0.9, t)), { pieces: wide }), heads,
+      'leather', HEX.leather, cover(BENCH, [0, 0.19, 0.25, 0.6, 0.72, 0.78, 0.84, 1], (t) => benchAcross(1, t < 0.2 ? NARROW : WIDE), { pieces: wide }),
+      cover(REST, [0, 0.25, 0.5, 0.7, 0.76, 0.80, 0.84, 0.92, 1], (t) => benchAcross(1 - ease(0.75, 0.9, t), NARROW), { pieces: wide }), heads,
     ),
     ...surfaces.of('satin', HEX.metal, posts),
     ...[1, -1].flatMap(

@@ -14,11 +14,6 @@ import { Sights, type Way } from './Sights';
 import { Spring } from './Spring';
 import type { Wish } from './Wish';
 
-/** Looking ahead the view tips down so far, radians, or further if the gauges would not be in the picture; so much room stays below them. */
-const TIP = 0.08;
-const UNDER_GAUGES = 0.03;
-/** And so much above the horizon, radians. */
-const OVER_HORIZON = 0.09;
 /** At a full glance to the side the mirror is so far from the middle of the picture, as a share of the way to its edge. So the road stays in it for longer. */
 const ASIDE = 0.25;
 /** A glance to the side turns the head by this much at least, radians, and down by this share of the way to the mirror. */
@@ -71,11 +66,10 @@ export class SeatCamera {
     const inPicture = Math.atan(ASIDE * Math.tan(wide));
     const full = (way: Way) => Math.max(LEAST_GLANCE, Math.abs(way.left) - inPicture);
     const aside = mouse.yaw + glance.yaw(full(sights.left), full(sights.right));
-    const tip = clamp(Math.max(TIP, (sights.gauges ?? 0) + UNDER_GAUGES - high), 0, Math.max(0, high - OVER_HORIZON));
     const mirror = (glance.yaw(1) > 0 ? sights.left : sights.right).down * DOWN_TO_MIRROR;
     const ahead = aside + head.bend * (1 - Math.min(1, Math.abs(aside) * 2));
     const yaw = lerp(ahead, views.back.turn + clamp(aside, -ROUND, ROUND), back);
-    const down = lerp(lerp(tip, mirror, glance.share), views.back.down, back) + mouse.pitch + glance.pitch(NOD.down, NOD.up);
+    const down = lerp(lerp(sights.tip(high), mirror, glance.share), views.back.down, back) + mouse.pitch + glance.pitch(NOD.down, NOD.up);
 
     const turned = ahead * (1 - back);
     eyes.copy(views.driver);

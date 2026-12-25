@@ -42,6 +42,11 @@ export class SeatPicture {
     [look.x, look.y] = this.pressed.looks();
   }
 
+  /** The width of the game's own picture compared with its height. */
+  get shape(): number {
+    return this.view.clientWidth / this.view.clientHeight;
+  }
+
   /** Call right after the game has drawn a frame: the browser throws its picture away as soon as it is on the screen. */
   paint(): void {
     const { node, view, pen } = this;

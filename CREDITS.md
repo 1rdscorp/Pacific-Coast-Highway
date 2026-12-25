@@ -116,7 +116,7 @@ lamps (`src/ui/lamps.ts`) were drawn for this game in the shapes usual on dashbo
 | [Rapier](https://rapier.rs/) 0.21 (`@dimforge/rapier3d-compat`) | Apache 2.0 |
 
 Small parts of the game's own code are adapted from others: the shadow slices in `SunShadows.ts` from three.js (MIT), and the
-film curve in `FinalPass.ts` from AgX by Troy Sobotka in the minimal version by Benjamin Wrensch (MIT). Other parts were
+film curve in `film.ts` from AgX by Troy Sobotka in the minimal version by Benjamin Wrensch (MIT). Other parts were
 written for this game after published methods: the sky after S. Hillaire (2020), the shine of distant water after E. Bruneton
 and others (2010), edge smoothing on Low after FXAA by Timothy Lottes (NVIDIA), and the fine grain that hides bands in the sky
 after J. Jimenez (2014). Waves, foam, kelp and sky are computed; no pictures are used.

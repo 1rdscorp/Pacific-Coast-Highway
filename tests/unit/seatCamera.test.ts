@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CameraRig } from '../../src/cameras/CameraRig';
 import { SeatCamera } from '../../src/cameras/SeatCamera';
+import { Sights } from '../../src/cameras/Sights';
 import { Wish } from '../../src/cameras/Wish';
 import type { DialName } from '../../src/config/controls';
 import { PHYSICS } from '../../src/config/physics';
@@ -24,6 +25,8 @@ const DEGREES = 180 / Math.PI;
 const FRAME = 1 / 60;
 type Kind = 'car' | 'truck';
 type Parked = Awaited<ReturnType<typeof parked>>;
+/** Either has a slider of its own for the view. */
+const VIEW = { car: 'seatView', truck: 'truckSeatView' } as const;
 /** Windows from small to large, and unusual ones: very wide, and higher than wide. */
 const WINDOWS = [[700, 420], [1024, 600], [1024, 768], [1280, 720], [2560, 1440], [3440, 1440], [5120, 1440], [600, 900]] as const;
 
@@ -87,6 +90,23 @@ class Seat {
   get down(): number {
     return -Math.asin(clamp(this.camera.getWorldDirection(new V()).y, -1, 1)) * DEGREES;
   }
+  /** Where in the picture is what has such a name, or a material of that name: left, top, right and bottom, as shares of its size from the upper left. */
+  boxOf(name: string): number[] {
+    this.camera.updateMatrixWorld(true);
+    const [across, down]: [number[], number[]] = [[], []];
+    this.vehicle.object.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      const within = (p: THREE.Object3D | null): boolean => !!p && (p.name === name || within(p.parent));
+      if (!within(o) && (o.material as THREE.Material).name !== name) return;
+      const at = (o.geometry as THREE.BufferGeometry).getAttribute('position');
+      for (let k = 0; k < at.count; k++) {
+        const { x, y } = new V().fromBufferAttribute(at, k).applyMatrix4(o.matrixWorld).project(this.camera);
+        across.push((1 + x) / 2);
+        down.push((1 - y) / 2);
+      }
+    });
+    return [Math.min(...across), Math.min(...down), Math.max(...across), Math.max(...down)];
+  }
   /** Where a place on the vehicle is in the picture: -1 to 1 to the right and up, and z below 1 if it is ahead. */
   sees(x: number, y: number, z: number): THREE.Vector3 {
     this.camera.updateMatrixWorld(true);
@@ -113,7 +133,7 @@ describe.each(['car', 'truck'] as const)("the driver's seat of the %s", (kind) =
     const gauges = lowestDial(vehicles[kind]);
     for (const size of WINDOWS) {
       for (const seatView of [40, 55, 65, 80]) {
-        const seat = new Seat(vehicles[kind], size, 0.1, { seatView });
+        const seat = new Seat(vehicles[kind], size, 0.1, { [VIEW[kind]]: seatView });
         const { camera, eyes, down } = seat;
         const name = `${size.join(' x ')} with ${seatView} degrees`;
         const half = camera.fov / 2;
@@ -126,6 +146,89 @@ describe.each(['car', 'truck'] as const)("the driver's seat of the %s", (kind) =
         expect(across, name).toBeGreaterThan(63.9);
         expect(across, name).toBeLessThan(126.1);
         if (size[0] === 1280) expect(camera.fov, name).toBeCloseTo(seatView, 5);
+      }
+    }
+  });
+
+  it('has a slider of its own', () => {
+    const fov = (dials: Partial<Record<DialName, number>>) => new Seat(vehicles[kind], [1280, 720], 0.1, dials).camera.fov;
+    expect([fov({ seatView: 44 }), fov({ truckSeatView: 71 })].map(Math.round)).toEqual(kind === 'car' ? [44, 55] : [62, 71]);
+  });
+
+  it.runIf(kind === 'truck')('begins so wide that the mirror on the left door is in the picture, in a browser on an ordinary screen', () => {
+    const glass = middleOf(vehicles[kind].object, /^mirror_left$/);
+    if (!glass) return; // a model of your own may do without
+    for (const size of [[1366, 657], [1536, 730], [1920, 950]] as const) {
+      expect(new Seat(vehicles[kind], size).sees(...glass.toArray()).x, size.join(' x ')).toBeGreaterThan(-1);
+    }
+  });
+
+  it('knows where the gauges, the screens and the mirrors are in the picture while the driver looks ahead', () => {
+    const vehicle = vehicles[kind];
+    const sights = new Sights(vehicle);
+    const names = new Set<string>();
+    for (const size of [[1280, 720], [2560, 1080], [700, 420], [600, 900]] as const) {
+      for (const seatView of [35, 55, 80]) {
+        const seat = new Seat(vehicle, size, 0.1, { [VIEW[kind]]: seatView });
+        for (const { name, left, top, right, bottom } of sights.ahead(seat.camera)) {
+          names.add(name);
+          const box = seat.boxOf(name);
+          const what = `${name}, ${size.join(' x ')}, ${seatView} degrees`;
+          if (name === 'road') { // the lane ahead, up to the horizon
+            for (const ahead of [20, 300]) {
+              const { x, y } = new V(vehicle.views.driver.x, 0, ahead).project(seat.camera);
+              const [across, down] = [(1 + x) / 2, (1 - y) / 2];
+              expect(left < across && across < right && top < down && down < bottom, what).toBe(true);
+              if (ahead === 300) expect(down - top, what).toBeLessThan(0.02);
+            }
+          } else if (name.startsWith('needle_')) { // the dial is round it, and little larger
+            expect(left < box[0]! && top < box[1]! && right > box[2]! && bottom > box[3]!, what).toBe(true);
+            expect(right - left, what).toBeLessThan(3.2 * Math.hypot(box[2]! - box[0]!, (box[3]! - box[1]!) / seat.camera.aspect));
+          } else [left, top, right, bottom].forEach((v, i) => expect(v, what).toBeCloseTo(box[i]!, 3));
+        }
+      }
+    }
+    expect([...names], 'the speedometer and the road at least').toEqual(expect.arrayContaining(['needle_speed', 'road']));
+    if (middleOf(vehicle.object, /^mirror_left/)) expect([...names].some((name) => name.startsWith('mirror_left'))).toBe(true);
+  });
+
+  it('knows a dial whatever the axes of its needle are, and that a needle with its origin somewhere else has none', () => {
+    const { views: { driver }, ...rest } = vehicles[kind];
+    const camera = new THREE.PerspectiveCamera(55, 16 / 9);
+    /** A needle that looks the same however its object is turned and moved. */
+    const seen = (turned: THREE.Euler, moved = new V()) => {
+      const needle = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.05, 0.001).translate(0, 0.025, 0));
+      needle.name = 'needle_speed';
+      needle.rotation.copy(turned);
+      needle.geometry.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(turned).invert().multiply(new THREE.Matrix4().makeTranslation(moved.clone().negate())));
+      needle.position.copy(driver).add(new V(0.1, -0.25, 0.7)).add(moved);
+      const sights = new Sights({ ...rest, views: { driver }, object: new THREE.Group().add(needle) } as unknown as Vehicle);
+      return { tip: sights.tip(0.3), places: sights.ahead(camera).filter(({ name }) => name !== 'road') };
+    };
+    const [usual, other] = [seen(new THREE.Euler()), seen(new THREE.Euler(1.2, 0.7, 2))];
+    expect(usual.places).toHaveLength(1);
+    expect(other.tip).toBeCloseTo(usual.tip, 6);
+    for (const side of ['left', 'top', 'right', 'bottom'] as const) expect(other.places[0]![side], side).toBeCloseTo(usual.places[0]![side], 6);
+    expect(seen(new THREE.Euler(), new V(-0.4, -0.9, 0.6))).toEqual({ tip: seen(new THREE.Euler(), new V(9, 0, 0)).tip, places: [] });
+    expect(usual.tip).toBeGreaterThan(seen(new THREE.Euler(), new V(9, 0, 0)).tip);
+  });
+
+  it('knows where the mirrors on the doors are while the driver looks to the side', () => {
+    const vehicle = { ...vehicles[kind], object: vehicles[kind].object.clone() } as Parked;
+    const sights = new Sights(vehicle);
+    vehicle.object.position.set(120, 4, -35);
+    vehicle.object.rotation.set(0.05, 2.2, 0.02);
+    vehicle.object.updateMatrixWorld(true);
+    for (const [x, side] of [[-1, 'left'], [1, 'right']] as const) {
+      const seat = new Seat(vehicle);
+      expect(sights.doors(seat.camera), 'straight ahead').toEqual([]);
+      seat.look.x = x;
+      seat.wait(0.5);
+      const doors = sights.doors(seat.camera);
+      if (middleOf(vehicle.object, new RegExp(`^mirror_${side}$`))) expect(doors.map(({ name }) => name), side).toContain(`mirror_${side}`);
+      for (const { name, left, top, right, bottom } of doors) {
+        expect(name).toMatch(/^mirror_(left|right)(_wide)?$/);
+        [left, top, right, bottom].forEach((v, i) => expect(v, name).toBeCloseTo(seat.boxOf(name)[i]!, 3));
       }
     }
   });
@@ -188,7 +291,7 @@ describe.each(['car', 'truck'] as const)("the driver's seat of the %s", (kind) =
     const extreme: { size: readonly [number, number]; seatView: number }[] = [{ size: [1280, 720], seatView: 80 }, { size: [3840, 1080], seatView: 55 }];
     for (const { size, seatView } of extreme) {
       for (const push of pushes) {
-        const seat = new Seat(vehicle, size, 0.1, { seatView, headMovement: 1 });
+        const seat = new Seat(vehicle, size, 0.1, { [VIEW[kind]]: seatView, headMovement: 1 });
         const check = (what: string) => {
           seat.camera.updateMatrixWorld(true);
           const nearest = nearestInPicture(seat.camera, near);
@@ -348,16 +451,26 @@ describe("the driver's head", () => {
     }
   });
 
-  it('keeps the eyes on a steady horizon while the cabin pitches and leans on bumps, and follows a long slope', () => {
+  it('keeps the eyes on a steady horizon while the cabin pitches and leans on bumps, however little the head may move, and follows a long slope', () => {
     const swing = (t: number) => ({ pitch: 0.02 * Math.sin(2 * Math.PI * 1.6 * t), roll: 0.02 * Math.sin(2 * Math.PI * 1.6 * t + 1), turning: 0 });
-    const range = (dial: number) => {
-      const rows = shake(120, dial, () => [0, 0, 0], swing).slice(15).map((r) => r.horizon);
-      return Math.max(...rows) - Math.min(...rows);
+    /** How far the horizon goes up and down, and how far it tilts, radians. Eyes that are bolted to the cabin would see 0.04 of both. */
+    const restless = (dial: number) => {
+      const rows = shake(120, dial, () => [0, 0, 0], swing).slice(15);
+      const range = (list: number[]) => Math.max(...list) - Math.min(...list);
+      return [range(rows.map((r) => Math.asin(r.horizon))), range(rows.map((r) => Math.asin(new V(1, 0, 0).applyQuaternion(r.way).y)))];
     };
-    expect(range(0), 'bolted to the seat').toBeGreaterThan(0.035);
-    expect(range(0.5)).toBeLessThan(0.3 * range(0));
-    const slope = (dial: number) => shake(120, dial, () => [0, 0, 0], (t) => ({ pitch: t > 0.5 ? 0.1 : 0, roll: 0, turning: 0 }), 4).at(-1)!.horizon;
-    expect(slope(0.5)).toBeCloseTo(slope(0), 3);
+    const usual = restless(0.5);
+    for (const dial of [0, 0.1, 0.25, 1]) {
+      restless(dial).forEach((value, i) => {
+        expect(value, `dial at ${dial}`).toBeLessThan(0.012);
+        expect(value, `dial at ${dial}`).toBeCloseTo(usual[i]!, 6);
+      });
+    }
+    const slope = (dial: number) => {
+      const rows = shake(120, dial, () => [0, 0, 0], (t) => ({ pitch: t > 0.5 ? 0.1 : 0, roll: 0, turning: 0 }), 4).map((r) => Math.asin(r.horizon));
+      return rows.at(-1)! - rows[0]!;
+    };
+    for (const dial of [0, 0.5]) expect(slope(dial)).toBeCloseTo(0.1, 3);
   });
 
   it('looks a little into a bend, but not while backing up', () => {
@@ -367,7 +480,7 @@ describe("the driver's head", () => {
     };
     expect(ahead(0.5)).toBeGreaterThan(3);
     expect(ahead(0.5)).toBeLessThan(10);
-    expect(Math.abs(ahead(0))).toBeLessThan(1e-6);
+    expect(Math.abs(ahead(0)), 'with the head still').toBeLessThan(1e-6);
   });
 
   it('does the same at 20 and at 144 frames a second', () => {

@@ -10,7 +10,7 @@
 /* There is just room for three figures, and they stand on the same line as those on the limit sign. */
 .dials .mph { margin-left: -0.25rem; font-size: 3.2rem; font-weight: 800; line-height: 0.96; text-align: right; }
 .dials .unit { font-size: 0.95rem; }
-.dials.speeding .mph { color: var(--yellow); }
+.speeding .mph { color: var(--yellow); }
 
 /* The selector is large and the gear it is in small. Shifting by hand it is the other way round. */
 .gear { display: flex; justify-content: center; align-items: baseline; gap: 0.12rem; height: 2.6rem; border-radius: 0.4rem; font-weight: 800; }

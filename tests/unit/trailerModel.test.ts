@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
 import { trailerShells } from '../../src/vehicles/truckSpec';
 import { readBytes } from './helpers';
+import { bodywork, findObject, objectCalled } from './ownModel';
 
 const { trailer: VAN, truck: TRUCK } = PHYSICS;
 const { size, kingpin, floor, legs } = VAN;
@@ -17,29 +18,28 @@ const root = (await new NodeIO().registerExtensions(ALL_EXTENSIONS).readBinary(f
 /** You have put your own trailer there. It only has to fit the physics. */
 const { made } = JSON.parse(new TextDecoder().decode(readBytes(`${MODELS}/models.json`))).models.trailer;
 const replaced = createHash('sha256').update(file).digest('hex').slice(0, 16) !== made;
-const optional = (name: string): Node | undefined => root.listNodes().find((n) => n.getName() === name);
-function node(name: string): Node {
-  const found = optional(name);
-  if (!found) throw new Error(`The model has no object called ${name}. It is listed in docs/MODELS.md, and the name has to be spelled exactly like that.`);
-  return found;
-}
+const optional = (name: string): Node | undefined => findObject(root, name);
+const node = (name: string): Node => objectCalled(root, name);
 
 /** Every triangle of a part, where it is on the trailer: metres, y = 0 on the road, z = 0 at the kingpin. */
-function triangles(part: Node, material?: string): THREE.Vector3[][] {
+function own(part: Node, material?: string): THREE.Vector3[][] {
   const place = new THREE.Matrix4().fromArray(part.getWorldMatrix());
   return (part.getMesh()?.listPrimitives() ?? []).filter((p) => !material || p.getMaterial()!.getName() === material).flatMap((p) => {
     const [at, index] = [p.getAttribute('POSITION')!, p.getIndices()!];
     const points = Array.from({ length: index.getCount() }, (_, k) => new THREE.Vector3().fromArray(at.getElement(index.getScalar(k), [])).applyMatrix4(place));
     return Array.from({ length: points.length / 3 }, (_, k) => points.slice(k * 3, k * 3 + 3));
-  }).concat(part.listChildren().flatMap((c) => triangles(c, material)));
+  });
 }
+/** With those of what hangs on it. */
+const triangles = (part: Node, material?: string): THREE.Vector3[][] => [...own(part, material), ...part.listChildren().flatMap((c) => triangles(c, material))];
 const corners = (name: string, material?: string) => triangles(node(name), material).flat();
+const body = bodywork(root).flatMap((part) => own(part).flat());
 const boxOf = (points: THREE.Vector3[]) => new THREE.Box3().setFromPoints(points);
 const WHEELS = [['fl', 1, 1], ['fr', -1, 1], ['rl', 1, -1], ['rr', -1, -1]] as const;
 
 describe('the trailer in public/models', () => {
-  it('has an object for the body and for every pair of wheels', () => {
-    for (const name of ['body', ...WHEELS.map(([w]) => `wheel_${w}`)]) expect(() => node(name)).not.toThrow();
+  it('has an object for every pair of wheels', () => {
+    for (const [name] of WHEELS) expect(() => node(`wheel_${name}`)).not.toThrow();
   });
 
   // if you have replaced the model, make these numbers in config/physics.ts fit it: under trailer track, wheelbase, tandem, size,
@@ -58,7 +58,7 @@ describe('the trailer in public/models', () => {
   });
 
   it('is as big as the solid van, with the kingpin over the origin', () => {
-    const box = boxOf(corners('body'));
+    const box = boxOf(body);
     expect(box.max.z).toBeGreaterThan(kingpin - 0.02);
     expect(box.max.z, 'the couplings on the nose').toBeLessThan(kingpin + 0.15);
     expect(box.min.z).toBeCloseTo(kingpin - size.length, 1.5);
@@ -67,7 +67,7 @@ describe('the trailer in public/models', () => {
   });
 
   it('lies flat on the plate of the tractor, and nothing but the kingpin reaches below that', () => {
-    const over = corners('body').filter((p) => p.z > TRUCK.wheelbase - TRUCK.fifthWheel.ahead - TRUCK.bodywork.end);
+    const over = body.filter((p) => p.z > TRUCK.wheelbase - TRUCK.fifthWheel.ahead - TRUCK.bodywork.end);
     const plate = over.filter((p) => Math.hypot(p.x, p.z) > 0.1);
     expect(Math.min(...plate.map((p) => p.y))).toBeCloseTo(floor, 2);
   });

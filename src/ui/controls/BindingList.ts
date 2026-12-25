@@ -19,7 +19,7 @@ interface Row {
   action: Action;
   node: HTMLElement;
   slots: { frame: HTMLElement; button: HTMLButtonElement }[];
-  /** What the slots say at the moment. */
+  /** What the slots say and look like at the moment. */
   shown: string[];
   again: HTMLButtonElement;
 }
@@ -70,11 +70,14 @@ export class BindingList {
       slots.forEach(({ button }, slot) => {
         const place = places[slot];
         const label = `${name}, ${slot ? 'second ' : ''}${this.word}: ${place ? placeName(place, action) : 'none'}`;
-        if (label === shown[slot]) return;
-        shown[slot] = label;
+        const drawn = place && cap(place, action, true);
+        const looks = `${label} ${drawn?.outerHTML}`; // the right trigger is called that on every gamepad, but not every one has RT on it
+        if (looks === shown[slot]) return;
+        shown[slot] = looks;
         button.classList.toggle('empty', !place);
-        button.replaceChildren(place ? cap(place, action, true) : slot ? '' : `No ${this.word}`);
+        button.replaceChildren(drawn ?? (slot ? '+' : `No ${this.word}`));
         button.setAttribute('aria-label', label);
+        button.title = place ? '' : slot ? `Add a second ${this.word}` : '';
       });
     }
   }

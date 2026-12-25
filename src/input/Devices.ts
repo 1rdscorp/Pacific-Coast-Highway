@@ -1,11 +1,12 @@
 /** The gamepads, steering wheels and pedals that are plugged in, as far as the browser tells, and what the game knows about each of them. */
 import type { Action, Bindings } from '../config/controls';
-import { AS_GAMEPAD, padActions, USUAL_ROTATION, WHEELS, type Axes, type KnownWheel } from '../config/wheels';
+import { AS_GAMEPAD, GAMEPAD_WHEEL, padActions, USUAL_ROTATION, WHEELS, type Axes, type KnownWheel } from '../config/wheels';
 import { Emitter } from '../core/events';
-import type { Board, Controls } from './Controls';
+import { laidOver, type Board, type Controls } from './Controls';
 import { makeOf, nameOf, numbering, soundsLikeWheel } from './identity';
 import { Listening } from './Listening';
-import type { PadReadings } from './parts';
+import { isHalf, type PadReadings } from './parts';
+import { PRESSED, RELEASED } from './Pressed';
 import { Reader } from './Reader';
 
 export interface Device {
@@ -25,13 +26,15 @@ export interface Device {
   note: string | null;
 }
 
-/** A device that is plugged in. */
-interface Plugged { device: Device; reader: Reader; pad: Gamepad }
+/** A device that is plugged in, and for how long it and another gamepad have not said the same, seconds. */
+interface Plugged { device: Device; reader: Reader; pad: Gamepad; unlike: Map<Plugged, number> }
 
-/** A part counts as pressed from here on, and as let go again below the second number. */
-const PRESSED = 0.5;
-const RELEASED = 0.35;
 const NO_ENDS = {};
+/**
+ * Two gamepads are really two once they have said different things for so long, seconds: up to then one of them may only lag behind. Something is different
+ * when it differs by more than half of its way. Compared are the buttons that every gamepad has.
+ */
+const APART = { seconds: 0.25, by: 0.5, buttons: 16 };
 /** Of every gamepad whose buttons the browser knows. */
 const STICKS = ['a0-', 'a0+', 'a1-', 'a1+', 'a2-', 'a2+', 'a3-', 'a3+'];
 const STEERING = { left: ['a0-'], right: ['a0+'] };
@@ -40,6 +43,8 @@ const PART_NAMES = [['left', 'Wheel left'], ['right', 'Wheel right'], ['throttle
 /** Chrome on Linux does not pass on small movements around the middle of an axis, except with wheels that Linux itself has a driver for: these. */
 const COARSE = 'Chrome on Linux does not see small movements of this wheel. Firefox does.';
 const FINE = ['c24f', 'c262', 'c26e', 'c294', 'c295', 'c298', 'c299', 'c29a', 'c29b', 'ca03'].map((product) => `046d-${product}`);
+/** What it does not pass on, to each side of the middle. What is beyond that it stretches: joydev.c and hid-input.c in the source code of Linux. */
+const HIDDEN = 0.125;
 
 export class Devices {
   /**
@@ -82,12 +87,15 @@ export class Devices {
     this.plugged = pads.map((pad) => {
       const same = stay.get(pad.index);
       if (same?.pad.id === pad.id) return Object.assign(same, { pad });
-      return { device: this.know(pad), reader: new Reader(), pad };
+      return { device: this.know(pad), reader: new Reader(), pad, unlike: new Map() };
     });
     const lost = before.filter((p) => !this.plugged.includes(p));
     const found = this.plugged.filter((p) => !before.includes(p));
     if (this.changed || lost.length || found.length) this.renew();
-    for (const { device, reader, pad } of this.plugged) reader.update(dt, pad, this.parts(device.board), this.controls.device(device.id).ends ?? NO_ENDS);
+    for (const { device: { board, id }, reader, pad } of this.plugged) {
+      reader.update(dt, pad, this.parts(board), this.controls.device(id).ends ?? NO_ENDS, this.controls.of(board).throttle);
+    }
+    this.compare(dt);
     for (const { device } of lost) this.events.emit('lost', device);
     for (const { device } of found) this.events.emit('found', device);
     this.hear(dt);
@@ -117,11 +125,21 @@ export class Devices {
     const standard = pad.mapping === 'standard';
     if (kind === 'pad' && standard) return { board: 'pad', id, kind, name: 'Gamepad', index, ready: true, note: null };
     const axes = known && this.numbers !== 'other' ? known[this.numbers] : undefined;
-    this.introduce(id, { ...(standard && !axes ? { ...AS_GAMEPAD, ...known?.does } : layout(known, axes, this.numbers)), ...found });
+    this.introduce(id, laidOver(standard && !axes ? { ...AS_GAMEPAD, ...known?.does } : layout(known, axes, this.numbers), found ?? {}));
     const both = (a: Action, b: Action) => [a, b].every((q) => this.controls.of(id)[q].length > 0);
     const ready = !!axes || Object.keys(found ?? {}).length > 0 || both('throttle', 'brake') || (!known && both('left', 'right'));
-    const coarse = kind === 'wheel' && this.numbers === 'linux' && /Chrome\//.test(this.browser) && !FINE.includes(id);
-    return { board: id, id, kind, name: known?.name ?? nameOf(pad.id), index, ready, note: known?.note ?? (coarse ? COARSE : null) };
+    // the player should read first what has to be done before it works at all
+    const note = known?.note ?? (ready && kind === 'wheel' && this.isCoarse(id) ? COARSE : null);
+    return { board: id, id, kind, name: known?.name ?? nameOf(pad.id), index, ready, note };
+  }
+
+  private isCoarse(id: string): boolean {
+    return this.numbers === 'linux' && /Chrome\//.test(this.browser) && !FINE.includes(id);
+  }
+
+  /** How far an axis of this wheel really is from the middle when the browser says that it is so far, out of 1. */
+  real(id: string, way: number): number {
+    return this.isCoarse(id) ? way * (1 - 2 * HIDDEN) + HIDDEN : way;
   }
 
   private introduce(board: Board, bindings: Partial<Bindings>): void {
@@ -131,23 +149,48 @@ export class Devices {
     this.controls.introduce(board, bindings);
   }
 
-  /** The player says what a thing is: some wheels look like gamepads to the browser. */
+  /** The player says what a thing is: some wheels look like gamepads to the browser. From now on it is in the list as that. */
   declare(device: Device, kind: Device['kind']): void {
     this.controls.setDevice(device.id, { kind });
+    this.renew();
+  }
+
+  /** What is known about a wheel, also if only the browser knows it, for a gamepad. */
+  private about(board: Board): Partial<KnownWheel> {
+    const like = this.plugged.some(({ device, pad }) => device.board === board && pad.mapping === 'standard');
+    return { ...(like ? GAMEPAD_WHEEL : {}), ...WHEELS[board] };
   }
 
   /** What is written on a part, or what it is there for. Null if the game does not know: then "Button 5" has to do. */
   partName(board: Board, part: string): string | null {
     if (board === 'pad' || board === 'keys') return null;
-    const known = WHEELS[board];
-    const way = this.numbers === 'other' ? -1 : known?.[this.numbers]?.pad?.indexOf(part) ?? -1;
+    const known = this.about(board);
+    const way = this.numbers === 'other' ? -1 : known[this.numbers]?.pad?.indexOf(part) ?? -1;
+    const name = known.names?.[part] ?? PAD_NAMES[way];
+    if (name) return name;
     const bound = this.controls.of(board);
-    return known?.names?.[part] ?? PAD_NAMES[way] ?? PART_NAMES.find(([a]) => bound[a].includes(part))?.[1] ?? null;
+    return this.isPad(board) ? null : PART_NAMES.find(([a]) => bound[a].includes(part))?.[1] ?? null;
+  }
+
+  /** It is a gamepad, though perhaps one that the browser does not know. */
+  isPad(board: Board): boolean {
+    return this.boards.some((d) => d.board === board && d.kind === 'pad');
   }
 
   /** How far a steering wheel turns from one end to the other, degrees. */
   rotation(board: Board): number {
-    return this.controls.device(board).rotation ?? WHEELS[board]?.rotation ?? USUAL_ROTATION;
+    return this.controls.device(board).rotation ?? this.firstRotation(board);
+  }
+
+  /** The same as long as the player has not set anything. */
+  firstRotation(board: Board): number {
+    return this.controls.device(board).measured ?? this.about(board).rotation ?? USUAL_ROTATION;
+  }
+
+  /** Nobody has told how far this wheel turns: neither the player, nor a measurement, nor its maker. */
+  isGuessed(board: Board): boolean {
+    const { rotation, measured } = this.controls.device(board);
+    return (rotation ?? measured ?? WHEELS[board]?.rotation) === undefined;
   }
 
   /** How far a part is pressed or moved on any device with this board, 0 to 1. */
@@ -187,31 +230,42 @@ export class Devices {
   private press(): void {
     const before = this.held;
     this.held = new Set();
-    for (const { device, reader } of this.plugged) {
+    for (const plugged of this.plugged) {
+      const { device, reader } = plugged;
       const ends = this.controls.device(device.id).ends ?? NO_ENDS;
       for (const part of reader.parts(device.board === 'pad' ? STICKS : this.parts(device.board))) {
         const name = `${device.index} ${part}`;
         if (reader.read(part, ends) <= (before.has(name) ? RELEASED : PRESSED)) continue;
         this.held.add(name);
-        if (before.has(name) || this.isTwin(device, part, before)) continue;
+        if (before.has(name) || this.plugged.some((q) => isTwin(plugged, q) && [before, this.held].some((parts) => parts.has(`${q.device.index} ${part}`)))) continue;
         this.latest = device;
         if (!this.ignored) this.events.emit('down', { device, part });
       }
     }
   }
 
-  /** Some wheels are in the browser's list twice. What is down on one of the two already has not been pressed again when the other says so as well. */
-  private isTwin({ board, index }: Device, part: string, before: ReadonlySet<string>): boolean {
-    if (board === 'pad') return false; // these are different ones, even if they share their board
-    return this.plugged.some(({ device: d }) => d.board === board && d.index !== index && [before, this.held].some((parts) => parts.has(`${d.index} ${part}`)));
+  /** Follows whether the gamepads say the same. Once two of them have been different for long enough, they are different for good. */
+  private compare(dt: number): void {
+    const pads = this.plugged.filter(({ device }) => device.board === 'pad');
+    for (const [i, a] of pads.entries()) {
+      for (const b of pads.slice(i + 1)) {
+        const seconds = a.unlike.get(b) ?? 0;
+        if (seconds > APART.seconds) continue;
+        const now = isAlike(a.pad, b.pad) ? 0 : seconds + dt;
+        a.unlike.set(b, now);
+        b.unlike.set(a, now);
+      }
+    }
   }
 
   /**
    * Calls `heard` with the next part that is pressed or moved on a device of this kind. Returns how to stop waiting for it. What is held at first
-   * does not count until it has been let go.
+   * does not count until it has been let go. `turns`: the steering wheel is meant.
    */
-  listen(kind: Device['kind'], heard: (device: Device, part: string) => void): () => void {
-    const listener = { kind, heard, to: new Map(this.plugged.map(({ device, pad }) => [device.index, new Listening(pad, new Set(this.surely(device)), device.board === 'pad')])) };
+  listen(kind: Device['kind'], heard: (device: Device, part: string) => void, turns = false): () => void {
+    const known = (device: Device) => new Set(this.surely(device).filter((part) => !turns || isHalf(part)));
+    const ears = (device: Device, pad: Gamepad) => new Listening(pad, known(device), device.board === 'pad', turns);
+    const listener = { kind, heard, to: new Map(this.plugged.map(({ device, pad }) => [device.index, ears(device, pad)])) };
     this.listener = listener;
     return () => { if (this.listener === listener) this.listener = null; };
   }
@@ -237,6 +291,15 @@ export class Devices {
     }
   }
 }
+
+/**
+ * Some wheels are in the browser's list twice, and some programs make an Xbox gamepad of another one, so that the browser shows both. What is down
+ * on one of the two already has not been pressed again when the other says so as well.
+ */
+const isTwin = (a: Plugged, b: Plugged): boolean => a !== b && a.device.board === b.device.board && (a.unlike.get(b) ?? 0) <= APART.seconds;
+
+const isAlike = (a: Gamepad, b: Gamepad): boolean =>
+  a.axes.every((v, k) => Math.abs(v - (b.axes[k] ?? v)) <= APART.by) && a.buttons.slice(0, APART.buttons).every(({ value }, k) => Math.abs(value - (b.buttons[k]?.value ?? value)) <= APART.by);
 
 /** What a known wheel does at first. In browsers that count the axes in a way of their own only its buttons are sure. */
 function layout(known: KnownWheel | undefined, axes: Axes | undefined, numbers: ReturnType<typeof numbering>): Partial<Bindings> {

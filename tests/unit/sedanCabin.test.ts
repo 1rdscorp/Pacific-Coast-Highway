@@ -7,7 +7,8 @@ import { describe, expect, it } from 'vitest';
 import { GAUGES, type Needle } from '../../src/config/gauges';
 import { PHYSICS } from '../../src/config/physics';
 import { readBytes } from './helpers';
-import { allRound, brightness, named, Shapes, under } from './lookInside';
+import { brightness, named, Shapes, under } from './lookInside';
+import { comingOut, holesFrom, litFrom, most } from './modelPictures';
 
 const MODELS = `${__dirname}/../../public/models`;
 const file = readBytes(`${MODELS}/vehicles/sedan.glb`);
@@ -37,8 +38,11 @@ function onDial(name: Needle, reading: number, far: number): THREE.Vector3 {
   return new THREE.Vector3(0, far, 0).applyMatrix4(world(name).multiply(turn));
 }
 
-/** Share of some places that the driver can see, with the steering wheel turned by so many degrees. */
-function seen(places: THREE.Vector3[], degrees = 0, eye = EYE): number {
+/**
+ * Share of some places that the driver can see, with the steering wheel turned by so many degrees. What is less than `slack` metres in front of a place does not
+ * hide it.
+ */
+function seen(places: THREE.Vector3[], degrees = 0, slack = 0.006): number {
   const wheel = named(root, 'steering_wheel');
   const straight = wheel.getRotation();
   const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), (degrees * Math.PI) / 180);
@@ -46,9 +50,9 @@ function seen(places: THREE.Vector3[], degrees = 0, eye = EYE): number {
   const shapes = new Shapes(root, (name) => name !== 'cabin_far' && !name.startsWith('needle_') && !/^(wheel|caliper)_/.test(name));
   wheel.setRotation(straight);
   const free = places.filter((p) => {
-    const way = p.clone().sub(eye);
+    const way = p.clone().sub(EYE);
     const far = way.length();
-    return shapes.through(eye, way.normalize(), far - 0.006).every(({ material, front }) => material === 'glass' || !front);
+    return shapes.through(EYE, way.normalize(), far - slack).every(({ material, front }) => material === 'glass' || !front);
   });
   return free.length / places.length;
 }
@@ -144,19 +148,28 @@ describe.runIf(placeholder)('the cabin of the sedan', () => {
 
   it('is closed: wherever the driver looks he sees something of the cabin, or out through a window', () => {
     const shapes = new Shapes(root, (name) => name !== 'cabin_far' && !/^(wheel|caliper)_/.test(name));
-    const moved = [[0, 0, 0], [0.06, 0.03, 0.05], [-0.07, -0.03, -0.03], [-0.30, 0.02, 0.06]].map((by) => EYE.clone().add(new THREE.Vector3().fromArray(by)));
-    for (const eye of moved) { // the last one looks back between the seats
-      const holes: string[] = [];
-      for (const way of allRound(6000)) {
-        // sheets are drawn from one side only: whoever looks at the back of the bodywork sees the world through it
-        const hits = shapes.through(eye, way);
-        const first = hits.findIndex(({ front, material }) => front || material === 'glass');
-        const byGlass = hits[first]?.material === 'glass' && first === hits.findIndex(({ object }) => object === 'body');
-        if (first < 0 || (hits[first]!.object === 'body' && !byGlass)) holes.push(way.toArray().map((v) => v.toFixed(2)).join());
-      }
-      // some rays in a hundred thousand slip through seams as thin as a hair
-      expect(holes.length, `holes seen from ${eye.toArray().map((v) => v.toFixed(2)).join()}: ${holes.join('  ')}`).toBeLessThanOrEqual(2);
+    for (const by of [[0, 0, 0], [0.06, 0.03, 0.05], [-0.07, -0.03, -0.03], [-0.30, 0.02, 0.06]]) { // the last one looks back between the seats
+      const eye = EYE.clone().add(new THREE.Vector3().fromArray(by));
+      const holes = holesFrom(shapes, eye, (name) => name !== 'body');
+      // a few of three million lines of sight slip through seams as thin as a hair
+      expect(holes.length, `from ${eye.toArray().map((v) => v.toFixed(2)).join(', ')}: ${most(holes)}`).toBeLessThanOrEqual(5);
     }
+  });
+
+  it('stays inside: from all round, from near and far, above and below, both insides are only seen through the windows', () => {
+    const cabin = under(named(root, 'cabin')).map((n) => n.getName());
+    for (const [inside, other] of [[cabin, ['cabin_far']], [['cabin_far'], cabin]] as const) {
+      const out = comingOut(new Shapes(root, (name) => !(other as string[]).includes(name)), (name) => (inside as string[]).includes(name));
+      expect(out.length, most(out)).toBeLessThanOrEqual(40); // of 24 million lines of sight
+    }
+  });
+
+  it('lets no streaks of sun out of the hollows in the front pillars, into which some gets at the edge of the windshield', () => {
+    const shapes = new Shapes(root, (name) => name !== 'cabin_far' && !/^(wheel|caliper)_/.test(name));
+    const hollows = [1, -1].flatMap((side) => (
+      [[0.74, 1.08, 0.46], [0.76, 1.04, 0.52], [0.78, 1.02, 0.56]].map(([x, y, z]) => new THREE.Vector3(side * x!, y, z))));
+    const lit = hollows.flatMap((hollow) => litFrom(shapes, hollow, (name) => name !== 'body', 200));
+    expect(seen(lit, 0, 0.001) * lit.length, `places that the driver sees, of ${lit.length}`).toBeLessThan(200);
   });
 
   it('shows the driver all dials, the display and the screen past the steering wheel, and enough of the speed while he turns it', () => {
@@ -168,6 +181,14 @@ describe.runIf(placeholder)('the cabin of the sedan', () => {
     expect(seen(spread('display')), 'display').toBeGreaterThan(0.95);
     expect(seen(spread('screen')), 'screen').toBe(1);
     for (const degrees of [-90, 90, 180]) expect(seen(sweep('needle_speed', 0.040), degrees), `speed with the wheel turned by ${degrees}`).toBeGreaterThan(0.6);
+  });
+
+  it('has letters beside the gear selector that are print and no lamps: only the display tells the gear', () => {
+    const round = new THREE.Box3(new THREE.Vector3(-0.12, 0.60, 0.20), new THREE.Vector3(0.12, 0.80, 0.45));
+    const { corners, owner } = new Shapes(root, (name) => name === 'cabin_still');
+    const there = owner.filter((_, t) => round.containsPoint(new THREE.Vector3().fromArray(corners, t * 9)));
+    expect(there.filter(({ colour }) => Math.min(...colour) > 0.5).length, 'letters').toBeGreaterThan(100);
+    for (const { colour: [red, green] } of there) expect(red).toBeLessThan(2 * green!);
   });
 
   it('shows him all three mirrors', () => {

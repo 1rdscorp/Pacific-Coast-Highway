@@ -5,7 +5,7 @@ import type { Device } from '../../input/Devices';
 import type { Input } from '../../input/Input';
 import { el, Live } from '../dom';
 import { BindingList } from './BindingList';
-import { Bindings } from './Bindings';
+import { Bindings, type Setting } from './Bindings';
 import { Doing } from './Doing';
 import { dialsOn } from './dialTexts';
 import { FORBIDDEN, type PageActions } from './GamepadPage';
@@ -14,10 +14,12 @@ import { ROTATION, WheelAssistant } from './WheelAssistant';
 import { WheelDrawing } from './WheelDrawing';
 
 const NONE = 'No steering wheel yet. Plug it in, then press any button on it. If your pedals have a plug of their own, press each pedal once.';
-const STRANGE = 'The game does not know this one yet. Show it what is what:';
+const strange = (name: string): string => `The game does not know yet what is what on the ${name}. Show it:`;
+const guessed = (degrees: number): string => `The game can only guess how far your wheel turns: ${degrees}°. Let it find out, or move the slider:`;
 /** A wheel that lies on the desk moves by less than this, degrees. */
 const TREMBLES = 3;
-/** What people with a wheel will look for in vain. */
+/** What helps if a pedal does less than it should, and what people with a wheel will look for in vain. */
+const PEDALS = 'If full gas or full braking never comes, set it up step by step. That also finds out how far your pedals go.';
 const LIMITS = 'Your wheel will not push back: browsers have no common way to do that. A clutch pedal is not used.';
 
 export class WheelPage {
@@ -34,6 +36,7 @@ export class WheelPage {
   private readonly choices: HTMLElement;
   private readonly side: HTMLElement;
   private readonly setUp: HTMLButtonElement;
+  private readonly pedals = el('p', { class: 'limits' }, PEDALS);
   private last = -1;
 
   /** Where the steering wheel was when it last moved, and whether it moves. */
@@ -44,14 +47,14 @@ export class WheelPage {
   constructor(private readonly input: Input, actions: PageActions, private readonly changed: () => void, ready: () => void) {
     const { controls, devices } = input;
     const dials = dialsOn('wheel');
-    this.bindings = new Bindings(controls, 'button', () => this.boards, dials);
+    const rotationOf = ({ id }: Device): Setting => ({
+      now: () => devices.rotation(id), first: () => devices.firstRotation(id), set: (degrees) => controls.setDevice(id, { rotation: degrees }),
+    });
+    this.bindings = new Bindings(controls, 'button', () => this.boards, dials, () => (this.steers ? [rotationOf(this.steers)] : []));
     this.list = new BindingList(this.bindings, 1, 'button', actions);
     this.doing = new Doing(input, 'wheel');
     devices.events.on('down', ({ device }) => { if (device.kind === 'wheel') this.last = device.index; });
-    this.rotation = new Slider(ROTATION.text, ROTATION.scale, (degrees) => {
-      const { steers } = this;
-      if (steers) controls.setDevice(steers.id, { rotation: degrees });
-    });
+    this.rotation = new Slider(ROTATION.text, ROTATION.scale, (degrees) => { if (this.steers) rotationOf(this.steers).set(degrees); });
     this.assistant = new WheelAssistant(input, (saved) => {
       this.showAssistant(false);
       if (saved) ready();
@@ -63,16 +66,37 @@ export class WheelPage {
     this.side = el('div', { class: 'band' },
       el('div', { class: 'device' }, this.name.node, this.picture.node, this.picture.angle.node),
       el('div', { class: 'feel' }, this.note.node, this.rotation.node, ...dials.map((name) => dialSlider(name, controls)),
-        this.choices, el('p', { class: 'limits' }, LIMITS), this.doing.node));
+        this.choices, this.pedals, el('p', { class: 'limits' }, LIMITS), this.doing.node));
     this.content = [this.assistant.node, this.side, this.list.node];
   }
 
   /** The assistant takes the place of everything else on the page. */
   showAssistant(on: boolean): void {
-    this.assistant.open(on);
     this.side.hidden = this.list.node.hidden = on;
-    if (!on) this.setUp.focus({ preventScroll: true });
+    this.assistant.open(on);
+    if (!on) this.focus();
     this.changed();
+  }
+
+  /** The player has just said that this is a wheel. Mostly only the player knows how far it turns, and which of its buttons are paddles. */
+  greet(): void {
+    if (this.advice.setUp) this.showAssistant(true);
+  }
+
+  /** The button for the assistant gets the focus. */
+  focus(): void {
+    this.setUp.focus({ preventScroll: true });
+  }
+
+  /** What the player should know about the wheel and its pedals, and whether the assistant is what helps. */
+  private get advice(): { text: string; setUp: boolean } {
+    const { parts, steers, input: { devices } } = this;
+    const unknown = parts.filter((d) => !d.ready);
+    const text = (unknown.find((d) => d.note) ?? (unknown.length ? null : parts.find((d) => d.note)))?.note;
+    if (!parts.length) return { text: devices.allowed ? NONE : FORBIDDEN, setUp: false };
+    if (text) return { text, setUp: false };
+    if (unknown[0]) return { text: strange(unknown[0].name), setUp: true };
+    return steers && devices.isGuessed(steers.id) ? { text: guessed(devices.rotation(steers.id)), setUp: true } : { text: '', setUp: false };
   }
 
   /** The wheel, and pedals that have a plug of their own. Each only once, though some wheels are in the browser's list twice. */
@@ -114,17 +138,20 @@ export class WheelPage {
     }
     const { device, steers, parts } = this;
     this.name.text(parts.length ? parts.map((d) => d.name).join(' + ') : 'Steering wheel and pedals');
-    this.side.classList.toggle('absent', !device);
+    this.side.classList.toggle('absent', !steers); // the drawing could not follow it
     this.list.node.hidden = !device;
-    this.choices.hidden = !device;
+    this.choices.hidden = this.pedals.hidden = !device;
     this.rotation.node.hidden = !steers;
-    const degrees = steers ? this.input.devices.rotation(steers.id) : ROTATION.scale.start;
-    this.rotation.show(degrees);
-    const note = !device ? (this.input.devices.allowed ? NONE : FORBIDDEN) : device.ready ? parts.find((d) => d.note)?.note ?? '' : STRANGE;
-    this.note.text(note);
-    this.note.hide(!note);
-    this.setUp.classList.toggle('primary', !!device && !device.ready);
-    this.side.classList.toggle('unknown', !!device && !device.ready);
+    const { devices } = this.input;
+    const degrees = steers ? devices.rotation(steers.id) : ROTATION.scale.start;
+    if (steers) this.rotation.mark(devices.firstRotation(steers.id));
+    this.rotation.show({ value: degrees });
+    const { text, setUp } = this.advice;
+    this.note.text(text);
+    this.note.hide(!text);
+    this.note.node.classList.toggle('warns', !!device && !setUp); // there is no button for what has to be done
+    this.setUp.classList.toggle('primary', setUp);
+    this.side.classList.toggle('unknown', setUp);
     const turned = ((this.way('right') - this.way('left')) * degrees) / 2;
     this.turning = Math.abs(turned - this.turned) > TREMBLES;
     if (this.turning) this.turned = turned;

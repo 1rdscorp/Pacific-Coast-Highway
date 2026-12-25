@@ -4,6 +4,7 @@
  */
 import * as THREE from 'three';
 import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
+import { TO_DRIVER, turnFaces } from '../vehicles/faces';
 import type { MirrorView } from '../vehicles/Vehicle';
 import { inPicture } from './couldSee';
 import { ONLY_MAIN_VIEW } from './layers';
@@ -18,7 +19,7 @@ const CORNERS = 0.025;
 const DIVIDED = 12;
 
 /** As soon as this share of the width of the glass is on the page it counts fully, and less if there is only its rim. */
-const ENOUGH = 0.3;
+const ENOUGH = 0.2;
 
 /** How far behind its glass one sees one's own eyes in a mirror, metres: as far as they are in front of a flat one, nearer in a curved one. */
 export function behindGlass({ curve }: MirrorView, middle: THREE.Vector3, eyes: THREE.Vector3): number {
@@ -28,8 +29,6 @@ export function behindGlass({ curve }: MirrorView, middle: THREE.Vector3, eyes: 
 export class MirrorGlass {
   /** Its middle, in the vehicle's own frame. */
   readonly middle = new THREE.Vector3();
-  /** How high it looks, as a share of the page, and less if only its rim is there. Set at every painting of the main view that shows the glass from behind. */
-  height = 0;
   private readonly material: THREE.MeshBasicMaterial;
   /** Around the glass, in the vehicle's own frame. */
   private readonly box = new THREE.Box3();
@@ -58,6 +57,7 @@ export class MirrorGlass {
       const flat = shapeOf(mesh.geometry); // a new one in any case, because other copies of the model share it
       mesh.geometry = view.curve ? new TessellateModifier(CORNERS, DIVIDED).modify(flat) : flat;
       const into = new THREE.Matrix4().copy(vehicle.matrixWorld).invert().multiply(mesh.matrixWorld);
+      turnFaces(mesh.geometry, into, () => TO_DRIVER);
       const at = mesh.geometry.getAttribute('position');
       return Array.from({ length: at.count }, (_, k) => new THREE.Vector3().fromBufferAttribute(at, k).applyMatrix4(into));
     });
@@ -82,7 +82,6 @@ export class MirrorGlass {
       mesh.geometry.setAttribute('uv', new THREE.Float32BufferAttribute(seen[i]!.flatMap((p) => [0.5 + p.x / wide, 0.5 + p.y / high]), 2));
       mesh.material = this.material;
       mesh.layers.set(ONLY_MAIN_VIEW); // a mirror cannot paint a picture while it shows it
-      mesh.onBeforeRender = (_gl, _scene, camera) => this.look(camera);
     });
   }
 
@@ -90,15 +89,15 @@ export class MirrorGlass {
     this.material.map = picture;
   }
 
-  /** The main view is about to paint it. */
-  private look(camera: THREE.Camera): void {
+  /** How high it looks through a camera, as a share of the page, and less if only its rim is there. 0 while it cannot be seen. */
+  height(camera: THREE.Camera): number {
     const { vehicle, box, middle } = this;
+    if (!this.meshes.some(isShown)) return 0;
     const eye = vehicle.worldToLocal(from.setFromMatrixPosition(camera.matrixWorld));
-    if (eye.z > middle.z) return; // from in front there is only the back of the mirror
+    if (eye.z > middle.z) return 0; // from in front there is only the back of the mirror
     const high = ((box.max.y - box.min.y) / eye.distanceTo(middle)) * camera.projectionMatrix.elements[5]! * 0.5;
-    // three.js paints it as soon as a ball around it touches the picture, so there may be nothing of the glass itself
     toPicture.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(vehicle.matrixWorld);
-    this.height = high * Math.min(1, inPicture(box, toPicture) / ENOUGH);
+    return high * Math.min(1, inPicture(box, toPicture) / ENOUGH);
   }
 
   dispose(): void {
@@ -114,6 +113,9 @@ function shapeOf(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
   const corners = Array.from({ length: (index ?? at).count }, (_, k) => new THREE.Vector3().fromBufferAttribute(at, index ? index.getX(k) : k).toArray());
   return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(corners.flat(), 3));
 }
+
+/** The glass inside a car goes away with the finely made cabin while the camera is further off. */
+const isShown = (part: THREE.Object3D): boolean => part.visible && (!part.parent || isShown(part.parent));
 
 const from = new THREE.Vector3();
 const toPicture = new THREE.Matrix4();

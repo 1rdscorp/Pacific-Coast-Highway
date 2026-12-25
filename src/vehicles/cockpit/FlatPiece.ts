@@ -1,6 +1,7 @@
 /** A flat piece of a dashboard whose picture the game makes: every mesh of the model with a material of that name, together. */
 import * as THREE from 'three';
 import { ONLY_MAIN_VIEW } from '../../render/layers';
+import { TO_DRIVER, turnFaces } from '../faces';
 import { lieFlat } from './flat';
 
 export class FlatPiece {
@@ -21,13 +22,12 @@ export class FlatPiece {
     model.updateWorldMatrix(true, true);
     const toModel = new THREE.Matrix4().copy(model.matrixWorld).invert();
     const { width, height, uv } = lieFlat(meshes.map((mesh) => {
-      mesh.geometry = (mesh.geometry as THREE.BufferGeometry).clone(); // other copies of the model share it
-      const at = mesh.geometry.getAttribute('position');
+      const geometry = (mesh.geometry as THREE.BufferGeometry).clone(); // other copies of the model share it
+      mesh.geometry = geometry;
+      const at = geometry.getAttribute('position');
       const into = new THREE.Matrix4().multiplyMatrices(toModel, mesh.matrixWorld);
-      return {
-        corners: Array.from({ length: at.count }, (_, k) => new THREE.Vector3().fromBufferAttribute(at, k).applyMatrix4(into)),
-        triangles: mesh.geometry.getIndex()?.array ?? Array.from({ length: at.count }, (_, k) => k),
-      };
+      turnFaces(geometry, into, () => TO_DRIVER);
+      return { corners: Array.from({ length: at.count }, (_, k) => new THREE.Vector3().fromBufferAttribute(at, k).applyMatrix4(into)), triangles: geometry.getIndex()!.array };
     }));
     this.width = width;
     this.height = height;

@@ -31,6 +31,17 @@ function fakeCard() {
   return { gl, painted };
 }
 
+/** A camera that sees no glass, because it is in front of every vehicle and looks at its nose. */
+const AHEAD = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 100);
+/** One frame as the renderer paints it. Gives the camera for which land and plants are got ready, if any. */
+function frame(mirrors: Mirrors, gl: THREE.WebGLRenderer, eye = AHEAD): THREE.PerspectiveCamera | null {
+  const scene = new THREE.Scene();
+  const behind = mirrors.behind(eye);
+  mirrors.paint(gl, scene, null, mirrors.wanted('before', eye)); // and then the main view
+  mirrors.paint(gl, scene, null, mirrors.wanted('after', eye));
+  return behind;
+}
+
 let truck: Truck;
 beforeAll(async () => {
   const physics = await PhysicsWorld.create(new FloatingOrigin());
@@ -59,7 +70,7 @@ function look() {
   const mirrors = new Mirrors(GRAPHICS.high);
   mirrors.carry(truck);
   mirrors.panels = SOMEWHERE;
-  mirrors.paint(gl, new THREE.Scene(), null);
+  frame(mirrors, gl);
   const cameras = Object.fromEntries(painted.map(({ camera }, i) => [NAMES[i], camera])) as Record<MirrorName, THREE.PerspectiveCamera>;
   return (name: MirrorName, point: THREE.Vector3) => {
     const p = point.clone().project(cameras[name]);
@@ -163,7 +174,7 @@ describe("the truck's mirrors", () => {
     const mirrors = new Mirrors(GRAPHICS.low);
     mirrors.carry(truck);
     mirrors.panels = SOMEWHERE;
-    mirrors.paint(gl, new THREE.Scene(), null);
+    frame(mirrors, gl);
     const rnd = random(5);
     const triangle = new THREE.Triangle();
     const [spot, normal, seen] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
@@ -223,7 +234,7 @@ describe("the truck's mirrors", () => {
     mirrors.panels = SOMEWHERE;
     const painted = () => {
       seen.length = 0;
-      mirrors.paint(gl, new THREE.Scene(), null);
+      frame(mirrors, gl);
       return seen[0];
     };
     expect(painted()).toEqual(['box', 'wheel_fl_1']);
@@ -237,19 +248,16 @@ describe("the truck's mirrors", () => {
     for (const preset of Object.values(GRAPHICS)) {
       const { gl, painted } = fakeCard();
       const mirrors = new Mirrors(preset);
-      const scene = new THREE.Scene();
       const frames = (count: number) => Array.from({ length: count }, () => {
         painted.length = 0;
-        mirrors.paint(gl, scene, null);
+        const behind = frame(mirrors, gl);
+        expect(!!behind, 'land and plants are got ready for them when a picture is painted, and not otherwise').toBe(painted.length > 0);
         return painted.map((p) => p.picture);
       });
       expect(frames(8).flat(), 'without a truck').toEqual([]);
       mirrors.carry(truck);
-      expect(new Set(frames(40).flat()).size, 'none stays blank').toBe(4);
       expect(frames(40).flat()).toEqual([]);
-      expect(mirrors.behind).toBeNull();
       mirrors.panels = SOMEWHERE;
-      expect(mirrors.behind).not.toBeNull();
       const [first, ...rest] = frames(1 + 8 / preset.mirrors.perFrame);
       expect(new Set(first).size).toBe(4);
       expect(rest.every((list) => list.length === preset.mirrors.perFrame)).toBe(true);
@@ -259,9 +267,27 @@ describe("the truck's mirrors", () => {
       mirrors.panels = null;
       expect(frames(40).flat()).toEqual([]);
       mirrors.covered = true; // behind fog, so that everything has been used once before it is needed
-      const hidden = frames(40);
-      expect(hidden.flat().length).toBe(10);
+      const hidden = frames(48);
+      expect(hidden.flat().length).toBe(12);
+      expect(new Set(hidden.slice(0, 16).flat()).size).toBe(4);
       expect(Math.max(...hidden.map((list) => list.length))).toBe(1);
+    }
+  });
+
+  it('are painted in two frames running after the truck was put down elsewhere: the first time with the shadows of the old place', () => {
+    for (const preset of Object.values(GRAPHICS)) {
+      const { gl, painted } = fakeCard();
+      const mirrors = new Mirrors(preset);
+      mirrors.carry(truck);
+      mirrors.panels = SOMEWHERE;
+      for (let k = 0; k < 8; k++) frame(mirrors, gl);
+      mirrors.jump();
+      const inOneFrame = Array.from({ length: 3 }, () => {
+        painted.length = 0;
+        frame(mirrors, gl);
+        return painted.length;
+      });
+      expect(inOneFrame, preset.name).toEqual(preset.shadows ? [4, 4, preset.mirrors.perFrame] : [4, 1, 1]);
     }
   });
 
@@ -271,8 +297,7 @@ describe("the truck's mirrors", () => {
     const mirrors = new Mirrors(GRAPHICS.low);
     mirrors.carry(truck);
     mirrors.panels = SOMEWHERE;
-    mirrors.paint(gl, new THREE.Scene(), null);
-    const behind = mirrors.behind!;
+    const behind = frame(mirrors, gl)!;
     behind.updateProjectionMatrix();
     behind.updateMatrixWorld();
     for (const { camera } of painted) {
@@ -314,7 +339,7 @@ describe("the glass in a truck's model", () => {
     const mirrors = new Mirrors(GRAPHICS.medium);
     mirrors.carry(vehicle);
     mirrors.panels = SOMEWHERE;
-    mirrors.paint(gl, new THREE.Scene(), null);
+    frame(mirrors, gl);
     vehicle.object.children.forEach((child, i) => {
       const mesh = child as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
       expect(mesh.material.map).toBe(painted[i]!.picture.texture);
@@ -346,7 +371,7 @@ describe("the glass in a truck's model", () => {
     mirrors.carry(vehicle); // asking twice does no harm
     mirrors.setPreset(GRAPHICS.high);
     mirrors.panels = SOMEWHERE;
-    mirrors.paint(gl, new THREE.Scene(), null);
+    frame(mirrors, gl);
     vehicle.object.children.forEach((child, i) => {
       const mesh = child as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
       expect(painted[i]!.picture.width).toBe(GRAPHICS.high.mirrors.pixels);
@@ -367,7 +392,7 @@ describe("the glass in a truck's model", () => {
     const mirrors = new Mirrors(GRAPHICS.low);
     mirrors.carry(vehicle);
     mirrors.panels = SOMEWHERE;
-    mirrors.paint(gl, new THREE.Scene(), null);
+    frame(mirrors, gl);
     small.forEach((glass, side) => {
       const wide = 2 + side; // the third and fourth picture, and the glass for them on the doors
       expect(glass.material.map).toBe(painted[wide]!.picture.texture);
@@ -375,35 +400,87 @@ describe("the glass in a truck's model", () => {
     });
   });
 
-  it('is live only while the player is close enough to see what it shows', () => {
+  /** A camera in the frame of a truck: where it is, and which way it looks. */
+  const watch = (vehicle: { object: THREE.Object3D }, eye: THREE.PerspectiveCamera, x: number, y: number, z: number, way = new THREE.Vector3(0, 0, 1)) => {
+    eye.position.copy(vehicle.object.localToWorld(new THREE.Vector3(x, y, z)));
+    eye.lookAt(vehicle.object.localToWorld(new THREE.Vector3(x, y, z).add(way)));
+  };
+
+  it('gets a new picture the less often the smaller it is on the page, but never stands still while one can tell what it shows', () => {
     const vehicle = glassTruck();
     const { gl, painted } = fakeCard();
     const mirrors = new Mirrors(GRAPHICS.medium);
     mirrors.carry(vehicle);
-    // drawn with few pixels, because the computer is slow: what counts is how large it is on the page
-    const screen = new THREE.WebGLRenderTarget(640, 360);
     const eye = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 100);
-    const scene = new THREE.Scene();
-    /** Pictures that are painted in 40 frames while the main camera is there and looks that way, in the frame of the truck. */
-    const count = (x: number, y: number, z: number, way = new THREE.Vector3(0, 0, 1)) => {
-      const place = new THREE.Vector3(x, y, z);
-      eye.position.copy(vehicle.object.localToWorld(place.clone()));
-      eye.lookAt(vehicle.object.localToWorld(place.add(way)));
-      eye.updateMatrixWorld();
+    /** Pictures that are painted in 400 frames while the main camera is there and looks that way, in the frame of the truck. */
+    const count = (x: number, y: number, z: number, way?: THREE.Vector3) => {
+      watch(vehicle, eye, x, y, z, way);
+      for (let k = 0; k < 4; k++) frame(mirrors, gl, eye); // the first ones are painted in any case
       painted.length = 0;
-      for (let k = 0; k < 40; k++) {
-        gl.setRenderTarget(screen);
-        for (const mesh of vehicle.object.children) mesh.onBeforeRender(gl, scene, eye, null!, null!, null!);
-        mirrors.paint(gl, scene, null);
-      }
+      for (let k = 0; k < 400; k++) frame(mirrors, gl, eye);
       return painted.length;
     };
-    count(0, 2, -1); // the first pictures are painted in any case
-    expect(count(0, 2, 0), 'a metre behind it').toBe(40);
-    expect(count(0, 2, -5), 'six metres behind it, where it is small').toBe(20);
-    expect(count(0, 2, -30), 'thirty metres behind it').toBe(0);
+    expect(count(0, 2, 0), 'a metre behind it').toBe(400);
+    const far = [-6, -8.5, -12, -17].map((z) => count(0, 2, z));
+    expect(far[0]).toBeLessThan(300);
+    for (let k = 1; k < far.length; k++) expect(far[k]).toBeLessThan(0.7 * far[k - 1]!);
+    expect(far.at(-1)).toBeGreaterThan(10);
+    expect(count(0, 2, -40), 'forty metres behind it').toBeGreaterThan(0);
+    expect(count(0, 2, -200), 'too far away to see any glass').toBe(0);
     expect(count(0, 2, 3, new THREE.Vector3(0, 0, -1)), 'in front, where only its back can be seen').toBe(0);
-    expect(count(0, 2, 0, new THREE.Vector3(-1, 0, 0.5)), 'looking past it, with some of the ball around it still in the picture').toBe(0);
+    expect(count(0, 2, 0, new THREE.Vector3(-1, 0, 0.5)), 'looking past it').toBe(0);
+    vehicle.object.visible = false;
+    expect(count(0, 2, 0), 'in a cabin that is not there from so far away').toBe(0);
+  });
+
+  it('is never seen blank, nor with a picture of a place that the truck has left', () => {
+    const vehicle = glassTruck();
+    const { gl, painted } = fakeCard();
+    const mirrors = new Mirrors(GRAPHICS.low);
+    const eye = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 100);
+    const glass = vehicle.object.children as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[];
+    const inFront = new THREE.Vector3(0, 0, -1);
+    /** Frames since each picture was painted, by its texture; those of another place count as very old. */
+    const age = new Map<THREE.Texture, number>();
+    const rnd = random(11);
+    let [looks, late, worst] = [0, 0, 0];
+    mirrors.carry(vehicle);
+    watch(vehicle, eye, 0, 2, -1);
+    for (let k = 0; k < 8000; k++) {
+      const what = 1000 * rnd();
+      if (what < 6) watch(vehicle, eye, 0, 2, -40 * rnd() ** 3);
+      else if (what < 12) watch(vehicle, eye, 0, 2, 4, inFront);
+      else if (what < 14) {
+        const { x, z } = vehicle.object.worldToLocal(eye.position.clone());
+        vehicle.object.position.x += 100;
+        mirrors.jump();
+        age.clear();
+        watch(vehicle, eye, x, 2, z, z > 1 ? inFront : undefined);
+      } else if (what < 15) mirrors.setPreset(GRAPHICS[(['low', 'medium', 'high'] as const)[Math.floor(rnd() * 3)]!]);
+      else if (what < 16) mirrors.carry(vehicle);
+      painted.length = 0;
+      mirrors.paint(gl, new THREE.Scene(), null, mirrors.wanted('before', eye));
+      late += painted.length;
+      for (const [texture, frames] of age) age.set(texture, frames + 1);
+      for (const { picture } of painted) age.set(picture.texture, 0);
+      for (const mesh of glass) { // the main view
+        const box = new THREE.Box3().setFromObject(mesh);
+        const middle = box.getCenter(new THREE.Vector3());
+        const { x, y } = middle.clone().project(eye);
+        const behind = vehicle.object.worldToLocal(eye.position.clone()).z < 1;
+        if (!behind || Math.abs(x) > 0.95 || Math.abs(y) > 0.95) continue;
+        // a second is nothing where the glass is a few pixels high, and long where it is a tenth of the page
+        const height = (box.max.y - box.min.y) / (2 * Math.tan(Math.PI / 6) * eye.position.distanceTo(middle));
+        worst = Math.max(worst, (age.get(mesh.material.map!) ?? Infinity) * Math.min(1, (10 * height) ** 2));
+        looks++;
+      }
+      painted.length = 0;
+      mirrors.paint(gl, new THREE.Scene(), null, mirrors.wanted('after', eye));
+      for (const { picture } of painted) age.set(picture.texture, 0);
+    }
+    expect(looks).toBeGreaterThan(8000);
+    expect(late).toBeGreaterThan(50);
+    expect(worst, 'frames, or as many times more as the area of the glass is smaller').toBeLessThan(10);
   });
 });
 

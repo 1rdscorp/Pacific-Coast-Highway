@@ -2,8 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { FEEL } from '../../src/config/controls';
 import { Controls } from '../../src/input/Controls';
-import { act, FakePad, FakeWheel } from './pretendedPads';
-import { Page } from './pretendedPage';
+import { act, CHROME_LINUX, FakePad, FakeWheel, letGo } from './pretendedPads';
+import { Page, withDocument } from './pretendedPage';
 
 const g29 = () => new FakeWheel({ id: 'G29 (Vendor: 046d Product: c24f)', hat: [9, 1.2857142686843872], trembles: 0.004, asleep: 0 });
 const CAR = { steeringLock: (487.4 * Math.PI) / 180, dash: {} };
@@ -118,6 +118,26 @@ describe('a gamepad', () => {
     expect(page.input.using).toBe('pad');
   });
 
+  it('gas and brake on a stick begin where it leaves its dead zone, as steering does', () => {
+    const pad = new FakePad(0, { trembles: 0.02 });
+    const page = sit(pad);
+    page.controls.bind('pad', 'throttle', 0, 'a3-');
+    page.controls.bind('pad', 'brake', 0, 'a3+');
+    const at = (rightY: number, zone = 0.15) => {
+      page.controls.turn('stickDeadZone', zone);
+      act(pad, { rightY }, 0.1, (dt) => page.frame(dt));
+      return page.run(0.3);
+    };
+    expect(at(-0.12), 'a worn stick that rests off the middle').toMatchObject({ throttle: 0, brake: 0 });
+    expect(at(0.12)).toMatchObject({ throttle: 0, brake: 0 });
+    expect(at(-0.25, 0.3)).toMatchObject({ throttle: 0, brake: 0 });
+    expect(page.input.has('pad')).toBe(false);
+    expect(at(-0.22).throttle).toBeLessThan(0.13); // without a jump
+    expect(at(-0.6)).toMatchObject({ throttle: expect.closeTo(0.45 / 0.8, 1), brake: 0, pedals: 'real' });
+    expect(at(-1).throttle).toBe(1);
+    expect(at(1)).toMatchObject({ throttle: 0, brake: 1 });
+  });
+
   it('steering and throttle on buttons are like keys as well', () => {
     const pad = new FakePad();
     const page = sit(pad);
@@ -193,10 +213,90 @@ describe('a gamepad', () => {
     expect(both()).toEqual(['stability', 'stability', 'engineBrake']); // the car says that it has none
     page.input.fit(TRUCK);
     expect(both()).toEqual(['mirrors', 'mirrors', 'engineBrake']);
-    page.controls.bind('keys', 'mirrors', 1, null);
-    page.pressed.length = 0;
-    page.key('KeyX', true);
-    expect(page.pressed).toEqual(['stability']); // the switch for the truck's anti-lock brakes
+  });
+
+  it('X is for stability control in the car and for the anti-lock brakes in the truck', () => {
+    const page = sit();
+    const x = () => {
+      page.pressed.length = 0;
+      page.key('KeyX', true); page.key('KeyX', false);
+      return page.pressed.slice();
+    };
+    expect(x()).toEqual(['stability']);
+    page.input.fit(TRUCK);
+    expect(x()).toEqual(['antiLock']);
+  });
+
+  it('in the view from all around, up and down on the direction pad go closer and further away, on a wheel as well', () => {
+    const pad = new FakePad();
+    const page = sit(pad);
+    const press = (k: number) => { pad.buttons[k] = 1; page.run(0.2); const { zoom } = page.input.look; pad.buttons[k] = 0; page.frame(); return zoom; };
+    press(12);
+    press(13);
+    expect(page.pressed.splice(0)).toEqual(['autodrive', 'stability']);
+    page.input.around = true;
+    expect([press(12), press(13), page.input.look.zoom]).toEqual([1, -1, 0]);
+    expect(page.pressed.filter((a) => !/^zoom/.test(a)), 'nothing else happens').toEqual([]);
+    page.key('KeyP', true); // which has nothing to do with zooming
+    expect(page.pressed.at(-1)).toBe('autodrive');
+
+    const w = g29();
+    const other = sit(w);
+    other.input.fit(TRUCK);
+    other.input.around = true;
+    w.hatAt = 0;
+    other.run(0.2);
+    expect([other.input.look.zoom, other.pressed]).toEqual([1, ['zoomIn']]); // and not the instruments
+  });
+
+  it('one that is plugged in with the engine running only wakes up at the first press, whatever is pressed', () => {
+    for (const [k, does] of [[3, 'reset'], [12, 'autodrive'], [1, 'shiftUp'], [5, 'camera'], [9, 'pause'], [0, 'handbrake']] as const) {
+      const pad = new FakePad();
+      pad.plugged = false;
+      const page = sit(pad);
+      for (let time = 0; time < 2; time++) { // and once more after its plug was pulled
+        Object.assign(pad, { plugged: true }).buttons[k] = 1; // the browser shows it only now
+        page.frame();
+        expect(page.run(0.5), does).toMatchObject({ handbrake: false });
+        expect(page.pressed).toEqual([]);
+        expect(page.input.using).toBe('pad');
+        pad.buttons[k] = 0;
+        page.frame();
+        pad.buttons[k] = 1;
+        expect(page.frame().handbrake).toBe(does === 'handbrake');
+        expect(page.pressed.splice(0)).toContain(does);
+        Object.assign(pad, { plugged: false }).buttons[k] = 0;
+        page.run(0.2);
+      }
+    }
+  });
+
+  it('but its stick and its triggers steer and give gas as soon as they are moved on, and what others hold stays held', () => {
+    const [first, pad] = [new FakePad(0), new FakePad(1, { trembles: 0.01 })];
+    pad.plugged = false;
+    const page = sit(first, pad);
+    first.buttons[0] = 1;
+    expect(page.run(0.2).handbrake).toBe(true);
+    Object.assign(pad, { plugged: true, x: 0.6, rightX: 0.9 }).buttons[7] = 0.4;
+    expect(page.run(0.3)).toMatchObject({ steer: 0, throttle: 0, handbrake: true });
+    expect(page.input.look.x, 'looking around has to begin anew').toBe(0);
+    pull(page, pad, 7, 0.7);
+    act(pad, { x: 0.8, rightX: 0 }, 0.1, (dt) => page.frame(dt));
+    expect(page.frame()).toMatchObject({ steering: 'stick', steer: expect.closeTo(0.65, 1), throttle: expect.closeTo(0.7, 1) });
+    pad.rightX = 0.9;
+    page.frame();
+    expect(page.input.look.x).toBeGreaterThan(0.5);
+  });
+
+  it('a trigger that was pulled all the way to wake it up has to be let go once', () => {
+    const pad = new FakePad();
+    pad.plugged = false;
+    const page = sit(pad);
+    Object.assign(pad, { plugged: true }).buttons[7] = 1;
+    expect(page.run(0.5).throttle).toBe(0);
+    pull(page, pad, 7, 0);
+    pull(page, pad, 7, 1);
+    expect(page.frame().throttle).toBe(1);
   });
 });
 
@@ -257,6 +357,26 @@ describe('a steering wheel', () => {
     expect(page.frame().brake).toBe(1);
     act(w, { brake: 0.02 }, 0.2, (dt) => page.frame(dt));
     expect(page.frame().brake).toBe(0); // a foot that only rests on it
+  });
+
+  it('its direction pad does nothing either when it has only made the browser notice the wheel', () => {
+    for (const w of [g29(), new FakeWheel({ id: 'Logitech G29 (Vendor: 046d Product: c24f)', axes: 6, brake: [3, 1, -1], hat: undefined })]) {
+      const linux = w.how.axes === 6;
+      w.plugged = false;
+      const page = new Page([w], undefined, linux ? CHROME_LINUX : undefined);
+      page.input.fit(CAR);
+      page.run(0.2);
+      const down = (on: boolean) => { if (linux) w.how.stuck = { 4: 0, 5: on ? 1 : 0 }; else w.hatAt = on ? 4 : null; w.gas = 0.001; };
+      down(true);
+      w.plugged = true;
+      page.run(0.5);
+      expect(page.input.look.back).toBe(false);
+      down(false);
+      page.frame();
+      down(true);
+      page.frame();
+      expect(page.input.look.back).toBe(true);
+    }
   });
 
   it('may have its pedals from another maker', () => {
@@ -395,7 +515,7 @@ describe('auto-drive', () => {
 
   it.each<[string, (page: Page, w: FakeWheel, pad: FakePad) => void]>([
     ['turning the wheel', (page, w) => act(w, { angle: 145 }, 0.2, (dt) => page.frame(dt))],
-    ['turning it the other way, past the middle', (page, w) => act(w, { angle: -20 }, 0.4, (dt) => page.frame(dt))],
+    ['turning it the other way, past the middle', (page, w) => { act(w, { angle: -20 }, 0.4, (dt) => page.frame(dt)); page.run(0.3); }],
     ['the brake pedal', (page, w) => act(w, { brake: 0.4 }, 0.2, (dt) => page.frame(dt))],
     ['the stick', (page, _w, pad) => act(pad, { x: -0.5 }, 0.1, (dt) => page.frame(dt))],
     ['the left trigger', (page, _w, pad) => pull(page, pad, 6, 0.4)],
@@ -417,6 +537,46 @@ describe('auto-drive', () => {
     expect(page.input.taken).toBe(false);
   });
 
+  it.each([[90, 28], [90, 15], [45, 14], [200, 60], [30, 20]])('is not taken over by a wheel that its spring brings back from %i degrees and that swings %i past the middle', (from, past) => {
+    for (const pull of [600, 1500, 3000]) {
+      for (const fps of [144, 60, 30]) {
+        const w = g29();
+        Object.assign(w.how, { trembles: 0.0002 });
+        const page = sit(w);
+        act(w, { angle: from }, 0.3, (dt) => page.frame(dt), fps);
+        page.input.letGo();
+        page.run(0.5); // the hands are still on it when they press the button
+        const drag = (pull * (from - past)) / (from + past); // which lets it swing just so far
+        const got = letGo(w, { pull, within: 5, drag }, 3, (dt) => { page.frame(dt); expect(page.input.taken, `${pull}, ${fps}`).toBe(false); }, fps);
+        expect(got / past).toBeCloseTo(1, 0);
+        act(w, { angle: w.angle + 20 }, 0.15, (dt) => page.frame(dt), fps); // now it lies still, and hands take it at once
+        expect(page.input.taken).toBe(true);
+      }
+    }
+  });
+
+  it('but hands that turn it past the middle, or catch it there, have it within a third of a second', () => {
+    for (const [from, ...way] of [[90, [-25, 0.3]], [120, [-30, 0.4]], [90, [0, 0.4], [-25, 0.3]], [60, [-28, 0.25], [-22, 0.1]], [-90, [40, 0.5]]] as const) {
+      for (const fps of [60, 30]) {
+        const w = g29();
+        Object.assign(w.how, { trembles: 0.0002 });
+        const page = sit(w);
+        act(w, { angle: from }, 0.3, (dt) => page.frame(dt), fps);
+        page.input.letGo();
+        for (const [angle, seconds] of way) act(w, { angle }, seconds, (dt) => page.frame(dt), fps);
+        act(w, {}, 1 / 3, (dt) => page.frame(dt), fps);
+        expect(page.input.taken, `${from} to ${way.map(([to]) => to).join()}`).toBe(true);
+      }
+    }
+    const w = g29();
+    const page = sit(w);
+    act(w, { angle: 90 }, 0.3, (dt) => page.frame(dt));
+    page.input.letGo();
+    act(w, { angle: -12 }, 1.7, (dt) => page.frame(dt)); // somebody turns it on and on, slowly
+    act(w, { angle: -32 }, 1 / 3, (dt) => page.frame(dt));
+    expect(page.input.taken).toBe(true);
+  });
+
   it('is not taken over by whoever flies the camera', () => {
     const pad = new FakePad();
     const page = sit(pad);
@@ -436,17 +596,33 @@ describe('menus and windows', () => {
     const page = sit(pad);
     page.run(0.1, undefined, true);
     pad.buttons[0] = 1; // A presses "Drive"
-    page.key('KeyD', true);
+    page.key('KeyL', true);
     expect(page.run(0.2, undefined, true)).toMatchObject({ steer: 0, throttle: 0, brake: 0, handbrake: false });
     expect(page.pressed).not.toContain('handbrake');
-    expect(page.run(0.5)).toMatchObject({ handbrake: false, steer: 0 });
-    expect(page.input.isHeld('handbrake')).toBe(false);
+    expect(page.run(0.5)).toMatchObject({ handbrake: false });
+    expect([page.input.isHeld('handbrake'), page.input.isHeld('lookRight')]).toEqual([false, false]);
     pad.buttons[0] = 0;
-    page.key('KeyD', false);
+    page.key('KeyL', false);
     page.frame();
     pad.buttons[0] = 1;
-    page.key('KeyD', true);
-    expect(page.frame()).toMatchObject({ handbrake: true, steer: 1 });
+    page.key('KeyL', true);
+    expect(page.frame()).toMatchObject({ handbrake: true });
+    expect(page.input.isHeld('lookRight')).toBe(true);
+  });
+
+  it('but whoever has the gas or the brake down already when the menu closes drives off or brakes at once', () => {
+    const page = sit();
+    page.run(0.1, undefined, true);
+    page.key('KeyW', true);
+    page.key('KeyA', true);
+    expect(page.run(0.2, undefined, true)).toMatchObject({ steer: 0, throttle: 0 });
+    expect(page.frame()).toMatchObject({ steer: -1, throttle: 1 });
+    const pad = new FakePad();
+    const sofa = sit(pad);
+    sofa.run(0.1, undefined, true);
+    act(pad.buttons as Record<number, number>, { 6: 0.8 }, 0.1, (dt) => sofa.frame(dt, true));
+    expect(sofa.run(0.2, undefined, true)).toMatchObject({ brake: 0 });
+    expect(sofa.run(0.1).brake).toBeGreaterThan(0.7);
   });
 
   it('what closes the menu does not shift a gear on the road in the same moment', () => {
@@ -510,6 +686,54 @@ describe('menus and windows', () => {
     expect(page.run(0.2).steer).toBeGreaterThan(0.4); // the thumb is still there, but the key has to be pressed anew
   });
 
+  it('is noticed even if the player is back before the next picture, as after a look at another tab', () => {
+    withDocument((hide) => {
+      const page = sit();
+      const away = () => { page.frame(); return page.input.away; };
+      page.key('KeyW', true);
+      expect([away(), page.frame().throttle]).toEqual([false, 1]);
+      for (const [gone, back] of [
+        [() => page.leave(), () => page.return()],
+        [() => { page.leave(); hide(true); }, () => { page.return(); hide(false); }],
+        [() => hide(true), () => hide(false)], // a page that never had the keyboard, in a frame
+      ] as const) {
+        gone();
+        back();
+        expect(page.frame()).toMatchObject({ throttle: 0 });
+        expect([page.input.away, away(), away()]).toEqual([true, false, false]);
+        page.key('KeyW', true);
+        expect(page.frame().throttle).toBe(1);
+      }
+    });
+  });
+
+  it('a button that is pressed there asks to come back, and does nothing else', () => {
+    const [pad, page] = [new FakePad(), new Page()];
+    page.things.push(pad);
+    let asked = 0;
+    page.input.events.on('back', () => asked++);
+    page.run(0.1);
+    pad.buttons[5] = 1;
+    page.run(0.1);
+    pad.buttons[5] = 0;
+    page.run(0.1);
+    expect([asked, page.pressed.splice(0)]).toEqual([0, ['camera']]);
+    page.leave();
+    page.run(0.1);
+    expect(asked).toBe(0);
+    pad.buttons[5] = 1;
+    page.run(0.5);
+    expect([asked, page.pressed]).toEqual([1, []]);
+    page.return(); // which the page around the game may allow
+    page.run(0.2);
+    expect(page.pressed).toEqual([]);
+    pad.buttons[5] = 0;
+    page.frame();
+    pad.buttons[5] = 1;
+    page.run(0.1);
+    expect([asked, page.pressed]).toEqual([1, ['camera']]);
+  });
+
   it('nor does anything there change the view, or walk through the menu, when somebody plays another game with the gamepad', () => {
     const pad = new FakePad();
     const page = sit(pad);
@@ -531,12 +755,13 @@ describe('menus and windows', () => {
   it('a key that was pressed in a menu and let go in another window works again at once', () => {
     const page = sit();
     page.run(0.1, undefined, true);
-    page.key('KeyD', true);
+    page.key('KeyL', true);
     page.leave(); // and there the key goes up, which nobody tells
     page.return();
     page.run(0.1);
-    page.key('KeyD', true);
-    expect(page.frame().steer).toBe(1);
+    page.key('KeyL', true);
+    page.frame();
+    expect(page.input.isHeld('lookRight')).toBe(true);
   });
 
   it('coming back to the window changes nothing: a wheel that lies there turned neither takes the steering from the keys nor ends auto-drive', () => {

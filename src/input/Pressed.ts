@@ -1,18 +1,20 @@
 /**
  * How far every action is pressed, on the keyboard and on whatever is plugged in. Some parts are only down or up, others know how far they are
- * moved. What was pressed in a menu belongs to the menu, and counts for nothing afterwards until it has been let go once.
+ * moved. What was pressed in a menu belongs to the menu, and what was pressed to wake a gamepad up has only done that: both count for nothing
+ * afterwards until they have been let go once. Only whoever has a foot on a pedal already when the menu closes drives off at once.
  */
 import { FEEL, type Action } from '../config/controls';
 import { clamp } from '../core/math';
 import type { Board, Controls } from './Controls';
 import type { Device, Devices } from './Devices';
 import { between, lookOf } from './feel';
-import { isHalf, isWhole } from './parts';
+import { isHalf } from './parts';
 
 /** A trigger, stick or pedal counts as a pressed button from here on, and as let go again below the second number. */
 export const PRESSED = 0.5;
 export const RELEASED = 0.35;
-/** Pressed no further than this, something that was pressed in a menu has been let go. */
+const PEDALS: readonly Action[] = ['throttle', 'brake'];
+/** Pressed no further than this, something that was pressed in a menu, or to wake a gamepad up, has been let go. */
 const UP = 0.1;
 
 export class Pressed {
@@ -20,12 +22,17 @@ export class Pressed {
   readonly held = new Set<string>();
   /** The window is not in front, so nobody drives. */
   away = false;
-  /** Keys, and parts of a device as "board part", that were pressed in a menu and have not been let go since. */
+  /** Keys, and parts of a device as "board part", that count for nothing until they have been let go. */
   private readonly spent = new Set<string>();
-  /** Parts of a device that were down already when the menu opened. */
+  /** Parts of a device that were down on the road already. */
   private readonly before = new Set<string>();
 
-  constructor(private readonly controls: Controls, private readonly devices: Devices) {}
+  constructor(private readonly controls: Controls, private readonly devices: Devices) {
+    devices.events.on('lost', ({ board }) => {
+      if (this.boards().some((d) => d.board === board)) return;
+      for (const parts of [this.spent, this.before]) for (const name of parts) if (name.startsWith(`${board} `)) parts.delete(name);
+    });
+  }
 
   /** Each board that is plugged in, once. */
   boards(kind?: Device['kind']): readonly Device[] {
@@ -54,20 +61,20 @@ export class Pressed {
     return this.boards().some(({ board }) => this.controls.of(board)[a].some((part) => this.devices.isPlain(board, part) && this.part(board, part) > PRESSED)) ? 1 : 0;
   }
 
-  /** On whatever knows how far it is moved on one board: a stick, a trigger, a pedal, a steering wheel. Without any dead zone. */
-  graded(board: Board, a: Action): number {
+  /** On whatever knows how far it is moved on one board: a stick, a trigger, a pedal, a steering wheel. `feel` can take off a dead zone. */
+  graded(board: Board, a: Action, feel = (way: number, _part: string): number => way): number {
     let most = 0;
-    for (const part of this.controls.of(board)[a]) if (!this.devices.isPlain(board, part)) most = Math.max(most, this.part(board, part));
+    for (const part of this.controls.of(board)[a]) if (!this.devices.isPlain(board, part)) most = Math.max(most, feel(this.part(board, part), part));
     return most;
   }
 
   /** On anything. A stick only counts from its dead zone on. */
   amount(a: Action): number {
     let most = this.key(a);
-    for (const { board } of this.devices.boards) {
+    for (const { board, kind } of this.devices.boards) {
       for (const part of this.controls.of(board)[a]) {
         const way = this.part(board, part);
-        most = Math.max(most, board === 'pad' && isHalf(part) ? this.beyond(way) : way);
+        most = Math.max(most, kind === 'pad' && isHalf(part) ? this.beyond(way) : way);
       }
     }
     return most;
@@ -95,19 +102,30 @@ export class Pressed {
     return this.away || this.spent.has(`${board} ${part}`) ? 0 : this.devices.read(board, part);
   }
 
-  /** Once per frame: keeps track of what is pressed in a menu. Steering wheels and pedals are left out, because nobody works a menu with them. */
-  watch(menu: boolean): void {
+  /**
+   * Once per frame: keeps track of what is pressed in a menu, and of what is down on the devices that have just been found, `fresh`. Steering wheels and
+   * pedals are left out: nobody works a menu with them, and they are where they are. The stick and the triggers that drive with a gamepad wake it up like
+   * any button, but then they only have to be moved: see InHand.ts.
+   */
+  watch(menu: boolean, fresh: readonly Device[]): void {
     for (const { board, kind } of this.boards()) {
+      const woken = fresh.some((d) => d.board === board);
       for (const part of this.devices.parts(board)) {
-        if (isWhole(part) || (kind === 'wheel' && isHalf(part))) continue;
+        const drives = this.drives(board, part);
+        if (kind === 'wheel' && drives) continue;
         const name = `${board} ${part}`;
         const way = this.devices.read(board, part);
         if ((isHalf(part) ? this.beyond(way) : way) <= UP) {
           this.spent.delete(name);
           this.before.delete(name);
-        } else if (!menu) this.before.add(name);
-        else if (!this.before.has(name)) this.spent.add(name);
+        } else if (!this.before.has(name) && (menu ? !this.drives(board, part, PEDALS) : woken && !drives)) this.spent.add(name);
+        else if (!menu) this.before.add(name);
       }
     }
+  }
+
+  /** It steers or is a pedal, and knows how far it is moved. */
+  private drives(board: Board, part: string, as: readonly Action[] = [...PEDALS, 'left', 'right']): boolean {
+    return !this.devices.isPlain(board, part) && as.some((a) => this.controls.of(board)[a].includes(part));
   }
 }

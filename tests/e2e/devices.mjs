@@ -1,8 +1,9 @@
 // Drives the real game in a real browser with a gamepad and with steering wheels that are only pretended (fakePads.mjs): pulls away, takes bends,
-// brakes, backs up both ways, shifts, takes over from auto-drive, pulls the plug, and listens to what the gamepad is told to shake.
+// brakes, backs up both ways, shifts, takes over from auto-drive, pulls the plug, wakes them up in the wrong moment, clicks beside the game, and listens
+// to what the gamepad is told to shake.
 //   node tests/e2e/devices.mjs [folder for pictures]
 import { mkdirSync } from 'node:fs';
-import { G29, G29_WINDOWS, move, pads, plug, set, UNKNOWN_WHEEL, unplug, XBOX } from './fakePads.mjs';
+import { DUALSENSE, G29, G29_WINDOWS, G920, LIKE_A_GAMEPAD, move, pads, plug, set, UNKNOWN_WHEEL, unplug, XBOX } from './fakePads.mjs';
 import { open, serve } from './harness.mjs';
 
 const pictures = process.argv[2];
@@ -50,6 +51,22 @@ async function begin(vehicle, system = '') {
       }
       return k / 60;
     };
+    /** Hands let go of a steering wheel of 900 degrees: its spring brings it back from where it is, and it swings past the middle. Tells how far, degrees. */
+    window.letGo = (index, { pull, drag, within = 5 }) => {
+      let [angle, speed, past] = [window.fakePads[index].axes[0] * 450, 0, 0];
+      const from = Math.sign(angle);
+      for (let k = 0; k < 180; k++) {
+        for (let i = 0; i < 20; i++) {
+          const push = -pull * Math.max(-1, Math.min(1, angle / within));
+          speed = Math.abs(speed) < drag / 1200 && Math.abs(push) <= drag ? 0 : speed + (push - Math.sign(speed || push) * drag) / 1200;
+          angle += speed / 1200;
+          past = Math.max(past, -from * angle);
+        }
+        window.setPad(index, { a0: angle / 450 });
+        g.frame(1 / 60);
+      }
+      return past;
+    };
   });
   const look = () => page.evaluate(() => {
     const g = window.pch;
@@ -57,7 +74,7 @@ async function begin(vehicle, system = '') {
     const { drive } = g.input;
     return {
       speed: v.speed, gear: v.dash.selector, number: v.dash.gear, ...g.where(), steer: v.steering.angle, hands: v.steering.hands, drive: { ...drive }, using: g.input.using, auto: g.autodrive, menu: g.ui.menu,
-      state: g.state, view: g.cameras.mode, wheels: v.wheelsDown, brakes: v.dash.truck?.engineBrake, trailer: v.dash.truck?.trailer, yaw: v.object.rotation.y,
+      state: g.state, view: g.cameras.mode, far: g.camera.position.distanceTo(v.object.position), focus: document.activeElement?.closest('label')?.textContent ?? document.activeElement?.textContent ?? '', wheels: v.wheelsDown, brakes: v.dash.truck?.engineBrake, trailer: v.dash.truck?.trailer, yaw: v.object.rotation.y, stabilityOff: v.dash.lamps.stabilityOff,
       said: [...document.querySelectorAll('.toast.shown')].map((t) => t.textContent).at(-1) ?? '', shaken: window.fakePads.map((p) => p?.shaken.filter((q) => q).length ?? 0),
     };
   });
@@ -77,6 +94,12 @@ async function begin(vehicle, system = '') {
     }, { s, way });
     return run(0.3);
   };
+  /** Pulls the plug, and leaves the menu if that has opened it. */
+  const pull = async (index) => {
+    await unplug(page, index);
+    await run(0.1);
+    await page.evaluate(() => window.pch.ui.menu && window.pch.resume());
+  };
   const picture = async (name) => {
     if (!pictures) return;
     await page.evaluate(() => { window.blind(false); window.pch.frame(0.1); window.pch.frame(0.1); });
@@ -88,12 +111,12 @@ async function begin(vehicle, system = '') {
     expect(real.length === 0, `${vehicle}: no errors or warnings in the console${real.length ? `:\n  ${real.slice(0, 8).join('\n  ')}` : ''}`);
     await browser.close();
   };
-  return { page, act, run, tap, look, arrive, picture, end };
+  return { page, act, run, tap, look, arrive, pull, picture, end };
 }
 
 // ---------------------------------------------------------------- the car with a gamepad
 {
-  const { page, act, run, tap, look, arrive, picture, end } = await begin('car');
+  const { page, act, run, tap, look, arrive, pull, picture, end } = await begin('car');
   await arrive(4980); // a long straight
   expect(await page.evaluate(() => window.pch.input.devices.allowed), 'the game may see gamepads');
   await plug(page, 0, XBOX);
@@ -195,7 +218,7 @@ async function begin(vehicle, system = '') {
   await act(0, { a0: 0 }, 0.1);
 
   // ---- loose ground
-  await arrive(13200);
+  await arrive(4980); // gravel beside the road, and no guardrail
   await act(0, { b7: 0.7 });
   const fast = await run(4);
   await act(0, { b7: 0 });
@@ -210,7 +233,8 @@ async function begin(vehicle, system = '') {
   await act(0, { a0: 0 }, 0.1);
   v = await run(0.6);
   const felt = await page.evaluate((from) => window.fakePads[0].shaken.filter((q) => q).slice(from), before);
-  expect(felt.length > 3 && felt.every((q) => q.type === 'dual-rumble' && q.duration <= 250 && q.strongMagnitude <= 0.6), `beside the road it shakes: told ${felt.length} times, at most ${Math.max(...felt.map((q) => q.strongMagnitude)).toFixed(2)}`);
+  const most = Math.max(...felt.map((q) => q.strongMagnitude));
+  expect(felt.length > 3 && felt.every((q) => q.type === 'dual-rumble' && q.duration <= 250 && q.strongMagnitude <= 0.6) && most > 0.25, `beside the road it shakes: told ${felt.length} times, at most ${most.toFixed(2)}`);
   await tap(0, 'b9');
   v = await run(0.3);
   const after = await page.evaluate(() => window.fakePads[0].shaken.at(-1));
@@ -242,10 +266,81 @@ async function begin(vehicle, system = '') {
   await act(0, { b7: 0.6 });
   v = await run(3);
   expect(v.speed > 5, `plugged in again it drives at once: ${v.speed.toFixed(1)} m/s`);
+
+  // ---- the press that wakes a gamepad up does nothing else
+  await pull(0);
+  await arrive(4980);
+  await page.keyboard.down('KeyW');
+  await run(4);
+  for (const [button, name] of [['b3', 'Y'], ['b12', 'up on the direction pad'], ['b1', 'B'], ['b0', 'A']]) {
+    const before = await look();
+    await plug(page, 0, XBOX);
+    await move(page, 0, { [button]: 1 }); // the browser shows a gamepad only when something on it is pressed
+    v = await run(0.3);
+    const still = v.speed > before.speed - 1 && v.gear === 'D' && !v.auto && !v.drive.handbrake && v.state === 'driving';
+    expect(/Gamepad connected/.test(v.said) && still, `${name} on a gamepad that was asleep only wakes it up, at ${(v.speed * 2.237).toFixed(0)} mph in ${v.gear}`);
+    await act(0, { [button]: 0 }, 0.05);
+    await page.keyboard.up('KeyW');
+    await page.keyboard.down('KeyW'); // the keys are in hand again, or pulling the plug would open the menu
+    await run(0.1);
+    if (button !== 'b0') await pull(0);
+  }
+  await page.keyboard.up('KeyW');
+  v = await act(0, { b7: 0.5 }, 0.2);
+  expect(v.drive.pedals === 'real' && Math.abs(v.drive.throttle - 0.5) < 0.03, 'and then it drives');
+
+  // ---- another window, another tab
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
   v = await run(0.1);
   expect(v.menu, 'behind another window the menu opens');
   await page.evaluate(() => { window.dispatchEvent(new Event('focus')); window.pch.resume(); });
+  await act(0, { b7: 0 }, 0.1);
+  for (const [name, auto] of [['with keys as well', false], ['but auto-drive goes on', true]]) {
+    await page.keyboard.down('KeyW');
+    await run(0.5);
+    await page.keyboard.up('KeyW');
+    if (auto) await page.keyboard.press('KeyP');
+    await page.evaluate(() => { for (const what of ['blur', 'focus']) window.dispatchEvent(new Event(what)); }); // the browser draws nothing for another tab
+    v = await run(0.05);
+    expect(v.menu !== auto && v.auto === auto && (auto || /Resume/.test(v.focus)), `after a look at another tab the menu is open, ${name}${auto ? '' : `, with the keyboard on "${v.focus}"`}`);
+    await page.evaluate(() => window.pch.ui.menu && window.pch.resume());
+    await run(0.1);
+  }
+  await page.keyboard.press('KeyP');
+
+  // ---- a gamepad of which a program makes a second one, in the menu
+  await plug(page, 1, DUALSENSE);
+  await page.keyboard.press('Escape');
+  await run(0.1);
+  const both = async (button) => { // the second one lags behind by a frame
+    await move(page, 1, { [button]: 1 }); await run(0.017); await move(page, 0, { [button]: 1 }); await run(0.05);
+    await move(page, 1, { [button]: 0 }); await run(0.017); await move(page, 0, { [button]: 0 });
+    return (await run(0.05)).focus;
+  };
+  const steps = [];
+  for (let k = 0; k < 4; k++) steps.push(await both('b13'));
+  const places = await page.evaluate(() => window.pch.landmarks.map((l) => l.name));
+  const at = steps.map((text) => places.findIndex((name) => text.startsWith(name))).filter((k) => k >= 0);
+  expect(at.length > 1 && at.every((k, i) => !i || k === at[i - 1] + 1), `a gamepad that the browser shows twice goes from one place to the next: ${steps.map((text) => text.slice(0, 18)).join(', ')}`);
+  await pull(1);
+
+  // ---- closer and further away
+  await arrive(4980);
+  await page.keyboard.press('Digit4');
+  v = await run(1.2);
+  expect(/^Look around with right stick.* up.* goes closer, .* down.* farther away\.$/.test(v.said), `the view from all around names the stick and the direction pad: "${v.said}"`);
+  const far = await run(0.5);
+  const near = await act(0, { b12: 1 }, 0.5);
+  await act(0, { b12: 0 }, 0.05);
+  await act(0, { b13: 1 }, 1);
+  v = await act(0, { b13: 0 }, 0.05);
+  expect(far.view === 'orbit' && near.far < far.far - 0.5 && v.far > near.far + 1 && !v.auto && v.stabilityOff === far.stabilityOff, `all around the car, the direction pad goes from ${far.far.toFixed(1)} m to ${near.far.toFixed(1)} and ${v.far.toFixed(1)} m, and does nothing else`);
+  await picture('6-around');
+  await page.keyboard.press('Digit3');
+  await run(0.1);
+  v = await tap(0, 'b12');
+  expect(v.auto, 'in any other view up is auto-drive');
+  await page.keyboard.press('KeyP');
 
   // ---- keys and gamepad side by side
   await arrive(14000);
@@ -263,7 +358,7 @@ async function begin(vehicle, system = '') {
 // ---------------------------------------------------------------- the car with a steering wheel, numbered as on Linux and as on Windows
 for (const [system, wheel, gas, brake] of [['', G29, 'a2', 'a3'], ['windows', G29_WINDOWS, 'a2', 'a5']]) {
   const name = `G29${system ? ' on Windows' : ''}`;
-  const { page, act, run, tap, look, arrive, picture, end } = await begin('car', system);
+  const { page, act, run, tap, look, arrive, pull, picture, end } = await begin('car', system);
   await arrive(4980);
   await plug(page, 0, wheel);
   let v = await run(0.2);
@@ -323,8 +418,9 @@ for (const [system, wheel, gas, brake] of [['', G29, 'a2', 'a3'], ['windows', G2
   expect(v.auto, `R2 switches auto-drive on: "${v.said}"`);
   v = await run(5);
   expect(v.auto && Math.abs(v.d - 1.8) < 0.4, `a wheel that lies turned by 90 degrees does not end it (${Math.abs(v.d - 1.8).toFixed(2)} m off)`);
-  v = await act(0, { a0: 0 }, 0.5);
-  expect(v.auto, 'nor does its spring that brings it back');
+  const past = await page.evaluate(() => window.letGo(0, { pull: 1500, drag: 780 }));
+  v = await run(1);
+  expect(v.auto && past > 20 && Math.abs(v.d - 1.8) < 0.4, `nor does its spring that brings it back, though it swings ${past.toFixed(0)} degrees past the middle`);
   v = await act(0, { a0: -0.06 }, 0.3);
   expect(!v.auto && v.drive.steering === 'wheel', 'turning it does');
   await act(0, { a0: 0 }, 0.2);
@@ -344,13 +440,58 @@ for (const [system, wheel, gas, brake] of [['', G29, 'a2', 'a3'], ['windows', G2
   v = await run(0.1);
   expect(v.drive.steering === 'wheel' && v.using === 'wheel', 'the camera key does not take the steering away');
 
+  // ---- plugged in with a foot on the brake, as in a real car
+  await pull(0);
+  await arrive(4980);
+  await plug(page, 0, wheel);
+  await act(0, { [brake]: -1, a0: 0.01 }, 0.02);
+  await run(3);
+  v = await act(0, { [brake]: -0.6 }, 0.2);
+  const braked = v.drive.brake;
+  await act(0, { [brake]: 1 }, 0.2);
+  v = await run(3);
+  expect(braked > 0.5 && v.drive.brake === 0 && v.speed < 0.05, `a foot on the brake when it is plugged in brakes (${braked.toFixed(2)}), and off it does not`);
+  await act(0, { [gas]: 0 }, 0.2);
+  v = await run(3);
+  expect(v.speed > 4 && v.drive.brake === 0, `then the gas pedal drives off: ${v.speed.toFixed(1)} m/s`);
+
   // ---- one that nobody knows
-  await unplug(page, 0);
-  await run(0.2);
+  await pull(0);
   await plug(page, 1, UNKNOWN_WHEEL);
   v = await run(0.2);
   expect(/Set it up/.test(v.said), `an unknown one: "${v.said}"`);
   await picture('4-unknown');
+
+  // ---- a gas pedal that lies on its stop long before its end
+  await pull(1);
+  await arrive(4980);
+  await plug(page, 0, G920);
+  v = await act(0, { a1: -0.45 }, 0.15);
+  const at = [v.drive.throttle];
+  for (let k = 0; k < 3; k++) {
+    await run(0.4);
+    await act(0, { a1: 1 }, 0.2);
+    at.push((await act(0, { a1: -0.45 }, 0.15)).drive.throttle);
+  }
+  expect(at[0] < 0.8 && at.at(-1) === 1, `a gas pedal that stops short gives full throttle once it has been floored a few times: ${at.map((t) => t.toFixed(2)).join(', ')}`);
+  await act(0, { a1: 1, a2: -0.4 }, 0.2);
+
+  // ---- a small wheel that looks like a gamepad: turning it does not run through the menu
+  await pull(0);
+  await plug(page, 0, LIKE_A_GAMEPAD);
+  await run(0.1);
+  await page.evaluate(() => { const { devices } = window.pch.input; devices.declare(devices.list[0], 'wheel'); if (!window.pch.ui.menu) window.pch.pause(); });
+  await run(0.1);
+  await tap(0, 'b13');
+  const focus = (await run(0.1)).focus;
+  const seen = new Set();
+  for (const a0 of [1, 0, -1, 0]) {
+    await act(0, { a0 }, 0.3);
+    seen.add((await run(1)).focus);
+  }
+  expect(focus && [...seen].join() === focus, `a wheel that looks like a gamepad does not walk through the menu while it is turned: ${[...seen].map((text) => text.slice(0, 20)).join(', ')}`);
+  const names = await page.evaluate(() => ['shiftUp', 'throttle', 'map'].map((a) => { const { devices, controls } = window.pch.input; const { board } = devices.list[0]; return devices.partName(board, controls.of(board)[a][0]); }));
+  expect(names.join() === 'RB,Throttle,View', `and has names on its buttons: ${names.join(', ')}`);
   await end();
 }
 
@@ -401,6 +542,54 @@ for (const [system, wheel, gas, brake] of [['', G29, 'a2', 'a3'], ['windows', G2
   v = await run(5);
   expect(v.speed > 1.5 && v.gear === 'D', `and it drives off with it: ${v.speed.toFixed(1)} m/s in ${v.gear}`);
   await end();
+}
+
+// ---------------------------------------------------------------- the game in a frame of another page, which has a text field of its own
+{
+  const { browser, page } = await open(server.url, {
+    query: 'around', ui: true,
+    before: async (page) => {
+      await pads(page);
+      const game = `${server.url}?manual&quality=low&vehicle=car`;
+      await page.route(`${server.url}?around`, (route) => route.fulfill({ contentType: 'text/html', body: `<body data-state="loaded"><input id="note"><p>The page around the game</p><iframe src="${game}" width="900" height="560"></iframe>` }));
+    },
+  });
+  const game = await (await page.waitForSelector('iframe')).contentFrame();
+  await game.waitForFunction(() => document.body.dataset.state === 'loaded', null, { timeout: 120000 });
+  await game.evaluate(async () => {
+    const g = window.pch;
+    g.renderer.render = () => {};
+    g.goTo(4980, 1);
+    g.ui.playing();
+    for (const t = performance.now(); g.state !== 'driving' || g.ui.blocking; await new Promise((r) => setTimeout(r, 4))) {
+      g.frame(0.05);
+      if (performance.now() - t > 180000) throw new Error('The land has not arrived after three minutes');
+    }
+  });
+  const run = (seconds, button = null) => game.evaluate(async ({ seconds, button }) => {
+    const g = window.pch;
+    if (button) Object.assign(window.fakePads[0].buttons[button.k], { value: button.down, pressed: button.down > 0.5 });
+    for (let k = 0; k < seconds * 60; k++) g.frame(1 / 60);
+    return { menu: g.ui.menu, speed: g.vehicle.speed, focus: document.hasFocus() ? document.activeElement.textContent.trim() : null };
+  }, { seconds, button });
+  await page.mouse.click(400, 300);
+  await page.keyboard.down('KeyW');
+  let v = await run(2);
+  const speed = v.speed;
+  await page.click('#note');
+  v = await run(0.1);
+  await page.keyboard.up('KeyW');
+  await page.keyboard.type('mild weather');
+  const [note, now] = [await page.inputValue('#note'), await run(0.1)];
+  expect(speed > 4 && v.menu && note === 'mild weather' && now.menu && now.focus === null, `a click into the page around the game opens the menu, and what is typed there arrives there: "${note}"`);
+  await game.evaluate(({ id }) => { window.fakePads[0] = { id, index: 0, mapping: 'standard', connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ value: 0, pressed: false })) }; }, XBOX);
+  await run(0.1);
+  await run(0.1, { k: 0, down: 1 });
+  v = await run(0.1, { k: 0, down: 0 });
+  await run(0.1, { k: 0, down: 1 });
+  const on = await run(0.1, { k: 0, down: 0 });
+  expect(v.menu && v.focus === 'Resume' && !on.menu, 'a button on the gamepad comes back to the game, and the next press drives on');
+  await browser.close();
 }
 
 server.stop();

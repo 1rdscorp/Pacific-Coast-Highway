@@ -26,6 +26,8 @@ export class World {
   readonly ocean: Ocean;
   /** Signs and posts that give way when they are hit. More are added as their models arrive. */
   readonly breakables: Breakable[] = [];
+  /** Plants right in front of the camera are in the way, because it looks at something behind them. */
+  clearing = false;
   private readonly plants: Plants;
   private readonly bridges: Bridges;
   private readonly parts: WorldPart[] = [];
@@ -56,7 +58,7 @@ export class World {
       this.terrain, this.road, this.ocean, this.bridges, new Guardrails(this.ctx, this.breakables),
       new Signs(this.ctx, this.breakables), new Buildings(this.ctx), this.plants,
     );
-    this.view = { camera: null as unknown as THREE.PerspectiveCamera, x: 0, y: 0, z: 0, behind: null, dt: 0, time: 0 };
+    this.view = { camera: null as unknown as THREE.PerspectiveCamera, x: 0, y: 0, z: 0, behind: null, clearing: false, dt: 0, time: 0 };
   }
 
   /** `behind` is a camera that sees everything that the mirrors show, if they show anything now. */
@@ -64,6 +66,7 @@ export class World {
     const v = this.view;
     v.camera = camera;
     v.behind = behind;
+    v.clearing = this.clearing;
     v.x = this.ctx.origin.toMapX(camera.position.x);
     v.y = camera.position.y;
     v.z = this.ctx.origin.toMapZ(camera.position.z);

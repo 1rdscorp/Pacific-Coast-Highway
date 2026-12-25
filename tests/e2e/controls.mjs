@@ -4,6 +4,7 @@
 import { mkdirSync } from 'node:fs';
 import { DUALSENSE, G29, move, pads, plug, UNKNOWN_WHEEL, unplug, XBOX } from './fakePads.mjs';
 import { open, serve } from './harness.mjs';
+import { checks, player } from './player.mjs';
 
 const pictures = process.argv[2];
 if (pictures) mkdirSync(pictures, { recursive: true });
@@ -11,55 +12,15 @@ const server = await serve();
 const { browser, page, problems } = await open(server.url, { query: 'manual&quality=low&vehicle=car', ui: true, before: pads });
 page.setDefaultTimeout(30000);
 
-let failed = 0;
-const check = (what, ok, detail = '') => {
-  if (!ok) failed++;
-  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok || detail === '' ? '' : `: ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`}`);
-};
-const is = (what, got, wanted) => check(what, JSON.stringify(got) === JSON.stringify(wanted), { got, wanted });
-const press = async (...keys) => { for (const k of keys) await page.keyboard.press(k); };
+const { check, is, count } = checks();
+const { press, frames, clear, now, text, line, keysOf, openPage, slot, list, tap, push } = player(page);
 const picture = async (name) => {
   if (!pictures) return;
   await page.evaluate(() => window.pch.frame(0.01));
   await page.screenshot({ path: `${pictures}/${name}.png` });
 };
-/** Runs frames without drawing them, which is slow without a graphics card. */
-const frames = (count = 1, dt = 0.05) => page.evaluate(async ([count, dt]) => {
-  const g = window.pch;
-  g.renderer.render = () => {};
-  for (let k = 0; k < count; k++) { g.frame(dt); if (k % 10 === 9) await new Promise((r) => setTimeout(r)); }
-  delete g.renderer.render;
-}, [count, dt]);
-/** Runs frames until the land has arrived and the fog lifts. */
-const clear = () => page.evaluate(async () => {
-  const g = window.pch;
-  g.renderer.render = () => {};
-  for (let t = performance.now(); g.ui.fog.up || (g.state !== 'driving' && g.ui.screen === 'driving'); await new Promise((r) => setTimeout(r, 10))) {
-    if (performance.now() - t > 180000) throw new Error('The land has not arrived after three minutes. This computer may be busy with something else.');
-    g.frame(0.05);
-  }
-  delete g.renderer.render;
-});
-const now = () => page.evaluate(() => {
-  const { ui, input } = window.pch;
-  const a = document.activeElement;
-  const focus = a === document.body ? 'nothing' : a.getAttribute('aria-label') ?? (a.type === 'radio' ? `${a.name} ${a.value}` : a.textContent.trim());
-  return { screen: ui.screen, panel: ui.panel, using: input.using, focus };
-});
-const text = (q) => page.locator(q).first().evaluate((n) => n.textContent);
-const line = () => text('.line p');
-const keysOf = (action) => page.evaluate((a) => window.pch.input.controls.of('keys')[a], action);
-const board = (name, action) => page.evaluate(([b, a]) => window.pch.input.controls.of(b)[a], [name, action]);
-const openPage = (name) => page.getByRole('tab', { name }).click();
-/** The first or second key of an action on the page that is open. */
-const slot = (action, k = 0) => page.locator(`.page:not([inert]) [data-action=${action}] .slot`).nth(k);
 /** Whether there is a ring around whatever has the focus. */
 const ring = () => page.evaluate(() => { const a = document.activeElement; return [a.closest('.place') ?? a, a].map((n) => getComputedStyle(n)).some((s) => s.outlineStyle === 'solid' && parseFloat(s.outlineWidth) >= 3); });
-/** What a list of controls shows: "Accelerate: W or Up arrow". Drawings count by the names that screen readers say. */
-const list = (where) => page.locator(`${where} .keys > div`).evaluateAll((rows) => rows.map((row) => {
-  const shown = [...row.lastElementChild.childNodes].map((n) => (n.nodeType === 3 ? n.textContent : (n.querySelector?.('.visually-hidden') ?? n).textContent)).join(' ');
-  return `${row.firstElementChild.textContent}: ${shown.replace(/\s+/g, ' ').trim()}`;
-}));
 
 // ---------------------------------------------------------------- the way in and out
 await clear();
@@ -197,18 +158,6 @@ await page.getByRole('button', { name: 'Reset this page' }).click();
 await press('Escape');
 
 // ---------------------------------------------------------------- a gamepad
-const tap = async (part, index = 0) => {
-  await move(page, index, { [part]: 1 });
-  await frames(1);
-  await move(page, index, { [part]: 0 });
-  await frames(1);
-};
-const push = async (part, value, index = 0) => {
-  await move(page, index, { [part]: value });
-  await frames(1);
-  await move(page, index, { [part]: 0 });
-  await frames(1);
-};
 await page.getByRole('button', { name: 'Change controls' }).click();
 await openPage('Gamepad');
 await frames(1);
@@ -249,28 +198,28 @@ await slot('camera').focus();
 await tap('b0');
 check('A asks for a new button', /^Press the new button for Next view/.test(await line()), await line());
 await tap('b1');
-is('B is taken, and does not go back', [await board('pad', 'camera'), (await now()).panel], [['b1'], 'controls']);
+is('B is taken, and does not go back', [await keysOf('camera', 'pad'), (await now()).panel], [['b1'], 'controls']);
 is('the line says what B did before', await line(), 'B buttonB was Shift up and Fly up. Both have no button now.');
 await page.getByRole('button', { name: 'Undo' }).click();
 await slot('zoomIn').focus();
 await tap('b0');
 await push('a1', -1);
-is('a stick can be given to something', [await board('pad', 'zoomIn'), (await now()).focus], [['a1-'], 'Zoom in, button: left stick up']);
+is('a stick can be given to something', [await keysOf('zoomIn', 'pad'), (await now()).focus], [['a1-'], 'Zoom in (all around), button: left stick up']);
 await tap('b2');
-is('X takes it away, and the gamepad stays in hand', [await board('pad', 'zoomIn'), (await now()).using, await ring()], [[], 'pad', true]);
+is('X takes it away, and the gamepad stays in hand', [await keysOf('zoomIn', 'pad'), (await now()).using, await ring()], [[], 'pad', true]);
 await slot('map').focus();
 await tap('b0');
 await tap('b12');
-check('buttons that walk over the menus cannot open the map', /menus/.test(await line()) && (await board('pad', 'map')).join() === 'b8', await line());
+check('buttons that walk over the menus cannot open the map', /menus/.test(await line()) && (await keysOf('map', 'pad')).join() === 'b8', await line());
 await move(page, 0, { b16: 1 }); // held down for a moment, as fingers do
 await frames(4);
 await move(page, 0, { b16: 0 });
 await frames(1);
-is('another one can, and does not open it at once', [await board('pad', 'map'), (await now()).panel], [['b16'], 'controls']);
+is('another one can, and does not open it at once', [await keysOf('map', 'pad'), (await now()).panel], [['b16'], 'controls']);
 await slot('camera').focus();
 await tap('b0');
 await frames(180);
-check('whoever waits is let out', !(await page.locator('.ear').count()) && (await board('pad', 'camera')).join() === 'b5' && (await now()).focus.startsWith('Next view'), await now());
+check('whoever waits is let out', !(await page.locator('.ear').count()) && (await keysOf('camera', 'pad')).join() === 'b5' && (await now()).focus.startsWith('Next view'), await now());
 await page.getByRole('button', { name: 'Reset this page' }).click();
 await page.locator('[data-page=Gamepad]').getByLabel('Vibration').focus();
 await tap('b14');
@@ -584,8 +533,8 @@ check('how far it turns can be set', await text('[data-page=Wheel] .device .angl
 await move(page, 1, { a0: 0.001 });
 await slot('mirrors').click();
 await tap('b19', 1);
-check('its buttons can be given to something else', (await board('046d-c24f', 'mirrors')).join() === 'b19' && /^Mirrors is now Plus/.test(await line()), await line());
-check('the page tells what a browser cannot do', /push back/.test(await text('.limits')) && /clutch/.test(await text('.limits')));
+check('its buttons can be given to something else', (await keysOf('mirrors', '046d-c24f')).join() === 'b19' && /^Mirrors is now Plus/.test(await line()), await line());
+check('the page tells what a browser cannot do', /push back.*clutch/.test((await page.locator('.limits').allTextContents()).join(' ')));
 await page.locator('[data-page=Wheel]').getByRole('button', { name: 'This is a gamepad' }).click();
 await frames(2);
 check('whoever says that it is a gamepad is taken to it', await text('.controls [aria-selected=true]') === 'Gamepad' && await text('[data-page=Gamepad] h3') === 'Logitech G29' && await page.locator('[data-page=Gamepad] .note').isHidden());
@@ -625,17 +574,19 @@ check('a wheel that has to be set up opens its page, with the button for that in
   await text('.controls [aria-selected=true]') === 'Wheel and pedals' && /does not know/.test(await text('[data-page=Wheel] .note')) && await page.locator('.choices .primary').textContent() === 'Set it up step by step', await text('[data-page=Wheel] .note'));
 await page.locator('.choices .primary').click();
 await frames(1);
-const step = () => page.evaluate(() => [document.querySelector('.step-number').textContent, document.querySelector('.assistant .device-picture').dataset.ask ?? '', document.querySelector('.assistant .step').textContent.length > 20, [...document.querySelectorAll('.ways-on button')].filter((b) => b.checkVisibility()).map((b) => b.textContent).join()]);
+const step = () => page.evaluate(() => [document.querySelector('.step-number').textContent, document.querySelector('.assistant .device-picture').dataset.ask ?? '', document.querySelector('.assistant .step').textContent.length > 20, [...document.querySelectorAll('.ways-on button')].filter((b) => b.checkVisibility()).map((b) => b.textContent.replace(/ or wait \d+ seconds$/, '')).join()]);
 const shownSteps = [await step()];
+/** A quarter turn of a wheel that turns 900 degrees, as Chrome on Linux tells of it: it hides an eighth of the way on both sides of the middle, and stretches the rest. */
+const QUARTER = 0.1;
 const held = async (parts, back, seconds) => { await move(page, 2, parts); await frames(seconds * 20); await move(page, 2, back); await frames(20); };
 await held({ a1: 1 }, { a1: -1 }, 0.4);
 await held({ a2: 1 }, { a2: -1 }, 0.4);
 await frames(45);
 shownSteps.push(await step());
 await picture('assistant');
-await held({ a0: -0.2 }, { a0: 0.004 }, 1.5);
+await held({ a0: -QUARTER }, { a0: 0.004 }, 1.5);
 shownSteps.push(await step());
-await held({ a0: 0.2 }, { a0: 0.004 }, 1.5);
+await held({ a0: QUARTER }, { a0: 0.004 }, 1.5);
 shownSteps.push(await step());
 await held({ a1: 1 }, { a1: -1 }, 0.5);
 shownSteps.push(await step());
@@ -647,18 +598,18 @@ await tap('b5', 2);
 await frames(2);
 shownSteps.push(await step());
 is('the assistant asks for one thing at a time, and shows it', shownSteps, [
-  ['Step 1 of 7', '', true, 'Start over,Cancel'], ['Step 2 of 7', 'left', true, 'Start over,Cancel'], ['Step 3 of 7', 'right', true, 'Start over,Cancel'], ['Step 4 of 7', 'gas', true, 'There is no such pedal,Start over,Cancel'],
-  ['Step 5 of 7', 'brake', true, 'There is no such pedal,Start over,Cancel'], ['Step 6 of 7', '', true, 'There is no such button,Start over,Cancel'], ['Done', '', true, 'Keep it,Start over,Cancel'],
+  ['Step 1 of 7', '', true, 'Cancel'], ['Step 2 of 7', 'left', true, 'Back,Cancel'], ['Step 3 of 7', 'right', true, 'Back,Cancel'], ['Step 4 of 7', 'gas', true, 'There is no such pedal,Back,Cancel'],
+  ['Step 5 of 7', 'brake', true, 'There is no such pedal,Back,Cancel'], ['Step 6 of 7', '', true, 'There is no such button,Back,Cancel'], ['Done', '', true, 'Keep it,Back,Cancel'],
 ]);
 await press('Escape');
-check('Escape leaves it without keeping anything', (await now()).panel === 'controls' && await page.locator('.assistant').isHidden() && (await board(NEW, 'throttle')).length === 0);
+check('Escape leaves it without keeping anything', (await now()).panel === 'controls' && await page.locator('.assistant').isHidden() && (await keysOf('throttle', NEW)).length === 0);
 await page.locator('.choices .primary').click();
 await frames(1);
 await held({ a1: 1 }, { a1: -1 }, 0.4);
 await held({ a2: 1 }, { a2: -1 }, 0.4);
 await frames(45);
-await held({ a0: -0.2 }, { a0: 0.004 }, 1.5);
-await held({ a0: 0.2 }, { a0: 0.004 }, 1.5);
+await held({ a0: -QUARTER }, { a0: 0.004 }, 1.5);
+await held({ a0: QUARTER }, { a0: 0.004 }, 1.5);
 await held({ a1: 1 }, { a1: -1 }, 0.5);
 await held({ a2: 1 }, { a2: -1 }, 0.5);
 await tap('b4', 2);
@@ -666,7 +617,7 @@ await tap('b5', 2);
 await frames(2);
 await page.getByRole('button', { name: 'Keep it' }).click();
 await frames(1);
-is('and keeps what it has found out', [await board(NEW, 'throttle'), await board(NEW, 'brake'), await board(NEW, 'shiftUp'), await page.evaluate((id) => window.pch.input.devices.rotation(id), NEW), await line()],
+is('and keeps what it has found out', [await keysOf('throttle', NEW), await keysOf('brake', NEW), await keysOf('shiftUp', NEW), await page.evaluate((id) => window.pch.input.devices.rotation(id), NEW), await line()],
   [['A1+'], ['A2+'], ['b4'], 900, 'Your wheel is ready. Give its other buttons something to do in the list.']);
 await press('Escape', 'Escape');
 await clear();
@@ -795,7 +746,7 @@ await strict.waitForFunction(() => document.body.dataset.state === 'loaded', nul
 const french = await strict.locator('.setup .keys dd').first().textContent();
 check('a browser that speaks French is likely to have a French keyboard', french.startsWith('Zor'), french);
 await strict.getByRole('button', { name: 'Change controls' }).click();
-const warned = await strict.locator('.line p').textContent();
+const warned = await strict.locator('.lost').innerText();
 await strict.locator('[data-page=Keyboard] [data-action=camera] .slot').first().click();
 await strict.keyboard.press('KeyY');
 const kept = await strict.evaluate(() => window.pch.input.controls.of('keys').camera.join());
@@ -809,7 +760,7 @@ await strict.close();
 const expected = /ReadPixels|GL Driver/;
 const errors = [...new Set(problems)].filter((p) => !expected.test(p));
 check('no errors or warnings in the console', errors.length === 0, errors.slice(0, 10).join('\n'));
-console.log(failed ? `${failed} failed` : 'all passed');
+console.log(count() ? `${count()} failed` : 'all passed');
 await browser.close();
 server.stop();
-process.exit(failed ? 1 : 0);
+process.exit(count() ? 1 : 0);

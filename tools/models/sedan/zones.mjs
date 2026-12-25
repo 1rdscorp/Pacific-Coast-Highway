@@ -22,14 +22,12 @@ export const PRINT = 0.035;
 /** Black frames of the lamps and grilles. */
 const [TAIL_FRAME, HEAD_FRAME, GRILLE_FRAME, INTAKE_FRAME] = [0.005, 0.004, 0.012, 0.008];
 export { TAIL_FRAME, HEAD_FRAME };
-/** Forward of this the side windows are a black triangle that carries the mirror. */
-const MIRROR = 0.68;
 
 // ---------------------------------------------------------------- where to cut
 export const arch = (p) => (p[0] > 0.6 ? fromArch(p[2], p[1]) : null);
 /** Distance from a bar that divides the side windows; negative on it. */
 export const bar = ([at, half]) => (z, y) => Math.abs(z - at + 0.1 * (y - 1)) - half;
-export const inWindow = ([z, y]) => y > belt(z) + 0.005;
+const inWindow = ([z, y]) => y > belt(z) + 0.005;
 export const inTail = (q) => LINES.tailLamp(...q) < 0.001;
 const inHead = (q) => LINES.headlamp(...q) < 0.001;
 
@@ -42,7 +40,7 @@ SEAMS.push({ view: VIEW.side, line: outline(LINES.FLAP), name: 'flap' });
 export const CUTS = [
   [VIEW.side, LINES.sideWindows, [STRIP, 0, -RUBBER]],
   ...Object.values(BARS).map((b) => [VIEW.side, bar(b), [0], (q) => inWindow(q) && Math.abs(q[0] - b[0]) < 0.3]),
-  [VIEW.side, (z) => z - MIRROR, [0], (q) => LINES.sideWindows(...q) < STRIP + 0.001],
+  [VIEW.side, LINES.beltEnd, [0]],
   [VIEW.top, LINES.windscreen, [0.005, 0, -PRINT]],
   [VIEW.top, LINES.rearWindow, [0.005, 0, -PRINT]],
   [VIEW.top, LINES.highLamp, [0]],
@@ -77,10 +75,10 @@ export const CUTS = [
 function sideZone(z, y) {
   if (y < belt(z)) return null;
   const d = LINES.sideWindows(z, y);
-  if ((d < STRIP && z > MIRROR) || (d < 0 && Object.values(BARS).some((b) => bar(b)(z, y) < 0))) return 'pillar';
+  if (d < 0 && Object.values(BARS).some((b) => bar(b)(z, y) < 0)) return 'pillar';
   if (d < -RUBBER) return 'glass';
   if (d < 0) return 'seal';
-  return d < STRIP ? 'strip' : null;
+  return d < STRIP || LINES.beltEnd(z, y) < 0 ? 'strip' : null;
 }
 
 function topZone(x, z) {

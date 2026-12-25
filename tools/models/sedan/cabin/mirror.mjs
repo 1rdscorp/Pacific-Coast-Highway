@@ -29,19 +29,16 @@ export function insideMirror() {
   const rim = contour([[-0.0015, 0.0001], [-0.0010, 0.0022, 0.0009], [0.0028, 0.0020, 0.0022], [0.0042, -0.006, 0.004], [0.0040, -0.012]], { steps: 2 });
   const back = plump(shape, [[1.03, -0.010], [1.02, -0.020], [0.90, -0.034], [0.55, -0.042]]);
   const how = look();
-  const glassAt = (z) => onTop(0, z); // of the windscreen above
-  const root = glassAt(0.475);
-  const foot = [root.p[0], root.p[1] - 0.004, root.p[2]];
-  const slope = Math.atan2(-root.n[2], root.n[1]);
-  // a box for the camera and the rain sensor, flat against the glass
-  const box = block(0.074, 0.030, 0.150, 0.010);
-  const arm = pipe(
-    [[0, foot[1] - 0.026, foot[2] - 0.045], [0, AT[1] + 0.024, AT[2] + 0.050], [0, AT[1] + 0.004, AT[2] + 0.036]], 0.0085, { sides: 8, steps: 5 },
-  );
+  // a box for the camera and the rain sensor. The windscreen is bent and the box is not: between them is room for three millimetres of glass and as much air
+  const { p, n } = onTop(0, 0.475);
+  const thick = 0.030;
+  const [, y, z] = p.map((v, k) => v - n[k] * (0.006 + thick / 2));
+  const box = placed(block(0.074, thick, 0.150, 0.010), [0, y, z], [Math.atan2(n[2], n[1]), 0, 0]);
+  const arm = pipe([[0, y - 0.012, z - 0.035], [0, AT[1] + 0.024, AT[2] + 0.050], [0, AT[1] + 0.004, AT[2] + 0.036]], 0.0085, { sides: 8, steps: 5 });
   return {
     interior: [
       ...facing([...surfaces.of('smooth', HEX.gloss, moulding(shape, rim)), ...surfaces.of('hard', HEX.plastic, back)], AT, how),
-      ...surfaces.of('hard', HEX.plastic, placed(box, [0, foot[1] - 0.013, foot[2] - 0.005], [-slope, 0, 0]), arm),
+      ...surfaces.of('hard', HEX.plastic, box, arm),
       ...facing(
         surfaces.of('smooth', HEX.switch, slab(oblong(0.016, 0.007, 0.003), { high: 0.004, round: 0.001 }).map((g) => g.translate(0, -high / 2 - 0.004, 0.0))),
         AT, { lean: how.lean - 0.6, turn: how.turn },

@@ -1,10 +1,11 @@
 /** Keyboard, mouse, gamepads and steering wheels, turned into what the driver and the cameras want. */
-import { suits, type Action } from '../config/controls';
+import { meant, type Action } from '../config/controls';
 import { Emitter } from '../core/events';
 import { Controls } from './Controls';
-import { Devices } from './Devices';
+import { Devices, type Device } from './Devices';
 import { Grips, PUT_DOWN } from './Grips';
 import type { Using } from './InHand';
+import { Notches } from './Notches';
 import { PRESSED, Pressed, RELEASED } from './Pressed';
 
 export type { Using } from './InHand';
@@ -33,7 +34,7 @@ export interface DriveInput {
 
 /** Where the player wants to look. */
 export interface Look {
-  /** Mouse drag since the last frame, pixels, and notches of its wheel. */
+  /** Mouse drag since the last frame, pixels, and notches of its wheel, which need not be whole. */
   dx: number; dy: number; wheel: number;
   /** The mouse button is down. */
   held: boolean;
@@ -59,8 +60,11 @@ const IN_MENUS = new Set<Action>(['pause', 'map', 'help', 'stats']);
 const DRIVES = new Set<Action>(['throttle', 'brake', 'left', 'right', 'handbrake']);
 
 export class Input {
-  /** `press`: a key or button of this action went down. `using`: the player has picked up something else. */
-  readonly events = new Emitter<{ press: Action; using: Using }>();
+  /**
+   * `press`: a key or button of this action went down. `using`: the player has picked up something else. `back`: something is pressed on a gamepad or
+   * wheel while the window does not have the keyboard, perhaps because its player wants to go on here.
+   */
+  readonly events = new Emitter<{ press: Action; using: Using; back: null }>();
   readonly devices: Devices;
   /** What the player has used last. Messages show its keys or buttons. */
   using: Using = 'keys';
@@ -69,8 +73,11 @@ export class Input {
   readonly look: Look = { dx: 0, dy: 0, wheel: 0, held: false, x: 0, y: 0, back: false, zoom: 0 };
   /** False while a menu is open: actions still fire but driving input is released. */
   driving = true;
-  /** True while the free camera has the movement keys. */
+  /** The window has the keyboard. In a frame that nobody has clicked into yet it has not, but a gamepad works there all the same: that counts as well. */
+  front = true;
+  /** True while the free camera has the movement keys, and in the view from all around. */
   flying = false;
+  around = false;
   /**
    * A menu, the map or the help is open, not only fog. What is pressed then belongs to the menu, and does nothing on the road until it has been let
    * go once.
@@ -78,11 +85,16 @@ export class Input {
   menu = false;
   private readonly pressed: Pressed;
   private readonly grips: Grips;
+  private readonly notches = new Notches();
   /** Keys that are down. */
   private readonly held: Set<string>;
   private readonly codes = new Map<string, Action[]>();
   /** Actions that were pressed on a device in the last frame, as "board action". */
   private down = new Set<string>();
+  /** Devices that were found in this frame, or while nobody was there. */
+  private fresh: Device[] = [];
+  /** The window has lost the keyboard, or was out of sight, since the last frame. */
+  private left = false;
   /** Seconds since a gamepad or wheel was last used. */
   private idle = Infinity;
   private readonly stop = new AbortController();
@@ -94,6 +106,7 @@ export class Input {
     this.grips = new Grips(controls, this.devices, this.pressed);
     this.learn();
     controls.events.on('change', (board) => { if (board === 'keys') this.learn(); });
+    this.devices.events.on('found', (device) => this.fresh.push(device));
     const signal = this.stop.signal;
     window.addEventListener('keydown', (e) => {
       const actions = this.codes.get(e.code);
@@ -101,17 +114,19 @@ export class Input {
       if ((e.target as HTMLElement | null)?.closest?.('input, select, textarea')) return;
       if (this.driving) e.preventDefault();
       if (e.repeat) return;
+      const drives = actions.some((a) => DRIVES.has(a));
       // with a wheel in hand one still reaches for a key now and then: that is no reason to show keys everywhere
-      if (this.menu || this.idle > PUT_DOWN || actions.some((a) => DRIVES.has(a))) this.use('keys');
-      this.pressed.press(e.code, this.menu);
+      if (this.menu || this.idle > PUT_DOWN || drives) this.use('keys');
+      this.pressed.press(e.code, this.menu && !drives);
       for (const a of actions) if (this.isMeant(a, actions)) this.events.emit('press', a);
     }, { signal });
     window.addEventListener('keyup', (e) => this.pressed.release(e.code), { signal });
     window.addEventListener('blur', () => {
-      this.held.clear();
-      this.pressed.away = true;
+      this.front = false;
+      this.leave();
     }, { signal });
-    window.addEventListener('focus', () => { this.pressed.away = false; }, { signal });
+    window.addEventListener('focus', () => { this.front = true; }, { signal });
+    globalThis.document?.addEventListener('visibilitychange', () => { if (document.hidden) this.leave(); }, { signal });
     target.addEventListener('pointerdown', (e) => {
       this.look.held = true;
       target.setPointerCapture(e.pointerId);
@@ -125,7 +140,7 @@ export class Input {
     for (const n of ['pointerup', 'pointercancel'] as const) target.addEventListener(n, () => (this.look.held = false), { signal });
     target.addEventListener('contextmenu', (e) => e.preventDefault(), { signal });
     target.addEventListener('wheel', (e) => {
-      this.look.wheel += Math.sign(e.deltaY);
+      this.look.wheel += this.notches.count(e);
       e.preventDefault();
     }, { signal, passive: false });
   }
@@ -145,7 +160,18 @@ export class Input {
     this.grips.vehicle = vehicle.dash.truck ? 'truck' : 'car';
   }
 
-  /** The window is not in front, so nobody drives. */
+  /** Which one that is. */
+  get vehicle(): 'car' | 'truck' {
+    return this.grips.vehicle;
+  }
+
+  /** Nobody is there, and there are no frames either as long as the page cannot be seen. */
+  private leave(): void {
+    this.left = true;
+    this.held.clear();
+  }
+
+  /** The window does not have the keyboard, or has been without it since the last frame. So nobody drives. */
   get away(): boolean {
     return this.pressed.away;
   }
@@ -155,10 +181,9 @@ export class Input {
     return this.grips.hands.holder === kind || this.grips.feet.holder === kind;
   }
 
-  /** A key may do one thing in the car and another in the truck. */
+  /** A key may do one thing in the car and another in the truck, or in the view from all around. */
   private isMeant(a: Action, all: readonly Action[]): boolean {
-    const { vehicle } = this.grips;
-    return suits(a, vehicle) || !all.some((b) => b !== a && suits(b, vehicle));
+    return meant(all, this.vehicle, this.around).includes(a);
   }
 
   /** How far an action is pressed, 0 to 1. Keys are always 0 or 1. */
@@ -180,13 +205,18 @@ export class Input {
 
   /** Call at the start of every frame, also while a menu is open: finds out what is held, who drives, and where the player wants to look. */
   poll(dt = 1 / 60): void {
-    const { menu, away } = this; // what is pressed in this frame belongs to the menu, even if that closes it
+    const { menu } = this; // what is pressed in this frame belongs to the menu, even if that closes it
+    const away = (this.pressed.away = this.left || !this.front);
+    this.left = false;
     this.idle += dt;
     this.devices.ignored = away;
     this.devices.poll(dt);
     this.pressOnDevices(menu);
-    this.pressed.watch(menu);
-    if (!away) for (const kind of this.grips.update(dt, this.driving && !this.flying)) this.use(kind);
+    this.pressed.watch(menu, this.fresh);
+    if (!away) {
+      for (const kind of this.grips.update(dt, this.driving && !this.flying, this.fresh)) this.use(kind);
+      this.fresh = [];
+    }
     if (this.using === 'pad' && Math.max(this.amount('throttle'), this.amount('brake')) > PRESSED) this.idle = 0; // held still, but held
     this.lookAround(!menu && !away);
   }
@@ -195,6 +225,7 @@ export class Input {
     const before = this.down;
     this.down = new Set();
     const pressed: Action[] = [];
+    let back = false;
     for (const { board, kind } of this.pressed.boards()) {
       const all = Object.entries(this.controls.of(board)) as [Action, string[]][];
       for (const [a, parts] of all) {
@@ -202,13 +233,17 @@ export class Input {
         const on = parts.filter((part) => this.devices.read(board, part) > (before.has(name) ? RELEASED : PRESSED));
         if (!on.length) continue;
         this.down.add(name);
-        if (before.has(name) || this.away) continue;
+        if (before.has(name)) continue;
+        back ||= this.away;
+        if (this.away) continue;
         this.use(kind);
+        if (this.fresh.some((d) => d.board === board)) continue; // that has only woken it up
         const same = all.filter(([, others]) => others.some((part) => on.includes(part))).map(([b]) => b);
         if ((!menu || IN_MENUS.has(a)) && this.isMeant(a, same)) pressed.push(a);
       }
     }
     for (const a of pressed) this.events.emit('press', a);
+    if (back) this.events.emit('back', null);
   }
 
   private lookAround(on: boolean): void {

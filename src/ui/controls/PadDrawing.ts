@@ -4,7 +4,7 @@
  */
 import type { PadReadings } from '../../input/parts';
 import { drawing, el } from '../dom';
-import { padPart, type Prints } from '../partNames';
+import { inWords, padPart, type Prints } from '../partNames';
 
 /** A stick moves so far on the drawing, and lights up from this share of its way on. */
 const TRAVEL = 8;
@@ -26,7 +26,7 @@ const cross = `<path class="well" d="M-7-21H7V-7H21V7H7V21H-7V7H-21V-7H-7z"/>${
   ARMS.map(([part, turn]) => `<path class="arm" data-part="${part}" transform="rotate(${turn})" d="M-7-21H7V-7L0 0L-7-7z"/>`).join('')}`;
 
 function picture(prints: Prints): string {
-  const sony = prints === 'words';
+  const sony = inWords(prints);
   // on Sony's gamepads the left stick and the direction pad have changed places
   const [upper, lower] = sony ? [cross, stick('b10')] : [stick('b10'), cross];
   const outline = 'M-23 28V15C-23 5-14 2 0 2S23 5 23 15V28z';

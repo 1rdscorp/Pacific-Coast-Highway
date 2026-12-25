@@ -3,13 +3,16 @@ import { inflateSync } from 'node:zlib';
 import type { Node, Root } from '@gltf-transform/core';
 import * as THREE from 'three';
 
-/** What a ray meets: how far away, on which object and material, and whether it is the side that is drawn. */
-export interface Hit { far: number; object: string; material: string; front: boolean }
+/** Whose a triangle is, and its colour: red, green and blue as amounts of light. */
+interface Owner { object: string; material: string; colour: number[] }
+/** What a ray meets: how far away, what it is, and whether it is the side that is drawn. */
+export interface Hit extends Owner { far: number; front: boolean }
 
 /** The triangles of some objects of a model, sorted into a tree of boxes. */
 export class Shapes {
-  private readonly corners: Float64Array;
-  private readonly owner: { object: string; material: string }[] = [];
+  /** Nine numbers for each triangle. */
+  readonly corners: Float64Array;
+  readonly owner: Owner[] = [];
   private readonly order: Uint32Array;
   /** Six sides, then the first triangle and how many, or minus the numbers of two smaller boxes. */
   private readonly boxes: number[][] = [];
@@ -20,12 +23,12 @@ export class Shapes {
       if (!wanted(node.getName())) continue;
       const place = new THREE.Matrix4().fromArray(node.getWorldMatrix());
       for (const p of node.getMesh()?.listPrimitives() ?? []) {
-        const [at, index] = [p.getAttribute('POSITION')!, p.getIndices()!];
+        const [at, index, paint] = [p.getAttribute('POSITION')!, p.getIndices()!, p.getAttribute('COLOR_0')];
         const points = Array.from({ length: at.getCount() }, (_, k) => new THREE.Vector3().fromArray(at.getElement(k, [])).applyMatrix4(place));
-        const owner = { object: node.getName(), material: p.getMaterial()!.getName() };
+        const [object, material] = [node.getName(), p.getMaterial()!.getName()];
         for (let k = 0; k < index.getCount(); k += 3) {
           for (let i = 0; i < 3; i++) corners.push(...points[index.getScalar(k + i)]!.toArray());
-          this.owner.push(owner);
+          this.owner.push({ object, material, colour: paint ? paint.getElement(index.getScalar(k), []).slice(0, 3) : [1, 1, 1] });
         }
       }
     }
@@ -94,7 +97,7 @@ export class Shapes {
 
   /** Distance from a point to the nearest triangle, metres, and whose it is. */
   nearest(o: THREE.Vector3): Hit {
-    const best: Hit = { far: Infinity, object: '', material: '', front: true };
+    const best: Hit = { far: Infinity, object: '', material: '', colour: [], front: true };
     const triangle = new THREE.Triangle();
     this.owner.forEach((owner, t) => {
       [triangle.a, triangle.b, triangle.c].forEach((corner, i) => corner.fromArray(this.corners, t * 9 + i * 3));

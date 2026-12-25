@@ -17,6 +17,10 @@ const percent = (value: number): string => `${Math.round(value * 100)}%`;
 const degrees = (value: number): string => `${Math.round(value)}°`;
 const onOff = (value: number): string => (value ? 'On' : 'Off');
 
+const SEAT_VIEW: Omit<DialText, 'on'> = {
+  name: "View from the driver's seat", ends: ['Narrow', 'Wide'], says: 'How much you see at once, from top to bottom.', show: degrees,
+};
+
 export const DIAL_TEXTS: Record<DialName, DialText> = {
   keySteering: { on: ['keyboard'], name: 'Steering', ends: ['Slow', 'Quick'], says: 'How fast the wheel turns while you hold a key.', show: percent },
   keyPedals: { on: ['keyboard'], name: 'Pedals', ends: ['Gentle', 'Quick'], says: 'How fast a pedal goes down while you hold a key.', show: percent },
@@ -26,7 +30,8 @@ export const DIAL_TEXTS: Record<DialName, DialText> = {
   wheelSteering: { on: ['wheel'], name: 'Steering around the middle', ends: ['Calm', 'Direct'], says: 'At 100%, the wheel on the screen turns as yours does.', show: percent },
   brakePressure: { on: ['wheel'], name: 'Brake pedal', ends: ['Light', 'Firm'], says: 'How hard you have to press for full braking.', show: percent },
   brakeReverses: { on: ['wheel'], name: 'Reverse with the brake', says: 'Stop, let go, then press the brake again to back up.', show: onOff },
-  seatView: { on: ['view'], name: "View from the driver's seat", ends: ['Narrow', 'Wide'], says: 'How much you see at once, from top to bottom.', show: degrees },
+  seatView: { on: ['view'], ...SEAT_VIEW },
+  truckSeatView: { on: ['view'], ...SEAT_VIEW }, // the page shows the one for the vehicle that is there
   headMovement: { on: ['view'], name: 'Head movement', ends: ['Still', 'Lively'], says: 'In bends and when you brake. Turn it down if you feel unwell.', show: percent },
   mouseLook: { on: ['view'], name: 'Looking with the mouse', ends: ['Slow', 'Fast'], show: percent },
   stickLook: { on: ['gamepad', 'view'], name: 'Looking with a stick or keys', ends: ['Slow', 'Fast'], show: percent },

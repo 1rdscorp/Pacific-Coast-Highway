@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { describe, expect, it, vi } from 'vitest';
+import { putRight } from '../../src/assets/fromBlender';
 import type { ModelLibrary } from '../../src/assets/ModelLibrary';
 import { PHYSICS } from '../../src/config/physics';
 import { FloatingOrigin } from '../../src/core/origin';
@@ -36,7 +37,7 @@ describe('a mistake in a model of the truck', () => {
 
   it('is named in words that help', () => {
     expect(tractor((m) => { m.getObjectByName('wheel_ml')!.name = 'wheel_ml.001'; })).toMatch(/^Your truck model has no object called wheel_ml\. .*wheel_fl, wheel_fr, wheel_ml, wheel_mr, wheel_rl and wheel_rr/);
-    expect(trailer((m) => { m.getObjectByName('body')!.name = 'Cube'; })).toMatch(/^Your trailer model has no object called body\./);
+    expect(trailer((m) => { m.getObjectByName('wheel_rr')!.name = 'Cube'; })).toMatch(/^Your trailer model has no object called wheel_rr\./);
     const { wheelbase, fifthWheel } = PHYSICS.truck;
     // half way between the axles, as in a car
     expect(tractor((m) => { m.position.z = fifthWheel.ahead - wheelbase / 2; })).toMatch(/^The origin of your truck model is 2\.7 m off: it belongs on the ground, exactly under the kingpin\./);
@@ -53,7 +54,7 @@ describe('a mistake in a model of the truck', () => {
   it('is not blamed on the origin when the model only has another wheelbase', () => {
     for (const longer of [-0.6, -0.2, 0.2, 0.4, 0.9]) {
       const said = tractor((m) => { for (const w of ['wheel_fl', 'wheel_fr']) m.getObjectByName(w)!.position.z += longer; });
-      expect(said, `${longer} m`).toMatch(new RegExp(`^Your truck's wheel_fl is ${Math.abs(longer * 100).toFixed(0)} cm away.* Make wheelbase`));
+      expect(said, `${longer} m`).toMatch(new RegExp(`^Your truck's wheel_fl is ${Math.abs(longer * 100).toFixed(0)} cm away.* or make wheelbase`));
       const both = tractor((m) => { m.position.z = 2; for (const w of ['wheel_fl', 'wheel_fr']) m.getObjectByName(w)!.position.z += longer; });
       expect(both, `${longer} m, and the origin`).toMatch(/^The origin of your truck model/);
     }
@@ -64,11 +65,13 @@ describe('a mistake in a model of the truck', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const file = readBytes(`${__dirname}/../../public/models/vehicles/tractor.glb`);
     const model = (await new GLTFLoader().parseAsync(file.slice().buffer, '')).scene;
+    putRight(model, ['wheel_ml']);
     expect(whatIsWrong(model, tractorPlan())).toBeNull();
     const wheel = model.getObjectByName('wheel_ml')!;
     expect(wheel.children.length, 'a wheel of several materials').toBeGreaterThan(1);
-    wheel.name = wheel.userData.name = 'wheel_ml001';
+    wheel.name = wheel.userData.name = 'Cylinder';
     wheel.children[0]!.name = 'wheel_ml';
+    expect(putRight(model, ['wheel_ml'])).toEqual(['wheel_ml']);
     expect(whatIsWrong(model, tractorPlan())).toMatch(/^Your truck model has no object called wheel_ml\./);
   });
 
@@ -79,7 +82,7 @@ describe('a mistake in a model of the truck', () => {
       scene: new THREE.Scene(), origin, ground: { sample: () => null } as unknown as Ground,
       models: { get: async (id: string) => (id === 'trailer' ? good(plainTrailer) : new THREE.Group()), complain: (m: string) => said.push(m) } as unknown as ModelLibrary,
     }, 'full');
-    expect(said).toEqual([expect.stringMatching(/^Your truck model has no object called body or wheel_fl or/)]);
+    expect(said).toEqual([expect.stringMatching(/^The game cannot find the wheels of your truck model\. /)]);
     truck.place(0, 0, 0, 0);
     truck.present(1);
   });
@@ -91,6 +94,6 @@ describe('a mistake in a model of the truck', () => {
       scene: new THREE.Scene(), origin, ground: { sample: () => null } as unknown as Ground,
       models: { get: async () => new THREE.Group(), complain: (m: string) => said.push(m) } as unknown as ModelLibrary,
     }, 'full');
-    expect(said).toEqual([expect.stringMatching(/^Your truck model has no object .* Your trailer model has no object /)]);
+    expect(said).toEqual([expect.stringMatching(/wheels of your truck model\. .* wheels of your trailer model\. /)]);
   });
 });

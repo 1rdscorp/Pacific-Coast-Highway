@@ -45,13 +45,23 @@ export class Feet {
   private pressed = 0;
   /** Reverse was selected by hand. */
   private byHand = false;
+  /** The throttle has backed the vehicle up to where it is parked now. It has to be let go once before it means: go forward. */
+  private backedUp = false;
 
   constructor(private readonly n: FeetNumbers, private readonly box: { readonly selector: Selector; select(s: Selector): void }, private readonly chassis: Chassis) {}
 
   /** A brake key still held down from before must not mean: go backwards. */
   reset(): void {
     this.throttle = this.brake = this.pressed = 0;
-    this.holding = this.standing = this.released = this.byHand = false;
+    this.holding = this.standing = this.released = this.byHand = this.backedUp = false;
+  }
+
+  /** Parks the vehicle, whatever the driver is doing at the moment. Going on in either direction takes a pedal that is pressed anew. */
+  park(): void {
+    const backedUp = this.reversedByHand;
+    this.reset();
+    this.backedUp = backedUp;
+    this.box.select('P');
   }
 
   /**
@@ -106,7 +116,8 @@ export class Feet {
   private choose(input: DriveInput, dt: number): void {
     const { box, chassis } = this;
     const straight = this.straight(input);
-    const go = input.throttle > 0.02;
+    if (input.throttle < 0.02) this.backedUp = false;
+    const go = input.throttle > 0.02 && !this.backedUp;
     if (go) this.holding = false;
     const pace = Math.hypot(chassis.forward, chassis.leftward);
     // it stands once its wheels do, and goes on standing while the brakes hold it and only the body still rocks on its springs

@@ -7,8 +7,9 @@
  * Only the lettering is a picture that is drawn now and then.
  */
 import * as THREE from 'three';
+import { METRES_PER_MILE } from '../../core/math';
 import type { MapSection } from '../../map/MapSection';
-import { distance, METRES_PER_MILE, postmile } from '../../ui/words';
+import { distance, postmile } from '../../ui/words';
 import type { FlatPiece } from './FlatPiece';
 import { dashLight, GLOW, IN_FRONT, SHARP } from './glow';
 import { block, INK, write, type Pen } from './pen';
@@ -134,7 +135,7 @@ export class MapScreen implements Picture {
     this.sheet.texture.premultiplyAlpha = true;
     this.uniforms.lettering.value = this.sheet.texture;
     this.uniforms.extent.value.set(width, height).multiplyScalar(1000 * SCALE);
-    const material = new THREE.ShaderMaterial({ name: 'MapScreen', vertexShader, fragmentShader, uniforms: { ...this.uniforms, dashLight }, ...IN_FRONT });
+    const material = new THREE.ShaderMaterial({ name: 'screen', vertexShader, fragmentShader, uniforms: { ...this.uniforms, dashLight }, ...IN_FRONT });
     piece.wear(material, () => this.sheet.refresh());
   }
 
@@ -144,6 +145,10 @@ export class MapScreen implements Picture {
 
   tick(dt: number): void {
     this.sheet.tick(dt);
+  }
+
+  wake(): void {
+    this.sheet.wake();
   }
 
   /** Moves the map. Ten times a second is plenty. */
@@ -196,8 +201,9 @@ export class MapScreen implements Picture {
     const { title, far, mile } = this.words;
     pen.fillStyle = INK.ground;
     pen.fillRect(0, 0, width, STRIP);
-    const room = width - 14 - write(pen, far, width - 7, STRIP / 2, 10, { align: 'right', colour: INK.yellow });
-    write(pen, title, 7, STRIP / 2, 10, { weight: 600, most: room - 8 });
+    // the distance comes first: in the truck the right end of the screen lies outside the picture while one looks ahead
+    const from = far ? 13 + write(pen, far, 7, STRIP / 2, 10, { colour: INK.yellow }) : 7;
+    write(pen, title, from, STRIP / 2, 10, { weight: 600, most: width - 7 - from });
     const low = height - 21;
     block(pen, 5, low, 27, 16, INK.ground);
     write(pen, POINTS_OF_COMPASS[this.letters]!, 18.5, low + 8, 9.5, { align: 'center' });

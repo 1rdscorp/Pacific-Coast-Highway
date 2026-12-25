@@ -129,7 +129,7 @@ export interface Handling {
 }
 
 /** Things a driver does besides steering and pedals. */
-export type VehicleCommand = 'shiftUp' | 'shiftDown' | 'gearbox' | 'automatic' | 'stability' | 'engineBrake' | 'trailer';
+export type VehicleCommand = 'shiftUp' | 'shiftDown' | 'gearbox' | 'automatic' | 'stability' | 'antiLock' | 'engineBrake' | 'trailer';
 
 /** What one mirror shows. */
 export interface MirrorView {
@@ -161,6 +161,9 @@ export type PanelName = 'left' | 'right' | 'left_wide' | 'right_wide';
 
 /** Metres behind something, metres above the road there, and how steeply a camera looks down from there, radians. */
 export interface Hang { behind: number; above: number; down: number }
+
+/** From where somebody looks at a vehicle: from the driver's seat, over the hood, or from anywhere else. */
+export type Outlook = 'seat' | 'hood' | 'outside';
 
 export interface VehicleViews {
   /** Camera mount points in the vehicle's own frame: +z forward, +y up, +x left, origin at the centre of mass. */
@@ -219,8 +222,8 @@ export interface Vehicle {
   afterStep(): void;
   /** Moves the visible model to `alpha` (0..1) of the way between the last two ticks. */
   present(alpha: number, dt: number): void;
-  /** Where the camera is, a place in the scene, and whether it looks from the seat or over the hood: from near by the cabin shows its details. */
-  seenFrom(eye: THREE.Vector3, inside: boolean): void;
+  /** Tells it who looks: from near by the cabin shows its details, and from the hood nothing of it is drawn unless one looks back through a window. */
+  seenFrom(camera: THREE.PerspectiveCamera, from: Outlook): void;
   /**
    * Puts it down at rest (or rolling at `speed`), MAP coordinates. `heading` is clockwise from north. `behind` says where the road was
    * so many metres before that place: a trailer has to stand on it too. Without it the road is straight.

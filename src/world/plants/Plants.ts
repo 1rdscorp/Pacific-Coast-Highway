@@ -150,6 +150,7 @@ export class Plants implements WorldPart {
     this.plantMore(view);
     // after a costly bit of planting, gathering waits for the next frame, but never for two
     this.rested = !this.rested && performance.now() - start > DRAWING.budgetMs / 2;
+    this.main.clearing = view.clearing;
     this.main.gather(view.camera, this.rested);
     if (view.behind) this.mirrored.gather(view.behind, this.rested);
   }

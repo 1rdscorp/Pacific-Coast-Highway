@@ -12,8 +12,9 @@ export type Board = string;
 /** What can be known about a wheel or an unusual device only from the player, or from trying it out. */
 export interface DeviceSettings {
   kind: 'pad' | 'wheel';
-  /** How far a steering wheel turns from one end to the other, degrees. */
+  /** How far a steering wheel turns from one end to the other, degrees: as the player has set it, and as the assistant has found out. */
   rotation: number;
+  measured: number;
   /** What a part reads when it is let go and when it is all the way there, if that is not what its name says. */
   ends: Record<string, [rest: number, full: number]>;
   /** Which part does what, as the assistant has found out. To the player these are the defaults of the device. */
@@ -36,6 +37,21 @@ export const MENU_KEY = 'Escape';
 export const SLOTS = 2;
 const ACTIONS = Object.keys(DEFAULT_KEYS) as Action[];
 const NONE = Object.fromEntries(ACTIONS.map((a) => [a, []])) as unknown as Bindings;
+
+/**
+ * Lays what somebody has chosen, `own`, over what is there at first. A key that two actions would have, and that could be meant for both at the same
+ * moment, stays with the chosen one. This matters when a later version of the game gives to something new what the player has given away long ago.
+ */
+export function laidOver(first: Readonly<Partial<Bindings>>, own: Readonly<Partial<Bindings>>): Bindings {
+  const all = { ...NONE };
+  for (const chosen of [true, false]) {
+    for (const a of ACTIONS) {
+      if (a in own !== chosen) continue;
+      all[a] = (own[a] ?? first[a] ?? []).filter((code) => !ACTIONS.some((b) => all[b].includes(code) && !canShare(a, b)));
+    }
+  }
+  return all;
+}
 
 export class Controls {
   /** Something has been changed: a board, or null for the dials and what is known about devices. */
@@ -64,7 +80,7 @@ export class Controls {
   /** Which key or button does what on this board. */
   of(board: Board): Readonly<Bindings> {
     let all = this.made.get(board);
-    if (!all) this.made.set(board, (all = { ...(this.defaults.get(board) ?? NONE), ...this.saved.boards[board] }));
+    if (!all) this.made.set(board, (all = laidOver(this.defaults.get(board) ?? NONE, this.saved.boards[board] ?? {})));
     return all;
   }
 
@@ -139,11 +155,6 @@ export class Controls {
     this.changed(null);
   }
 
-  resetDials(names: readonly DialName[]): void {
-    for (const name of names) delete this.saved.dials[name];
-    this.changed(null);
-  }
-
   /** What the player has said about a device, or trying it out has shown. */
   device(board: Board): Partial<DeviceSettings> {
     return this.saved.devices[board] ?? {};
@@ -203,7 +214,10 @@ function readSaved(from: unknown): Saved {
     if (!isRecord(d)) continue;
     const device: Partial<DeviceSettings> = {};
     if (d.kind === 'pad' || d.kind === 'wheel') device.kind = d.kind;
-    if (typeof d.rotation === 'number' && d.rotation >= 90 && d.rotation <= 2880) device.rotation = d.rotation;
+    for (const name of ['rotation', 'measured'] as const) {
+      const degrees = d[name];
+      if (typeof degrees === 'number' && degrees >= 90 && degrees <= 2880) device[name] = degrees;
+    }
     if (isRecord(d.ends)) {
       device.ends = Object.fromEntries(Object.entries(d.ends).filter(([, v]) => Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === 'number' && Number.isFinite(n)))) as DeviceSettings['ends'];
     }

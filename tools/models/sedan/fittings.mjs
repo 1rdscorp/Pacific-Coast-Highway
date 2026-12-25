@@ -19,7 +19,7 @@ function hit(from, to) {
   const p = at(root(off, t - 0.01, t));
   return { p, n: unit(slope(outside, p)) };
 }
-const onSide = (y, z) => hit([1.3, y, z], [0.2, y, z]);
+export const onSide = (y, z) => hit([1.3, y, z], [0.2, y, z]);
 export const onTop = (x, z) => hit([x, 1.7, z], [x, 0.5, z]);
 export const onTail = (x, y) => hit([x, y, -3], [x, y, -2]);
 export const onNose = (x, y) => hit([x, y, 3], [x, y, 2]);

@@ -3,7 +3,7 @@
  * keeps still, so that it means something when it does not.
  */
 import { PHYSICS } from '../config/physics';
-import { clamp, smoothstep } from '../core/math';
+import { clamp, lerp, smoothstep } from '../core/math';
 import type { Vehicle } from '../vehicles/Vehicle';
 import type { Controls } from './Controls';
 import type { Device, Devices } from './Devices';
@@ -11,11 +11,16 @@ import type { Device, Devices } from './Devices';
 /** What a gamepad can do: a slow heavy motor, a fast light one, and on some of them one in the trigger on the left. 0 to 1 each. */
 export interface Shake { heavy: number; light: number; trigger: number }
 
-/** Bumps of the ground, metres: up to the first it counts as smooth, and from the second on it shakes in full. */
-const ROUGH = [0.002, 0.02] as const;
+/**
+ * Bumps of the ground, metres: up to the first it counts as smooth, and from the second on it shakes in full. The motors of a gamepad hardly turn when
+ * they are asked for less than about 0.15. So ground that is only just rough begins at this share of what it does in full, and is felt as well.
+ */
+const ROUGH = { bumps: [0.002, 0.02], least: 0.6 } as const;
 /** Speeds between which rough ground begins to shake, m/s, and how much it does at most. The same for tyres that slide over the ground. */
-const GROUND = { between: [0.5, 10], heavy: 0.75, light: 0.45 } as const;
+const GROUND = { between: [0.5, 5], heavy: 0.9, light: 0.55 } as const;
 const SLIDING = { between: [1, 7], heavy: 0.15, light: 0.55 } as const;
+/** No two stones are alike: from one moment to the next loose ground shakes less by up to this share. */
+const UNEVEN = 0.3;
 /** Anti-lock brakes: they knock against the foot. */
 const KNOCK = { heavy: 0.4, light: 0.1, trigger: 0.7 };
 /** Tyres can change the speed by so much, m/s^2. What goes beyond that by `least` m/s within one frame is a hit, and `hard` is one that is felt in full. */
@@ -94,13 +99,17 @@ export class Vibration {
   }
 
   private shake({ tyres, speed, dash }: Vehicle): Shake {
-    let [rough, load, slide] = [0, 0, 0];
+    let [rough, loose, load, slide] = [0, 0, 0, 0];
     for (const t of tyres) {
-      load += t.touching ? t.load : 0;
-      if (t.touching) rough += t.load * clamp((PHYSICS.surfaces[t.surface].bumps - ROUGH[0]) / (ROUGH[1] - ROUGH[0]), 0, 1);
-      if (t.touching) slide = Math.max(slide, t.slide);
+      if (!t.touching) continue;
+      const how = roughness(PHYSICS.surfaces[t.surface].bumps);
+      load += t.load;
+      loose += how ? t.load : 0;
+      rough += how * t.load;
+      slide = Math.max(slide, t.slide);
     }
-    const ground = load ? (rough / load) * smoothstep(...GROUND.between, Math.abs(speed)) * (0.5 + 0.5 * this.random()) : 0; // no two stones are alike
+    // two wheels on the shoulder shake less than all four, but by no means half as much
+    const ground = loose ? (rough / loose) * Math.sqrt(loose / load) * smoothstep(...GROUND.between, Math.abs(speed)) * (1 - UNEVEN * this.random()) : 0;
     const sliding = smoothstep(...SLIDING.between, slide);
     this.knock = dash.lamps.abs && !this.knock;
     const knock = this.knock ? 1 : 0;
@@ -113,10 +122,17 @@ export class Vibration {
   }
 }
 
-/** One short shake, like the roughest ground: so the player feels how strong it is while setting it. */
+/** How much ground with such bumps shakes, compared with the roughest: 0 to 1. */
+function roughness(bumps: number): number {
+  const [smooth, full] = ROUGH.bumps;
+  return bumps > smooth ? lerp(ROUGH.least, 1, clamp((bumps - smooth) / (full - smooth), 0, 1)) : 0;
+}
+
+/** One short shake, as strong as gravel is on average: so the player feels what the road will be like while setting it. */
 export function shakeOnce(pad: Gamepad | null, strength: number): void {
   const motors = (pad as { vibrationActuator?: Motors | null } | null)?.vibrationActuator;
-  const how = { startDelay: 0, duration: LASTS, strongMagnitude: GROUND.heavy * strength, weakMagnitude: GROUND.light * strength };
+  const gravel = roughness(PHYSICS.surfaces.gravel.bumps) * (1 - UNEVEN / 2) * strength;
+  const how = { startDelay: 0, duration: LASTS, strongMagnitude: GROUND.heavy * gravel, weakMagnitude: GROUND.light * gravel };
   quietly(() => motors?.playEffect?.('dual-rumble', how));
 }
 

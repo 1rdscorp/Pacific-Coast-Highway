@@ -27,7 +27,7 @@ const places = (axles: Axle[]): WheelPlace[] => axles.flatMap(({ z, track }) => 
 
 export const tractorPlan = (): ModelPlan => ({
   what: 'truck', length: TRUCK.size.length, wheels: TRACTOR_WHEEL_NAMES, places: places(tractorAxles(TRUCK)), origin: ORIGIN,
-  settings: 'wheelbase, tandem, track and fifthWheel under truck',
+  settings: 'wheelbase, tandem, track and fifthWheel under truck', eyes: TRUCK.views.driver,
 });
 export const trailerPlan = (): ModelPlan => ({
   what: 'trailer', length: VAN.size.length, wheels: WHEEL_NAMES, places: places(trailerAxles(VAN)), origin: ORIGIN,

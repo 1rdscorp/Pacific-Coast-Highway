@@ -100,6 +100,15 @@ export class Drawing {
     }
   }
 
+  /** The average colour of the part of the picture that a shape shows, as a THREE.Color. */
+  average({ attributes: { uv } }) {
+    const [across, down] = [0, 1].map((i) => Array.from({ length: uv.count }, (_, k) => uv.getComponent(k, i) * (i ? this.height : this.width)));
+    const [left, right, top, bottom] = [Math.min(...across), Math.max(...across), Math.min(...down), Math.max(...down)].map(Math.round);
+    const sum = [0, 0, 0];
+    for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) for (let k = 0; k < 3; k++) sum[k] += this.values[(y * this.width + x) * 3 + k];
+    return new THREE.Color().setRGB(...sum.map((v) => v / (right - left) / (bottom - top) / 255), THREE.SRGBColorSpace);
+  }
+
   /** The finished picture, for texture(). */
   png() {
     return png(this.width, this.height, 3, Uint8Array.from(this.values, (v) => Math.round(Math.min(255, Math.max(0, v)))));

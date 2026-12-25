@@ -1,5 +1,6 @@
-// The panel behind the steering wheel: revs and speed large, between them the display over the fuel gauge, and under them what belongs to
-// the engine on the left and the air of the brakes on the right. Two more dials stand to the right of it, where the dashboard turns.
+// The panel behind the steering wheel: revs and speed large, between them the display over the air in the tanks of the brakes, and lower down
+// oil and water on the left, fuel and the air that the pedal sends to the brakes on the right. The turbocharger has its dial beside the panel,
+// where the dashboard turns. When the truck brakes hard its nose dips, and the lowest dials leave the picture: those are water and fuel.
 import { THREE } from '../../lib.mjs';
 import { dial, INK, needle, ring } from '../../shared/dials.mjs';
 import { Kit } from './kit.mjs';
@@ -28,17 +29,17 @@ const GAUGES = {
     zones: [{ from: 1100, to: 1600, colour: INK.green }, red(2100, 2500)],
   },
   needle_speed: { at: [0.120, -0.004], size: LARGE, numbers: 10, marks: [10, 5, 1], unit: { text: 'MPH', size: 0.0072, y: -0.45 } },
+  needle_air_front: { at: [-0.0345, -0.058], size: SMALL, numbers: 50, marks: [50, 25], unit: name('FRONT'), under: 'AIR', zones: [red(0, 60)] },
+  needle_air_rear: { at: [0.0345, -0.058], size: SMALL, numbers: 50, marks: [50, 25], unit: name('REAR'), under: 'AIR', zones: [red(0, 60)] },
   needle_fuel: {
-    at: [0, -0.043], size: SMALL, numbers: [0, 0.5, 1], write: (v) => ({ 0: 'E', 0.5: '1/2', 1: 'F' })[v], marks: [0.25],
+    at: [0.1585, -0.1], size: SMALL, numbers: [0, 0.5, 1], write: (v) => ({ 0: 'E', 0.5: '1/2', 1: 'F' })[v], marks: [0.25],
     unit: { ...name('FUEL'), y: -0.62 }, zones: [red(0, 0.125)],
   },
-  needle_oil: { at: [-0.2245, -0.072], size: SMALL, numbers: 50, marks: [50, 25], unit: name('OIL'), under: 'PSI', zones: [red(0, 10)] },
+  needle_oil: { at: [-0.2125, -0.057], size: SMALL, numbers: 50, marks: [50, 25], unit: name('OIL'), under: 'PSI', zones: [red(0, 10)] },
   needle_coolant: {
     at: [-0.1585, -0.1], size: SMALL, numbers: [100, 175, 250], marks: [[100, 175, 250], 25], unit: name('WATER'), under: '\u00b0F', zones: [red(225, 250)],
   },
-  needle_air_front: { at: [0.1585, -0.1], size: SMALL, numbers: 50, marks: [50, 25], unit: name('FRONT'), under: 'AIR', zones: [red(0, 60)] },
-  needle_air_rear: { at: [0.2245, -0.072], size: SMALL, numbers: 50, marks: [50, 25], unit: name('REAR'), under: 'AIR', zones: [red(0, 60)] },
-  needle_braking: { at: [-0.118, 0.045], panel: CENTRE, size: SMALL, numbers: 50, marks: [50, 25], unit: name('BRAKE'), under: 'PSI' },
+  needle_braking: { at: [0.2125, -0.057], size: SMALL, numbers: 50, marks: [50, 25], unit: name('BRAKE'), under: 'PSI' },
   needle_boost: { at: [-0.150, 0.118], panel: CENTRE, size: SMALL, numbers: 20, marks: [20, 10], unit: name('BOOST'), under: 'PSI' },
 };
 /** The display between the large dials: middle, width and height of the picture that the game draws. */

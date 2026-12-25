@@ -58,8 +58,12 @@ export interface TruckGearboxNumbers {
    */
   brakingFrom: number;
   brakingOver: number;
-  /** After a change up the engine must turn at least this fast, rpm, and hold the speed with this share of its torque. */
+  /**
+   * After a change up the engine must turn at least this fast, rpm, or, if it was at its highest speed before, this fast; and it must hold the
+   * speed with this share of its torque.
+   */
   least: number;
+  leastAtTop: number;
   spare: number;
   /** Seconds it keeps a gear, unless the engine would run too slow or too fast. */
   keep: number;
@@ -90,6 +94,8 @@ export interface Demand {
 
 /** A gear goes in when the engine is this close to the right speed, rpm. It does not wait longer than this, seconds. */
 const MATCHED = 40;
+/** On its way to the speed for the next gear the engine is this far behind, seconds. On a steep hill that speed falls quickly while no gear is in. */
+const FOLLOWS = 0.072;
 const PATIENCE = 1.6;
 /** While the clutch slips it holds the engine at its speed with this much torque for every rad/s, and slows it down with no more than that, N m. */
 const BITE = 60;
@@ -230,8 +236,8 @@ export class TruckGearbox {
     }
     if (this.phase === 'out') {
       const rpm = this.rpmIn(this.gear, now.speed);
-      engine.aim = Math.max(rpm, engine.n.idleRpm);
-      const matched = Math.abs(engine.rpm - engine.aim) < MATCHED;
+      engine.aim = Math.max(this.rpmIn(this.gear, now.speed + this.gaining * FOLLOWS), engine.n.idleRpm);
+      const matched = Math.abs(engine.rpm - rpm) < MATCHED;
       if (this.clock < n.change.out || (!matched && this.clock < PATIENCE)) return;
       this.phase = 'in';
       this.ratio = this.target;
@@ -307,12 +313,13 @@ export class TruckGearbox {
     if (brake > 0.02 || this.since < n.keep || Math.abs(turning) > n.bend) return gear;
     if (slowing) return now.switched && now.resistance < 0 && dragged && this.rpmIn(gear + 1, speed) > tooSlow + ROOM && this.holds(gear + 1, now) ? gear + 1 : gear;
     if (rpm < (now.resistance < -PUSHES * now.mass ? n.upDownhill : table(n.up, pedal))) return gear;
-    return this.carries(gear + 1, now) ? gear + 1 : gear;
+    // asked is the engine itself: pulling hard, the wheels slip a little and turn faster than the truck moves
+    return this.carries(gear + 1, now, this.engine.rpm > this.engine.n.redline ? n.leastAtTop : n.least) ? gear + 1 : gear;
   }
 
-  /** Would the truck keep its speed in that gear, after what it loses while the gear is changed? */
-  private carries(gear: number, { speed, resistance, mass }: Demand): boolean {
-    const { change, least, spare } = this.n;
+  /** Would the truck keep its speed in that gear, after what it loses while the gear is changed, with the engine turning at `least` so fast, rpm? */
+  private carries(gear: number, { speed, resistance, mass }: Demand, least: number): boolean {
+    const { change, spare } = this.n;
     const after = speed - (Math.max(0, resistance) / mass) * (change.off + change.out + change.on);
     const rpm = this.rpmIn(gear, after);
     return rpm > least && this.force(gear, spare * this.engine.most(rpm)) > resistance;

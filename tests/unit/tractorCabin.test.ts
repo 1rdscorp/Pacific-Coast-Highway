@@ -5,10 +5,17 @@ import { resolve } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { NodeIO, type Node } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { Matrix4, Quaternion, Triangle, Vector3 } from 'three';
+import { Matrix4, PerspectiveCamera, Quaternion, Triangle, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
+import { SeatCamera } from '../../src/cameras/SeatCamera';
+import { Wish } from '../../src/cameras/Wish';
 import { GAUGES, type Gauge, type Needle } from '../../src/config/gauges';
 import { PHYSICS } from '../../src/config/physics';
+import { lieFlat } from '../../src/vehicles/cockpit/flat';
+import { createTruck } from '../../src/vehicles/Truck';
+import { readModel } from './cabinModel';
+import { hasMap } from './helpers';
+import { idle, LANE, LONG_MS, MPH, Rig, TestSection } from './physicsRig';
 
 const models = resolve(__dirname, '../../public/models');
 const file = readFileSync(resolve(models, 'vehicles/tractor.glb'));
@@ -25,11 +32,15 @@ const NEEDLES = Object.entries(GAUGES.truck) as [Needle, Gauge][];
 /** The readings that have a number on their dial. */
 const NUMBERS: Record<Needle, number[]> = {
   needle_speed: [0, 10, 20, 30, 40, 50, 60, 70, 80], needle_revs: [0, 500, 1000, 1500, 2000, 2500], needle_fuel: [0, 0.5, 1], needle_coolant: [100, 175, 250],
-  needle_oil: [0, 50, 100], needle_boost: [0, 20, 40], needle_air_front: [0, 50, 100, 150], needle_air_rear: [0, 50, 100, 150], needle_braking: [0, 50, 100],
+  needle_oil: [0, 50, 100], needle_boost: [0, 20, 40], needle_air_front: [0, 50, 100, 150], needle_air_rear: [0, 50, 100, 150],
+  needle_braking: [0, 50, 100, 150],
 };
 
-/** Corners of all triangles in the frame of the truck, three by three, with the material and the object of each triangle. */
-interface Shape { at: Float64Array; uv: Float32Array | null; material: string; owner: string; balls: Float64Array }
+/**
+ * Corners of all triangles in the frame of the truck, three by three, with the material and the object of each triangle. `colours` are red, green, blue
+ * and the share of the daylight, for every corner.
+ */
+interface Shape { at: Float64Array; uv: Float32Array | null; colours: Float32Array | null; material: string; owner: string; balls: Float64Array }
 /** So many triangles, one after the other, have a ball round them: a ray that misses the ball need not look at them. */
 const FEW = 48;
 function ballsRound(at: Float64Array): Float64Array {
@@ -53,14 +64,16 @@ function shapes(nodes: Node[], turn = 0): Shape[] {
     const place = new Matrix4().fromArray(n.getWorldMatrix());
     if (turn && n.getName() === 'steering_wheel') place.multiply(new Matrix4().makeRotationZ(turn));
     return n.getMesh()!.listPrimitives().map((p) => {
-      const [index, position, picture] = [p.getIndices()!, p.getAttribute('POSITION')!, p.getAttribute('TEXCOORD_0')];
+      const [index, position, picture, paint] = [p.getIndices()!, p.getAttribute('POSITION')!, p.getAttribute('TEXCOORD_0'), p.getAttribute('COLOR_0')];
       const count = index.getCount();
       const [at, uv, v, e] = [new Float64Array(count * 3), picture ? new Float32Array(count * 2) : null, new Vector3(), [] as number[]];
+      const colours = paint?.getType() === 'VEC4' ? new Float32Array(count * 4) : null;
       for (let k = 0; k < count; k++) {
         v.fromArray(position.getElement(index.getScalar(k), e)).applyMatrix4(place).toArray(at, k * 3);
         if (uv) uv.set(picture!.getElement(index.getScalar(k), e).slice(0, 2), k * 2);
+        if (colours) colours.set(paint!.getElement(index.getScalar(k), e).slice(0, 4), k * 4);
       }
-      return { at, uv, material: p.getMaterial()!.getName(), owner: n.getName(), balls: ballsRound(at) };
+      return { at, uv, colours, material: p.getMaterial()!.getName(), owner: n.getName(), balls: ballsRound(at) };
     });
   });
 }
@@ -82,9 +95,9 @@ function meets(at: Float64Array, t: number, o: Vector3, d: Vector3): number {
   return far > 1e-6 ? far : Infinity;
 }
 
-/** What is first in the way from the eye, or another place, over `d`, up to `reach` times as far. */
-function first(from: Shape[], d: Vector3, reach = 1, eye = EYE): { far: number; shape: Shape | null } {
-  let [far, shape]: [number, Shape | null] = [reach, null];
+/** What is first in the way from the eye, or another place, over `d`, up to `reach` times as far; `t` is where the triangle there begins. */
+function first(from: Shape[], d: Vector3, reach = 1, eye = EYE): { far: number; shape: Shape | null; t: number } {
+  let [far, shape, triangle]: [number, Shape | null, number] = [reach, null, -1];
   const long = d.lengthSq();
   for (const s of from) for (let b = 0; b < s.balls.length; b += 4) {
     const [x, y, z, r] = [s.balls[b]! - eye.x, s.balls[b + 1]! - eye.y, s.balls[b + 2]! - eye.z, s.balls[b + 3]!];
@@ -93,10 +106,17 @@ function first(from: Shape[], d: Vector3, reach = 1, eye = EYE): { far: number; 
     const end = Math.min(s.at.length, ((b / 4) + 1) * FEW * 9);
     for (let t = (b / 4) * FEW * 9; t < end; t += 9) {
       const hit = meets(s.at, t, eye, d);
-      if (hit < far) [far, shape] = [hit, s];
+      if (hit < far) [far, shape, triangle] = [hit, s, t];
     }
   }
-  return { far, shape };
+  return { far, shape, t: triangle };
+}
+
+/** Red, green and blue as they are in the file, from 0 to 1, and the share of the daylight, where a ray meets a surface. */
+function colourAt({ far, shape, t }: ReturnType<typeof first>, d: Vector3, eye: Vector3): number[] {
+  const [a, b, c] = [0, 3, 6].map((k) => new Vector3().fromArray(shape!.at, t + k)) as [Vector3, Vector3, Vector3];
+  const shares = new Triangle(a, b, c).getBarycoord(d.clone().multiplyScalar(far).add(eye), new Vector3())!.toArray();
+  return [0, 1, 2, 3].map((i) => shares.reduce((sum, share, corner) => sum + share * shape!.colours![((t / 3 + corner) * 4) + i]!, 0));
 }
 
 /** Whether a place is less than 2.5 cm away from one of these shapes. */
@@ -247,6 +267,48 @@ describe.runIf(placeholder)('the cabin of the placeholder tractor', () => {
     for (const turn of [Math.PI / 2, -Math.PI / 2]) expect(seen(places, walls(turn, /^needle_|^gauge$/))).toBeGreaterThan(0.6);
   });
 
+  it.skipIf(!hasMap)('keeps speed, air, brake and the distance on the map in the picture while the full truck brakes as hard as it can', async () => {
+    const section = (await TestSection.read()).loadAll();
+    const rig = await Rig.create(section, (physics, ctx) => createTruck(physics, ctx, 'full'));
+    const [truck, model] = [rig.car.object, await readModel('tractor')];
+    truck.add(model);
+    model.position.copy(rig.car.views.driver).sub(EYE); // the frame of the truck begins at its center of mass
+    /** Places round the face of a dial, in the frame of its needle. */
+    const rims = (['needle_speed', 'needle_air_front', 'needle_air_rear', 'needle_braking'] as const).map((name) => {
+      const radius = name === 'needle_speed' ? 0.060 : 0.029;
+      const rim = Array.from({ length: 16 }, (_, k) => new Vector3(Math.sin((k * Math.PI) / 8), Math.cos((k * Math.PI) / 8), 0).multiplyScalar(radius));
+      return { name, needle: truck.getObjectByName(name)!, rim };
+    });
+    // the screen with the map from its upper left corner; the lettering of the distance ends 60 mm from there: see dashDisplays.test.ts
+    const { at } = shapes([node('screen')])[0]!;
+    const flat = Array.from({ length: at.length / 3 }, (_, k) => new Vector3().fromArray(at, 3 * k));
+    const { width, uv } = lieFlat([{ corners: flat, triangles: flat.map((_, k) => k) }]);
+    const cornerAt = (u: number, v: number) => flat[flat.findIndex((_, k) => Math.hypot(uv[0]![2 * k]! - u, uv[0]![2 * k + 1]! - v) < 0.01)]!;
+    const distance = [cornerAt(0, 1), cornerAt(0, 1).clone().lerp(cornerAt(1, 1), 0.060 / width)];
+
+    const camera = new PerspectiveCamera(55, 16 / 9, 0.035, 1000);
+    const [seat, input, lowest] = [new SeatCamera(), idle(), {} as Record<string, number>];
+    const look = (dt: number, jump = false) => {
+      seat.update(camera, dt, rig.car, new Wish(), 0.5, jump); // the usual movement of the head
+      camera.updateMatrixWorld(true);
+      truck.updateWorldMatrix(true, true);
+      for (const { name, needle, rim } of rims) {
+        const places = rim.map((p) => needle.localToWorld(p.clone()).project(camera));
+        for (const p of places) expect(Math.abs(p.x), name).toBeLessThan(1);
+        lowest[name] = Math.min(lowest[name] ?? 1, ...places.map((p) => p.y));
+      }
+      for (const p of distance) expect(model.localToWorld(p.clone()).project(camera).x, 'the distance').toBeLessThan(1);
+    };
+    rig.put(21900, LANE, 0, 50 * MPH);
+    rig.autopilot.direction = 1;
+    look(0, true);
+    for (let k = 0; k < 60; k++) { rig.autodrive(1 / 60, input); look(1 / 60); }
+    for (let k = 0; k < 60 * 8 && rig.car.speed > 0.05; k++) { rig.frame(1 / 60, { ...idle(), brake: 1 }); look(1 / 60); }
+    expect(rig.car.speed).toBeLessThan(0.1);
+    // -1 is the lower edge of the picture
+    for (const [name, y] of Object.entries(lowest)) expect(y, name).toBeGreaterThan(-0.97);
+  }, LONG_MS);
+
   it('shows him the glass of every mirror', () => {
     const inTheWay = walls(0, /^mirror_/);
     for (const { at, material } of shapes([node('body')]).filter((s) => s.material.startsWith('mirror_'))) {
@@ -294,6 +356,54 @@ describe.runIf(placeholder)('the cabin of the placeholder tractor', () => {
     }
     expect(k).toBeGreaterThan(800);
     expect(found.length, found.join(', ')).toBeLessThan(3);
+  });
+
+  it('looks the same from outside when the plain one takes its place: same shapes, same colors, as bright', () => {
+    const body = shapes([node('body')]).filter((s) => s.material !== 'glass');
+    const [fine, plain] = [[...body, ...shapes(cabin)], [...body, ...shapes([node('cabin_far')])]];
+    let [all, alike] = [0, 0];
+    const brighter: number[] = [];
+    for (let k = 0; k < 4000; k++) {
+      // from all around, as near as the plain one is ever shown, to places behind the windows, spread evenly
+      const spread = (step: number): number => (k * step) % 1;
+      const around = spread(0.618034) * 2 * Math.PI;
+      const eye = new Vector3(5 * Math.sin(around), 1 + 3 * spread(0.754878), 3.7 + 5 * Math.cos(around));
+      const d = new Vector3(1.8 * spread(0.569840) - 0.9, 2 + 0.7 * spread(0.819173), 2.4 + 2.5 * spread(0.671044)).sub(eye);
+      const [near, far] = [fine, plain].map((from) => first(from, d, 3, eye)) as [ReturnType<typeof first>, ReturnType<typeof first>];
+      if (!near.shape?.colours) continue; // bodywork, a dial, or the world behind the truck
+      all++;
+      if (!far.shape?.colours) continue;
+      const [p, q] = [colourAt(near, d, eye), colourAt(far, d, eye)] as [number[], number[]];
+      if (Math.max(...[0, 1, 2].map((i) => Math.abs(p[i]! - q[i]!))) > 0.06) continue;
+      alike++;
+      brighter.push(q[3]! - p[3]!);
+    }
+    const average = (list: number[]): number => list.reduce((sum, v) => sum + v, 0) / list.length;
+    expect(all).toBeGreaterThan(500);
+    expect(alike / all).toBeGreaterThan(0.9);
+    expect(Math.abs(average(brighter)), 'share of the daylight').toBeLessThan(0.02);
+    expect(Math.sqrt(average(brighter.map((v) => v * v)))).toBeLessThan(0.07);
+  });
+
+  it('has seat belts that hang in front of the lining, and a strip over the glove box that lies on the dashboard', () => {
+    const inside = shapes(cabin).filter(({ colours }) => colours);
+    const light = (byte: number): number => ((byte / 255 + 0.055) / 1.055) ** 2.4; // files store colors as amounts of light
+    for (const side of [1, -1]) for (const y of [2.25, 2.12, 2.0]) for (const z of [3.795, 3.81, 3.825]) {
+      const [eye, d] = [new Vector3(0.4 * side, y, z), new Vector3(side, 0, 0)];
+      expect(colourAt(first(inside, d, 1, eye), d, eye)[1], `the dark strap at ${y}, ${z}`).toBeCloseTo(light(0x40), 2);
+    }
+    let strip = 0;
+    for (const s of inside) for (let t = 0; t < s.at.length; t += 9) {
+      const [a, b, c] = [0, 3, 6].map((k) => new Vector3().fromArray(s.at, t + k)) as [Vector3, Vector3, Vector3];
+      const there = [a, b, c].every((p) => Math.abs(p.y - 1.889) < 0.008 && p.x < -0.2 && p.x > -0.9 && p.z > 4.6);
+      if (!there || Math.abs(s.colours![(t / 3) * 4 + 1]! - light(0x7e)) > 0.01) continue;
+      if (b.clone().sub(a).cross(c.clone().sub(a)).normalize().z > -0.5) continue; // not its front
+      strip++;
+      const front = a.clone().add(b).add(c).divideScalar(3);
+      const behind = first(inside, new Vector3(0, 0, 1), 1, front.clone().setZ(front.z + 0.0005));
+      expect(behind.far, `metres of air behind the strip at ${front.x.toFixed(2)}`).toBeLessThan(0.015);
+    }
+    expect(strip).toBeGreaterThan(10);
   });
 
   it('keeps to its budget', () => {

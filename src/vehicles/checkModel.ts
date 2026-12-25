@@ -1,5 +1,7 @@
 /** Finds out whether a car, truck or trailer model that somebody has made will work, and says in plain words what to change. */
 import * as THREE from 'three';
+import { bent, halfThere, hidesRoad, tooMuch, withoutAxle } from './checkParts';
+import { boxAround, objectsIn, quoted, type Visible } from './objects';
 
 /** Where the physics has a wheel, or a pair of them, standing on y = 0: metres to the left and ahead of the origin of the model. */
 export interface WheelPlace { x: number; z: number; radius: number }
@@ -15,6 +17,8 @@ export interface ModelPlan {
   /** Where the origin belongs, and the numbers in config/physics.ts that say where the wheels are. */
   origin: string;
   settings: string;
+  /** Where the driver's eyes are, metres to the left, above the road and ahead of the origin. */
+  eyes?: readonly number[];
 }
 
 /** A model may be this much longer or shorter than the settings say, as a share, and its wheels this far away, metres. */
@@ -22,21 +26,39 @@ const LENGTH = 0.3;
 const PLACE = 0.1;
 
 /** The first thing that is wrong with the model, or null. */
-export function whatIsWrong(model: THREE.Object3D, { what, length, wheels, places, origin, settings }: ModelPlan): string | null {
-  const names = ['body', ...wheels.map((w) => `wheel_${w}`)];
-  const missing = names.filter((n) => !has(model, n));
-  if (missing.length) {
-    return `Your ${what} model has no object called ${missing.join(' or ')}. The game needs ${names.slice(0, -1).join(', ')} and ${names.at(-1)}, spelled exactly like that.`;
-  }
+export function whatIsWrong(model: THREE.Object3D, plan: ModelPlan): string | null {
   model.updateMatrixWorld(true);
-  const long = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3()).z;
-  if (Math.abs(long / length - 1) > LENGTH) {
-    return `Your ${what} model is ${say(long)} long, but the settings say ${say(length)}. Model it in meters, facing -Y in Blender, and apply the scale.`;
+  return missing(model, plan) ?? size(model, plan) ?? wheels(model, plan)
+    ?? halfThere(model, plan) ?? hidesRoad(model, plan) ?? bent(model) ?? withoutAxle(model) ?? tooMuch(model, plan);
+}
+
+function missing(model: THREE.Object3D, { what, wheels }: ModelPlan): string | null {
+  const names = wheels.map((w) => `wheel_${w}`);
+  const gone = names.filter((n) => !model.getObjectByName(n));
+  const all = `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+  if (!gone.length) return null;
+  if (gone.length < names.length) return `Your ${what} model has no object called ${gone.join(' or ')}. The game needs ${all}.`;
+  return `The game cannot find the wheels of your ${what} model. It needs objects called ${all}. The names of meshes and collections do not count.`;
+}
+
+function size(model: THREE.Object3D, { what, length }: ModelPlan): string | null {
+  const long = (...objects: Visible[]) => boxAround(...objects).getSize(new THREE.Vector3()).z;
+  const fits = (metres: number) => Math.abs(metres / length - 1) <= LENGTH;
+  const all = objectsIn(model);
+  if (fits(long(...all))) return null;
+  const own = all.filter((o) => long(o) <= length * (1 + LENGTH));
+  const strange = all.find((o) => !own.includes(o));
+  if (strange && fits(long(...own))) {
+    return `${quoted(strange.object)} is ${say(long(strange))} long, and your ${what} without it ${say(long(...own))}. If it does not belong to the ${what}, hide it in Blender and tick Visible Objects when you export.`;
   }
+  return `Your ${what} model is ${say(long(...all))} long, but the settings say ${say(length)}. Model it in meters, at real size, with its front toward -Y in Blender.`;
+}
+
+function wheels(model: THREE.Object3D, { what, wheels, places, origin, settings }: ModelPlan): string | null {
   const middles = wheels.map((w) => new THREE.Box3().setFromObject(model.getObjectByName(`wheel_${w}`)!).getCenter(new THREE.Vector3()));
   const [first, last] = [middles.slice(0, 2), middles.slice(-2)] as [[THREE.Vector3, THREE.Vector3], [THREE.Vector3, THREE.Vector3]];
   if (first[0].z + first[1].z < last[0].z + last[1].z) {
-    return `The front wheels of your ${what} model are behind its rear wheels. If it faces backwards, turn it in Blender so that its front points toward -Y, and apply the rotation.`;
+    return `The front wheels of your ${what} model are behind its rear wheels. If it faces backwards, turn it in Blender so that its front points toward -Y.`;
   }
   const mean = (of: (p: THREE.Vector3, k: number) => number) => middles.reduce((sum, p, k) => sum + of(p, k) / middles.length, 0);
   if (mean((p, k) => (k % 2 ? -p.x : p.x)) < 0) {
@@ -54,16 +76,8 @@ export function whatIsWrong(model: THREE.Object3D, { what, length, wheels, place
   }
   const worst = wheels.reduce((most, _, k) => (away(k) > away(most) + 0.001 ? k : most), 0);
   if (away(worst) <= PLACE) return null;
-  return `Your ${what}'s wheel_${wheels[worst]} is ${say(away(worst))} away from where the physics has it. ${fit[0]!.toUpperCase()}${fit.slice(1)}`;
-}
-
-/**
- * In Blender an object and the mesh inside it have names of their own. Only that of the object counts here: a mesh of several materials
- * arrives in pieces, and the first of them would turn without the rest of the wheel. The loader notes the names of objects in userData.
- */
-function has(model: THREE.Object3D, name: string): boolean {
-  const found = model.getObjectByName(name);
-  return !!found && (found.userData.name !== undefined || found.parent?.userData.name === undefined);
+  const { x: aside, z: ahead } = places[worst]!;
+  return `Your ${what}'s wheel_${wheels[worst]} is ${say(away(worst))} away from where the physics has it: its middle belongs at X ${aside.toFixed(2)}, Y ${(-ahead).toFixed(2)} in Blender. Move it there, or ${fit}`;
 }
 
 function say(metres: number): string {

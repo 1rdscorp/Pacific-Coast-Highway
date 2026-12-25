@@ -32,7 +32,7 @@ import { EXTRA_ROUNDS, Trailer } from './Trailer';
 import { TruckAdvice } from './TruckAdvice';
 import { tractorParts, wheelBoxes } from './truckShape';
 import { driveWeight, FRONT, onPlate, PLATE, REAR, tractorShells, tractorWheels, turning, type LoadName } from './truckSpec';
-import type { Dash, Handling, MirrorView, TruckDash, TyreContact, Vehicle, VehicleBody, VehicleCommand, VehicleContext, VehicleViews } from './Vehicle';
+import type { Dash, Handling, MirrorView, Outlook, TruckDash, TyreContact, Vehicle, VehicleBody, VehicleCommand, VehicleContext, VehicleViews } from './Vehicle';
 
 const TRUCK = PHYSICS.truck;
 const VAN = PHYSICS.trailer;
@@ -235,7 +235,7 @@ export class Truck implements Vehicle {
 
   command(what: VehicleCommand): string | null {
     const { gearbox, feet } = this;
-    if (what === 'stability') {
+    if (what === 'antiLock') {
       this.aidsOff = !this.aidsOff;
       return this.aidsOff ? 'Tractor: anti-lock brakes and traction control off' : 'Tractor: anti-lock brakes and traction control on';
     }
@@ -246,6 +246,7 @@ export class Truck implements Vehicle {
       return this.engineBrake ? `Engine brake: step ${this.engineBrake} of ${steps.length}` : 'Engine brake off';
     }
     if (what === 'trailer') return this.coupleOrNot();
+    if (what === 'stability') return 'Only the car has that';
     if (what === 'automatic') {
       gearbox.manual = false;
       feet.handsOff();
@@ -322,7 +323,7 @@ export class Truck implements Vehicle {
     this.parking = input.handbrake || gearbox.selector === 'P' || working;
     const hadAir = !brakes.popped;
     brakes.apply(dt, standing ? Math.max(feet.brake, TRUCK.brakes.hold) : feet.brake, this.parking, this.coupling === 'on', engine.rpm, help);
-    if (hadAir && brakes.popped) this.ctx.say?.('Out of air: the parking springs have locked the wheels. Hold the throttle to fill the tanks.');
+    if (hadAir && brakes.popped) this.ctx.say?.('Out of air: the parking springs have locked the wheels.');
     const refill = brakes.popped ? this.refill(input.throttle > 0.02 || input.brake > 0.02) : null;
 
     // The engine brake holds only the driven wheels. On loose ground that can push the tractor out of line, so it lets go when they slide.
@@ -410,7 +411,7 @@ export class Truck implements Vehicle {
       for (const w of drives) w.carry(driveWeight(0));
       this.coupling = 'off';
       this.clear = false;
-      this.park();
+      this.feet.park(); // in reverse it would creep back by itself as soon as the legs have moved
       say('Uncoupled. Pull ahead slowly.');
     } else if (this.coupling === 'raising') {
       this.legs = Math.max(0, this.legs - dt / VAN.legs.seconds);
@@ -418,15 +419,9 @@ export class Truck implements Vehicle {
       for (const w of drives) w.carry(lerp(driveWeight(onPlate(this.load)), driveWeight(0), this.legs));
       if (this.legs > 0) return;
       this.coupling = 'on';
-      this.park();
+      this.feet.park(); // in reverse it would creep back by itself as soon as the legs have moved
       say('Coupled. The trailer is ready.');
     } else if (this.coupling === 'off') this.approach();
-  }
-
-  /** In reverse it would creep back by itself as soon as the legs have moved. After this S has to be pressed anew for that. */
-  private park(): void {
-    this.gearbox.select('P');
-    this.feet.reset();
   }
 
   /** The tractor touches the trailer that it has let go of, or nearly. */
@@ -459,7 +454,7 @@ export class Truck implements Vehicle {
     if (at.z > JAWS.ahead || chassis.forward > LEAVING) return;
     const feet = (m: number) => { const f = Math.abs(m) * 3.28084; return f < 3 ? `${Math.round(f * 12)} in` : `${Math.round(f)} ft`; };
     this.straight = Math.abs(at.x) < STRAIGHT[this.straight ? 1 : 0];
-    const aside = this.straight ? 'straight behind you' : `${feet(at.x)} to the ${at.x > 0 ? 'left' : 'right'}`;
+    const aside = this.straight ? 'straight behind you' : `${feet(at.x)} toward the ${at.x > 0 ? 'driver' : 'passenger'}'s side`; // left and right change places for whoever looks back
     this.hint = `Kingpin ${feet(at.z)} back, ${aside}${chassis.forward < -JAWS.speed && far < SLOWER ? '. Slower!' : ''}`;
   }
 
@@ -529,8 +524,8 @@ export class Truck implements Vehicle {
     this.plate.show(this.object, this.trailer.object, this.coupled ? 0 : this.hitch.apart(apart).length());
   }
 
-  seenFrom(eye: THREE.Vector3, inside: boolean): void {
-    this.looks.seenFrom(eye, inside);
+  seenFrom(camera: THREE.PerspectiveCamera, from: Outlook): void {
+    this.looks.seenFrom(camera, from);
   }
 
   place(x: number, y: number, z: number, heading: number, speed = 0, behind?: (metres: number) => { x: number; y: number; z: number }): void {

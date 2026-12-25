@@ -52,9 +52,14 @@ const foot = (from, to) => curve(evenly(0, 0.48, 6).map((x) => (
 export const [frontFoot, rearFoot] = [foot(0.85, 1.3), foot(-1.7, -2.1)];
 
 // ---------------------------------------------------------------- windows
+/** Upper and lower edge of the side windows: heights at z. They meet in the front corner. */
+const [windowTop, windowSill] = [(z) => rail.y(z) - 0.043, (z) => belt(z) + 0.012];
+/** The upper edge as points [z, height]. The first ones lie ahead of the corner, for whoever wants a line that flows on there. */
+export const topEdge = evenly(0.72, -1.42, 26).map((z) => [z, windowTop(z)]);
+const CORNER_AHEAD = root((z) => windowTop(z) - windowSill(z), 0.4, 0.7);
+const behindCorner = ([z]) => z < CORNER_AHEAD - 0.01;
 export const sideWindows = outline([
-  ...evenly(0.72, -1.42, 26).map((z) => [z, rail.y(z) - 0.043]),
-  ...evenly(-1.5, 0.8, 24).map((z) => [z, belt(z) + 0.012]),
+  [CORNER_AHEAD, windowSill(CORNER_AHEAD)], ...topEdge.filter(behindCorner), ...evenly(-1.5, 0.8, 24).map((z) => [z, windowSill(z)]).filter(behindCorner),
 ]);
 /** Dividing bars in the side windows: [z at the belt, half its width]. They lean back like the doors. */
 export const BARS = { middle: [-0.165, 0.042], rear: [-1.09, 0.014] };
@@ -85,6 +90,13 @@ const [doorFront, doorMiddle, doorRear] = [
   curve([[0.2, -0.945], [0.36, -0.982], [0.5, -1.017], [0.69, -1.067], [0.88, -1.112], [1.02, -1.135]]),
 ];
 const [SILL, BEND] = [0.235, 0.29]; // lower edge of the doors, and where their corners begin
+/** The strip under the side windows goes on past their front corner, as high as it is there, along the top of the door up to the joint at its front edge. */
+const DOOR_TOP = 0.970;
+export const beltEnd = outline([0.012, 0.003].flatMap((up, k) => {
+  const end = root((z) => doorFront(belt(z) + up) - 0.003 - z, 0.7, 0.9);
+  const line = [CORNER_AHEAD - 0.03, 0.66, end].map((z) => [z, belt(z) + up]);
+  return k ? line.reverse() : line;
+}));
 const upright = (line, from, to) => evenly(from, to, 14).map((y) => [line(y), y]);
 /** The lower edge of a door with its two corners. */
 const under = (front, frontRadius, rear, rearRadius) => rounded([
@@ -99,7 +111,7 @@ const overEdge = evenly(-2.33, EDGE, 5).map((z) => {
 });
 export const SEAMS = {
   side: [
-    [...upright(doorFront, 0.965, BEND), ...under(doorFront, 0.045, doorMiddle, 0.025), ...upright(doorMiddle, 0.3, 0.985)],
+    [[doorFront(DOOR_TOP), DOOR_TOP], ...upright(doorFront, 0.965, BEND), ...under(doorFront, 0.045, doorMiddle, 0.025), ...upright(doorMiddle, 0.3, 0.985)],
     [...under(doorMiddle, 0.025, doorRear, 0.045), ...upright(doorRear, 0.3, 1.02)],
     rounded([[-1.66, 0.6], [-1.98, 0.618, 0.25], [-2.13, 0.70, 0.12], [-2.165, 0.82]], FLOWING),
     rounded([[1.66, 0.6], [1.88, 0.618, 0.12], [1.955, 0.75]], FLOWING),

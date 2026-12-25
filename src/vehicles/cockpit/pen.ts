@@ -22,14 +22,19 @@ export interface Lettering {
   most?: number;
 }
 
-/** Letters whose capitals are `high`, with their middle at the height y. Returns how wide they are. */
+/** How wide letters are whose capitals are `high`. */
+export function measure(pen: Pen, words: string, high: number, weight: Lettering['weight'] = 800): number {
+  pen.font = `${weight} ${high / CAPITAL}px Overpass, sans-serif`;
+  return pen.measureText(words).width;
+}
+
+/** Such letters, with their middle at the height y. Returns how wide they are. */
 export function write(
   pen: Pen, words: string, x: number, y: number, high: number, { colour = INK.text, align = 'left', weight = 800, most }: Lettering = {},
 ): number {
-  pen.font = `${weight} ${high / CAPITAL}px Overpass, sans-serif`;
+  const wide = measure(pen, words, high, weight);
   pen.textAlign = align;
   pen.fillStyle = colour;
-  const wide = pen.measureText(words).width;
   pen.fillText(words, x, y + high / 2, most);
   return Math.min(wide, most ?? Infinity);
 }

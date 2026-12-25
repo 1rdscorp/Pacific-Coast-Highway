@@ -4,14 +4,26 @@
  * The shadows of the whole view (SunShadows) have pixels of some centimetres. Half a metre from the eyes that is far too coarse, and the edges
  * crawl, because the vehicle moves through them. On Low there are none, and the sun would shine through the roof. So the vehicle gets a small
  * shadow picture of its own, fixed to it: of all its solid parts, seen from the sun. It is painted again only when the vehicle has turned towards
- * the sun or the steering wheel has moved, takes two draw calls then, and does not exist while the camera is further away.
+ * the sun or the steering wheel has moved, takes three draw calls then, and does not exist while the camera is further away.
  */
 import * as THREE from 'three';
-import { cabinUniforms, isInside } from '../vehicles/cabinLight';
+import { smoothstep } from '../core/math';
+import { cabinUniforms, isInside, knowsDaylight } from '../vehicles/cabinLight';
 import type { Vehicle } from '../vehicles/Vehicle';
+import { Painter } from '../world/ocean/Painter';
 
-/** Width and height of the picture, pixels. It covers about three and a half metres, so a pixel is smaller than the soft edge of the sun's shadows. */
+/**
+ * Width and height of the picture, pixels. It covers what is inside and no more, whichever way the sun shines, so a pixel is 2 to 5 mm wide: the
+ * finer, the less the edges of light and shade tremble while the vehicle turns.
+ */
 const PIXELS = 1024;
+/** The picture reaches this much further than what is inside, metres, for the looks that go beside a place (cabinLight.ts). */
+const RIM = 0.02;
+/**
+ * Gaps no wider than so many pixels count as closed. Where two parts of a model do not quite meet, one picture finds the gap and the next one misses it, and light
+ * would flicker in the cabin while the vehicle turns.
+ */
+const GAP = 2;
 /** The camera is inside while it is no further than this from the driver's eyes, also when they lean over or out of the window, but not on the hood. Metres. */
 const INSIDE = 1.1;
 /**
@@ -19,6 +31,12 @@ const INSIDE = 1.1;
  * CarModel.ts shows only while somebody is close to it.
  */
 const CLOSE = 5;
+/**
+ * Where the world has no shadows, the plain cabin that takes the place of the fine one gets the sun from this picture as well: all of it up to the
+ * first distance from the middle, metres, and none from the second on. So the light does not change all at once. In the view from behind the car,
+ * which begins at 6.5 m, the picture need not be painted.
+ */
+const FADES = { from: 5.2, to: 6.2 };
 /** The shadows of the world are looked up in their second picture, which reaches from 7 to 28 % of their distance (SunShadows.ts). */
 const SECOND = 0.15;
 /**
@@ -37,13 +55,18 @@ export class CabinSun {
   private readonly stage = new THREE.Scene();
   private readonly camera = new THREE.OrthographicCamera();
   private readonly material = new THREE.MeshBasicMaterial({ name: 'CabinSun', side: THREE.DoubleSide, colorWrite: false, fog: false });
+  /** What the sun sees, and the same without gaps: that is the one to compare with. */
+  private seen: THREE.WebGLRenderTarget | null = null;
   private target: THREE.WebGLRenderTarget | null = null;
+  private closer: Painter | null = null;
   private vehicle: Vehicle | null = null;
-  /** The finely made inside of the vehicle, if it has a plainer one for the view from further away too. */
+  /** The finely made inside of the vehicle, if it has a plainer one for the view from further away too, and that one if it knows its daylight. */
   private fine: THREE.Object3D | null = null;
+  private plain: THREE.Object3D | null = null;
   /** The parts that turn, and how they stood in the last picture. */
   private turning: { part: THREE.Object3D; copy: THREE.Mesh; was: THREE.Quaternion }[] = [];
-  /** Ball around everything inside, in the frame of the vehicle. Its radius is 0 if the model has no cabin. */
+  /** Around everything inside, in the frame of the vehicle: a box, and the ball around that. Its radius is 0 if the model has no cabin. */
+  private readonly inside = new THREE.Box3();
   private readonly cabin = new THREE.Sphere(new THREE.Vector3(), 0);
   /** Direction of the sun in the frame of the vehicle, and what it was in the last picture. */
   private readonly sun = new THREE.Vector3();
@@ -61,9 +84,12 @@ export class CabinSun {
     this.vehicle = vehicle;
     const { object } = vehicle;
     this.fine = object.getObjectByName('cabin') ?? null;
+    this.plain = null;
+    const far = object.getObjectByName('cabin_far') ?? null;
+    far?.traverse((o) => { if (o instanceof THREE.Mesh && knowsDaylight(o.geometry)) this.plain = far; });
     object.updateWorldMatrix(true, true);
     const inverse = new THREE.Matrix4().copy(object.matrixWorld).invert();
-    const inside = new THREE.Box3();
+    const inside = this.inside.makeEmpty();
     const solid: THREE.Mesh[] = [];
     const visit = (part: THREE.Object3D): void => {
       if (NEVER.test(part.name)) return;
@@ -77,7 +103,7 @@ export class CabinSun {
     };
     visit(object);
     if (inside.isEmpty()) return;
-    inside.getBoundingSphere(this.cabin);
+    inside.expandByScalar(RIM).getBoundingSphere(this.cabin);
     const still: THREE.Mesh[] = [];
     for (const mesh of solid) {
       const part = turningParent(mesh, object);
@@ -100,9 +126,11 @@ export class CabinSun {
 
   /** The graphics card has lost everything, or another quality was chosen. */
   forget(): void {
-    this.target?.depthTexture?.dispose();
-    this.target?.dispose();
-    this.target = null;
+    for (const picture of [this.seen, this.target]) {
+      picture?.depthTexture?.dispose();
+      picture?.dispose();
+    }
+    this.seen = this.target = null;
     this.painted.set(0, 0, 0);
     cabinUniforms.cabinPicture.value = null;
   }
@@ -118,21 +146,29 @@ export class CabinSun {
   /** Call before the main view is painted. `sun` points towards it, and `shadows` is how far the shadows of the world reach, metres. */
   prepare(gl: THREE.WebGLRenderer, camera: THREE.Camera, sun: THREE.Vector3, shadows = 0): void {
     const { vehicle, cabin } = this;
-    cabinUniforms.cabinSeen.value = 0;
+    cabinUniforms.cabinSeen.value = cabinUniforms.cabinInside.value = 0;
     cabinUniforms.cabinAway.value.set(0, 0, 0, 0);
     if (!vehicle || !cabin.radius) return;
     const { object, views } = vehicle;
     turn.copy(object.quaternion).invert();
     eye.copy(camera.position).sub(object.position).applyQuaternion(turn);
-    if (this.fine ? !this.fine.visible : eye.distanceTo(cabin.center) > CLOSE) return;
+    const counts = this.counts(eye.distanceTo(cabin.center), shadows > 0);
+    if (!counts) return;
     this.sun.copy(sun).applyQuaternion(turn);
     object.updateMatrixWorld(true);
     if (this.sun.angleTo(this.painted) > TURNED.sun || this.partsMoved(object)) this.paint(gl, object);
-    cabinUniforms.cabinSeen.value = 1;
+    cabinUniforms.cabinSeen.value = counts;
     cabinUniforms.cabinInside.value = eye.distanceTo(views.driver) < INSIDE ? 1 : 0;
     const away = 2 * cabin.radius; // any place inside is outside after that
     cabinUniforms.cabinAway.value.set(sun.x * away, sun.y * away, sun.z * away, shadows * SECOND);
     cabinUniforms.cabinView.value.copy(object.matrixWorld).invert().premultiply(this.view);
+  }
+
+  /** How much the picture counts for an eye so many metres from the middle of the cabin, 0 to 1. */
+  private counts(far: number, worldHasShadows: boolean): number {
+    if (!this.fine) return Number(far <= CLOSE);
+    if (this.fine.visible) return 1;
+    return this.plain?.visible && !worldHasShadows ? 1 - smoothstep(FADES.from, FADES.to, far) : 0;
   }
 
   private partsMoved(object: THREE.Object3D): boolean {
@@ -143,42 +179,60 @@ export class CabinSun {
   private paint(gl: THREE.WebGLRenderer, object: THREE.Object3D): void {
     const { camera, cabin: { center, radius } } = this;
     const reversed = gl.state.buffers.depth.getReversed();
-    this.target ??= picture(reversed);
+    this.seen ??= picture();
+    this.target ??= picture(reversed ? THREE.GreaterEqualCompare : THREE.LessEqualCompare);
+    this.closer ??= gapCloser(reversed);
     this.painted.copy(this.sun);
     inverse.copy(object.matrixWorld).invert();
     for (const { part, copy, was } of this.turning) {
       copy.matrixWorld.multiplyMatrices(inverse, part.matrixWorld);
       howTurned(copy.matrixWorld, was);
     }
-    // everything within three radii towards the sun can throw a shadow into the ball
+    // everything within three radii towards the sun can throw a shadow into the cabin, whose length lies along one side of the picture
     camera.position.copy(center).addScaledVector(this.sun, 3 * radius);
-    camera.quaternion.setFromRotationMatrix(place.lookAt(camera.position, center, UP));
+    camera.quaternion.setFromRotationMatrix(place.lookAt(camera.position, center, AHEAD));
     camera.updateMatrixWorld();
-    camera.left = camera.bottom = -radius;
-    camera.right = camera.top = radius;
+    const { min, max } = covered.copy(this.inside).applyMatrix4(camera.matrixWorldInverse);
+    [camera.left, camera.right, camera.bottom, camera.top] = [min.x, max.x, min.y, max.y];
     camera.near = 0;
     camera.far = 4 * radius;
     (camera as unknown as { _reversedDepth: boolean })._reversedDepth = reversed;
     camera.updateProjectionMatrix();
     const before = gl.getRenderTarget();
-    gl.setRenderTarget(this.target);
+    gl.setRenderTarget(this.seen);
     gl.render(this.stage, camera);
     gl.setRenderTarget(before);
+    this.closer.material.uniforms.seen!.value = this.seen.depthTexture;
+    this.closer.paint(gl, this.target);
     // the depth runs from 1 near by to 0 far away, or from -1 to 1 the other way round without the precise depth buffer
     const lift = LIFT.metres / (4 * radius);
     this.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).premultiply(reversed
       ? place.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 1, lift, 0, 0, 0, 1) : place.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5 - lift, 0, 0, 0, 1));
     cabinUniforms.cabinPicture.value = this.target.depthTexture;
-    cabinUniforms.cabinLift.value = (LIFT.pixels * 2 * radius) / PIXELS;
+    cabinUniforms.cabinLift.value = (LIFT.pixels * Math.max(max.x - min.x, max.y - min.y)) / PIXELS;
   }
 }
 
-/** A picture of depths only, which the shader compares with. */
-function picture(reversed: boolean): THREE.WebGLRenderTarget {
+/** A picture of depths only. A shader reads them as they are, or `compare` says when a place that it asks about is in the light. */
+function picture(compare: THREE.TextureComparisonFunction | null = null): THREE.WebGLRenderTarget {
   const depthTexture = new THREE.DepthTexture(PIXELS, PIXELS, THREE.UnsignedIntType);
-  depthTexture.compareFunction = reversed ? THREE.GreaterEqualCompare : THREE.LessEqualCompare;
-  depthTexture.minFilter = depthTexture.magFilter = THREE.LinearFilter;
-  return new THREE.WebGLRenderTarget(PIXELS, PIXELS, { depthTexture });
+  depthTexture.compareFunction = compare;
+  depthTexture.minFilter = depthTexture.magFilter = compare ? THREE.LinearFilter : THREE.NearestFilter;
+  return new THREE.WebGLRenderTarget(PIXELS, PIXELS, { depthTexture, format: THREE.RedFormat }); // there have to be colours too, but nobody looks at them
+}
+
+/** Copies such a picture without its gaps: what has something nearer to the sun on both sides, close by, is as near as the further one of them. */
+function gapCloser(reversed: boolean): Painter {
+  const closer = new Painter('CabinGaps', { seen: { value: null } }, /* glsl */ `
+uniform highp sampler2D seen;
+float near(int x, int y) { return float(NEARER) * texelFetch(seen, ivec2(gl_FragCoord.xy) + GAP * ivec2(x, y), 0).r; }
+void main() {
+  float across = min(near(-1, 0), near(1, 0));
+  float along = min(near(0, -1), near(0, 1));
+  gl_FragDepth = float(NEARER) * max(near(0, 0), max(across, along));
+}`, { GAP, NEARER: reversed ? 1 : -1 });
+  Object.assign(closer.material, { depthTest: true, depthWrite: true, colorWrite: false });
+  return closer;
 }
 
 const placed = (part: THREE.Object3D, inverse: THREE.Matrix4) => new THREE.Matrix4().multiplyMatrices(inverse, part.matrixWorld);
@@ -225,7 +279,8 @@ function joined(meshes: THREE.Mesh[], inverse: THREE.Matrix4, cabin: THREE.Spher
   return g;
 }
 
-const UP = new THREE.Vector3(0, 1, 0);
+const AHEAD = new THREE.Vector3(0, 0, 1);
+const covered = new THREE.Box3();
 const eye = new THREE.Vector3();
 const turn = new THREE.Quaternion();
 const inverse = new THREE.Matrix4();

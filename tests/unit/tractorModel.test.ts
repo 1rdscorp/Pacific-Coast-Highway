@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
 import { tractorShells } from '../../src/vehicles/truckSpec';
 import { readBytes } from './helpers';
+import { bodywork as bodyOf, findObject, objectCalled } from './ownModel';
 
 const { truck: TRUCK, trailer: VAN } = PHYSICS;
 const { bodywork, fifthWheel, size, suspension, tandem, track, wheelbase, wheels } = TRUCK;
@@ -16,27 +17,20 @@ const root = (await new NodeIO().registerExtensions(ALL_EXTENSIONS).readBinary(f
 /** You have put your own truck there. It only has to fit the physics. */
 const { made } = JSON.parse(new TextDecoder().decode(readBytes(`${MODELS}/models.json`))).models.tractor;
 const replaced = createHash('sha256').update(file).digest('hex').slice(0, 16) !== made;
-const optional = (name: string): Node | undefined => root.listNodes().find((n) => n.getName() === name);
-function node(name: string): Node {
-  const found = optional(name);
-  if (!found) throw new Error(`The model has no object called ${name}. It is listed in docs/MODELS.md, and the name has to be spelled exactly like that.`);
-  return found;
-}
+const optional = (name: string): Node | undefined => findObject(root, name);
+const node = (name: string): Node => objectCalled(root, name);
 
-/**
- * Every corner of a part and what hangs on it, where it is in the truck: metres, y = 0 on the road, z = 0 under the kingpin. With
- * `faces`, three in a row are a triangle.
- */
-function corners(part: Node, out: THREE.Vector3[] = [], faces = false): THREE.Vector3[] {
+/** Every corner of a part, where it is in the truck: metres, y = 0 on the road, z = 0 under the kingpin. With `faces`, three in a row are a triangle. */
+function own(part: Node, faces = false): THREE.Vector3[] {
   const place = new THREE.Matrix4().fromArray(part.getWorldMatrix());
-  for (const p of part.getMesh()?.listPrimitives() ?? []) {
+  return (part.getMesh()?.listPrimitives() ?? []).flatMap((p) => {
     const at = p.getAttribute('POSITION')!;
     const index = faces ? p.getIndices() : null;
-    for (let k = 0; k < (index ?? at).getCount(); k++) out.push(new THREE.Vector3().fromArray(at.getElement(index ? index.getScalar(k) : k, [])).applyMatrix4(place));
-  }
-  for (const c of part.listChildren()) corners(c, out, faces);
-  return out;
+    return Array.from({ length: (index ?? at).getCount() }, (_, k) => new THREE.Vector3().fromArray(at.getElement(index ? index.getScalar(k) : k, [])).applyMatrix4(place));
+  });
 }
+/** With those of what hangs on it. */
+const corners = (part: Node, faces = false): THREE.Vector3[] => [...own(part, faces), ...part.listChildren().flatMap((c) => corners(c, faces))];
 
 /** The front axle ahead of the kingpin, and the places of the wheels: metres to the left and ahead, and how wide they are. */
 const AXLE = wheelbase - fifthWheel.ahead;
@@ -46,24 +40,24 @@ const WHEELS = ([['l', 1], ['r', -1]] as const).flatMap(([letter, side]) => [
   { name: `wheel_m${letter}`, x: (side * track.rear) / 2, z: tandem / 2 - fifthWheel.ahead, wide: PAIR, steered: false },
   { name: `wheel_r${letter}`, x: (side * track.rear) / 2, z: -tandem / 2 - fifthWheel.ahead, wide: PAIR, steered: false },
 ]);
-const body = optional('body') ? corners(node('body')) : [];
+const body = bodyOf(root).flatMap((part) => own(part));
 /** Door mirrors and those on the hood reach out beyond the solid body. */
 const mirror = (p: THREE.Vector3): boolean => (Math.abs(p.x) > 0.9 && p.y > 1.85 && p.y < 2.5 && p.z > 4.6 && p.z < 5.6)
   || (Math.abs(p.x) > 0.7 && p.y > 1.4 && p.y < 1.9 && p.z > 6.1);
 
 describe('the tractor in public/models', () => {
-  it('has an object for the body and for every wheel', () => {
-    for (const name of ['body', ...WHEELS.map((w) => w.name)]) expect(() => node(name)).not.toThrow();
+  it('has an object for every wheel', () => {
+    for (const { name } of WHEELS) expect(() => node(name)).not.toThrow();
   });
 
   // if you have replaced the model, make these numbers under `truck` in config/physics.ts fit it: wheelbase, tandem, track, wheels,
   // fifthWheel, size, bodywork
   it('has the wheels where the physics has them', () => {
-    for (const { name, x, z } of WHEELS) {
+    for (const { name, x, z, steered } of WHEELS) {
       const points = corners(node(name));
       const box = new THREE.Box3().setFromPoints(points);
-      const middle = new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().fromArray(node(name).getWorldMatrix()));
-      expect(middle.x, name).toBeCloseTo(x, 1.5);
+      const middle = box.getCenter(new THREE.Vector3());
+      expect(middle.x, name).toBeCloseTo(x, steered ? 0.9 : 1.5); // the hub of a front wheel stands out
       expect(middle.z, name).toBeCloseTo(z, 1.5);
       expect((box.max.y + box.min.y) / 2, name).toBeCloseTo(wheels.radius, 2);
       expect((box.max.y - box.min.y) / 2, name).toBeCloseTo(wheels.radius, 2);
@@ -132,7 +126,7 @@ describe('the tractor in public/models', () => {
 
   it.skipIf(replaced)('gives the camera on the hood a clear view: ahead of the glass, over the end of the hood onto the road', () => {
     const { hood, hoodDown } = TRUCK.views;
-    const points = corners(node('body'), [], true);
+    const points = corners(node('body'), true);
     const eye = new THREE.Vector3(...(hood as [number, number, number]));
     const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 100);
     camera.position.copy(eye);

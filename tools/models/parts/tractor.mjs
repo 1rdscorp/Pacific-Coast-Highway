@@ -6,7 +6,6 @@ import { mirrored } from '../shared/skin.mjs';
 import { axles } from '../tractor/axles.mjs';
 import { bumperNet, bumperPanels } from '../tractor/bumperPanels.mjs';
 import { cabin } from '../tractor/cabin/cabin.mjs';
-import { farCabin } from '../tractor/cabin/far.mjs';
 import { cabNet, cabPanels, fairingLining } from '../tractor/cabPanels.mjs';
 import { fairingNet, fairingPanels } from '../tractor/fairingPanels.mjs';
 import { fifthWheel, fifthWheelMount, PIVOT } from '../tractor/fifthWheel.mjs';
@@ -48,7 +47,6 @@ const MATERIALS = {
   mirror_left_hood: [0x2b3238, { roughness: 0.05 }],
   mirror_right_hood: [0x2b3238, { roughness: 0.05 }],
   tyre: [0x1a1a1b, { roughness: 0.92, vertexColors: 'small', compact: true }],
-  interior_far: [0xffffff, { roughness: 0.85, vertexColors: 'fine', compact: true }],
 };
 
 /** Materials that carry a picture. */
@@ -83,7 +81,6 @@ async function assemble(m, { left, right }) {
   for (const set of [wallParts(), frame(), axles(), fifthWheelMount()]) add(set);
   m.mesh('body', parts.map(([g, name]) => [g.translate(0, 0, ahead), material[name]]));
   await cabin(m, ahead);
-  m.mesh('cabin_far', [[farCabin().map((g) => g.translate(0, 0, ahead)), material.interior_far]]);
   const place = ([x, y, z]) => ({ position: [x, y, z + ahead] });
   /** What a node is made of, from { material name: [geometry, ...] }. */
   const looks = (list) => Object.entries(list).map(([name, geometries]) => [welded(geometries), material[name]]);
@@ -112,9 +109,10 @@ export default [{
   about: 'The truck: Harraven Homeward, a sleeper-cab tractor 8.65 m long. Front faces +Z, ground at y = 0, origin under the kingpin of the '
     + 'trailer, 5.61 m behind the front axle. See [The truck](#the-truck).',
   nodes: [
-    'body', 'cabin', 'cabin_far', 'steering_wheel', ...NEEDLES, 'display', 'screen', 'fifth_wheel', 'lines_cab', 'lines_hook',
+    'cabin', 'cabin_far', 'steering_wheel', ...NEEDLES, 'fifth_wheel', 'lines_cab', 'lines_hook',
     'wheel_fl', 'wheel_fr', 'wheel_ml', 'wheel_mr', 'wheel_rl', 'wheel_rr',
   ],
-  light: { step: 0.055, shortest: 0.045 }, // a little coarser than usual, so that the cabin stays below 70,000 triangles
+  // a little coarser than usual, so that the cabin stays below 70,000 triangles, and much coarser for the plain one
+  light: { step: 0.055, shortest: 0.045, far: { step: 0.12, shortest: 0.08 } },
   build: (m) => assemble(m, shells()),
 }];

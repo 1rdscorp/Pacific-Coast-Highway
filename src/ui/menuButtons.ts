@@ -7,14 +7,17 @@ export type Command = Way | 'press' | 'back' | 'clear' | 'next' | 'previous';
 type Commands = Readonly<Record<string, Command>>;
 
 /** By the numbers that browsers give the buttons and the left stick of every usual gamepad. */
-const PAD: Commands = {
+export const PAD: Commands = {
   b0: 'press', b1: 'back', b2: 'clear', b4: 'previous', b5: 'next',
   b12: 'up', b13: 'down', b14: 'left', b15: 'right', 'a1-': 'up', 'a1+': 'down', 'a0-': 'left', 'a0+': 'right',
 };
 const HAT: Record<string, Way> = { u: 'up', r: 'right', d: 'down', l: 'left' };
-/** By what is printed on the buttons of a steering wheel, or what they are called. */
+/**
+ * By what is printed on the buttons of a steering wheel, or what they are called. Turning the wheel does nothing here: it stays where it is, and
+ * would run away with every slider.
+ */
 const PRINTED: Commands = {
-  A: 'press', Cross: 'press', B: 'back', Circle: 'back', X: 'clear', Square: 'clear', 'Right paddle': 'next', 'Left paddle': 'previous',
+  A: 'press', Cross: 'press', B: 'back', Circle: 'back', X: 'clear', Square: 'clear', 'Right paddle': 'next', RB: 'next', 'Left paddle': 'previous', LB: 'previous',
   'Pad up': 'up', 'Pad right': 'right', 'Pad down': 'down', 'Pad left': 'left',
 };
 /** More buttons, and more axes, than any wheel has. */
@@ -33,9 +36,16 @@ export function commandOf(devices: Devices, device: Device, part: string): Comma
 export const partFor = (devices: Devices, device: Device, command: Command): string | null =>
   Object.entries(commandsOf(devices, device)).find(([, c]) => c === command)?.[0] ?? null;
 
+/** Whether everybody can see on the part itself what it does in the menus. Nothing says so on paddles, nor on the buttons of a wheel that nobody knows. */
+export function isPrinted(devices: Devices, device: Device, part: string): boolean {
+  const command = commandOf(devices, device, part);
+  if (!command || command === 'next' || command === 'previous') return false;
+  return part[0] === 'h' || (part[0] === 'b' && commandsOf(devices, device) === PAD) || PRINTED[devices.partName(device.board, part) ?? ''] === command;
+}
+
 function commandsOf(devices: Devices, device: Device): Commands {
   const { board, kind } = device;
-  if (kind === 'pad' || devices.gamepad(device)?.mapping === 'standard') return PAD; // some wheels have the buttons of a gamepad
+  if (kind === 'pad') return PAD;
   let commands = wheels.get(board);
   if (!commands) wheels.set(board, (commands = wheel((part) => devices.partName(board, part))));
   return commands;

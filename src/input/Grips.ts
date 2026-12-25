@@ -1,13 +1,15 @@
 /**
- * Who has the steering and who has the pedals, of keys, gamepads and steering wheels, and what they do with them. The curves are in feel.ts, and who
- * takes over from whom is in InHand.ts.
+ * Who has the steering and who has the pedals, of keys, gamepads and steering wheels, and what they do with them. The curves are in feel.ts, who takes
+ * over from whom is in InHand.ts, and who takes over from auto-drive in LetGo.ts.
  */
 import { FEEL } from '../config/controls';
 import type { Controls } from './Controls';
 import type { Device, Devices } from './Devices';
 import { between, brakingOf, steeringOf, wheelOf } from './feel';
-import { InHand, LetGo, type Place, type Places, type Using } from './InHand';
+import { InHand, type Place, type Places, type Using } from './InHand';
 import type { DriveInput } from './Input';
+import { LetGo } from './LetGo';
+import { isHalf } from './parts';
 import type { Pressed } from './Pressed';
 
 /** Keys take over from auto-drive when they do more than this. The free camera holds the brake just as far down, and shall not. */
@@ -27,12 +29,18 @@ export class Grips {
   lock = 8;
   private readonly handsOff = new LetGo();
   private readonly footOff = new LetGo();
+  /** One of those two has been moved. */
+  private moved = false;
 
   constructor(private readonly controls: Controls, private readonly devices: Devices, private readonly pressed: Pressed) {}
 
-  /** Once per frame: whoever has touched the steering or the pedals last has them. `live` is false while keys do something else. Returns what has moved. */
-  update(dt: number, live: boolean): Using[] {
+  /**
+   * Once per frame: whoever has touched the steering or the pedals last has them. `live` is false while keys do something else, and `fresh` are devices
+   * that have just been found. Returns what has moved.
+   */
+  update(dt: number, live: boolean, fresh: readonly Device[]): Using[] {
     const { hands, feet, pressed } = this;
+    for (const { kind } of fresh) for (const all of [hands, feet, this.handsOff, this.footOff]) all.begin(kind);
     const steers = live && pressed.plain('left') + pressed.plain('right') > 0;
     const [steering, before] = [this.steering(FEEL.moved), feet.holder];
     hands.update(dt, steers, steering);
@@ -40,6 +48,8 @@ export class Grips {
     // whoever sits down at the pedals of a wheel wants to steer with it as well, and whoever brakes with a key has left a wheel that lies still
     if (feet.holder === 'wheel' && before !== 'wheel' && hands.holder === 'keys' && !steers && steering.has('wheel')) hands.holder = 'wheel';
     if (feet.holder === 'keys' && before === 'wheel' && hands.holder === 'wheel' && hands.still('wheel') > PUT_DOWN) hands.holder = 'keys';
+    const [hand, foot] = [this.handsOff.moved(dt, this.steering(FEEL.takesOver)), this.footOff.moved(dt, this.brakes())];
+    this.moved = hand || foot;
     return DEVICES.filter((kind) => hands.still(kind) === 0 || feet.still(kind) === 0);
   }
 
@@ -56,14 +66,14 @@ export class Grips {
     d.throttle = on ? throttle : 0;
     d.brake = !on ? 0 : foot === 'keys' ? brake : brakingOf(brake, this.vehicle, foot === 'wheel' ? controls.dial('brakePressure') : 1);
     const keys = d.handbrake || (hand === 'keys' && Math.abs(d.steer) > TAKES_OVER) || (foot === 'keys' && d.brake > TAKES_OVER);
-    this.taken = on && !pressed.away && (this.handsOff.taken(this.steering(FEEL.takesOver)) || this.footOff.taken(this.brakes()) || keys);
+    this.taken = on && !pressed.away && (this.moved || keys);
   }
 
   /** Auto-drive begins: everything counts as let go, wherever it is. `taken` then tells when somebody takes hold of it again. */
   letGo(): void {
     this.handsOff.mark(this.steering(FEEL.takesOver));
     this.footOff.mark(this.brakes());
-    this.taken = false;
+    this.moved = this.taken = false;
   }
 
   private steer(hand: 'pad' | 'wheel'): number {
@@ -101,7 +111,8 @@ export class Grips {
   private pedals(): Places {
     const way = (kind: Device['kind'], a: 'throttle' | 'brake') => {
       const { rest, end } = FEEL[kind === 'pad' ? 'trigger' : 'pedal'];
-      return between(Math.max(...this.pressed.boards(kind).map(({ board }) => this.pressed.graded(board, a))), rest, end);
+      const feel = (at: number, part: string) => (kind === 'pad' && isHalf(part) ? this.pressed.beyond(at) : between(at, rest, end)); // a stick has its dead zone here as well
+      return Math.max(...this.pressed.boards(kind).map(({ board }) => this.pressed.graded(board, a, feel)));
     };
     return new Map(DEVICES.filter((kind) => this.pressed.boards(kind).length).map((kind) => [kind, { at: [way(kind, 'throttle'), way(kind, 'brake')], step: FEEL.moved.pedal }]));
   }

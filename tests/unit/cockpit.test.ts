@@ -63,17 +63,28 @@ describe('needles', () => {
   it('may be missing, all or some of them', () => {
     expect(Cockpit.find(new THREE.Group(), GAUGES.car)).toBeNull();
     const cockpit = Cockpit.find(dashboard(['needle_fuel']), GAUGES.car)!;
-    cockpit.update(1 / 60, 50, DASH);
-    expect(cockpit.pixels(new THREE.PerspectiveCamera(), 720)).toBe(0);
+    expect(() => cockpit.update(1 / 60, 50, DASH)).not.toThrow();
+    expect(cockpit.says, 'nothing of what the instruments on the screen say').toEqual([]);
   });
 
-  it('know how large the speedometer is on the page', () => {
-    const model = dashboard(['needle_speed'], 0);
-    const camera = new THREE.PerspectiveCamera(55, 16 / 9, 0.1, 100);
-    camera.position.set(0, 0.025, -0.75);
-    camera.updateMatrixWorld();
-    // a dial of 5 cm at 75 cm, in a view that is 720 pixels high and 2 x 0.75 m x tan(27.5 degrees) at that distance
-    expect(Cockpit.find(model, GAUGES.car)!.pixels(camera, 720)).toBeCloseTo((0.05 / (1.5 * Math.tan((27.5 * Math.PI) / 180))) * 720, -1);
+  it('stand still if their origin is not at their axle, or they would fly through the cabin', () => {
+    const model = dashboard(['needle_speed', 'needle_revs']);
+    const lost = model.getObjectByName('needle_revs') as THREE.Mesh;
+    lost.geometry.translate(0.4, 0.9, 0.6);
+    lost.position.sub(new THREE.Vector3(0.4, 0.9, 0.6).applyQuaternion(lost.quaternion)); // it looks as before
+    const cockpit = Cockpit.find(model, GAUGES.car)!;
+    cockpit.update(100, 70, DASH);
+    expect(points(model, 'needle_speed')).toBeCloseTo(GAUGES.car.needle_speed!.turns / 2, 3);
+    expect(points(model, 'needle_revs')).toBeCloseTo(0, 5);
+  });
+
+  it('and their dials have a light of their own if their material is called gauge, or gauge and something else', () => {
+    const model = dashboard(['needle_speed']);
+    const faces = ['gauge', 'gauge_red', 'gauges', 'interior'].map((name) => new THREE.Mesh(new THREE.CircleGeometry(0.05), new THREE.MeshStandardMaterial({ name, color: 0x803010 })));
+    model.add(...faces);
+    Cockpit.find(model, GAUGES.car);
+    expect(faces.map(({ material }) => (material as THREE.Material) instanceof THREE.MeshBasicMaterial)).toEqual([true, true, false, false]);
+    expect(faces[1]!.material.color.getHex()).toBe(0x803010);
   });
 
   it('are painted together, each where its own object is', () => {
@@ -147,6 +158,22 @@ describe('a picture on a flat piece of the dashboard', () => {
       }
     });
   }
+
+  it('may be a thin box, which shows it on the side towards the driver', () => {
+    for (const lean of [0, 0.35, 1.45]) {
+      const into = new THREE.Matrix4().makeRotationX(lean).setPosition(0.1, 0.9, 0.6);
+      const box = new THREE.BoxGeometry(0.25, 0.14, 0.012);
+      const at = box.getAttribute('position');
+      const corners = Array.from({ length: at.count }, (_, k) => new THREE.Vector3().fromBufferAttribute(at, k).applyMatrix4(into));
+      const { width, height, uv } = lieFlat([{ corners, triangles: box.index!.array }]);
+      expect([width, height], `${lean}`).toEqual([expect.closeTo(0.25, 4), expect.closeTo(0.14, 4)]);
+      corners.forEach((corner, k) => {
+        const { x, y } = corner.clone().applyMatrix4(into.clone().invert());
+        // the driver's right is -x
+        expect([uv[0]![2 * k], uv[0]![2 * k + 1]], `${lean}`).toEqual([expect.closeTo(0.5 - x / 0.25, 4), expect.closeTo(0.5 + y / 0.14, 4)]);
+      });
+    }
+  });
 
   it('may be made of several meshes', () => {
     const { corners, triangles } = piece(new THREE.Euler(0.2, 0.2, 0));

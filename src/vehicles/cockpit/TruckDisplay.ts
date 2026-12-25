@@ -4,6 +4,7 @@
  * A dashboard without needles for the air gets more rows for that.
  */
 import { LEGS, TRACTOR, van } from '../../ui/silhouettes';
+import { timeToShift } from '../../ui/shiftLight';
 import { Afterglow, steady } from '../../ui/steady';
 import { clamp } from '../../core/math';
 import type { Dash, TruckDash } from '../Vehicle';
@@ -29,6 +30,8 @@ const DEGREES = 10;
 const GEAR_CHANGE = 0.9;
 /** The rig from the side is so many units long. When the trailer is off, the tractor stands so many further ahead. */
 const RIG = { units: 222, apart: 22 };
+/** Beside the gear stand words, and below them the rig: where both begin, the height of the letters, and the upper edge of either, millimetres. */
+const BESIDE = { x: 43, letters: 7.5, words: 2, rig: 11.4 };
 
 /** On the scale of a bar: where it begins, and its colour. */
 type Zone = [begins: number, colour: string];
@@ -41,6 +44,7 @@ export class TruckDisplay implements Picture {
   private readonly holding = new Afterglow(GEAR_CHANGE);
   private selector: Dash['selector'] = 'P';
   private gear = 0;
+  private shift = false;
   private truck: TruckDash | null = null;
   private holds = false;
   /** Lit steps of the engine brake. */
@@ -53,6 +57,7 @@ export class TruckDisplay implements Picture {
     this.bottom.update(dt, speedMph, dash);
     this.selector = dash.selector;
     this.gear = dash.gear;
+    this.shift = timeToShift(dash, this.shift);
     const truck = (this.truck = dash.truck!);
     this.holds = this.holding.update(truck.retarding, dt);
     this.steps = truck.engineBrake || (this.holds ? 1 : 0); // auto-drive works it without the switch
@@ -65,16 +70,15 @@ export class TruckDisplay implements Picture {
   looks(): string {
     const { figures, has, truck } = this;
     const air = [has.air || figures.air, has.braking || figures.braking]; // what a needle shows is not on it
-    return [this.selector, this.gear, truck?.trailer, this.steps, this.holds, figures.heat, ...air, this.bottom.looks()].join(' ');
+    return [this.selector, this.gear, this.shift, truck?.trailer, this.steps, this.holds, figures.heat, ...air, this.bottom.looks()].join(' ');
   }
 
   draw(pen: Pen, width: number, height: number): void {
     fit(pen, width, height, SIZE);
-    block(pen, 2, 2, 37, 17.5, INK.text);
+    block(pen, 2, 2, 37, 17.5, this.shift ? INK.yellow : INK.text);
     write(pen, this.selector + (this.gear || ''), 20.5, 10.8, 12.5, { colour: INK.ground, align: 'center', most: 33 });
-    if (this.gear) write(pen, this.selector === 'M' ? 'MANUAL' : 'AUTO', 43, 5.8, 7.5, { weight: 600 });
     if (this.truck) {
-      this.drawTrailer(pen, 43, 11.4, 55, this.truck.trailer);
+      this.drawTrailer(pen, this.truck.trailer);
       this.drawRows(pen, this.truck);
     }
     this.bottom.draw(pen, SIZE.width, 57);
@@ -122,13 +126,20 @@ export class TruckDisplay implements Picture {
     write(pen, number, END, y, 8.5 * size, { colour, align: 'right', most: END - to - 2 });
   }
 
-  /** From the side, `wide` in all. Without the tractor the trailer is faint and stands on its legs. */
-  private drawTrailer(pen: Pen, x: number, y: number, wide: number, trailer: TruckDash['trailer']): void {
+  /** The rig from the side, and over it how the gears are chosen. That gives way to a word about the trailer while there is none, or while its legs move. */
+  private drawTrailer(pen: Pen, trailer: TruckDash['trailer']): void {
+    const { x, letters, words, rig } = BESIDE;
+    const wide = END - x;
+    if (trailer === 'busy') {
+      write(pen, 'TRAILER', x, words + letters / 2, letters);
+      write(pen, 'WAIT', x, rig + letters / 2, letters, { colour: INK.yellow });
+      return;
+    }
+    const off = trailer === 'off';
     const scale = wide / (RIG.units + RIG.apart);
-    const [on, off] = [trailer === 'on', trailer === 'off'];
-    symbol(pen, van(true), x, y, scale, off ? INK.faint : INK.text);
-    symbol(pen, on ? LEGS.up : LEGS.down, x, y, scale, on ? INK.text : off ? INK.faint : INK.yellow);
-    symbol(pen, TRACTOR, x + (off ? RIG.apart * scale : 0), y, scale, INK.text);
-    if (!on) write(pen, off ? 'OFF' : 'WAIT', END, 5.8, 7.5, { align: 'right', colour: off ? INK.text : INK.yellow });
+    if (off) write(pen, 'NO TRAILER', x, words + letters / 2, letters, { most: wide });
+    else if (this.gear) write(pen, this.selector === 'M' ? 'MANUAL' : 'AUTO', x, words + letters / 2, letters, { weight: 600 });
+    symbol(pen, van(true) + (off ? LEGS.down : LEGS.up), x, rig, scale, off ? INK.faint : INK.text);
+    symbol(pen, TRACTOR, x + (off ? RIG.apart * scale : 0), rig, scale, INK.text);
   }
 }

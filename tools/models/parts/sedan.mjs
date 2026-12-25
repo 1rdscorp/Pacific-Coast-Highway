@@ -6,9 +6,8 @@ import { panels } from '../sedan/bodywork.mjs';
 import { addCabin } from '../sedan/cabin/index.mjs';
 import { EYE } from '../sedan/cabin/plan.mjs';
 import { chassis } from '../sedan/chassis.mjs';
+import { covers } from '../sedan/covers.mjs';
 import { fittings, outsideMirror } from '../sedan/fittings.mjs';
-import { interior } from '../sedan/interior.mjs';
-import { covers, lining } from '../sedan/linings.mjs';
 import { bodyNet } from '../sedan/net.mjs';
 import { AXLE, HUB } from '../sedan/shape.mjs';
 import { mirrored } from '../shared/skin.mjs';
@@ -25,7 +24,6 @@ const MATERIALS = {
   glass: [0x0c1012, { roughness: 0.05, opacity: 0.6, vertexColors: 'small' }],
   mirror_left: [0x9fa6aa, { roughness: 0.04 }],
   mirror_right: [0x9fa6aa, { roughness: 0.04 }],
-  interior_far: [0xffffff, { roughness: 0.9, vertexColors: 'fine' }],
   plate: [0xffffff, { roughness: 0.45 }],
   headlight: [0xdfe6ea, { roughness: 0.12 }],
   taillight: [0x8a0d0c, { roughness: 0.12 }],
@@ -50,7 +48,7 @@ const both = (list) => list.flatMap((g) => [g, mirrored(g)]);
 /** Shares corners between triangles where place, direction and color agree. Only the license plates have a picture on them. */
 const welded = (list) => list.map((g) => mergeVertices(g.deleteAttribute('uv'), 1e-5));
 
-/** The car as one sees it from outside, with a plain inside for the view from further away. `net` is the skin that bodyNet() makes. */
+/** The car as one sees it from outside. `net` is the skin that bodyNet() makes. */
 export function exterior(m, net) {
   const material = Object.fromEntries(Object.entries(MATERIALS).map(([name, look]) => [name, m.material(name, ...look)]));
   const surfaces = new Surfaces({}, Object.fromEntries(Object.entries(FITTINGS).map(([name, [, ...finish]]) => [name, [...finish, 0]])));
@@ -70,8 +68,6 @@ export function exterior(m, net) {
     ...Object.entries(fit.one).map(([name, list]) => part(welded(list), name)),
     ...mirrors, part(welded(both(chassis())), 'trim'), part(welded(lettering()), 'chrome'), [plates(), material.plate],
   ]);
-  const cab = interior();
-  m.mesh('cabin_far', [[welded([...cab.one, ...both(cab.sided), ...both(lining(net).map(([g]) => g))]), material.interior_far]]);
   for (const [side, letter] of [[1, 'l'], [-1, 'r']]) {
     const [front, rear] = ['front', 'rear'].map((end) => ({ position: [side * TRACK[end], HUB, AXLE[end]] }));
     const first = m.mesh(`wheel_f${letter}`, wheel(side).map(([list, name]) => [welded(list), material[name]]), front);
@@ -87,10 +83,11 @@ export default [{
   about: 'The car: Dovemont Whimbrel, a mid-size sedan 4.90 m long. Front faces +Z, ground at y = 0, origin half way between the '
     + 'axles. See [Cars](#cars).',
   nodes: [
-    'body', 'cabin', 'cabin_far', 'steering_wheel', 'needle_speed', 'needle_revs', 'needle_fuel', 'needle_coolant',
+    'cabin', 'cabin_far', 'steering_wheel', 'needle_speed', 'needle_revs', 'needle_fuel', 'needle_coolant',
     'wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr', 'caliper_fl', 'caliper_fr', 'caliper_rl', 'caliper_rr',
   ],
-  light: { step: 0.055, shortest: 0.045 }, // a little coarser than usual, so that the cabin stays below 70,000 triangles
+  // a little coarser than usual, so that the cabin stays below 70,000 triangles, and much coarser for the plain one
+  light: { step: 0.055, shortest: 0.045, far: { step: 0.13, shortest: 0.08 } },
   async build(m) {
     const net = bodyNet();
     exterior(m, net);

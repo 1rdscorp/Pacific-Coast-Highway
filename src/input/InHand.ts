@@ -34,6 +34,11 @@ export class InHand {
     else if (taken) this.holder = taken;
   }
 
+  /** Something of this kind has just been plugged in. However it is held, that is no movement. */
+  begin(kind: Using): void {
+    this.rests.delete(kind);
+  }
+
   /** Seconds since it was last moved. Infinity: never. */
   still(kind: Using): number {
     return this.quiet.get(kind) ?? Infinity;
@@ -43,32 +48,5 @@ export class InHand {
     this.rests.delete(kind);
     this.quiet.delete(kind);
     if (this.holder === kind) this.holder = 'keys';
-  }
-}
-
-/** Tells when somebody takes hold of something again that was let go: compared with where it lay, however it lay. */
-export class LetGo {
-  private readonly lay = new Map<Using, number[]>();
-
-  /** Everything is let go now. */
-  mark(places: Places): void {
-    this.lay.clear();
-    for (const [kind, { at }] of places) this.lay.set(kind, [...at]);
-  }
-
-  /** Whether anything has moved further than its `step` since then. On its way back to the middle or up again it only comes to rest. */
-  taken(places: Places): boolean {
-    let yes = false;
-    for (const [kind, { at, step }] of places) {
-      let lay = this.lay.get(kind);
-      if (!lay) this.lay.set(kind, (lay = [...at])); // it was plugged in later
-      at.forEach((v, i) => {
-        const was = lay[i] ?? 0;
-        if (v * was <= 0) lay[i] = 0;
-        else if (Math.abs(v) < Math.abs(was)) lay[i] = v;
-        yes ||= Math.abs(v - lay[i]!) > step;
-      });
-    }
-    return yes;
   }
 }

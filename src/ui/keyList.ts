@@ -3,13 +3,13 @@ import type { Action } from '../config/controls';
 import type { VehicleId } from '../vehicles/catalog';
 import { el } from './dom';
 import { wholeStick, wholeWheel, type PartName } from './partNames';
-import { cap, dialNow, inHand, partCap, placesOf, prompts, withKeys, type Place } from './prompts';
+import { cap, dialNow, inHand, isGamepad, noKey, partCap, placesOf, prompts, withKeys, type Place } from './prompts';
 
 interface Row {
   does: string;
   /** Several actions share a row when they belong together, like steering left and right. */
   actions?: Action[];
-  /** For things that are not done with one key, such as dragging. It may name {actions}. */
+  /** For things that are not done with one key, such as dragging. It may name {actions}. With `actions` it is one more way to do the same. */
   how?: string;
 }
 export interface Group { title: string; rows: Row[] }
@@ -43,7 +43,7 @@ export const firstControls = (vehicle: VehicleId): Row[] => [
   { does: 'Back on the road', actions: ['reset'] },
 ];
 
-/** Everything, for the help panel. One action stands there twice, because it does something else in the truck. The controls screen has the same groups. */
+/** Everything, for the help panel. The controls screen has the same groups. */
 export const allControls = (): Group[] => [
   {
     title: 'Driving',
@@ -61,7 +61,7 @@ export const allControls = (): Group[] => [
       { does: 'Engine brake: off, 1, 2, 3', actions: ['engineBrake'] },
       { does: 'Uncouple the trailer', actions: ['trailer'] },
       { does: 'Mirrors', actions: ['mirrors'] },
-      { does: 'Anti-lock and traction control', actions: ['stability'] },
+      { does: 'Anti-lock and traction control', actions: ['antiLock'] },
     ],
   },
   {
@@ -73,7 +73,7 @@ export const allControls = (): Group[] => [
       { does: 'Look left, right', actions: ['lookLeft', 'lookRight'] },
       { does: 'Look up, down', actions: ['lookUp', 'lookDown'] },
       { does: 'Look back', actions: ['lookBack'] },
-      { does: 'All around: closer, farther', actions: ['zoomIn', 'zoomOut'] },
+      { does: 'Zoom in, out (all around)', actions: ['zoomIn', 'zoomOut'], ...(inHand() === 'keys' && { how: 'scroll' }) },
       { does: 'Instruments on the screen', actions: ['instruments'] },
     ],
   },
@@ -101,36 +101,35 @@ export const allControls = (): Group[] => [
   },
 ];
 
-/** The same groups with every action once, for the controls screen. */
-export function groupsOfActions(): { title: string; actions: Action[] }[] {
-  const seen = new Set<Action>();
-  return allControls().map(({ title, rows }) => ({ title, actions: rows.flatMap((row) => row.actions ?? []).filter((a) => !seen.has(a) && seen.add(a)) }));
-}
+/** The actions of these groups, for the controls screen. */
+export const groupsOfActions = (): { title: string; actions: Action[] }[] =>
+  allControls().map(({ title, rows }) => ({ title, actions: rows.flatMap((row) => row.actions ?? []) }));
 
-/** "A D or left right": the first key of every action, then the second key of every action. */
-function capsFor(actions: Action[]): (Node | string)[] {
-  const out: (Node | string)[] = [];
+/**
+ * "A D or left right": the first key of every action, then the second key of every action. If only some of them have one, the places of the others are
+ * marked, so that nobody takes the key for something else than it does.
+ */
+function capsFor(actions: Action[]): Node[] {
+  const out: Node[] = [];
   const seen = new Set<string>();
+  const isNew = (name: string) => !seen.has(name) && !seen.has(name.replace(/^Num (?=\D)/, '')) && !!seen.add(name); // plus and minus are on the number pad as well
   const places = actions.map((a) => placesOf(a));
   for (let k = 0; k < Math.max(...places.map((list) => list.length)); k++) {
-    const now = places.flatMap((list, i) => (list[k] ? { place: list[k], action: actions[i]! } : []));
-    const whole = bothWays(now.map(({ place }) => place), actions.includes('left'));
-    const fresh = now.filter(({ place, action }) => {
-      const name = cap(place, action).textContent!;
-      if (seen.has(name) || seen.has(name.replace(/^Num (?=\D)/, ''))) return false; // plus and minus are on the number pad as well
-      return seen.add(name);
-    });
-    if (!fresh.length) continue;
-    if (out.length) out.push('or');
-    out.push(...(whole ? [partCap(whole)] : fresh.map(({ place, action }) => cap(place, action))));
+    const now = places.map((list) => list[k]);
+    const caps = now.map((place, i) => place && cap(place, actions[i]));
+    if (!caps.filter((c) => c && isNew(c.textContent!)).length) continue;
+    const whole = bothWays(now, actions.includes('left'));
+    // what belongs together stays together if there is no room for all of it side by side
+    out.push(el('span', {}, out.length ? 'or' : null, ...(whole ? [partCap(whole)] : caps.map((c) => c ?? noKey(k ? '' : 'No key')))));
   }
-  return out;
+  return out.length ? out : [noKey('No key')];
 }
 
 /** Left and right on the same stick, or on a steering wheel if that `steers`, are one thing to a player. */
-function bothWays([a, b, ...more]: Place[], steers: boolean): PartName | null {
+function bothWays([a, b, ...more]: (Place | undefined)[], steers: boolean): PartName | null {
   if (!a || !b || more.length || a.board === 'keys' || a.board !== b.board || a.code[0] !== 'a' || a.code.slice(0, -1) !== b.code.slice(0, -1)) return null;
-  if (a.board === 'pad') return wholeStick(parseInt(a.code.slice(1), 10));
+  const axis = parseInt(a.code.slice(1), 10);
+  if (isGamepad(a.board)) return a.board === 'pad' || axis < 2 ? wholeStick(axis) : null; // which one the others are nobody knows if the browser does not
   return steers ? wholeWheel() : null; // on some wheels the direction pad is an axis as well
 }
 
@@ -144,9 +143,9 @@ export class ControlsList {
   }
 
   write(): void {
-    this.node.replaceChildren(...this.rows().map((row) => el('div', {},
-      el('dt', {}, row.does),
-      el('dd', {}, ...(row.actions ? capsFor(row.actions) : withKeys(row.how!))),
+    this.node.replaceChildren(...this.rows().map(({ does, actions, how }) => el('div', {},
+      el('dt', {}, does),
+      el('dd', {}, ...(actions ? capsFor(actions) : []), ...withKeys(actions && how ? `or ${how}` : how ?? '')),
     )));
   }
 }

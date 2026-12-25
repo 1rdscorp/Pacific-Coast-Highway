@@ -17,6 +17,10 @@ driver's seat:
   that keep depth as floating point.
 - Paint it after the main view, with `shadowMap.autoUpdate` and `scene.matrixWorldAutoUpdate` off. Otherwise all shadows are painted
   again, and three.js goes through the whole scene once more to see what has moved.
+- But then the main view shows a picture that is one frame old, and in the first frame after a change of view, vehicle or place a blank one or one from
+  miles back. So decide before anything is painted which screens the camera will see, and paint those that are out of date first, with the shadows of the
+  frame before. If the origin has just moved, those are a thousand meters away, and `lend` leaves them out. After a jump or a change of vehicle they know
+  nothing of the vehicle: a mirror of the truck was a third brighter without its shade on the road. So those pictures are painted again in the next frame.
 - A mesh that shows a picture must not be drawn while that picture is painted. `src/render/layers.ts` has a layer for what belongs only
   in the main view and one for what belongs only in the mirrors. Lights stay in layer 0, or every material is compiled again.
 - Give the render target no depth texture. Then the sea does not look for the land in it, and guesses its own depth.
@@ -33,8 +37,14 @@ How it works is told in `src/vehicles/cabinLight.ts`, `src/render/CabinSun.ts` a
 
 - The shadow pictures of the main view have pixels of 1.8 to 2.3 cm near the camera. On the door beside the driver the edge between sun and
   shade then jumped back and forth by up to 4 pixels of a 960 pixel wide page from frame to frame, because the car moves through the grid of the picture. In a
-  picture of its own that is fixed to the car (1024 pixels for 3.6 m) it moves by about 1 pixel per frame in a bend, always the same way, and not at all on
-  a straight road.
+  picture of its own that is fixed to the car it moves by about 1 pixel per frame in a bend, always the same way, and not at all on a straight road.
+- In a bend the sun moves around the car, and the grid of that picture turns with it. Details at the limit of the grid are found in one frame and missed in
+  the next. A crack of 2 mm in the door was enough to make the trim behind it jump between 79 and 223 of 255: in the shade a little sunlight is a lot. So
+  gaps of up to 2 pixels are closed after painting, by a shader that looks 2 pixels to either side of each one.
+- The rest is a matter of fine pixels and soft edges. The picture covers a box around what is inside, as the sun sees it, instead of a ball. That makes its pixels
+  2 to 4 mm wide in the sedan instead of 4 mm, for nothing. And an edge is the average of 5 x 5 pixels around any place between them, for the nine looks that
+  it had taken before. `tests/e2e/light.mjs` turns the vehicles by 0.1 degrees per frame and counts pixels that get brighter and darker in turns by more than 6 of 255:
+  of 816 x 459, in five looks round the sedan, there had been 2,300, and 320 were left; in three looks round the truck 700 and 80.
 - The world's shadows are looked up a few meters towards the sun, outside the vehicle. So they still tell whether a hill hides the sun, and the coarse shadow of
   the car's own roof is not in the way of the fine one.
 - With daylight cut down to what really gets in, a cabin is black in the picture. Half of the surfaces in the sedan get less than 12% of the daylight
@@ -42,6 +52,27 @@ How it works is told in `src/vehicles/cabinLight.ts`, `src/render/CabinSun.ts` a
   inside, as if the eyes had got used to it.
 - A reflection of the dashboard on the windshield was tried and left out. Done right it adds so little light that one sees no dashboard in it, only a
   paler world, and it would cost a second look at every pixel of the window.
+
+## The view from all around
+
+How it works is told in `src/cameras/OrbitCamera.ts` and `src/cameras/Skyline.ts`. What was found on the way:
+
+- A camera beside a mountain road has to know what comes. One that gave way to a hill only when that was in the way rushed up to six times per mile and lost
+  the truck from sight for up to 5% of the time. This one looks three to four seconds along the road. With auto-drive over the whole road in both
+  directions, seen from 14 places around the car and 11 around the truck, it never went up or down by more than 17 degrees per second.
+- Places along the road that stay where they are while the vehicle drives past give a smooth curve. Places at fixed distances from the vehicle give stairs.
+- When a hill is in the way it only goes higher, never closer. Every sudden zoom came from doing both.
+- To this camera the land is a surface with one height at each place, and houses are boxes. A map section with tunnels or overhangs needs more.
+- Plants right in front of it fade away (`clear` in `src/world/plants/species.ts`). In the pass for the shadows they do not, or shadows on the road would come
+  and go with the camera.
+
+## Lacquer on Low
+
+- Low has a `HemisphereLight` instead of a picture of the sky in `scene.environment`. three.js lets shiny materials mirror its two colors, with a sharp horizon in
+  between. The upper one is the average of the whole sky, a deep blue. But what a driver sees in his hood is the sky just above the horizon, which is pale. So
+  red paint looked violet from the seat, and the side of the car slate blue in its mirror.
+- On Low the vehicles wear that picture as `envMap` (`src/render/VehicleSky.ts`). Then their paint looks as on Medium, apart from the shadows. Taking it costs 42 draw
+  calls and three shaders, once. A patch in `Atmosphere.ts` sees to it that such a material does not get the two colors as well.
 
 ## Night driving (Stage 5)
 

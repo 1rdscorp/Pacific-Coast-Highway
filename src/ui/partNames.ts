@@ -5,13 +5,15 @@
 
 /**
  * Letters as on most gamepads for computers, the same letters in other places, as on Nintendo's, or words for the four shapes on Sony's. The shapes
- * themselves belong to Sony, so the game does not draw them.
+ * themselves belong to Sony, so the game does not draw them. The newer ones of Sony have a button called Create where the older ones have Share.
  */
-export type Prints = 'letters' | 'swapped' | 'words';
+export type Prints = 'letters' | 'swapped' | 'words' | 'words and Create';
+export const inWords = (prints: Prints): boolean => prints === 'words' || prints === 'words and Create';
 
 /** `id` is what the browser calls the gamepad. It has the number of its maker in it, or its name. */
 export function printsOn(id: string): Prints {
-  if (/\b0?54c\b|playstation|dualshock|dualsense|^wireless controller/i.test(id)) return 'words';
+  if (/\b0?54c\b.*\b0?(ce6|df2)\b|dualsense/i.test(id)) return 'words and Create';
+  if (/\b0?54c\b|playstation|dualshock|^wireless controller/i.test(id)) return 'words';
   return /\b0?57e\b|nintendo|joy-?con|^pro controller/i.test(id) ? 'swapped' : 'letters';
 }
 
@@ -27,11 +29,13 @@ export interface PartName {
 }
 
 const line = (d: string): string => `<path class="line" d="${d}"/>`;
-const FACES: Record<Prints, readonly string[]> = {
-  letters: ['A', 'B', 'X', 'Y'], swapped: ['B', 'A', 'Y', 'X'], words: ['Cross', 'Circle', 'Square', 'Triangle'],
-};
+const SHAPES = ['Cross', 'Circle', 'Square', 'Triangle'];
+const FACES: Record<Prints, readonly string[]> = { letters: ['A', 'B', 'X', 'Y'], swapped: ['B', 'A', 'Y', 'X'], words: SHAPES, 'words and Create': SHAPES };
 /** Left and right bumper, left and right trigger. */
-const SHOULDERS: Record<Prints, readonly string[]> = { letters: ['LB', 'RB', 'LT', 'RT'], swapped: ['L', 'R', 'ZL', 'ZR'], words: ['L1', 'R1', 'L2', 'R2'] };
+const NUMBERED = ['L1', 'R1', 'L2', 'R2'];
+const SHOULDERS: Record<Prints, readonly string[]> = {
+  letters: ['LB', 'RB', 'LT', 'RT'], swapped: ['L', 'R', 'ZL', 'ZR'], words: NUMBERED, 'words and Create': NUMBERED,
+};
 /** The two small buttons in the middle. On Sony's they have names, on the others only signs. */
 const SMALL: Record<Prints, readonly [PartName, PartName]> = {
   letters: [
@@ -39,6 +43,7 @@ const SMALL: Record<Prints, readonly [PartName, PartName]> = {
     { says: 'Menu button', icon: line('M6.4 8h11.2M6.4 12h11.2M6.4 16h11.2'), look: 'round' },
   ],
   words: [{ says: 'Share button', print: 'Share', look: '' }, { says: 'Options button', print: 'Options', look: '' }],
+  'words and Create': [{ says: 'Create button', print: 'Create', look: '' }, { says: 'Options button', print: 'Options', look: '' }],
   swapped: [{ says: 'minus button', print: '-', look: 'round' }, { says: 'plus button', print: '+', look: 'round' }],
 };
 
@@ -55,7 +60,7 @@ const stick = (side: 'left' | 'right', ...ways: Way[]): PartName => ({
 });
 const pressed = (side: 'left' | 'right', prints: Prints): PartName => ({
   says: `${side} stick pressed`, icon: `${RING}${letter(side === 'left' ? 'L' : 'R')}<path d="M12 6.2L8.2 1h7.6z"/>`, look: 'bare',
-  ...(prints === 'words' && { print: side === 'left' ? 'L3' : 'R3', icon: undefined, look: 'round' }),
+  ...(inWords(prints) && { print: side === 'left' ? 'L3' : 'R3', icon: undefined, look: 'round' }),
 });
 const directionPad = (way: Way): PartName => ({ says: `direction pad ${way}`, icon: `${line('M9 3h6v6h6v6h-6v6H9v-6H3V9h6z')}<path d="${ARMS[way]}"/>`, look: 'bare' });
 const wheel = (...ways: ('left' | 'right')[]): PartName => ({
@@ -75,7 +80,7 @@ export function padPart(part: string, prints: Prints): PartName {
   if (part[0] !== 'b') return otherPart(part, null);
   if (k < 4) {
     const face = FACES[prints][k]!;
-    return prints === 'words' ? { says: `${face.toLowerCase()} button`, print: face, look: '' } : { says: `${face} button`, print: face, look: 'round' };
+    return inWords(prints) ? { says: `${face.toLowerCase()} button`, print: face, look: '' } : { says: `${face} button`, print: face, look: 'round' };
   }
   if (k < 8) {
     const [side, kind] = [k % 2 ? 'right' : 'left', k < 6 ? 'bumper' : 'trigger'];
@@ -85,12 +90,14 @@ export function padPart(part: string, prints: Prints): PartName {
   if (k < 12) return pressed(k === 10 ? 'left' : 'right', prints);
   if (k < 16) return directionPad((['up', 'down', 'left', 'right'] as const)[k - 12]!);
   if (k === 16) return { says: 'home button', icon: line('M5 12.4l7-6.4 7 6.4M7.4 11v7h9.2v-7'), look: 'round' };
-  if (k === 17 && prints === 'words') return { says: 'touch pad', print: 'Touch pad', look: '' };
+  if (k === 17 && inWords(prints)) return { says: 'touch pad', print: 'Touch pad', look: '' };
   return otherPart(part, null);
 }
 
 /** Both ways of one stick at once, for a list: "left stick". */
 export const wholeStick = (axis: number): PartName => stick(axis < 2 ? 'left' : 'right', ...(axis % 2 ? ['up', 'down'] as const : ['left', 'right'] as const));
+/** And all four. */
+export const roundStick = (axis: number): PartName => stick(axis < 2 ? 'left' : 'right', 'up', 'right', 'down', 'left');
 export const wholeWheel = (): PartName => wheel('left', 'right');
 
 /**
@@ -107,8 +114,15 @@ export function otherPart(part: string, name: string | null, action?: string): P
   if (name === 'Throttle' || (part[0] !== 'b' && action === 'throttle')) return named('Gas pedal');
   if (name === 'Brake' || (part[0] !== 'b' && action === 'brake')) return named('Brake pedal');
   if (name?.length === 1) return { says: `${name} button`, print: name, look: 'round' };
-  if (FACES.words.includes(name ?? '')) return { says: `${name!.toLowerCase()} button`, print: name!, look: '' };
+  if (SHAPES.includes(name ?? '')) return { says: `${name!.toLowerCase()} button`, print: name!, look: '' };
   return named(name ?? (part[0] === 'b' ? `Button ${k + 1}` : part[0] === 'A' ? `Pedal ${k + 1}` : `Lever ${k + 1}, ${wayOf(k, end)}`));
+}
+
+/** A part of a gamepad that the browser does not know. Its left stick is nearly always the first two axes. */
+export function strangePart(part: string, name: string | null): PartName {
+  const k = parseInt(part.slice(1), 10);
+  if (part[0] === 'a' && k < 2) return stick('left', wayOf(k, part.at(-1)!));
+  return part[0] === 'A' ? named(`Trigger ${k + 1}`) : otherPart(part, name);
 }
 
 export const named = (name: string): PartName => ({ says: name, print: name, look: '' });

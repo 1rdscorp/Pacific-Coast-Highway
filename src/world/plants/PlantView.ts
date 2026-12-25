@@ -52,7 +52,7 @@ export class PlantView {
     private readonly options: PlantViewOptions,
   ) {
     this.group.name = name;
-    this.uniforms = { uEye: { value: new THREE.Vector3() }, uTime: options.time };
+    this.uniforms = { uEye: { value: new THREE.Vector3() }, uTime: options.time, uClear: { value: 0 } };
   }
 
   has(name: SpeciesName): boolean {
@@ -79,6 +79,11 @@ export class PlantView {
     let sum = 0;
     for (const f of this.fields.values()) sum += f.plants;
     return sum;
+  }
+
+  /** Plants close to the camera are left out of the picture, but not their shadows. */
+  set clearing(on: boolean) {
+    this.uniforms.uClear.value = Number(on);
   }
 
   /** Call at every frame. Refreshes one species; all of them at once after a jump or a very quick turn, even if asked to wait. */

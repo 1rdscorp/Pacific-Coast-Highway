@@ -1,6 +1,7 @@
 /** What a gamepad feels of the road, and the screen that must not go dark meanwhile. */
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { DIALS } from '../../src/config/controls';
 import { PHYSICS } from '../../src/config/physics';
 import type { Surface } from '../../src/map/types';
 import { Controls } from '../../src/input/Controls';
@@ -14,14 +15,14 @@ import { CHROME, FakePad } from './pretendedPads';
 
 type Track = TestTrack | Awaited<ReturnType<typeof TestTrack.truck>>;
 
-function hold(pad = new FakePad()) {
+function hold(pad = new FakePad(), luck = 0.5) {
   const controls = new Controls(null);
   controls.turn('vibration', 1);
   const pads = [pad];
   const devices = new Devices(controls, () => pads.map((p) => (p.plugged ? p.pad : null)), CHROME);
   devices.poll();
   let last = 0;
-  const vibration = new Vibration(controls, devices, () => 0.5);
+  const vibration = new Vibration(controls, devices, () => luck);
   /** Drives on for a while and tells what was felt: the strongest of each motor, and how often it was told to shake. */
   const feel = (t: Track, seconds: number, each: () => void = () => {}) => {
     const from = pad.shaken.length;
@@ -77,7 +78,6 @@ describe('it shakes', () => {
   it('on loose ground, more on dirt than on gravel, and more the faster one drives, but not standing', async () => {
     const felt = async (surface: Surface, mph: number) => hold().feel(await rolling(surface, mph), 1).heavy;
     const [gravel, dirt, slow] = [await felt('gravel', 30), await felt('dirt', 30), await felt('gravel', 6)];
-    expect(gravel).toBeGreaterThan(0.12);
     expect(dirt).toBeGreaterThan(gravel);
     expect(slow).toBeLessThan(gravel * 0.7);
     const still = await rolling('gravel', 0);
@@ -85,16 +85,37 @@ describe('it shakes', () => {
     expect(hold().feel(still, 2).told).toBe(0);
   });
 
-  it('with two wheels on the shoulder about half as much as with all four', async () => {
-    const h = hold();
+  /** Two wheels on the gravel beside the road. */
+  const shoulder = async (): Promise<Track> => {
     const t = await TestTrack.create({ surface: (x) => (x < 0 ? 'gravel' : 'asphalt') });
     t.put(30 * MPH);
     Object.assign(t.input, REAL, { throttle: 0.2 });
     t.run(0.3);
-    const half = h.feel(t, 0.5).heavy;
-    const all = hold().feel(await rolling('gravel', 30), 0.5).heavy;
-    expect(half / all).toBeGreaterThan(0.3);
-    expect(half / all).toBeLessThan(0.7);
+    return t;
+  };
+
+  it('with two wheels on the shoulder less than with all four', async () => {
+    const [half, all] = [hold().feel(await shoulder(), 0.5).heavy, hold().feel(await rolling('gravel', 30), 0.5).heavy];
+    expect(half / all).toBeGreaterThan(0.5);
+    expect(half / all).toBeLessThan(0.85);
+  });
+
+  it('so that it is felt clearly as the slider stands at first, and as the slider shows it', async () => {
+    const usual = async (t: Track, luck: number) => {
+      const h = hold(new FakePad(), luck);
+      h.controls.turn('vibration', DIALS.vibration.start);
+      return h.feel(t, 0.5).heavy;
+    };
+    const { pad, controls } = hold();
+    controls.turn('vibration', DIALS.vibration.start);
+    shakeOnce(pad.pad, controls.dial('vibration'));
+    const shown = pad.shaken[0]!.strongMagnitude as number;
+    const [least, most] = [await usual(await rolling('gravel', 30), 1), await usual(await rolling('gravel', 30), 0)];
+    expect(least, 'the motors hardly turn below 0.15').toBeGreaterThan(0.22);
+    expect(await usual(await shoulder(), 1), 'two wheels').toBeGreaterThan(0.16);
+    expect(await usual(await rolling('gravel', 10), 0.5), 'onto a pullout').toBeGreaterThan(0.16);
+    expect(shown).toBeGreaterThan(least);
+    expect(shown).toBeLessThan(most);
   });
 
   it('when the tires slide, and when the anti-lock brakes work: those knock', async () => {
@@ -255,6 +276,14 @@ describe('the screen', () => {
     const never = new StayAwake(undefined, () => true);
     never.update(0.1, true);
     never.update(0.1, false);
+  });
+
+  it('is let go dark without a word where the page around the game does not allow anything else', async () => {
+    const { all, api } = locks();
+    let looked = 0;
+    const awake = new StayAwake(api, () => true, async () => { looked++; return true; });
+    for (let k = 0; k < 500; k++) { awake.update(0.1, k % 100 < 90); await settle(); }
+    expect([all.length, looked]).toEqual([0, 1]);
   });
 
   it('a lock that comes too late is given back', async () => {

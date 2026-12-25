@@ -1,43 +1,88 @@
 /**
- * Decides whether the instruments are drawn on the screen: speed and gears, the truck's gauges and the warning lamps. In most views they
- * are. From the driver's seat they go away as soon as the dashboard itself can be read. The player can switch them on or off everywhere.
+ * Decides whether the instruments are drawn on the screen: speed and gears, the truck's gauges and the warning lamps. In most views they are. From the
+ * driver's seat they go away when the dashboard says the same: when all that is needed for it is in the picture while he looks ahead, and large enough to
+ * be read. The player can switch them on or off everywhere.
  */
-import * as THREE from 'three';
+import type * as THREE from 'three';
 import type { CameraMode } from '../cameras/CameraRig';
+import { Sights, type Place } from '../cameras/Sights';
 import { latch } from '../ui/steady';
 import type { Vehicle } from '../vehicles/Vehicle';
+import { Switch } from './Switch';
+
+/** How high the view is: in pixels of the page, and in lines that are really drawn. A slow computer draws fewer than the page has. */
+export interface Lines { page: number; drawn: number }
 
 /**
- * The speedometer can be read when its needle is at least so long on the page from tip to tail, pixels, and until it is shorter than the second
- * number. Needles are about 7 cm long, so a figure of 1 cm on the dial is then 8 pixels high.
+ * So many pixels large the display and the dial of the speedometer have to be on the page to be read: the root of their area. A letter of 8 mm on the
+ * dashboard is six pixels high then. The display of the truck is wider than that of the car, but its letters are no larger.
  */
-const LEGIBLE = { on: 55, off: 51 };
+const LEGIBLE: Record<'car' | 'truck', Record<string, number>> = { car: { display: 55, needle_speed: 63 }, truck: { display: 60, needle_speed: 63 } };
+/** And at least so many lines have to be drawn for each of these pixels, or the letters are a blur. */
+const SHARP = 0.84;
+/** It is just easy enough to read at 1. Then it may get a little harder before the instruments come back. */
+const EASY = { on: 1, off: 0.92 };
+/** A dial or display may be cut off by this share of its width or height at the edge of the picture. */
+const CUT = 0.03;
 
-export class DisplaySwitch {
-  /** What the player has asked for, or null to leave it to the game. */
-  private wish: boolean | null = null;
-  /** What the game would do by itself, as of the last update. */
-  private useful = true;
-  private legible = false;
-  /** Sees the dashboard from where the driver's eyes are at rest. Whoever turns round for a moment still knows where the speedometer is. */
-  private readonly eyes = new THREE.PerspectiveCamera();
+/** What the driver looks at, in the picture from his seat. */
+export interface Cabin {
+  /** Where his gauges, screens and mirrors are while he looks ahead. */
+  places: readonly Place[];
+  /** Whether the gauges among them can be read, instead of the instruments on the screen. */
+  readable: boolean;
+  /** Those that say the same as the instruments on the screen. The others are nowhere else. */
+  again: readonly string[];
+  /** Where the mirrors on the doors are at this moment, while he looks to the side. */
+  doors: readonly Place[];
+}
 
-  /** Call at every frame, once the camera is in its place. `height` is that of the view on the page, pixels. */
-  update(vehicle: Vehicle, view: CameraMode, camera: THREE.PerspectiveCamera, height: number): boolean {
-    if (view === 'seat') {
-      const { object, views, cockpit } = vehicle;
-      this.eyes.position.copy(views.driver).applyQuaternion(object.quaternion).add(object.position);
-      this.eyes.projectionMatrix.copy(camera.projectionMatrix);
-      this.legible = latch(cockpit?.pixels(this.eyes, height) ?? 0, this.legible, LEGIBLE);
-    }
-    this.useful = view !== 'seat' || !this.legible;
-    return this.wish ?? this.useful;
+export class DisplaySwitch extends Switch {
+  /** As of the last time that somebody sat in the seat. */
+  readonly cabin: Cabin = { places: [], readable: false, again: [], doors: [] };
+  private sights: Sights | null = null;
+  /** The vehicle and the lens that this is for. */
+  private seen: { vehicle: Vehicle; fov: number; aspect: number } | null = null;
+
+  constructor() {
+    super(true);
   }
 
-  /** The player wants the opposite of what there is now. If that is what the game would do anyway, it decides again. */
-  press(): boolean {
-    const now = !(this.wish ?? this.useful);
-    this.wish = now === this.useful ? null : now;
-    return now;
+  /** Call at every frame, once the camera is in its place. */
+  update(vehicle: Vehicle, view: CameraMode, camera: THREE.PerspectiveCamera, lines: Lines): boolean {
+    if (view === 'seat') {
+      const { cabin } = this;
+      this.look(vehicle, camera);
+      cabin.readable = latch(ease(vehicle, cabin.places, camera.aspect, lines), cabin.readable, EASY);
+    }
+    this.useful = view !== 'seat' || !this.cabin.readable;
+    return this.on;
+  }
+
+  /** Whoever turns round for a moment still knows where the speedometer is. So for what is ahead only another vehicle or another lens makes a difference. */
+  private look(vehicle: Vehicle, camera: THREE.PerspectiveCamera): void {
+    const { fov, aspect } = camera;
+    const { cabin, seen } = this;
+    if (seen?.vehicle !== vehicle) this.sights = new Sights(vehicle);
+    cabin.again = vehicle.cockpit?.says ?? [];
+    if (seen?.vehicle !== vehicle || seen.fov !== fov || seen.aspect !== aspect) cabin.places = this.sights!.ahead(camera);
+    this.seen = { vehicle, fov, aspect };
+    cabin.doors = this.sights!.doors(camera);
   }
 }
+
+/** How easily the dashboard is read instead of the screen: 1 is just enough, and 0 means that something is missing on it or outside the picture. */
+function ease({ cockpit, dash }: Vehicle, places: readonly Place[], aspect: number, { page, drawn }: Lines): number {
+  if (!cockpit?.says.length) return 0;
+  const least = LEGIBLE[dash.truck ? 'truck' : 'car'];
+  return Math.min(...cockpit.says.map((name) => {
+    const place = places.find((q) => q.name === name);
+    if (!place || cut(place) > CUT) return 0;
+    const size = Math.sqrt((place.right - place.left) * aspect * (place.bottom - place.top)); // as a share of the height of the view
+    return name in least ? (size * Math.min(page, drawn / SHARP)) / least[name]! : Infinity; // the others are beside these
+  }));
+}
+
+/** How much of its width or its height is outside the picture, 0 to 1. */
+const cut = ({ left, top, right, bottom }: Place): number =>
+  Math.max(-left / (right - left), (right - 1) / (right - left), -top / (bottom - top), (bottom - 1) / (bottom - top), 0);

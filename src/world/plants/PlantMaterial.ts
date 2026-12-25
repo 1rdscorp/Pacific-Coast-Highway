@@ -14,6 +14,8 @@ export interface PlantUniforms {
   /** Camera position, in the same coordinates as the scene. */
   uEye: { value: THREE.Vector3 };
   uTime: { value: number };
+  /** 1 while plants close to the camera shall not be in the way, otherwise 0. */
+  uClear: { value: number };
 }
 
 /** A plant whose turn to thin out has come shrinks into the ground while this much more of the others follow it. */
@@ -32,11 +34,13 @@ attribute vec4 aTint;
 uniform vec3 uEye;
 uniform float uTime;
 uniform vec4 uReach; // distance where thinning starts, 1 / its length, power, extra width far away
-uniform vec3 uHabit; // hug, sway, 1 / height
+uniform float uClear;
+uniform vec4 uHabit; // hug, sway, 1 / height, half the width
 uniform vec3 uBlend; // distance where blending into the ground starts, 1 / its length, how far it goes
 uniform vec2 uCards; // distance where flat cards begin to stand in for the plant, 1 / length of the change
 varying vec3 vGroundTint;
 varying float vBlend;
+varying float vThere; // 1, or less while it fades away right in front of the camera
 
 void growPlant(inout vec3 p, inout vec3 n) {
   vec3 foot = (modelMatrix * vec4(aPlace.xyz, 1.0)).xyz;
@@ -75,16 +79,23 @@ void growPlant(inout vec3 p, inout vec3 n) {
   n -= toEye * min(0.0, dot(n, toEye) - 0.15);
   n = mix(n, ground, vBlend);
   p += aPlace.xyz;
+  vec3 beside = uEye - foot;
+  beside.y -= clamp(beside.y, 0.0, height / uHabit.z);
+  vThere = max(1.0 - uClear, smoothstep(${DRAWING.clear[0].toFixed(1)}, ${DRAWING.clear[1].toFixed(1)}, length(beside) - uHabit.w * width));
+  if (vThere <= 0.0) p = aPlace.xyz;
 }`;
 
 const FRAGMENT_HEAD = /* glsl */ `
 varying vec3 vGroundTint;
 varying float vBlend;
+varying float vThere;
 uniform vec2 uMelt; // how much of the ground colour to take, 1 / average brightness of the leaves
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 `;
 
 const FRAGMENT_COLOUR = /* glsl */ `
+  // a fine pattern of holes that grow
+  if (vThere < 1.0 && vThere <= fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
 #ifdef USE_MAP
   // leaves shrink away in small mipmaps; give the outline back
   vec2 texel = vMapUv * vec2(textureSize(map, 0));
@@ -127,7 +138,7 @@ export function makePlantMaterials(source: THREE.Material, o: PlantMaterialOptio
   const uniforms = {
     ...o.shared,
     uReach: { value: new THREE.Vector4(from, 1 / (reach - from), layer.thinPower, layer.spread) },
-    uHabit: { value: new THREE.Vector3(species.hug, species.sway, 1 / species.height) },
+    uHabit: { value: new THREE.Vector4(species.hug, species.sway, 1 / species.height, species.radius) },
     uCards: { value: new THREE.Vector2(o.detail[0] * 0.8, 1 / Math.max(1, o.detail[1] - o.detail[0] * 0.8)) },
     uBlend: { value: new THREE.Vector3(reach * DRAWING.blend[0], 1 / (reach * (DRAWING.blend[1] - DRAWING.blend[0])), species.fade) },
     uMelt: { value: new THREE.Vector2(species.melt, 1 / averageBrightness(map)) },
@@ -172,7 +183,7 @@ export function makePlantMaterials(source: THREE.Material, o: PlantMaterialOptio
   shadow.defines = { ...defines };
   shadow.customProgramCacheKey = () => `${key}-shadow`;
   shadow.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
+    Object.assign(shader.uniforms, uniforms, { uClear: { value: 0 } }); // or shadows would come and go with the camera
     shader.vertexShader = swap(swap(shader.vertexShader,
       'common', `#include <common>\n${VERTEX_HEAD}`),
       'begin_vertex', 'vec3 anyNormal = vec3(0.0, 1.0, 0.0); vec3 transformed = position; growPlant(transformed, anyNormal);');

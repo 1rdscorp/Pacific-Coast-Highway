@@ -45,7 +45,8 @@ change them. [docs/CONTROLS.md](docs/CONTROLS.md) has the full list, and explain
 | Z | Direction pad, down | Truck: mirrors on the screen |
 | P | Direction pad, up | Auto-drive |
 | R | Y | Back onto the road |
-| M, H, Escape | Small buttons | Route map, help, menu |
+| M, Escape | Small buttons | Route map, menu |
+| H | None at first | Help. It is in the menu too |
 
 Hold a key longer to press harder: a tap on the brake is gentle, holding it down is an emergency stop. After stopping, the vehicle
 stays put until you accelerate. With the full truck, go down hills with the engine brake on, and take bends well below the speed limit:
@@ -85,6 +86,9 @@ stays put until you accelerate. With the full truck, go down hills with the engi
 | `node tests/e2e/budget.mjs high` | Counts what the graphics card has to draw, on `low`, `medium` or `high`. It needs Playwright too |
 | `npm run models` | Regenerates the placeholder models (keeps ones you replaced) |
 | `npm run cabin -- sedan` | Works out light and shade inside your own car model, or your own truck with `tractor`: [docs/MODELS.md](docs/MODELS.md#inside-a-cabin) |
+
+If you show the game in a frame on another web page and give that frame a `sandbox`, it needs at least `allow-scripts` and
+`allow-same-origin`. With `allow="fullscreen; screen-wake-lock"` the screen also stays on while somebody drives with a gamepad or a wheel.
 
 ## More
 

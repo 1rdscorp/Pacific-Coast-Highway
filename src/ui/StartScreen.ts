@@ -1,5 +1,6 @@
 /** Where a drive begins: pick a vehicle, a landmark, a direction and the picture quality. Also the pause menu. */
 import { GRAPHICS, type QualityName } from '../config/graphics';
+import { METRES_PER_MILE } from '../core/math';
 import type { MapSection } from '../map/MapSection';
 import type { Catalog, Landmark } from '../map/types';
 import type { VehicleId } from '../vehicles/catalog';
@@ -9,7 +10,7 @@ import { ControlsList, firstControls } from './keyList';
 import { shortcut } from './prompts';
 import shieldUrl from './shield.svg';
 import { VehiclePicker } from './VehiclePicker';
-import { approach, bound, course, METRES_PER_MILE, vehicleWord } from './words';
+import { approach, bound, course, vehicleWord } from './words';
 
 /** The two buttons that lead from here to the road. */
 const WAYS_OUT = { resume: 'Resume', drive: 'Drive' };
@@ -117,7 +118,6 @@ export class StartScreen {
     resume.hidden = !paused;
     this.listTitle.textContent = paused ? 'Or start again at' : 'Start at';
     drive.className = paused ? 'button outline' : 'button primary';
-    (paused ? resume : drive).focus({ preventScroll: true });
   }
 
   close(): void {

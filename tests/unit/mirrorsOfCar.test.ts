@@ -46,7 +46,7 @@ beforeAll(async () => {
   const mirrors = new Mirrors(GRAPHICS.low);
   mirrors.carry(car);
   mirrors.covered = true;
-  for (let k = 0; k < 40; k++) mirrors.paint(gl, new THREE.Scene(), null);
+  for (let k = 0; k < 40; k++) mirrors.paint(gl, new THREE.Scene(), null, mirrors.wanted('after', new THREE.PerspectiveCamera()));
   Object.values(PANE).forEach((pane, i) => { pane.camera = painted[i]!; });
 });
 
@@ -123,7 +123,7 @@ describe("the car's mirrors", () => {
     }
   });
 
-  it('are painted one by one and only while the driver sees them; the page has no panels for them', () => {
+  it('are painted one by one, as often as the driver sees much of them; the page has no panels for them', () => {
     const painted: string[] = [];
     const gl = {
       setRenderTarget: () => {},
@@ -135,26 +135,29 @@ describe("the car's mirrors", () => {
     mirrors.carry(car);
     const scene = new THREE.Scene();
     const eye = new THREE.PerspectiveCamera(55, 16 / 9, 0.1, 1000);
-    /** Paints 30 frames while the camera is there and looks that way. three.js would ask for all three pieces of glass. */
+    /** How many pictures of each mirror are painted in 300 frames while the camera is there and looks that way. */
     const drive = (from: THREE.Vector3, to: THREE.Vector3) => {
       eye.position.copy(car.object.localToWorld(from.clone()));
       eye.lookAt(car.object.localToWorld(to.clone()));
-      eye.updateMatrixWorld();
       painted.length = 0;
-      for (let k = 0; k < 30; k++) {
-        for (const { mesh } of Object.values(PANE)) mesh.onBeforeRender(gl, scene, eye, null!, null!, null!);
-        mirrors.paint(gl, scene, null);
+      for (let k = 0; k < 300; k++) {
+        for (const when of ['before', 'after'] as const) mirrors.paint(gl, scene, null, mirrors.wanted(when, eye));
       }
-      return new Set(painted);
+      const count = (name: Name) => painted.filter((n) => n === name).length;
+      return { inside: count('inside'), left: count('left'), right: count('right') };
     };
     const { driver, chaseTarget, chaseDistance, chaseHeight } = car.views;
-    const ahead = driver.clone().add(new THREE.Vector3(0, 0, 5));
-    drive(driver, ahead); // the first pictures are painted in any case
-    expect(drive(driver, ahead), 'looking ahead').toEqual(new Set(['inside']));
-    expect(painted.length).toBe(30);
-    expect(drive(driver, PANE.left.middle), 'looking to the left').toEqual(new Set(['left']));
-    expect(drive(driver, PANE.right.middle), 'looking to the right').toEqual(new Set(['inside', 'right']));
-    expect(drive(chaseTarget.clone().add(new THREE.Vector3(0, chaseHeight, -chaseDistance)), chaseTarget), 'from the camera behind the car').toEqual(new Set());
+    expect(drive(driver, driver.clone().add(new THREE.Vector3(0, 0, 5))), 'looking ahead').toEqual({ inside: 300, left: 0, right: 0 });
+    expect(drive(driver, PANE.left.middle), 'looking to the left').toEqual({ inside: 0, left: 300, right: 0 });
+    const right = drive(driver, PANE.right.middle);
+    expect(right.inside + right.right, 'looking to the right').toBe(301); // of the first two neither could wait
+    expect(Math.min(right.inside, right.right)).toBeGreaterThan(75);
+    const chase = drive(chaseTarget.clone().add(new THREE.Vector3(0, chaseHeight, -chaseDistance)), chaseTarget);
+    expect(chase.inside, 'from the camera behind the car one sees it in the plain cabin, where there is none').toBeLessThan(20);
+    for (const count of [chase.left, chase.right]) {
+      expect(count, 'and those on the doors now and then').toBeGreaterThan(3);
+      expect(count).toBeLessThan(15);
+    }
     const s = new MirrorSwitch();
     for (const view of ['seat', 'hood', 'chase'] as const) expect(s.update(1, car, view), view).toBe(false);
   });

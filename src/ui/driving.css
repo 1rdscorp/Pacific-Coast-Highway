@@ -1,7 +1,10 @@
 /* Driving display: small signs in the corners, so they read against bright sky and dark road alike. */
 
 .display { position: absolute; inset: 1.1rem 1.3rem; }
-.display > * { position: absolute; }
+.display > *, .signs > * { position: absolute; }
+.signs { display: contents; }
+.next, .tools, .hint, .signs, .car, .where { transition: opacity 0.2s; }
+.display .faint, .toast.shown.faint { opacity: 0.15; } /* in front of the mirror that the driver is looking at */
 
 .next {
   left: 0; top: 0; display: flex; align-items: baseline; gap: 1.5rem; max-width: calc(100% - 17rem); padding: 0.42rem 0.85rem 0.4rem;
@@ -29,7 +32,8 @@
 
 /* Limit sign and postmile paddle, drawn as they stand beside the road. */
 .limit, .paddle { display: grid; justify-items: center; align-content: center; height: 4.8rem; font-weight: 800; line-height: 1; text-align: center; }
-.limit { width: 3.9rem; padding-top: 0.12rem; }
+.limit { width: 3.9rem; padding-top: 0.12rem; transition: background-color 0.3s; }
+.speeding .limit { background: var(--yellow); }
 .limit span { font-size: 0.77rem; line-height: 1.1; width: min-content; }
 .limit b { font-size: 2rem; }
 .paddle { min-width: 4.3rem; padding: 0 0.65rem; gap: 0.3rem; }
@@ -55,14 +59,17 @@
 .display[data-view='fly'] :is(.car, .paddle) { display: none; }
 .display[data-view='fly'] .hint { bottom: 0.9rem; background: #20282be0; color: var(--white); font-size: 1rem; font-weight: 600; }
 
+/* On the road it goes where it covers no sign: Arrangement.ts. */
 .toast {
-  position: absolute; left: 50%; top: 4.6rem; translate: -50% -0.4rem; width: max-content; max-width: 88%; padding: 0.6rem 1.1rem 0.55rem; border-radius: 0.5rem;
-  background: #20282bf0; color: var(--white); font-size: 1.1rem; font-weight: 600; text-align: center; box-shadow: var(--lift);
+  --most: 88%;
+  position: absolute; left: 50%; top: 4.6rem; translate: -50% -0.4rem; width: max-content; max-width: var(--most);
+  padding: 0.6rem 1.1rem 0.55rem; border-radius: 0.5rem;
+  background: #20282bf0; color: var(--white); font-size: 1.1rem; font-weight: 600; text-align: center; text-wrap: balance; box-shadow: var(--lift);
   opacity: 0; visibility: hidden; transition: opacity 0.25s, translate 0.25s, visibility 0s 0.25s;
 }
 .toast.shown { opacity: 1; visibility: visible; translate: -50% 0; transition: opacity 0.18s, translate 0.18s; }
 /* While a menu is open: between its two signs, or in a small window above them. Over a panel, at the lower edge. */
-.start:not([hidden]) ~ .toast { left: calc((100% + 8.5rem) / 2); top: 1.1rem; max-width: calc(100% - 56rem); text-wrap: balance; }
+.start:not([hidden]) ~ .toast { left: calc((100% + 8.5rem) / 2); top: 1.1rem; max-width: calc(100% - 56rem); }
 @media (max-width: 66em) { .start:not([hidden]) ~ .toast { left: 50%; top: 0.5rem; max-width: 88%; } }
 .cover:not([hidden]) ~ .toast { left: 50%; top: auto; bottom: 0.5rem; max-width: 88%; }
 
@@ -76,38 +83,30 @@
 .display.bare .car { grid-template: 'tag' 'limit'; justify-items: start; }
 
 /*
- * From the driver's seat the lower middle belongs to the gauges and the middle of the wheel, which are never further from the middle of the view
- * than 42 percent of its height, and the lower right to the screen on the dashboard. So the signs move together in the corner on the left:
- * speed limit, postmile and auto-drive side by side, the name of the place above them. The hint goes to the top, clear of the road, and
- * messages below it.
+ * From the driver's seat what is behind the signs differs with the model, the window and the field of view. So there Arrangement.ts finds their places: how
+ * far they are from the edges, which side they keep to, and how much room they have to stand side by side. If the dashboard can be read, the few signs
+ * that are left stand together. The hint is at the top, clear of the road.
  */
-.display[data-view='seat'] { --beside: calc(50vw - 42vh - 1.3rem); }
-.display[data-view='seat'] .hint { --most: calc(100% - 4rem); top: 3.5rem; bottom: auto; text-wrap: balance; }
-.display[data-view='seat']:has(.mirror:not([hidden])) .hint { --most: calc(100% - 2 * var(--mirror) - 3.5rem); }
-:where(.display[data-view='seat']:has(.hint:not([hidden]))) ~ .toast { top: 8.2rem; } /* the places beside open menus come first */
-.display[data-view='seat'] .where { flex-direction: column-reverse; align-items: end; }
-.display[data-view='seat'] .spot { max-width: max(10rem, var(--beside)); min-height: 0; padding: 0.45rem 0.8rem 0.4rem; text-align: right; }
-.display[data-view='seat'].bare .car { grid-template: 'limit . tag' / auto 4.3rem auto; align-items: end; }
-.display[data-view='seat'].bare .auto { margin: 0; }
-.display[data-view='seat'].bare .where { left: 0; right: auto; align-items: start; }
-.display[data-view='seat'].bare .paddle { margin-left: 4.35rem; } /* beside the speed limit */
-.display[data-view='seat'].bare .spot { text-align: left; }
-
-@media (max-aspect-ratio: 8/5) {
-  /* no room for three side by side: auto-drive goes between the signs and the name */
-  .display[data-view='seat'].bare .car { grid-template: 'tag' 'limit'; }
-  .display[data-view='seat'].bare .auto { margin-bottom: 0.45rem; }
-  .display[data-view='seat'].bare:has(.auto:not([hidden])) .where { gap: 2.5rem; }
+.display[data-view='seat'] .hint { --most: 100%; top: 3.5rem; bottom: auto; text-wrap: balance; }
+.display[data-view='seat'] .where { flex-flow: row wrap-reverse; align-items: stretch; max-width: var(--room); }
+.display[data-view='seat'] .spot { max-width: min(18rem, 100%); min-height: 0; padding: 0.45rem 0.8rem 0.4rem; text-align: left; }
+.display[data-view='seat'] [data-side='right'] { justify-content: flex-end; }
+.display[data-view='seat'].bare .signs {
+  position: absolute; left: 0; bottom: 0; display: flex; flex-wrap: wrap-reverse; align-items: end; gap: 0.45rem; max-width: var(--room);
 }
-@media (max-aspect-ratio: 1/1) {
-  .display[data-view='seat'].bare .spot { display: none; } /* here the gauges reach from one side to the other */
-}
+.display[data-view='seat'].bare .signs > * { display: contents; }
+.display[data-view='seat'].bare .limit { order: 1; }
+.display[data-view='seat'].bare .paddle { order: 2; }
+.display[data-view='seat'].bare .auto { order: 3; margin: 0; }
+.display[data-view='seat'].bare .spot { order: 4; flex: none; margin-right: 100%; } /* in a row of its own */
+.display[data-view='seat'].bare [data-side='right'] .spot { margin: 0 0 0 100%; }
+.display[data-without='spot'] .spot, .display[data-without='where'] .where { display: none; }
+.display[data-small] .car { scale: 0.8; }
+/* Auto-drive has its place while it is off too, or the plates would jump. */
+#ui .display[data-view='seat'] .auto[hidden] { display: block; visibility: hidden; }
 
 @media (forced-colors: active) {
   .limit :is(span, b) { forced-color-adjust: none; color: CanvasText; } /* or the system's blocks behind the words cover the line above */
-}
-@media (max-width: 50em) {
-  :where(.display[data-view='seat']:has(.hint:not([hidden]))) ~ .toast { top: 9.5rem; } /* the hint can take two lines here */
 }
 @media (max-width: 67.5em) {
   .display[data-view='fly'] .hint { bottom: 5.6rem; }

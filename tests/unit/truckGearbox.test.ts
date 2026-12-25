@@ -3,7 +3,7 @@ import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
 import type { Truck } from '../../src/vehicles/Truck';
-import { REAL, TestTrack } from '../../tools/car/TestTrack';
+import { KEYS, REAL, TestTrack } from '../../tools/car/TestTrack';
 import { MPH, report } from './physicsRig';
 
 const { gearbox: BOX, engine: ENGINE } = PHYSICS.truck;
@@ -56,6 +56,19 @@ describe('automatic', () => {
       expect(rpm).toBeLessThan(ENGINE.redline + 60);
     }
     expect(least).toBeLessThan(50);
+  });
+
+  it('gets out of 1st gear on every hill of the road and on steeper ones, without going back and forth', async () => {
+    for (const controls of [REAL, KEYS]) for (const grade of [0.05, 0.07, 0.075, 0.084, 0.09]) { // the road has 7.5 percent at most
+      const t = await TestTrack.truck('full', { grade });
+      t.put(0);
+      Object.assign(t.input, { ...controls, throttle: 1 });
+      const gears = [t.car.dash.gear, ...watch(t, 40).map((c) => c[1])];
+      const says = `${controls.pedals} on ${(grade * 100).toFixed(1)}%: ${gears.join(' ')}`;
+      expect(t.car.dash.gear, says).toBeGreaterThan(3);
+      expect(gears, says).toEqual([...new Set(gears)].sort((a, b) => a - b));
+      expect(t.mph, says).toBeGreaterThan(14);
+    }
   });
 
   it('does not hunt: on a steady hill it settles in one gear', async () => {

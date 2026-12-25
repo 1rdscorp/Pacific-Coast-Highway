@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_KEYS, DEFAULT_PAD, type Action } from '../../src/config/controls';
 import { KeyNames } from '../../src/ui/keyNames';
-import { otherPart, padPart, printsOn } from '../../src/ui/partNames';
+import { otherPart, padPart, printsOn, type Prints } from '../../src/ui/partNames';
 
 /** A key press as the browser tells of it. */
 const press = (code: string, key: string, held: { shift?: boolean; ctrl?: boolean; caps?: boolean; altGraph?: boolean } = {}) => ({
@@ -34,6 +34,30 @@ describe('names of keys', () => {
     expect(drive('fr-CH')).toBe('W A S D Z Y M'); // the French part of Switzerland types on the same keyboards as the German one
     expect(drive('fr-CA')).toBe('W A S D Y Z M');
     expect(drive('')).toBe('W A S D Y Z M');
+  });
+
+  it('never call a key by a sign that stands on another one', () => {
+    const zoom = (language: string) => names(new KeyNames(language), 'Equal', 'Minus');
+    expect([zoom('en-US'), zoom('en-GB'), zoom('pl'), zoom('pt-BR')]).toEqual(Array(4).fill('+ -'));
+    expect([zoom('de-DE'), zoom('de'), zoom('de-AT')]).toEqual(Array(3).fill('´ ß'));
+    expect(zoom('fr-FR')).toBe('+ )');
+    // these have + and - elsewhere, and what they have here nobody can tell from the language alone
+    expect(['de-CH', 'cs-CZ', 'es-ES', 'it', 'pt-PT', 'sv'].map(zoom)).toEqual(Array(6).fill('2nd key after 0 Key after 0'));
+    const keys = new KeyNames('en-US');
+    keys.hear(press('Slash', '-'), false);
+    expect(names(keys, 'Equal', 'Slash', 'Minus')).toBe('+ - Key after 0');
+    keys.hear(press('BracketRight', '+'), false);
+    expect(names(keys, 'Equal', 'BracketRight', 'Backslash')).toBe('2nd key after 0 + \\');
+    expect(names(keys, ...DRIVING, 'KeyY', 'KeyZ')).toBe('W A S D Y Z'); // that tells nothing about the letters
+  });
+
+  it('are right for all keys of a Swiss keyboard, in whatever order the browser lists them', () => {
+    const swiss = Object.entries({ KeyY: 'z', KeyZ: 'y', Minus: "'", Equal: '^', BracketRight: '¨', Slash: '-', KeyW: 'w', Semicolon: 'ö' });
+    for (let k = 0; k < swiss.length; k++) {
+      const keys = new KeyNames('en-US');
+      for (const [code, sign] of [...swiss.slice(k), ...swiss.slice(0, k)]) keys.learn(code, sign);
+      expect(names(keys, 'KeyY', 'KeyZ', 'Minus', 'Equal', 'Slash', 'KeyW'), `beginning with ${swiss[k]![0]}`).toBe("Z Y ' ^ - W");
+    }
   });
 
   it('are learned from what a key types, and one key can tell the whole keyboard', () => {
@@ -78,19 +102,21 @@ describe('names of keys', () => {
 
 describe('names of buttons', () => {
   it('are what stands on the gamepad', () => {
-    const says = (action: Action, prints: 'letters' | 'swapped' | 'words') => padPart(DEFAULT_PAD[action][0]!, prints).says;
-    const list = (prints: 'letters' | 'swapped' | 'words') => (['handbrake', 'shiftUp', 'shiftDown', 'reset', 'throttle', 'camera'] as const).map((a) => says(a, prints));
+    const says = (action: Action, prints: Prints) => padPart(DEFAULT_PAD[action][0]!, prints).says;
+    const list = (prints: Prints) => (['handbrake', 'shiftUp', 'shiftDown', 'reset', 'throttle', 'camera'] as const).map((a) => says(a, prints));
     expect(list('letters')).toEqual(['A button', 'B button', 'X button', 'Y button', 'right trigger', 'right bumper']);
     expect(list('words')).toEqual(['cross button', 'circle button', 'square button', 'triangle button', 'right trigger', 'right bumper']);
     expect(list('swapped')).toEqual(['B button', 'A button', 'Y button', 'X button', 'right trigger', 'right bumper']);
-    expect(['b5', 'b6'].map((part) => padPart(part, 'words').print)).toEqual(['R1', 'L2']);
+    expect(list('words and Create')).toEqual(list('words'));
+    expect(['b5', 'b6', 'b8', 'b9', 'b11'].map((part) => padPart(part, 'words').print)).toEqual(['R1', 'L2', 'Share', 'Options', 'R3']);
+    expect(['b5', 'b6', 'b8', 'b9', 'b11'].map((part) => padPart(part, 'words and Create').print)).toEqual(['R1', 'L2', 'Create', 'Options', 'R3']);
     expect(['a0-', 'a1+', 'a2+', 'a3-', 'b11', 'b12', 'b15'].map((part) => padPart(part, 'letters').says))
       .toEqual(['left stick left', 'left stick down', 'right stick right', 'right stick up', 'right stick pressed', 'direction pad up', 'direction pad right']);
   });
 
   it('every part of a gamepad has a name and something to be seen', () => {
     const parts = [...Array.from({ length: 22 }, (_, k) => `b${k}`), 'a0-', 'a0+', 'a1-', 'a1+', 'a2-', 'a2+', 'a3-', 'a3+', 'a5+', 'h9u'];
-    for (const prints of ['letters', 'swapped', 'words'] as const) {
+    for (const prints of ['letters', 'swapped', 'words', 'words and Create'] as const) {
       const all = parts.map((part) => padPart(part, prints));
       for (const [i, { says, print, icon }] of all.entries()) expect([says.length > 2, !!print !== !!icon], `${prints} ${parts[i]}`).toEqual([true, true]);
       expect(new Set(all.map(({ says }) => says)).size, prints).toBe(parts.length - 1); // some direction pads are one axis: the last one here
@@ -99,8 +125,10 @@ describe('names of buttons', () => {
 
   it('the maker of a gamepad is known from what the browser calls it', () => {
     const made = (...ids: string[]) => ids.map(printsOn).join();
-    expect(made('DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)', 'Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 09cc)', '54c-ce6-DualSense',
-      '054c-09cc-Sony Interactive Entertainment Wireless Controller', 'DUALSHOCK 4 Wireless Controller Extended Gamepad')).toBe('words,words,words,words,words');
+    expect(made('Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 09cc)', '054c-09cc-Sony Interactive Entertainment Wireless Controller',
+      'DUALSHOCK 4 Wireless Controller Extended Gamepad')).toBe('words,words,words');
+    expect(made('DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)', 'Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0df2)', '54c-ce6-Wireless Controller',
+      'DualSense Wireless Controller Extended Gamepad')).toBe(Array(4).fill('words and Create').join());
     expect(made('Xbox 360 Controller (XInput STANDARD GAMEPAD)', 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)', 'xinput', 'Xbox Wireless Controller Extended Gamepad', ''))
       .toBe('letters,letters,letters,letters,letters');
     expect(made('Pro Controller (STANDARD GAMEPAD Vendor: 057e Product: 2009)')).toBe('swapped');

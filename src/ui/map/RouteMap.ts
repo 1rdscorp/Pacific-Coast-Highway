@@ -1,11 +1,12 @@
 /** The route map: the whole drive at a glance, and a way to jump anywhere on it. */
+import { METRES_PER_MILE } from '../../core/math';
 import type { MapSection } from '../../map/MapSection';
 import type { BridgeInfo, Landmark } from '../../map/types';
 import type { HudState } from '../Ui';
 import { creditLine } from '../credit';
 import { el, Live } from '../dom';
 import { LiveLine, wayBack } from '../prompts';
-import { bound, course, distance, feet, METRES_PER_MILE, nearestLandmark, postmile } from '../words';
+import { bound, course, distance, feet, nearestLandmark, postmile } from '../words';
 import { ElevationStrip } from './ElevationStrip';
 import { placeLabels, type MapStop, type PlacedLabel } from './labels';
 import { drawPicture, fitView, MARGIN, screenX, screenY, type MapView } from './picture';

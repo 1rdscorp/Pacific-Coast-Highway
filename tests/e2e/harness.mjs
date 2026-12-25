@@ -21,6 +21,9 @@ export async function serve(port = Number(process.env.PORT ?? 5199), command = '
   const args = ['node_modules/vite/bin/vite.js', ...(command === 'dev' ? ['--bypass-lock'] : ['preview']), '--port', String(port), '--strictPort'];
   const env = { VITE_CACHE: 'node_modules/.vite-tests', ...process.env };
   const child = spawn(process.execPath, args, { cwd: PROJECT, env, stdio: ['ignore', 'ignore', 'pipe'] });
+  // it ends with the test, also when that breaks off: the next one would find a server with somebody else's files
+  process.once('exit', () => child.kill());
+  process.once('SIGTERM', () => process.exit(143));
   let said = '';
   child.stderr.on('data', (text) => { said += text; });
   for (let k = 0; k < 100 && child.exitCode === null; k++) { if (await alive()) break; await sleep(200); }

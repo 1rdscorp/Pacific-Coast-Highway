@@ -5,7 +5,7 @@ import { block, circle, contour, facing, lid, loft, moulding, oblong, outline, o
 import { ribbon } from '../../shared/surfaces.mjs';
 import { belt } from '../shape.mjs';
 import { lip, well } from './centre.mjs';
-import { DASH_END, grained, HEX, surfaces, topOf } from './plan.mjs';
+import { backTo, DASH_END, grained, HEX, surfaces, topOf, wallAt } from './plan.mjs';
 
 /** Pieces of every rounded corner. */
 const STEPS = 2;
@@ -26,7 +26,7 @@ export const armAt = (z) => 0.738 + 0.075 * Math.max(z, -0.2);
  * of wood. Only the edge at the glass (x above 0.8) stays where it is, everything else moves inwards().
  */
 const SECTIONS = {
-  sweep: (z, b) => [[0.830, b], [0.814, b - 0.001, 0.002], [0.8135, b - 0.012]],
+  sweep: (z, b) => [[Math.min(0.830, wallAt(b, z)), b], [0.814, b - 0.001, 0.002], [0.8135, b - 0.012]],
   top: (z, b, m, h) => [
     [0.8155, b - 0.010], [0.807, b - 0.004, 0.005], [0.780, b - 0.008, 0.021], [0.758, b - 0.075, 0.07], [0.7575, m + h + 0.0095, 0.004],
     [0.764, m + h + 0.007],
@@ -40,8 +40,8 @@ const sillAt = (z) => belt(z) + 0.0235 - 0.030 * ease(0.56, 0.69, z);
 const drawn = (name, z) => contour(
   SECTIONS[name](z, sillAt(z), bandAt(z), bandHalf(z)).map(([x, y, r]) => [x > 0.8 ? x : x - inwards(z), y, r]), { flip: true, steps: STEPS },
 );
-/** Joins sections at different places z. */
-const lengthwise = (zs, contours) => loft(contours, (k, x, y) => [x, y, zs[k]]);
+/** Joins sections at different places z. Low down the rear door ends where the housing of the wheel begins. */
+const lengthwise = (zs, contours) => loft(contours, (k, x, y) => [x, y, Math.max(zs[k], backTo(y))]);
 const sweep = (name, zs) => lengthwise(zs, zs.map((z) => drawn(name, z)));
 const steps = ([from, to], step) => evenly(from, to, Math.max(1, Math.round(Math.abs(from - to) / step)));
 
@@ -69,7 +69,7 @@ function seams(zs) {
 
 /** Closes a trim at its end, where one can look at its edge: `way` is 1 for the front end and -1 for the rear one. */
 function edge(z, way) {
-  const row = [...drawn('top', z).slice(0, -1), ...drawn('insert', z).slice(1), ...drawn('lower', z)];
+  const row = [...drawn('top', z).slice(0, -1), ...drawn('strip', z).slice(1, -1), ...drawn('insert', z).slice(1), ...drawn('lower', z)];
   const places = [...row.map(({ q }) => ({ p: [...q, z] })), { p: [0.826, 0.295, z] }, { p: [0.826, belt(z) + 0.012, z] }];
   return surfaces.of('hard', HEX.plastic, lid(places, [0, 0, way]));
 }

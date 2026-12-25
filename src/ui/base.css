@@ -98,6 +98,7 @@ kbd.bumper.left { border-top-left-radius: 1em; }
 kbd.bumper.right { border-top-right-radius: 1em; }
 kbd.bare { width: 1.95em; height: 1.95em; margin: -0.15em 0; padding: 0; border: 0; }
 kbd svg { width: 100%; height: 100%; overflow: visible; fill: currentColor; }
+kbd:has(> svg) { vertical-align: middle; } /* beside text; a sign on a key stands on the line of the text by itself */
 kbd .line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 kbd text { font-weight: 800; text-anchor: middle; }
 .does:empty { display: none; }

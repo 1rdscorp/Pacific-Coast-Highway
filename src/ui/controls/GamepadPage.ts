@@ -13,6 +13,7 @@ import { PadDrawing } from './PadDrawing';
 import { dialSlider } from './Slider';
 
 const NONE = 'No gamepad yet. Plug it in or pair it, then press any button on it.';
+const STRANGE = 'The browser does not know this gamepad. Show the game what does what:';
 export const FORBIDDEN = 'This page may not see what is plugged in. Try the game in a tab of its own, or in another browser.';
 
 /** Why the gamepad keeps still, whatever the slider says. */
@@ -22,6 +23,8 @@ function stillness(pad: Gamepad | null): string {
 }
 
 export interface PageActions extends ListActions {
+  /** One thing after the other is asked for that a gamepad has to be good for. */
+  setUp(): void;
   /** The player wants to press everything without the menu reacting to it. */
   tryOut(): void;
   /** The browser takes the thing for something else than it is. */
@@ -39,6 +42,8 @@ export class GamepadPage {
   private readonly name = new Live(el('h3'));
   private readonly note = new Live(el('p', { class: 'note', role: 'status' }));
   private readonly choices: HTMLElement;
+  private readonly setUp: HTMLButtonElement;
+  private readonly band: HTMLElement;
   private readonly side: HTMLElement;
   private readonly vibration: HTMLElement;
   private readonly still = new Live(el('p'));
@@ -54,7 +59,8 @@ export class GamepadPage {
     this.list = new BindingList(this.bindings, 1, 'button', actions);
     this.doing = new Doing(input, 'pad');
     devices.events.on('down', ({ device }) => { if (device.kind === 'pad') this.last = device.index; });
-    this.choices = el('div', { class: 'choices' },
+    this.setUp = el('button', { class: 'button outline small', type: 'button', onclick: () => actions.setUp() }, 'Set it up step by step');
+    this.choices = el('div', { class: 'choices' }, this.setUp,
       el('button', { class: 'button outline small', type: 'button', onclick: () => actions.tryOut() }, 'Try it out'),
       el('button', { class: 'button outline small', type: 'button', onclick: () => { if (this.device) actions.declare(this.device, 'wheel'); } }, 'This is a steering wheel'));
     this.side = el('div', { class: 'device' }, this.name.node, this.picture.node);
@@ -62,11 +68,13 @@ export class GamepadPage {
     this.vibration = sliders[dials.indexOf('vibration')]!;
     this.vibration.append(this.still.node);
     this.strength = controls.dial('vibration');
-    this.content = [
-      el('div', { class: 'band' }, this.side,
-        el('div', { class: 'feel' }, this.note.node, ...sliders, this.choices, this.doing.node)),
-      this.list.node,
-    ];
+    this.band = el('div', { class: 'band' }, this.side, el('div', { class: 'feel' }, this.note.node, ...sliders, this.choices, this.doing.node));
+    this.content = [this.band, this.list.node];
+  }
+
+  /** The button for that gets the focus. */
+  focus(): void {
+    this.setUp.focus({ preventScroll: true });
   }
 
   /** All that are plugged in. Those with the usual buttons share one board. */
@@ -100,16 +108,20 @@ export class GamepadPage {
     const { device } = this;
     const { devices } = this.input;
     const pad = device ? devices.gamepad(device) : null;
+    const usual = device?.board === 'pad'; // of any other nobody knows where its buttons are, so the drawing cannot follow it
     this.name.text(device?.name ?? '');
-    this.name.hide(!device || device.board === 'pad');
-    const note = device ? device.note ?? '' : devices.allowed ? NONE : FORBIDDEN;
+    this.name.hide(!device || usual);
+    const note = !device ? (devices.allowed ? NONE : FORBIDDEN) : device.note ?? (device.ready ? '' : STRANGE);
     this.note.text(note);
     this.note.hide(!note);
     this.choices.hidden = !device;
-    this.side.classList.toggle('absent', !device);
+    this.setUp.hidden = usual;
+    this.setUp.classList.toggle('primary', note === STRANGE);
+    this.band.classList.toggle('unknown', note === STRANGE);
+    this.side.classList.toggle('absent', !usual);
     this.picture.look(padPrints());
     const pointed = this.list.pointed;
-    this.picture.update(pad, new Set(pointed ? this.bindings.placesOf(pointed).map(({ code }) => code) : []));
+    this.picture.update(usual ? pad : null, new Set(pointed ? this.bindings.placesOf(pointed).map(({ code }) => code) : []));
     this.shake(pad);
     this.doing.update(dt);
     this.list.light((action) => this.doing.does(action));

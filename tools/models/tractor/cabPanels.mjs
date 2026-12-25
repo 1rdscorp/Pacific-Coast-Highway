@@ -2,11 +2,10 @@
 // the side fairings. The lines are flat drawings, as seen from one side; see VIEW.
 import { closed, curve, ease, evenly, outline, rounded } from '../shared/curves.mjs';
 import { hang } from '../shared/hang.mjs';
-import { across } from '../shared/panels.mjs';
 import { panelled } from '../shared/shells.mjs';
 import { Skin } from '../shared/skin.mjs';
 import { thin } from '../shared/thin.mjs';
-import { belt, CAP, cab, LINED, lining } from './cabShape.mjs';
+import { belt, CAP, cab } from './cabShape.mjs';
 import { COLOUR } from './colours.mjs';
 import { GAP, LIMITS, TINT } from './finish.mjs';
 import { SILL, SLEEPER } from './plan.mjs';
@@ -153,25 +152,4 @@ export function fairingLining(net) {
   const sort = ([, y, z]) => (z < trailing(y) || z > SLEEPER.wall || y < SILL + 0.012 ? 'away' : 'lining');
   const zones = thin(skin, skin.t.map((t) => sort(skin.middle(t)[0])), { off: 0.003, line: 0.001, bend: () => 0.12, depth: () => THICK });
   return skin.parts(zones, { away: {}, lining: { material: 'dull', depth: THICK, inward: true, tint: COLOUR.composite } });
-}
-
-/** For the plain cabin: the inside of the cab above the belt, with the same windows cut out, back to the curtain. The left half. */
-export function cabLining() {
-  const [FROM, TO] = [-0.30, -2.02];
-  const at = [...evenly(FROM, -1.0, 13), ...evenly(-1.1, TO, 8)].map((z) => ({ at: [0, z], to: [1, 0], eye: 2.0 }));
-  const skin = new Skin(lining).net(hang(lining, at, { angle: -0.10, far: 2, cells: 22 }));
-  skin.refine({ angle: 0.2, shortest: () => 0.02, longest: () => 0.25 });
-  across(skin, VIEW.front, windshield, [-PRINT]);
-  across(skin, VIEW.side, doorWindow, [-SEAL]);
-  const sort = (p, n) => {
-    const [front, side] = [VIEW.front(p, n), VIEW.side(p, n)];
-    if (front && windshield(...front) < -PRINT) return 'windshield';
-    return side && doorWindow(...side) < -SEAL ? 'doorWindow' : 'lining';
-  };
-  const limits = { off: 0.004, line: 0.002, bend: (name) => (name === 'lining' ? 0.2 : 1), depth: () => 0 };
-  const zones = thin(skin, skin.t.map((t) => sort(...skin.middle(t))), limits);
-  const behind = (glass) => ({ depth: glass + 0.001 - LINED }); // from the edge of the hole a wall leads out to the glass
-  return skin.parts(zones, {
-    windshield: behind(GLASS.windshield), doorWindow: behind(GLASS.door), lining: { material: 'lining', inward: true, wall: 'lining' },
-  });
 }

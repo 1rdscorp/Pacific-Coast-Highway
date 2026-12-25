@@ -2,8 +2,9 @@
 // same windows. Its edges are rolled over towards the glass, so nothing in the driver's view ends in a sharp sheet.
 import { THREE } from '../../lib.mjs';
 import { blend, curve, ease, lerp } from '../../shared/curves.mjs';
+import { net as sheet } from '../../shared/forms.mjs';
 import { across } from '../../shared/panels.mjs';
-import { vec } from '../../shared/skin.mjs';
+import { edge, vec } from '../../shared/skin.mjs';
 import { thin } from '../../shared/thin.mjs';
 import * as LINES from '../lines.mjs';
 import { belt, lower } from '../shape.mjs';
@@ -11,7 +12,7 @@ import { bar, PRINT, RUBBER } from '../zones.mjs';
 import { HEX, surfaces } from './plan.mjs';
 
 const { BARS, VIEW } = LINES;
-const { cross, unit } = vec;
+const { cross, minus, unit } = vec;
 
 /** Thickness of roof and pillars, metres. */
 export const THICK = 0.030;
@@ -19,8 +20,8 @@ export const THICK = 0.030;
 const POST = 0.012;
 /** Width of the frame of a door round its window, and of the rubber seal round the frame. */
 const [FRAME, SEAL] = [0.022, 0.010];
-/** From inside one looks at the edges of the windows aslant, past the lining: so all openings are this much smaller than the glass outside. */
-const LESS = 0.007;
+/** From inside one looks at the edges of the windows aslant, past the lining: so all openings are so much smaller than the glass, less at the sill. */
+const [LESS, SILL] = [0.007, 0.003];
 /** So much of the black print along the edge of the big windows can be seen from inside; the lining hides the rest. */
 const SHOWN = 0.021;
 
@@ -79,15 +80,15 @@ const clipped = (shape, off) => shape.flatMap((p, k) => {
 
 const [middle, rear] = [bar(BARS.middle), bar(BARS.rear)];
 /** Upper edge of the side windows as a flowing line: height above the road at z. */
-const upper = curve(LINES.sideWindows.points.slice(0, 27));
+const upper = curve(LINES.topEdge);
 const slant = (f, z) => Math.hypot(1, (f(z + 1e-3) - f(z - 1e-3)) / 2e-3);
 /** Distance from the glass of the nearest side window, seen from the side: negative on the glass. */
 const fromSide = (z, y) => blend(
   lerp(0.026, 0.010, ease(0.15, 0.40, z)), // round corners, but for the long one in front: there the driver looks at the mirrors
-  (y - upper(z)) / slant(upper, z) + RUBBER + LESS, (belt(z) + 0.012 - y) + RUBBER, POST - middle(z, y), 0.004 - rear(z, y),
+  (y - upper(z)) / slant(upper, z) + RUBBER + LESS, (belt(z) + 0.012 - y) + RUBBER + SILL, POST - middle(z, y), 0.004 - rear(z, y),
   (-1.462 - z + 1.63 * (y - 1.0725)) * 0.52 + RUBBER + LESS, // the slanted end behind the rear doors
 );
-const [front, back] = [softened(LINES.windscreen, PRINT + LESS, 0.05, 0.15), softened(LINES.rearWindow, PRINT + LESS, 0.05)];
+const [front, back] = [softened(LINES.windscreen, PRINT + LESS, 0.05, 0.15), softened(LINES.rearWindow, PRINT + LESS, 0.05, -0.06)];
 /**
  * The same for windscreen and rear window, seen from above. The windscreen has a dent in its lower corners, which must not open a gap: up to there the print is
  * a hair wide.
@@ -112,13 +113,13 @@ const roll = (t) => Math.sqrt(1 - (1 - calm(t)) ** 2);
 
 /** How far each kind of surface lies below the skin, by the distances from the windows beside and above. */
 const DEPTH = {
-  // at the glass everything starts close under the skin: whoever looks along the glass would see through a step there
-  frame: (side) => lerp(0.002, 0.013, ease(-0.001, 0.0065, side)),
+  // everything starts right behind the glass, which lies 3 mm deep: a wider step would let people see through along the glass, a smaller one would show outside
+  frame: (side) => lerp(0.0038, 0.013, ease(0, 0.0065, side)),
   seal: (side) => {
     const t = calm((side - FRAME) / SEAL);
     return lerp(0.013, 0.019, t) + 0.0095 * Math.max(0, Math.sin(Math.PI * t)) ** 0.8;
   },
-  print: (side, top) => lerp(0.0016, 0.0046, ease(0, 0.012, top)) + 0.0054 * ease(0.012, SHOWN, top),
+  print: (side, top) => lerp(0.0038, 0.0050, ease(0, 0.012, top)) + 0.0050 * ease(0.012, SHOWN, top),
   shell: () => 0.010, // the back of the bodywork round the cabin: what one would see through the gaps between dashboard, doors and shelf
   lining: (side, top) => Math.min(lerp(0.019, THICK, roll((side - FRAME - SEAL) / 0.014)), lerp(0.0100, THICK, roll((top - SHOWN) / 0.020))),
 };
@@ -139,20 +140,41 @@ const [AT_SIDE, AT_TOP] = [
 
 /** Behind this place, metres, nobody is near enough to see a dent in the edge of the lining. */
 const CLOSE = -0.45;
-/** The zone of a place, and its band: bands are kept apart when points are taken away, or the rolled edges would get dents. */
-function zone(p, n) {
-  const [side, top] = distances(p, n);
-  const name = look(p, side, top);
-  if (name === 'print' || name === 'away' || p[2] < CLOSE) return name;
-  const band = (levels, d) => levels.findIndex((level) => d < level);
-  return `${name} ${top < SHOWN + 0.020 ? `t${band(AT_TOP, top)}` : band(AT_SIDE, side)}`;
-}
-function look(p, side, top) {
+/** The zone of a place at such distances from the windows; `inside` is what inCabin() says about it. */
+function look(p, side, top, inside) {
   if (top < 0) return 'away';
   if ((top < SHOWN && top < side) || (top < 0.18 && atFoot(p))) return 'print';
   if (side < 0) return 'away';
-  if ((inCabin(p) ?? -1) < 0) return p[2] < LINES.frontFoot(Math.min(p[0], 0.6)) + 0.08 && p[2] > LINES.rearFoot(Math.min(p[0], 0.6)) - 0.06 ? 'shell' : 'away';
+  if ((inside ?? -1) < 0) return p[2] < LINES.frontFoot(Math.min(p[0], 0.6)) + 0.08 && p[2] > LINES.rearFoot(Math.min(p[0], 0.6)) - 0.06 ? 'shell' : 'away';
   return side < FRAME ? 'frame' : side < FRAME + SEAL ? 'seal' : 'lining';
+}
+
+/**
+ * Where a triangle lies among the `levels` that the skin was cut at, by the values `at` its corners. Its middle will not do: where a line is bent it may lie
+ * beyond the line, and the edge of a window would get a notch. So this is half way between the level that is closest and the corner that is furthest from it.
+ * The value in the `middle` only counts if all corners are on the line, or if one of them has none.
+ */
+function between(levels, at, middle) {
+  if (at.includes(null)) return middle;
+  const mean = (at[0] + at[1] + at[2]) / 3;
+  const level = levels.reduce((best, l) => (Math.abs(l - mean) < Math.abs(best - mean) ? l : best));
+  const far = at.reduce((best, v) => (Math.abs(v - level) > Math.abs(best - level) ? v : best));
+  return Math.abs(far - level) > 1e-4 ? (far + level) / 2 : middle;
+}
+
+/** The zone of every triangle, and its band: bands are kept apart when points are taken away, or the rolled edges would get dents. */
+function zonesOf(skin) {
+  const values = (p, n) => [...distances(p, n), inCabin(p)];
+  const corners = skin.p.map((p, k) => values(p, skin.n[k]));
+  const band = (levels, d) => levels.findIndex((level) => d < level);
+  return skin.t.map((t) => {
+    const [p, n] = skin.middle(t);
+    const middle = values(p, n);
+    const [side, top, inside] = [AT_SIDE, AT_TOP, [0]].map((levels, i) => between(levels, t.map((k) => corners[k][i]), middle[i]));
+    const name = look(p, side, top, inside);
+    if (name === 'print' || name === 'away' || p[2] < CLOSE) return name;
+    return `${name} ${top < SHOWN + 0.020 ? `t${band(AT_TOP, top)}` : band(AT_SIDE, side)}`;
+  });
 }
 
 /** One side of the lining as geometries, for the left; the right side is a mirror image. */
@@ -162,11 +184,36 @@ export function linings(net) {
   across(skin, VIEW.side, fromSide, AT_SIDE, ([, y]) => y > 0.95, 0.02);
   across(skin, VIEW.top, fromTop, AT_TOP, undefined, 0.02);
   const limits = { off: 0.0012, line: 0.0006, bend: () => 0.08, depth: (name) => (name === 'away' ? 0 : THICK) };
-  const zones = thin(skin, skin.t.map((t) => zone(...skin.middle(t))), limits);
-  return Object.keys(DEPTH).flatMap((name) => {
-    const g = folded(skin, skin.t.filter((_, k) => zones[k].split(' ')[0] === name), DEPTH[name]);
-    return surfaces.of(...LOOKS[name], g);
-  });
+  const zones = thin(skin, zonesOf(skin), limits).map((name) => name.split(' ')[0]);
+  return [
+    ...Object.keys(DEPTH).flatMap((name) => surfaces.of(...LOOKS[name], folded(skin, skin.t.filter((_, k) => zones[k] === name), DEPTH[name]))),
+    ...surfaces.of(...LOOKS.shell, walls(skin, zones)),
+  ];
+}
+
+/**
+ * Where two zones meet at different depths, as at the foot of the pillars, a wall closes the step. Or sunlight that comes in at the very edge of a window would
+ * get behind the lining, and out again there.
+ */
+function walls(skin, zones) {
+  const first = new Map(); // the zone on one side of every edge
+  return skin.t.flatMap((t, i) => t.flatMap((a, k) => {
+    const b = t[(k + 1) % 3];
+    const id = edge(a, b);
+    if (!first.has(id)) {
+      first.set(id, zones[i]);
+      return [];
+    }
+    const pair = [first.get(id), zones[i]];
+    if (pair[0] === pair[1] || pair.includes('away')) return [];
+    const [one, other] = pair.map((name) => [a, b].map((c) => DEPTH[name](...distances(skin.p[c], skin.n[c]))));
+    const step = one[0] + one[1] - other[0] - other[1];
+    if (Math.abs(step) < 0.002) return [];
+    // it can be seen from the zone that lies closer to the skin: from this triangle, if the other one lies deeper
+    const n = unit(cross(minus(skin.p[b], skin.p[a]), skin.n[a])).map((v) => (step > 0 ? -v : v));
+    const at = (c, d) => ({ p: skin.p[c].map((v, j) => v - skin.n[c][j] * d), n });
+    return [sheet([[at(a, one[0]), at(b, one[1])], [at(a, other[0]), at(b, other[1])]])];
+  }));
 }
 
 /** Triangles of the skin moved inwards by depth(side, top) and seen from inside. */

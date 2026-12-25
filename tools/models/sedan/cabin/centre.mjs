@@ -174,7 +174,10 @@ function deck() {
   ], middle);
 }
 
-/** The gear lever: a leather boot in a satin ring, a grip that fits the hand, and the letters of its positions beside it. */
+/**
+ * The gear selector: a leather boot in a satin ring and a grip that fits the hand. It is a switch that springs back to the middle, whichever gear is in, so it
+ * may always stand in one place. The print beside it says which way to push it, and P is a button on top. Only the display between the dials tells the gear.
+ */
 function lever() {
   const u = 0.012; // it stands a little to the right of the middle, the letters to the left
   const foot = oblong(0.060, 0.086, 0.022, 4);
@@ -188,12 +191,16 @@ function lever() {
       moulding(shifted(foot, [u, 0]), contour([[-0.001, 0.003], [-0.0005, 0.0062, 0.0016], [0.0040, 0.0056, 0.0016], [0.0052, 0.0026]], { steps: 1 })),
     ),
     ...surfaces.of('leather', HEX.dash, boot),
-    ...['P', 'R', 'N', 'D', 'M'].flatMap(
-      (c, k) => surfaces.of('paper', k ? HEX.print : 0xd8452f, words(c, 0.0060).translate(-0.047, 0.028 - k * 0.0135, 0.0032)),
-    ),
+    ...surfaces.of('paper', HEX.print, [
+      arrow(0.0034, 0).translate(0, 0.0275, 0), words('R', 0.0060).translate(0, 0.0150, 0), words('N', 0.0060), words('D/M', 0.0060).translate(0, -0.0150, 0),
+      arrow(0.0034, Math.PI).translate(0, -0.0275, 0),
+    ].map((g) => g.translate(-0.047, 0, 0.0032))),
     ...surfaces.of(
       'leather', HEX.dash,
       upright(plump(grip, [[0.42, 0], [0.62, 0.005], [0.84, 0.017], [0.96, 0.032], [1.0, 0.044], [0.975, 0.056], [0.86, 0.064], [0.60, 0.068], [0.25, 0.069]])),
+    ),
+    ...upright(
+      button(oblong(0.018, 0.012, 0.0035, 2), [0, 0], [words('P', 0.0066)], { high: 0.0030 }).map((g) => g.rotateX(0.50).translate(0, -0.0165, 0.0650)),
     ),
     ...surfaces.of(
       'satin', HEX.metal,
@@ -205,9 +212,12 @@ function lever() {
 }
 const LEVER = 0.350;
 
-/** Switches behind the lever: parking brake, hold, and how sporty the car feels. */
+/** Switches behind the lever: parking brake, which has a ring round its P, hold, and how sporty the car feels. */
 const switches = () => lying([
-  ...button(oblong(0.030, 0.017, 0.0045, 2), [-0.034, -0.066], [words('P', 0.0064)], { high: 0.0042 }),
+  ...button(
+    oblong(0.030, 0.017, 0.0045, 2), [-0.034, -0.066],
+    [words('P', 0.0052), stroke(circle(0.0051, 14).map(({ q }) => q), 0.0007, { closed: true })], { high: 0.0042 },
+  ),
   ...button(oblong(0.026, 0.017, 0.0045, 2), [-0.001, -0.066], [words('HOLD', 0.0034)], { high: 0.0034 }),
   ...button(oblong(0.030, 0.017, 0.0045, 2), [0.032, -0.066], [words('SPORT', 0.0034)], { high: 0.0034 }),
 ].map((g) => g.translate(0, 0, 0.0028)), LEVER);

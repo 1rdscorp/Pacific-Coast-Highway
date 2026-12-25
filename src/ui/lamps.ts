@@ -49,6 +49,8 @@ export const LAMPS: Record<Lamp, { says: string; symbol: string }> = {
   },
 };
 export const LAMP_NAMES = Object.keys(LAMPS) as Lamp[];
+/** ABS and stability control often work for an instant only. Their lamps stay on at least this long, seconds: two blinks. */
+export const LEAST_LIT: Partial<Record<Lamp, number>> = { abs: 0.72, stability: 0.72 };
 
 /** A lit lamp on its small dark plate. */
 export const lampPlate = (name: Lamp): HTMLElement => el('span', { class: `lamp ${name}` },

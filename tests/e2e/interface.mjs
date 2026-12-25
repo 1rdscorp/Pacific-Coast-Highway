@@ -91,6 +91,16 @@ await page.evaluate(() => {
 });
 
 // ---------------------------------------------------------------- start screen
+const noted = [];
+for (const [width, height] of [...WINDOWS, [700, 420]]) {
+  await page.setViewportSize({ width, height });
+  for (const text of ['Downloading the land ahead: 56%', 'The map is not downloading. Check your internet connection.']) {
+    await page.evaluate((text) => { document.querySelector('.fog-note').textContent = text; }, text);
+    const seen = await page.locator('.fog-note').evaluate((n) => n.checkVisibility());
+    noted.push(...(await crowded('.fog-note', '.journey', '.setup')).filter((what) => what.includes('fog-note')).map((what) => [width, what]), ...(seen === width > 960 ? [] : [[width, seen]]));
+  }
+}
+check('what the land is waiting for stands between the two signs, and nowhere if there is no room for it', noted.length === 0, noted);
 await clear();
 await picture('start');
 let u = await now();
@@ -426,6 +436,18 @@ const touched = await page.evaluate((dash) => {
 }, readings('D', 5, 1500, [], ROLLING));
 check('readings that tremble leave the page alone', touched === 0, touched);
 
+/** The colours of the speed and of the speed limit sign. */
+const fast = (tooFast) => page.evaluate((tooFast) => {
+  const { ui } = window.pch;
+  ui.hud({ ...ui.last, tooFast });
+  const [speed, limit] = ['.dials .mph', '.limit'].map((q) => document.querySelector(q));
+  for (const node of [speed, limit]) for (const change of node.getAnimations()) change.finish();
+  return [getComputedStyle(speed).color, getComputedStyle(limit).backgroundColor];
+}, tooFast);
+const paint = [await fast(false), await fast(true), await fast(false)];
+check('faster than allowed, the speed and the sign with the limit turn yellow together',
+  paint[1].every((c) => c === YELLOW) && paint[0].every((c) => c !== YELLOW) && String(paint[2]) === String(paint[0]), paint);
+
 for (const [width, height, text = 16] of [...WINDOWS, [1080, 720], [760, 560], [681, 600], [400, 800], [320, 568], ...LARGE, [640, 360]]) {
   await page.setViewportSize({ width, height });
   await textSize(text);
@@ -435,9 +457,12 @@ for (const [width, height, text = 16] of [...WINDOWS, [1080, 720], [760, 560], [
     const said = await page.evaluate(() => {
       const { ui } = window.pch;
       ui.hud({ ...ui.last, autodrive: true, place: 'Near Garrapata State Park', hint: 'Kingpin 28 in back, 11 in to the right. Slower!' });
+      ui.toast('Manual shifting: {shiftUp} up, {shiftDown} down');
+      for (const change of document.querySelector('.toast').getAnimations()) change.finish();
       return document.querySelector('.hint').textContent;
     });
-    const full = await crowded(...['.next', '.tools', '.hint', '.auto', '.truck', '.dials', '.limit', '.lamps li', '.paddle', '.spot'].map((q) => `.display ${q}`));
+    const signs = ['.next', '.tools', '.hint', '.auto', '.truck', '.dials', '.limit', '.lamps li', '.paddle', '.spot'];
+    const full = await crowded('.toast', ...signs.map((q) => `.display ${q}`));
     const cut = await cutOff('.display');
     check(`${vehicle}: everything has its own place in a window of ${width} by ${height}${largeText(text)}`, said.length > 20 && full.length === 0 && cut.length === 0, { full, cut });
     await picture(`${vehicle}-${width}-${text}`);
@@ -603,8 +628,8 @@ const tab = await page.getByRole('tab', { name: 'Dashboard' }).evaluate((n) => {
 check('the name of the chosen page can be read while the mouse is on it', tab === 'rgb(252, 253, 251) on rgb(20, 25, 27)', tab);
 help.splice(1, 0, await helpPage());
 check('it has three pages, for arrow keys and for the mouse', help.map((p) => `${p.pages} ${p.tab}`).join() === '1 Controls,1 Dashboard,1 Truck', help);
-check('they explain the gauges, bends, going downhill, coupling and backing up',
-  /Truck gauges/.test(help[1].parts) && help[2].parts === 'Taking bends,Going downhill,Uncoupling the trailer,Backing up,Coupling the trailer', help);
+check('they explain the gauges, also those in the cabin, bends, going downhill, coupling and backing up',
+  /In the driver's seat.*Truck gauges/.test(help[1].parts) && help[2].parts === 'Taking bends,Going downhill,Uncoupling the trailer,Backing up,Coupling the trailer', help);
 await press('Escape', 'KeyH');
 check('the page that was open is still open the next time', (await helpPage()).tab === 'Dashboard' && (await now()).focus.startsWith('BUTTON Close'), await helpPage());
 await press('Escape');

@@ -22,18 +22,27 @@ const LEGIBLE = 6;
 const EVERY = 0.09;
 /** More time than any needle needs to reach its reading, seconds. */
 const AT_ONCE = 1000;
+/** What these needles show is among the instruments on the screen as well (ui/Instruments.ts, ui/TruckGauges.ts). */
+const ON_SCREEN: readonly Needle[] = ['needle_speed', 'needle_revs', 'needle_air_front', 'needle_air_rear', 'needle_braking'];
+/** Materials of dials and needles. */
+const GAUGE = /^gauge(_|$)/;
 
 export class Cockpit {
   private readonly needles: Needles;
   /** Middle of the dashboard, in the frame of the model. */
   private readonly middle: THREE.Vector3;
-  /** Across the dial of the speedometer, metres. */
-  private readonly dial: number;
+  /**
+   * The needles and the display that say what the instruments on the screen say too, by their names in the model. None if some of that is nowhere on
+   * this dashboard: without a display there are no gear and no warning lamps, and the one of the truck leaves the speed to a needle.
+   */
+  readonly says: readonly string[];
   private readonly display: { piece: FlatPiece; picture: CarDisplay | TruckDisplay; sheet: Sheet } | null;
   private readonly map: MapScreen | null;
   private readonly faces: THREE.MeshBasicMaterial[];
   /** The camera is close enough to make anything out. */
   private near = false;
+  /** Where the vehicle was when that was last told. */
+  private last: { section: MapSection; here: Here } | null = null;
 
   /** Null if the model has nothing of the kind. */
   static find(model: THREE.Object3D, gauges: Partial<Record<Needle, Gauge>>): Cockpit | null {
@@ -50,14 +59,14 @@ export class Cockpit {
       const truck = 'needle_braking' in gauges; // a car has no air brakes
       const picture = truck ? new TruckDisplay({ air: has('needle_air_front') || has('needle_air_rear'), braking: has('needle_braking') }) : new CarDisplay();
       const sheet = new Sheet(picture, piece.width, piece.height, EVERY);
-      piece.wear(glowing({ map: sheet.texture, ...IN_FRONT }), () => sheet.refresh());
+      piece.wear(glowing({ name: 'display', map: sheet.texture, ...IN_FRONT }), () => sheet.refresh());
       this.display = { piece, picture, sheet };
     } else this.display = null;
     const screen = FlatPiece.find(model, 'screen');
     this.map = screen && new MapScreen(screen);
 
     const speed = this.needles.find('needle_speed');
-    this.dial = speed ? 2 * new THREE.Box3().setFromObject(speed).getBoundingSphere(new THREE.Sphere()).radius : 0;
+    this.says = this.display && (speed || this.display.picture instanceof CarDisplay) ? ['display', ...ON_SCREEN.filter(has)] : [];
     this.middle = model.worldToLocal((speed ?? model).getWorldPosition(new THREE.Vector3()));
     this.visible = false;
   }
@@ -74,20 +83,13 @@ export class Cockpit {
     }
   }
 
-  /** How large the speedometer is on the page, pixels. 0 if there is none. `height` is that of the view on the page. */
-  pixels(camera: THREE.PerspectiveCamera, height: number): number {
-    const speed = this.needles.find('needle_speed');
-    if (!speed) return 0;
-    const far = speed.getWorldPosition(at).distanceTo(camera.position);
-    return (this.dial / far) * camera.projectionMatrix.elements[5]! * 0.5 * height;
-  }
-
   /** Once per frame, before the picture is painted. `eye` is where the camera is, in the scene. */
   update(dt: number, speedMph: number, dash: Dash, eye?: THREE.Vector3): void {
     const seen = this.near;
     this.near = !eye || this.model.localToWorld(at.copy(this.middle)).distanceTo(eye) < LEGIBLE;
     if (this.near !== seen) this.visible = this.near;
     if (!this.near) return;
+    if (!seen) this.wake();
     const { truck } = dash;
     this.needles.turn(seen ? dt : AT_ONCE, {
       needle_speed: speedMph, needle_revs: dash.rpm, needle_fuel: dash.fuel, needle_coolant: dash.coolant,
@@ -99,9 +101,22 @@ export class Cockpit {
     this.map?.tick(dt);
   }
 
-  /** Tells the navigation where the vehicle is. A few times a second will do. */
+  /** The vehicle is over the speed limit. In the truck only the speedometer shows its speed, so there it is up to the sign on the screen. */
+  set tooFast(on: boolean) {
+    if (this.display?.picture instanceof CarDisplay) this.display.picture.tooFast = on;
+  }
+
+  /** Tells the navigation where the vehicle is. A few times a second will do, also while nobody looks. */
   guide(section: MapSection, here: Here): void {
+    this.last = { section, here };
     if (this.near) this.map?.guide(section, here);
+  }
+
+  /** Somebody looks at it again. The very first picture shows how things are now, and not how they were when somebody last did. */
+  private wake(): void {
+    if (this.last) this.map?.guide(this.last.section, this.last.here);
+    this.map?.wake();
+    this.display?.sheet.wake();
   }
 
   private set visible(on: boolean) {
@@ -119,11 +134,11 @@ export class Cockpit {
   }
 }
 
-/** Gives everything of the material `gauge` its own light. Returns the materials that it has now. */
+/** Gives everything of the material `gauge` or `gauge_something` its own light. Returns the materials that it has now. */
 function light(model: THREE.Object3D): THREE.MeshBasicMaterial[] {
   const lit = new Map<THREE.Material, THREE.MeshBasicMaterial>();
   model.traverse((o) => {
-    if (!(o instanceof THREE.Mesh) || (o.material as THREE.Material).name !== 'gauge') return;
+    if (!(o instanceof THREE.Mesh) || !GAUGE.test((o.material as THREE.Material).name)) return;
     const old = o.material as THREE.MeshStandardMaterial;
     const { name, color, map, vertexColors, side, transparent, opacity, alphaTest } = old;
     if (!lit.has(old)) lit.set(old, glowing({ name, color, map, vertexColors, side, transparent, opacity, alphaTest }));
