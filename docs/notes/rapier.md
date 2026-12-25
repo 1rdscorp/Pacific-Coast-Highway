@@ -71,6 +71,10 @@ without it and none with it. 0.1 let some through, 0.3 snagged more. Rounded hul
 
 A ribbon has no thickness, so a car that meets its end head-on drives along inside it. Free ends need a solid block behind the face.
 
+Open: one rail, on the right from 3,634 to 3,812 m, holds the sedan that comes with the game (tried every 4 m at 45, 60 and 80 mph) but not every car of
+another size. One of 1.98 x 1.75 x 4.95 m got up to 6 m past it at 60 mph and 25 degrees, and a small hatchback got through at 80 mph. This
+matters once there is traffic (Stage 6), and to people who bring a car of their own.
+
 ## Ray-cast cost with 25 heightfields of 129x129 and 30 road meshes of 1,008 triangles
 
 About 2-3 microseconds per ray.

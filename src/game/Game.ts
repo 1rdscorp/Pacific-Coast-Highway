@@ -241,8 +241,8 @@ export class Game {
     if (this.choice !== choice || this.there === choice.id) next?.dispose(); // the player has changed their mind meanwhile
     else if (next) {
       const { s, direction } = this.where();
+      this.there = choice.id; // at once: whoever has chosen it twice, with another one in between, gets it only once
       await this.bring(next, choice);
-      this.there = choice.id;
       this.shadeVehicle();
       this.goTo(s, direction);
     } else this.choice = VEHICLES.find((v) => v.id === this.there)!;

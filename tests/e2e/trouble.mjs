@@ -68,13 +68,14 @@ const settle = (page, start) => page.evaluate(async (start) => {
 }
 {
   // Models with something about them that nobody has thought of: that of the car breaks when it is put together, those of the truck when their mirrors are made.
-  const spoil = (p, file, where) => p.route(`**/src/${file}*`, async (r) => {
+  const spoil = (p, file, where, odd) => p.route(`**/src/${file}*`, async (r) => {
     const response = await r.fetch();
-    await r.fulfill({ response, body: (await response.text()).replace(where, (code) => `${code} if (arguments[0].getObjectByName?.('cabin')) throw new Error('how odd');`) });
+    await r.fulfill({ response, body: (await response.text()).replace(where, (code) => `${code} if (${odd}) throw new Error('how odd');`) });
   });
+  const has = (name) => `arguments[0].getObjectByName('${name}')`;
   const { browser, page, problems } = await open(server.url, { query: 'manual&quality=low&vehicle=car', before: async (p) => {
-    await spoil(p, 'vehicles/CarModel.ts', /constructor\([^)]*\) \{/);
-    await spoil(p, 'render/MirrorGlass.ts', /static find\([^)]*\) \{/);
+    await spoil(p, 'vehicles/CarModel.ts', /constructor\([^)]*\) \{/, `${has('cabin')} && !${has('wheel_ml')}`); // only the truck has a middle axle
+    await spoil(p, 'render/MirrorGlass.ts', /static find\([^)]*\) \{/, has('cabin'));
   } });
   const tell = () => page.evaluate(() => {
     const { vehicle } = window.pch;

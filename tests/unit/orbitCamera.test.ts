@@ -36,7 +36,9 @@ describe.each(['car', 'truck'] as const)('all round the %s', (kind) => {
   it('has the vehicle right of the middle there, where no gauges lie on it, and in the middle from every side once a player has moved the camera', () => {
     rig().put(5000, LANE);
     const far = kind === 'car' ? 6 : 14;
-    for (const left of [0, 90, 180, -90]) expect(Math.abs(new Visitor(rig()).goTo({ left, down: 10, near: far }).aside), `${left} degrees to the left`).toBeLessThan(0.03);
+    for (const left of [0, 90, 180, -90]) {
+      expect(Math.abs(new Visitor(rig()).goTo({ left, down: 10, near: far }).aside), `${left} degrees to the left`).toBeLessThan(0.03);
+    }
     // on the way there it does not jump. Somebody else goes the same way, who has moved the camera before
     const ways: Record<string, Partial<Look>[]> = {
       'dragged aside': Array(30).fill({ dx: 5 }), 'dragged up': Array(30).fill({ dy: 5 }), 'by the stick': Array(30).fill({ x: 1 }),

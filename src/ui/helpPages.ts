@@ -76,8 +76,8 @@ export function helpPages(attribution: string[], change: () => void): Page[] {
         section('Speed and gears', sample.plate,
           el('p', {}, 'The bar is the engine speed, 1,000 turns a minute for each block. Red is too fast.'), terms(SELECTOR, 'letters')),
         section('In the driver\'s seat',
-          el('p', {}, ...withKeys('When you can read the dashboard, speed, lamps and gauges leave the screen. {instruments} brings them back. '
-            + 'The display between the dials shows the gear, and warnings in words.')), terms(DIALS, 'dials-in-words')),
+          el('p', {}, ...withKeys('When you can read the dashboard, speed and gauges leave the screen. {instruments} brings them back. '
+            + 'Warnings stand between the dials.')), terms(DIALS, 'dials-in-words')),
         section('Warning lamps', el('ul', { class: 'legend' }, ...LAMP_NAMES.map((name) => el('li', {}, lampPlate(name), LAMPS[name].says)))),
         section('Postmiles (PM)', el('p', {}, 'The numbers on the white paddles beside the road: miles from the south end of the county.')),
         section('Truck gauges', sample.truck.plate, terms(GAUGES, 'gauges')),
