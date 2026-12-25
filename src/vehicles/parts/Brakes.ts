@@ -50,7 +50,7 @@ export class Brakes {
     this.pressure += clamp(pedal - this.pressure, -dt / (n.lag * 0.6), dt / n.lag);
     this.active = false;
     wheels.forEach((w, i) => {
-      w.brake = this.pressure * this.weight * n.strength * w.spec.brakeShare * w.spec.radius + help.add[i]!;
+      w.brake = this.pressure * this.weight * n.strength * (w.spec.brakeShare ?? 0) * w.spec.radius + help.add[i]!;
       const pace = Math.abs(w.vx);
       const slip = pace > 0.1 ? 1 - Math.abs(w.spin * w.rolling) / pace : 0;
       if (w.brake > 0 && pace > abs.offBelow && w.load > 0) {

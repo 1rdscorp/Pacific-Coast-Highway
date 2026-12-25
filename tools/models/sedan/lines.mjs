@@ -3,10 +3,10 @@
 //   top    [x, z]  from above; x is never negative, the other half is a copy
 //   tail   [w, y]  from behind, and nose from the front. w runs from the middle of the car outwards and on round the corner
 //                  along the side, as if the sheet had been rolled out flat.
-import { curve, evenly, outline, root, rounded } from './curves.mjs';
+import { curve, evenly, outline, root, rounded } from '../shared/curves.mjs';
 import { CORNER, TOP } from './net.mjs';
 import { belt, cabin, lower } from './shape.mjs';
-import { slope, vec } from './skin.mjs';
+import { slope, vec } from '../shared/skin.mjs';
 
 /** Settings of rounded(): for lines that do not close, and for long shallow bends. */
 const OPEN = { closed: false };

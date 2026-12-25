@@ -3,11 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { GRAPHICS } from '../../src/config/graphics';
 import { FloatingOrigin } from '../../src/core/origin';
 import { Dust } from '../../src/effects/Dust';
+import { makeDustMaterial, showBodies } from '../../src/effects/dustShader';
 import { RecordRing } from '../../src/effects/RecordRing';
 import { SkidMarks } from '../../src/effects/SkidMarks';
 import { TyreEffects } from '../../src/effects/TyreEffects';
-import { dustAmount, markStrength, smokeAmount } from '../../src/effects/tyreRules';
+import { brakeSmoke, dustAmount, markStrength, smokeAmount } from '../../src/effects/tyreRules';
 import type { Surface } from '../../src/map/types';
+import { tractorParts, trailerParts } from '../../src/vehicles/truckShape';
 import type { TyreContact, Vehicle } from '../../src/vehicles/Vehicle';
 import type { WorldContext } from '../../src/world/context';
 
@@ -22,6 +24,10 @@ const world = (quality: 'low' | 'high' = 'high'): WorldContext => ({
 const tyre = (part: Partial<TyreContact> = {}): TyreContact =>
   ({ touching: true, x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, surface: 'asphalt', width: 0.215, load: 4000, speed: 20, slide: 0, ...part });
 
+/** Two truck tyres side by side that roll or slide along z, carrying what a full trailer puts on them. */
+const pair = (part: Partial<TyreContact> = {}): TyreContact =>
+  tyre({ dual: 0.34, left: { x: 1, y: 0, z: 0 }, width: 0.28, load: 38000, heat: 200, ...part });
+
 const vehicle = (tyres: TyreContact[]): Vehicle => ({ object: new THREE.Group(), tyres, bodies: [] }) as unknown as Vehicle;
 
 /** Rolls tyres along z for some seconds at their own speed. `each` may change them and is called before every frame. */
@@ -34,14 +40,14 @@ function roll(tyres: TyreContact[], seconds: number, show: () => void, each: (ti
 }
 
 /** Everything that is drawn, as numbers in local coordinates. */
-interface Piece { from: number[]; to: number[]; length: number; start: number; end: number }
+interface Piece { from: number[]; to: number[]; length: number; start: number; end: number; width: number }
 function pieces(marks: SkidMarks): Piece[] {
   const { ring } = marks;
   return Array.from({ length: ring.count }, (_, k) => {
     const o = ring.at(ring.made - ring.count + k);
     const [from, to] = [[...ring.data.slice(o, o + 3)], [...ring.data.slice(o + 4, o + 7)]];
     const length = Math.hypot(to[0]! - from[0]!, to[1]! - from[1]!, to[2]! - from[2]!);
-    return { from, to, length, start: ring.data[o + 3]!, end: ring.data[o + 7]! };
+    return { from, to, length, start: ring.data[o + 3]!, end: ring.data[o + 7]!, width: 2 * Math.hypot(...ring.data.slice(o + 12, o + 15)) };
   });
 }
 
@@ -116,6 +122,26 @@ describe('how much a tyre does to the ground', () => {
     expect(gravel(10, 10)).toBeGreaterThan(2 * gravel(10));
     expect(dustAmount(tyre({ surface: 'grass' }))).toBeLessThan(0.3 * gravel(20));
     expect(dustAmount(tyre({ surface: 'gravel', touching: false }))).toBe(0);
+  });
+
+  it('marks the road no darker with a heavy truck on it than with a car, and shares the load of a pair', () => {
+    const locked = (t: TyreContact) => markStrength({ ...t, slide: t.speed });
+    expect(locked(pair())).toBeGreaterThan(0.9);
+    const abs = markStrength(pair({ slide: 0.12 * 20 })); // as ABS lets it slide
+    expect(abs).toBeGreaterThan(0.2);
+    expect(abs).toBeLessThan(0.55);
+    expect(markStrength(pair({ slide: 2, load: 9000 }))).toBeCloseTo(markStrength(tyre({ slide: 2, load: 4500, width: 0.28 })), 5);
+  });
+
+  it('has a brake that smokes a little from 600 degrees on and much more beyond 750', () => {
+    const at = (heat?: number) => brakeSmoke(pair(heat === undefined ? {} : { heat }));
+    expect([at(100), at(450), at(600)]).toEqual([0, 0, 0]);
+    expect(at(650)).toBeGreaterThan(0.1); // enough for a wisp
+    expect(at(700)).toBeLessThan(0.4);
+    expect(at(850)).toBeGreaterThan(2 * at(700));
+    expect(at(1200)).toBe(1);
+    expect(brakeSmoke(tyre())).toBe(0); // a car says nothing about its brakes
+    expect(brakeSmoke(pair({ heat: 900, touching: false }))).toBe(0);
   });
 
   it('smokes only when it slides hard on hard ground', () => {
@@ -249,6 +275,66 @@ describe('tyre marks', () => {
   });
 });
 
+describe('marks of a truck', () => {
+  const strongest = (all: Piece[]) => Math.max(...all.map((p) => p.end));
+
+  it('are two parallel lines behind a pair of tyres, with the road showing between them', () => {
+    const marks = new SkidMarks(world());
+    const t = pair({ x: 1, slide: 20 });
+    roll([t], 1.5, () => marks.update([t]));
+    const all = pieces(marks).filter((p) => p.length > 0.1);
+    const lines = [0.83, 1.17].map((x) => all.filter((p) => Math.abs(p.from[0]! - x) < 1e-4));
+    expect(lines[0]!.length).toBeGreaterThan(40);
+    expect(lines[0]!.length + lines[1]!.length).toBe(all.length);
+    for (const line of lines) expect(strongest(line)).toBeGreaterThan(0.9);
+    for (const p of all) expect(p.width).toBeLessThan(0.3);
+  });
+
+  it('stay side by side as seen from the axle when the wheels slide away sideways, and end at the same time', () => {
+    const marks = new SkidMarks(world());
+    // the wheel points 60 degrees away from where it goes, as in a jackknife
+    const left = { x: Math.cos(Math.PI / 3), y: 0, z: Math.sin(Math.PI / 3) };
+    const t = pair({ slide: 20, left });
+    roll([t], 1, () => marks.update([t]));
+    const all = pieces(marks).filter((p) => p.length > 0.1);
+    const apart = 0.34 * Math.cos(Math.PI / 3); // across the way they go
+    for (const p of all) expect(Math.abs(Math.abs(p.from[0]!) - apart / 2)).toBeLessThan(1e-4);
+    t.slide = 0;
+    roll([t], 1, () => marks.update([t]));
+    const made = marks.ring.made;
+    roll([t], 1, () => marks.update([t]));
+    expect(marks.ring.made).toBe(made);
+  });
+
+  it('get no darker when a third wheel slides over them, but a wheel leaves its own where the ones in front rolled', () => {
+    const marks = new SkidMarks(world());
+    const line = [0, 1.3, 2.6, 12, 13.3].map((back) => pair({ z: -back, slide: 0 }));
+    roll(line, 4, () => marks.update(line), (time) => { for (const t of line) t.slide = time > 0.2 ? 20 : 0; });
+    /** How much light is left where so many marks lie on top of each other, `z` metres along. */
+    const left = (z: number) => pieces(marks).filter((p) => p.from[0]! > 0 && p.from[2]! <= z && p.to[2]! > z).reduce((light, p) => light * (1 - 0.6 * p.end), 1);
+    for (const z of [30, 40, 50, 60]) {
+      expect(left(z), `dark at ${z} m`).toBeLessThan(0.25);
+      expect(left(z), `not black at ${z} m`).toBeGreaterThan(0.12);
+    }
+    // the last wheels began to slide at -9 m; those ahead of them were already past the first few metres
+    expect(left(-6)).toBeLessThan(0.5);
+  });
+
+  it('of two emergency stops on 18 locked wheels fit into the ring', () => {
+    const marks = new SkidMarks(world());
+    const at = [6, 0.7, -0.7, -10.9, -12.2];
+    const wheels = at.flatMap((z, k) => [1, -1].map((x) => (k ? pair({ x, z }) : tyre({ x, z, width: 0.28, load: 25000 }))));
+    for (let stop = 0; stop < 2; stop++) {
+      // from 55 mph with 0.5 g
+      roll(wheels, 5, () => marks.update(wheels), (time) => { for (const t of wheels) t.speed = t.slide = Math.max(0, 24.6 - 4.9 * time); });
+      for (const t of wheels) [t.z, t.slide] = [t.z + 200, 0];
+      marks.lift();
+    }
+    expect(marks.ring.made).toBeGreaterThan(3000);
+    expect(marks.ring.made).toBeLessThan((marks.ring.capacity * 14) / 16); // the two oldest stretches of the ring fade
+  });
+});
+
 describe('dust', () => {
   /** When each puff that is still remembered was born, and how long it lasts. */
   const puffs = (dust: Dust) => Array.from({ length: dust.ring.count }, (_, k) => {
@@ -266,6 +352,10 @@ describe('dust', () => {
     const tyres = [tyre()];
     roll(tyres, 0.1, () => dust.update(vehicle(tyres), DT));
     expect(dust.mesh.visible).toBe(false);
+  });
+
+  it('is seen by every camera, those in the mirrors too', () => {
+    expect(new Dust(world()).mesh.layers.test(new THREE.Layers())).toBe(true);
   });
 
   it('does not rise from asphalt, however long the drive', () => {
@@ -321,6 +411,99 @@ describe('dust', () => {
       expect(dust.mesh.visible).toBe(false);
       expect(dust.ring.count).toBe(0);
     }
+  });
+
+  it('comes up behind both tyres of a pair, and is pushed away from the trailer, not from the tractor', () => {
+    const dust = new Dust(world());
+    // the trailer stands across the road and slides along x: its axle points along z, and its wheels are far to one side of the tractor
+    const left = { x: 0, y: 0, z: 1 };
+    const wheels = [pair({ x: 10, z: 1, left }), pair({ x: 10, z: -1, left })].map((t) => ({ ...t, surface: 'gravel' as const, speed: 10, slide: 10 }));
+    const v = vehicle(wheels);
+    for (let k = 0; k < 120; k++) {
+      for (const t of wheels) t.x += t.speed * DT;
+      dust.update(v, DT);
+    }
+    expect(dust.ring.count).toBeGreaterThan(40);
+    const outwards = [0, 0];
+    const behind = [0, 0];
+    for (let k = 0; k < dust.ring.count; k++) {
+      const [z, push] = [dust.ring.data[k * 20 + 2]!, dust.ring.data[k * 20 + 6]!];
+      outwards[z > 0 ? 0 : 1]! += push * Math.sign(z);
+      behind[Math.abs(z) > 1 ? 1 : 0]!++;
+    }
+    expect(Math.min(...outwards), 'on both sides').toBeGreaterThan(5);
+    expect(Math.min(...behind), 'the inner and the outer tyre').toBeGreaterThan(10);
+  });
+
+  it('is thrown higher and rises faster behind a truck, whose tall back sucks it up', () => {
+    const climbs = (t: TyreContact) => {
+      const dust = new Dust(world());
+      roll([t], 3, () => dust.update(vehicle([t]), DT));
+      const mean = (part: number) => Array.from({ length: dust.ring.count }, (_, k) => dust.ring.data[k * 20 + part]!).reduce((sum, v) => sum + v, 0) / dust.ring.count;
+      return { thrown: mean(5), rising: mean(19) };
+    };
+    const [car, truck] = [climbs(tyre({ surface: 'gravel' })), climbs(pair({ surface: 'gravel' }))];
+    expect(truck.thrown).toBeGreaterThan(1.4 * car.thrown);
+    expect(truck.rising).toBeGreaterThan(1.4 * car.rising);
+  });
+
+  it('is smoke of hot brakes at the wheels, standing or driving, and nothing from warm ones', () => {
+    const run = (heat: number, speed: number, quality: 'low' | 'high' = 'high') => {
+      const dust = new Dust(world(quality));
+      const wheels = [1, -1].map((x) => pair({ x, heat, speed }));
+      roll(wheels, 2, () => dust.update(vehicle(wheels), DT));
+      return { dust, wheels };
+    };
+    expect(run(450, 0).dust.ring.made).toBe(0);
+    expect(run(450, 20).dust.ring.made).toBe(0);
+    const thin = run(660, 0).dust;
+    const thick = run(950, 0).dust;
+    expect(thin.ring.made).toBeGreaterThan(3);
+    expect(thick.ring.made).toBeGreaterThan(2 * thin.ring.made);
+    const most = (d: Dust) => Math.max(...puffs(d).map((p) => p.opacity));
+    expect(most(thin)).toBeLessThan(0.5 * most(thick));
+    expect(most(thick), 'subtle').toBeLessThan(0.25);
+    // it comes out at the middle of the wheel, on the outside, and trails behind a truck on the move
+    const { dust, wheels } = run(950, 20);
+    expect(dust.ring.made).toBeGreaterThan(thick.ring.made);
+    for (let k = 0; k < dust.ring.count; k++) {
+      const [x, y, z, , , , ahead] = dust.ring.data.slice(k * 20, k * 20 + 7);
+      expect(Math.abs(x!)).toBeGreaterThan(1.2);
+      expect(y).toBeGreaterThan(0.45);
+      expect(y).toBeLessThan(0.7);
+      expect(z).toBeLessThan(wheels[0]!.z);
+      expect(ahead).toBeGreaterThan(1); // taken along by the wind of the truck
+      expect(ahead).toBeLessThan(20);
+    }
+  });
+
+  it('on gravel with smoking brakes stays within its room on Low', () => {
+    const dust = new Dust(world('low'));
+    const wheels = Array.from({ length: 10 }, (_, k) => pair({ x: k % 2 ? -1 : 1, z: -k, surface: 'gravel', speed: 20, heat: 1000 }));
+    roll(wheels, 8, () => dust.update(vehicle(wheels), DT));
+    const all = puffs(dust);
+    expect(all.length).toBe(GRAPHICS.low.dust);
+    const now = Math.max(...all.map((p) => p.born));
+    expect(all.filter((p) => p.dies > now).length, 'in the air').toBeGreaterThan(0.5 * GRAPHICS.low.dust);
+    expect(Math.max(...all.map((p) => p.opacity))).toBeLessThan(0.51);
+  });
+
+  it('knows the outline of a car from above, and of a truck box by box', () => {
+    const { uniforms } = makeDustMaterial(world());
+    const body = (parts?: ReturnType<typeof tractorParts>) => ({ object: new THREE.Object3D(), width: 2, height: 3, length: 8, middle: new THREE.Vector3(0, 1, 0.5), ...(parts && { parts }) });
+    const show = (...bodies: ReturnType<typeof body>[]) => {
+      showBodies({ uniforms } as unknown as THREE.ShaderMaterial, bodies as unknown as Vehicle['bodies']);
+      const { boxes, middles, halves } = uniforms as { boxes: { value: number }; middles: { value: THREE.Vector4[] }; halves: { value: THREE.Vector3[] } };
+      return Array.from({ length: boxes.value }, (_, k) => ({ middle: middles.value[k]!, half: halves.value[k]! }));
+    };
+    const [car, ...more] = show(body());
+    expect(more).toEqual([]);
+    expect(car!.half.y).toBeGreaterThan(20); // from the ground up: no dust under a car
+    expect([car!.half.x, car!.half.z, car!.middle.z]).toEqual([1, 4, 0.5]);
+    const [tractor, trailer] = [tractorParts(), trailerParts('full')];
+    const truck = show(body(tractor), body(trailer));
+    expect(truck.length, 'all of them fit').toBe(tractor.length + trailer.length);
+    expect(truck.map((b) => b.middle.w)).toEqual([...tractor.map(() => 0), ...trailer.map(() => 1)]);
   });
 
   it('is tyre smoke on asphalt, but only after sliding hard for a moment', () => {

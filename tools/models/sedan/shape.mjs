@@ -5,7 +5,7 @@
 // The body is what a few large, gently curved sheets have in common: side, hood and trunk, nose and tail, each rounded into
 // the next. The cabin is made the same way from side windows, windshield, roof and rear window, and stands on top.
 // To change the design, change the lines at the top.
-import { blend, curve, ease, evenly, join, lerp, root } from './curves.mjs';
+import { blend, curve, ease, evenly, join, lerp, root } from '../shared/curves.mjs';
 
 export const AXLE = { front: 1.415, rear: -1.415 };
 export const HUB = 0.334;

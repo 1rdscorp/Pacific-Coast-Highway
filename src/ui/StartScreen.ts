@@ -1,39 +1,55 @@
-/** Where a drive begins: pick a landmark, a direction and the picture quality. Also the pause menu. */
+/** Where a drive begins: pick a vehicle, a landmark, a direction and the picture quality. Also the pause menu. */
 import { GRAPHICS, type QualityName } from '../config/graphics';
 import type { MapSection } from '../map/MapSection';
 import type { Catalog, Landmark } from '../map/types';
+import type { VehicleId } from '../vehicles/catalog';
 import { creditLine } from './credit';
 import { el } from './dom';
-import { controlsList, FIRST_CONTROLS, shortcut } from './keyList';
+import { controlsList, firstControls, shortcut } from './keyList';
 import shieldUrl from './shield.svg';
-import { approach, bound, course, METRES_PER_MILE } from './words';
+import { VehiclePicker } from './VehiclePicker';
+import { approach, bound, course, METRES_PER_MILE, vehicleWord } from './words';
+
+/** The two buttons that lead from here to the road. */
+const WAYS_OUT = { resume: 'Resume', drive: 'Drive' };
+export type WayOut = keyof typeof WAYS_OUT;
 
 export interface StartActions {
-  /** `direction` is +1 along the route, -1 back. */
-  drive(landmark: Landmark, direction: 1 | -1): void;
+  /** Drive from the chosen landmark in the chosen direction. */
+  drive(): void;
   resume(): void;
   map(): void;
   quality(name: QualityName): void;
+  vehicle(id: VehicleId): void;
 }
 
 export class StartScreen {
   readonly root: HTMLElement;
   private readonly landmarks: Landmark[];
   private readonly miles: HTMLElement[] = [];
-  private readonly resume: HTMLButtonElement;
-  private readonly drive: HTMLButtonElement;
+  private readonly vehicles: VehiclePicker;
+  private readonly buttons: Record<WayOut, HTMLButtonElement>;
+  /** The button that has been pressed while the vehicle is still on its way. */
+  private pressed: WayOut | null = null;
   private readonly listTitle = el('legend');
+  private readonly controls = el('div');
 
-  constructor(private readonly section: MapSection, catalog: Catalog, quality: QualityName, private readonly actions: StartActions) {
+  constructor(private readonly section: MapSection, catalog: Catalog, quality: QualityName, vehicle: VehicleId, private readonly actions: StartActions) {
     this.landmarks = section.features.landmarks;
-    this.resume = el('button', { class: 'button primary', type: 'button', onclick: () => actions.resume() }, 'Resume');
-    this.drive = el('button', { class: 'button', type: 'button', onclick: () => this.go() }, 'Drive');
+    this.vehicles = new VehiclePicker(vehicle, (id) => {
+      this.showControls(id);
+      actions.vehicle(id);
+    });
+    this.showControls(vehicle);
+    const button = (way: WayOut, go: () => void) =>
+      el('button', { class: 'button primary', type: 'button', onclick: go }, el('span', {}, WAYS_OUT[way]), el('i', { class: 'road' }));
+    this.buttons = { resume: button('resume', () => actions.resume()), drive: button('drive', () => actions.drive()) };
     const later = catalog.sections.filter((s) => s.status === 'planned').map((s) => s.name);
     const ready = catalog.sections.filter((s) => s.status === 'ready');
 
     const { id, name, subtitle, direction: along } = section.manifest;
     const seaward = along === 'south' || along === 'east' ? 1 : -1; // traffic keeps right, and there the ocean is on the right
-    const journey = el('div', { class: 'sign journey', onkeydown: (e) => this.enterDrives(e as KeyboardEvent) },
+    const journey = el('div', { class: 'sign journey', onkeydown: (e) => this.enterLeaves(e as KeyboardEvent) },
       el('header', {},
         el('img', { class: 'shield', src: shieldUrl, alt: 'California Highway 1' }),
         el('h1', {}, 'Pacific Coast Highway'),
@@ -41,7 +57,8 @@ export class StartScreen {
         ready.length > 1 ? el('nav', { class: 'stretches', 'aria-label': 'Stretch of coast' },
           ...ready.map((s) => (s.id === id ? el('b', {}, s.name) : el('a', { href: `?map=${encodeURIComponent(s.id)}` }, s.name)))) : null,
       ),
-      this.resume,
+      this.vehicles.root,
+      this.buttons.resume,
       el('fieldset', { class: 'places' }, this.listTitle,
         el('span', { class: 'places-miles', 'aria-hidden': 'true' }, 'Miles of road left'),
         ...this.landmarks.map((l, i) => this.place(l, i === 0)),
@@ -54,12 +71,12 @@ export class StartScreen {
         )),
       ),
       el('div', { class: 'go' },
-        this.drive,
+        this.buttons.drive,
         el('button', { class: 'button outline', type: 'button', onclick: () => actions.map() }, 'Map', shortcut('map')),
       ),
     );
     const setup = el('aside', { class: 'plate setup', 'aria-label': 'Controls and picture quality' },
-      el('h2', {}, 'Controls'), controlsList(FIRST_CONTROLS),
+      el('h2', {}, 'Controls'), this.controls,
       el('fieldset', { class: 'quality' }, el('legend', {}, 'Picture quality'),
         ...Object.values(GRAPHICS).map((g) => el('label', {},
           el('input', { type: 'radio', name: 'quality', value: g.name, checked: g.name === quality, onchange: () => actions.quality(g.name) }),
@@ -86,17 +103,45 @@ export class StartScreen {
   }
 
   open(paused: boolean): void {
+    const { resume, drive } = this.buttons;
     this.root.hidden = false;
     this.root.scrollTop = 0;
     this.root.classList.toggle('paused', paused);
-    this.resume.hidden = !paused;
+    resume.hidden = !paused;
     this.listTitle.textContent = paused ? 'Or start again at' : 'Start at';
-    this.drive.className = paused ? 'button outline' : 'button primary';
-    (paused ? this.resume : this.drive).focus({ preventScroll: true });
+    drive.className = paused ? 'button outline' : 'button primary';
+    (paused ? resume : drive).focus({ preventScroll: true });
   }
 
   close(): void {
     this.root.hidden = true;
+  }
+
+  /** The chosen vehicle is on its way: its card shows that until it is there. */
+  expect(vehicle: VehicleId): void {
+    this.vehicles.expect(vehicle);
+    this.wait(this.pressed);
+  }
+
+  /** `vehicle` is what stands on the road now: the old one if the new one could not be loaded. */
+  arrived(vehicle: VehicleId): void {
+    this.vehicles.arrived(vehicle);
+    this.showControls(vehicle);
+    this.wait(null);
+  }
+
+  /** Says on the button that was pressed what the drive has to wait for. With null, both say what they always do. */
+  wait(pressed: WayOut | null): void {
+    this.pressed = pressed;
+    for (const [way, button] of Object.entries(this.buttons) as [WayOut, HTMLButtonElement][]) {
+      button.classList.toggle('coming', way === pressed);
+      button.firstElementChild!.textContent = way === pressed ? `Waiting for the ${vehicleWord(this.vehicles.chosen)}` : WAYS_OUT[way];
+    }
+  }
+
+  get landmark(): Landmark {
+    const id = this.chosen('start-at');
+    return this.landmarks.find((l) => l.id === id)!;
   }
 
   /** The chosen direction of travel: +1 along the route, -1 back. */
@@ -108,6 +153,10 @@ export class StartScreen {
     return this.root.querySelector<HTMLInputElement>(`input[name="${group}"]:checked`)!.value;
   }
 
+  private showControls(vehicle: VehicleId): void {
+    this.controls.replaceChildren(controlsList(firstControls(vehicle)));
+  }
+
   /** Length of road between each start and the end of the map in the chosen direction. */
   private showMiles(): void {
     const { direction } = this;
@@ -117,12 +166,10 @@ export class StartScreen {
     });
   }
 
-  private go(): void {
-    const id = this.chosen('start-at');
-    this.actions.drive(this.landmarks.find((l) => l.id === id)!, this.direction);
-  }
-
-  private enterDrives(e: KeyboardEvent): void {
-    if (e.key === 'Enter' && e.target instanceof HTMLInputElement) this.go();
+  /** Enter on a choice does what the next button below it does. */
+  private enterLeaves(e: KeyboardEvent): void {
+    if (e.key !== 'Enter' || !(e.target instanceof HTMLInputElement)) return;
+    if (e.target.name === 'vehicle' && !this.buttons.resume.hidden) this.actions.resume();
+    else this.actions.drive();
   }
 }

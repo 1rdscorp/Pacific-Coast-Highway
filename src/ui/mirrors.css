@@ -1,0 +1,39 @@
+/*
+ * The truck's mirrors: on each side a dark housing with a tall flat glass and a wide-angle one below it. The glass is a hole through
+ * which the canvas shows.
+ */
+
+/* Both together are 3.2 times as high as wide. They have to fit between the signs above them and the truck's gauges below. */
+#ui { --mirror: min(7.4rem, 13vw, 31vh - 6.6rem); --rim: 0.3rem; }
+.mirror {
+  --round: 0.4rem;
+  top: 3.3rem; display: grid; gap: var(--rim); border: var(--rim) solid var(--asphalt); border-radius: calc(var(--rim) + var(--round));
+  box-shadow: var(--lift); forced-color-adjust: none;
+}
+.mirror.left { left: 0; }
+.mirror.right { right: 0; }
+.mirror i {
+  position: relative; display: block; width: var(--mirror);
+  /* four dark corners make the hole round */
+  --corner: #0000 calc(var(--round) - 0.5px), var(--asphalt) var(--round);
+  background:
+    radial-gradient(circle at 100% 100%, var(--corner)) 0 0, radial-gradient(circle at 0 100%, var(--corner)) 100% 0,
+    radial-gradient(circle at 100% 0, var(--corner)) 0 100%, radial-gradient(circle at 0 0, var(--corner)) 100% 100%;
+  background-size: var(--round) var(--round); background-repeat: no-repeat;
+}
+/* the bar between the two */
+.mirror i + i::before { content: ''; position: absolute; inset: calc(-1 * var(--rim)) 0 auto; height: var(--rim); background: var(--asphalt); }
+
+/* the statistics make room for the one on the left */
+@media (min-width: 27.5625em) and (min-height: 32.5625em) {
+  #ui:has(.mirror:not([hidden])) .stats { left: calc(var(--mirror) + 2 * var(--rim) + 1.9rem); }
+}
+@media (max-width: 47.5em) {
+  #ui { --mirror: min(7.4rem, 13vw, 31vh - 7.5rem); } /* the lamps stand above the gauges here */
+}
+@media (max-width: 42.5em) {
+  .mirror { top: 4rem; } /* the signs above them are higher */
+}
+@media (max-width: 27.5em), (max-height: 32.5em) {
+  .mirror { display: none; } /* no room, and nothing to be seen in glass that small */
+}

@@ -25,9 +25,9 @@ import { features, loadRoad, manifest, readBuffer, SECTION_DIR } from './helpers
 export const LANE = PHYSICS.autopilot.laneCenter;
 export const MPH = 0.44704;
 /** Setting up reads the whole map: about a second, but far more on a busy machine. */
-export const SETUP_MS = 90000;
-/** For tests that drive for a long time. They need 5 to 20 seconds on an idle machine. */
-export const LONG_MS = 180000;
+export const SETUP_MS = 180000;
+/** For tests that drive for a long time. They need 5 to 70 seconds on an idle machine. */
+export const LONG_MS = 600000;
 /** Prints a result even when the test passes. */
 export const report = (text: string): void => { process.stdout.write(`\n${text}\n`); };
 export const idle = (): DriveInput => ({ throttle: 0, brake: 0, steer: 0, handbrake: false });
@@ -137,7 +137,7 @@ export class Rig {
 
   private constructor(readonly section: TestSection, readonly origin: FloatingOrigin, readonly physics: PhysicsWorld, readonly ctx: WorldContext) {}
 
-  static async create(section: TestSection): Promise<Rig> {
+  static async create(section: TestSection, make: (physics: PhysicsWorld, ctx: WorldContext) => Promise<Vehicle> | Vehicle = createSedan): Promise<Rig> {
     const origin = new FloatingOrigin();
     const physics = await PhysicsWorld.create(origin);
     const map = section as unknown as MapSection;
@@ -146,7 +146,7 @@ export class Rig {
     } as unknown as WorldContext;
     const rig = new Rig(section, origin, physics, ctx);
     rig.colliders = new StaticColliders(physics, ctx);
-    rig.car = await createSedan(physics, ctx);
+    rig.car = await make(physics, ctx);
     rig.autopilot = new Autopilot(section.road, rig.car.handling);
     return rig;
   }
@@ -163,12 +163,8 @@ export class Rig {
     return Math.atan2(f.x, -f.z);
   }
 
-  /** The Rapier body of the car, for measurements the game itself has no use for. */
-  get body() {
-    let found: ReturnType<PhysicsWorld['world']['getRigidBody']> | null = null;
-    this.physics.world.forEachRigidBody((b) => { if (b.isDynamic()) found = b; });
-    return found!;
-  }
+  /** The Rapier body of the car or tractor, for measurements the game itself has no use for. */
+  get body(): RAPIER.RigidBody { return this.car.bodies[0]!.rigid; }
 
   /** Height of the solid ground under a map position, looking down from `from`, or null if there is none. */
   solidHeight(x: number, z: number, from: number): number | null {
@@ -180,16 +176,17 @@ export class Rig {
   /** Teleports, like Game.goTo(): the car is held until everything around it is solid. */
   put(s: number, d: number, turn = 0, speed = 0): this {
     const p = this.road.offset(s, d);
-    return this.putAt(p.x, p.y, p.z, this.road.at(s).heading + turn, speed);
+    const way = Math.sign(Math.cos(turn));
+    return this.putAt(p.x, p.y, p.z, this.road.at(s).heading + turn, speed, (m) => this.road.offset(Math.min(Math.max(s - way * m, 0), this.road.length), d));
   }
 
-  putAt(x: number, y: number, z: number, heading: number, speed = 0): this {
+  putAt(x: number, y: number, z: number, heading: number, speed = 0, behind?: (metres: number) => { x: number; y: number; z: number }): this {
     this.origin.focus(x, z);
-    this.car.place(x, y, z, heading, speed);
+    this.car.place(x, y, z, heading, speed, behind);
     for (let k = 0; k < 2000; k++) {
       const solid = this.colliders.update(x, z);
       this.physics.step();
-      this.car.place(x, y, z, heading, speed);
+      this.car.place(x, y, z, heading, speed, behind);
       if (solid) {
         this.spare = 0;
         this.car.afterStep();

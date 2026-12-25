@@ -1,5 +1,6 @@
 /** Lists of controls, built from the key settings so they can never disagree with them. */
 import { DEFAULT_KEYS, type Action } from '../config/controls';
+import type { VehicleId } from '../vehicles/catalog';
 import { el } from './dom';
 
 interface Row {
@@ -18,17 +19,24 @@ const PEDALS_AND_WHEEL: Row[] = [
   { does: 'Parking brake', actions: ['handbrake'] },
 ];
 
-/** What a new player needs, for the start screen. The map has a button there, and the menu has one on the driving display. */
-export const FIRST_CONTROLS: Row[] = [
+/** What a new player needs with this vehicle, for the start screen. The map has a button there, and the menu has one on the driving display. */
+export const firstControls = (vehicle: VehicleId): Row[] => [
   ...PEDALS_AND_WHEEL,
   { does: 'Shift by hand', actions: ['shiftUp', 'shiftDown'] },
+  ...(vehicle === 'car' ? [
+    { does: 'Stability control', actions: ['stability'] },
+  ] satisfies Row[] : [
+    { does: 'Engine brake', actions: ['engineBrake'] },
+    { does: 'Uncouple the trailer', actions: ['trailer'] },
+    { does: 'Mirrors', actions: ['mirrors'] },
+  ] satisfies Row[]),
   { does: 'Auto-drive', actions: ['autodrive'] },
   { does: 'Change view', actions: ['camera'] },
   { does: 'Back on the road', actions: ['reset'] },
-  { does: 'All controls', actions: ['help'] },
+  { does: 'Help, all controls', actions: ['help'] },
 ];
 
-/** Everything, for the controls panel. */
+/** Everything, for the controls panel. X stands there twice, because it does something else in the truck. */
 export const ALL_CONTROLS: { title: string; rows: Row[] }[] = [
   {
     title: 'Driving',
@@ -36,8 +44,17 @@ export const ALL_CONTROLS: { title: string; rows: Row[] }[] = [
       ...PEDALS_AND_WHEEL,
       { does: 'Shift up, down by hand', actions: ['shiftUp', 'shiftDown'] },
       { does: 'Automatic or manual shifting', actions: ['gearbox'] },
-      { does: 'Stability control on, off', actions: ['stability'] },
+      { does: 'Stability control (car)', actions: ['stability'] },
       { does: 'Auto-drive', actions: ['autodrive'] },
+    ],
+  },
+  {
+    title: 'Only in the truck',
+    rows: [
+      { does: 'Engine brake: off, 1, 2, 3', actions: ['engineBrake'] },
+      { does: 'Uncouple the trailer', actions: ['trailer'] },
+      { does: 'Mirrors', actions: ['mirrors'] },
+      { does: 'Anti-lock and traction control', actions: ['stability'] },
     ],
   },
   {
@@ -45,7 +62,7 @@ export const ALL_CONTROLS: { title: string; rows: Row[] }[] = [
     rows: [
       { does: 'Chase or hood view', actions: ['camera'] },
       { does: 'Look around', how: 'Drag' },
-      { does: 'Fly, or back to the car', actions: ['fly'] },
+      { does: 'Fly, or back to driving', actions: ['fly'] },
       { does: 'Fly ahead, back, sideways', how: 'Driving keys' },
       { does: 'Fly up, down', actions: ['flyUp', 'flyDown'] },
       { does: 'Fly faster', actions: ['flyFast'] },
@@ -60,7 +77,7 @@ export const ALL_CONTROLS: { title: string; rows: Row[] }[] = [
       { does: 'Next landmark', actions: ['nextLandmark'] },
       { does: 'Previous landmark', actions: ['previousLandmark'] },
       { does: 'Menu', actions: ['pause'] },
-      { does: 'All controls', actions: ['help'] },
+      { does: 'Help, all controls', actions: ['help'] },
       { does: 'Frame rate', actions: ['stats'] },
     ],
   },

@@ -3,11 +3,11 @@
 import { put, THREE } from '../lib.mjs';
 import { paint } from '../parts/roadside.mjs';
 import { badge } from './badges.mjs';
-import { ease, evenly } from './curves.mjs';
+import { ease, evenly } from '../shared/curves.mjs';
 import { onTop } from './fittings.mjs';
 import { frontFoot, rearFoot } from './lines.mjs';
 import { belt } from './shape.mjs';
-import { cushion, sheet, towards } from './solids.mjs';
+import { cushion, sheet, towards } from '../shared/solids.mjs';
 
 export const COLOUR = {
   cloth: 0x3b3a39, seam: 0x4a4845, plastic: 0x1f2022, soft: 0x2a2a2b, lining: 0x56544f, floor: 0x121213, badge: 0xa9adb2,

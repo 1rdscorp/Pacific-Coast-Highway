@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { loadJson, MANY } from '../../core/files';
 import type { Breakable } from '../../physics/Breakable';
 import type { ViewInfo, WorldContext, WorldPart } from '../context';
+import { cullByCopies, instances } from '../inView';
 import { BreakableSign, Copies, THICK, type SignCopies } from './BreakableSign';
 import { FaceAtlas } from './FaceAtlas';
 import { platesOf, type SignFile } from './faces';
@@ -22,6 +23,8 @@ export class Signs implements WorldPart {
   private closed = false;
   private splinters: Copies | null = null;
   private warm = WARM_UP;
+  /** The camera, local coordinates. */
+  private readonly eye = new THREE.Vector3();
 
   /** Every sign is added to `breakables` once it can be seen. */
   constructor(private readonly ctx: WorldContext, private readonly breakables: Breakable[]) {
@@ -89,14 +92,20 @@ export class Signs implements WorldPart {
       mesh.receiveShadow = true;
       mesh.name = `signs ${part.name}`;
       mesh.computeBoundingSphere();
+      geometry.computeBoundingSphere();
+      const { center, radius } = geometry.boundingSphere!;
+      const size = (center.length() + radius) * Math.max(1, ...matrices.map((m) => m.getMaxScaleOnAxis()));
+      cullByCopies(mesh, instances(mesh), () => size, { eye: this.eye, reach: this.reach.value });
       copies.meshes.push(mesh);
       this.group.add(mesh);
     }
   }
 
-  update(_view: ViewInfo): void {
+  update(view: ViewInfo): void {
+    this.eye.copy(view.camera.position);
     if (!this.splinters) return;
     if (this.warm > 0) this.warm--;
+    for (const m of this.group.children) m.frustumCulled = this.warm === 0;
     for (const m of this.splinters.meshes) m.visible = this.warm > 0 || this.splinters.broken > 0;
   }
 

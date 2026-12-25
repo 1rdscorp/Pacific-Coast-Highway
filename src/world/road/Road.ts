@@ -4,6 +4,7 @@
  */
 import * as THREE from 'three';
 import type { ViewInfo, WorldContext, WorldPart } from '../context';
+import { cullByBox } from '../inView';
 import { drawnGround } from './drawnGround';
 import { makeRoadMaterial, type RoadMaterial } from './RoadMaterial';
 import { buildRoadStrip, type VergeFit } from './RoadMesher';
@@ -115,7 +116,9 @@ export class Road implements WorldPart {
     g.setAttribute('aAlong', new THREE.BufferAttribute(strip.along, 3));
     g.setIndex(new THREE.BufferAttribute(strip.index, 1));
     g.computeBoundingSphere();
+    g.computeBoundingBox();
     const m = new THREE.Mesh(g, this.look.material);
+    cullByBox(m, g.boundingBox!);
     m.position.set(strip.origin.x, strip.origin.y, strip.origin.z);
     m.updateMatrix();
     m.matrixAutoUpdate = false;

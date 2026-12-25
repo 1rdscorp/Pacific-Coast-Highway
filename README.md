@@ -1,11 +1,11 @@
 # Pacific Coast Highway
 
-A driving simulator of California's Highway 1 that runs in the browser. The first map is the real Big Sur coast, 23.6 km
-from Garrapata State Park to Point Sur Lighthouse, built from OpenStreetMap, 1 m lidar and aerial photos.
+A driving simulator of California's Highway 1 that runs in the browser. The first map is the real Big Sur coast, 14.7 miles
+(23.6 km) from Garrapata State Park to Point Sur Lighthouse, built from OpenStreetMap, 1 m lidar and aerial photos.
 
-**Status: Stage 2 of 7, the car.** The whole route is in, and a 3,500 lb sedan with real tires, springs, weight transfer, anti-lock
-brakes and an 8-speed automatic that you can also shift by hand. Signs and marker posts give way when you hit them.
-[docs/STAGES.md](docs/STAGES.md) lists what comes next.
+**Status: Stage 3 of 7, the semi truck.** The whole route is in, with a 3,500 lb sedan and an 80,000 lb tractor-trailer. The truck has a
+10-speed gearbox, air brakes that lag and fade, an engine brake, mirrors, and a 53 ft trailer that cuts bends, jackknifes, tips over
+and can be left standing. [docs/STAGES.md](docs/STAGES.md) lists what comes next.
 
 ## Run it
 
@@ -28,14 +28,19 @@ slightly smaller picture until it can. Everything each setting does is in `src/c
 
 ## Controls
 
+Choose the car or the truck, empty or full, on the start screen.
+
 | Key | Action |
 |---|---|
 | W, S or up, down | Accelerate, brake. To reverse, stop, then hold the brake |
 | A, D or left, right | Steer |
 | Space | Parking brake |
-| E, Q | Shift up, down by hand. The automatic takes over again after 8 seconds on the throttle, or when the car stops |
+| E, Q | Shift up, down by hand. In the car, the automatic takes over again after 8 seconds on the throttle, or when it stops |
 | T | Automatic or manual shifting |
-| X | Stability control on, off |
+| X | Car: stability control on, off. Truck: anti-lock brakes and traction control |
+| V | Truck: engine brake, three steps and off |
+| G | Truck: let the trailer go. To pick it up again, back up to it slowly |
+| Z | Truck: mirrors |
 | C | Chase or hood camera |
 | F | Free camera: WASD to move, E and Q up and down, Shift for speed, drag to look |
 | P | Auto-drive |
@@ -45,8 +50,9 @@ slightly smaller picture until it can. Everything each setting does is in `src/c
 | H | Help |
 | Escape | Menu |
 
-Hold a key longer to press harder: a tap on the brake is gentle, holding it down is an emergency stop. After stopping, the car
-stays put until you accelerate. Remappable keys, gamepad and steering wheel arrive in Stage 4.
+Hold a key longer to press harder: a tap on the brake is gentle, holding it down is an emergency stop. After stopping, the vehicle
+stays put until you accelerate. With the full truck, go down hills with the engine brake on, and take bends well below the speed limit:
+[docs/TRUCK.md](docs/TRUCK.md) says why. Remappable keys, gamepad and steering wheel arrive in Stage 4.
 
 ## Where things are
 
@@ -56,9 +62,11 @@ stays put until you accelerate. Remappable keys, gamepad and steering wheel arri
 | `src/config/graphics.ts` | Low, Medium and High picture settings |
 | `src/map/` | Loading and streaming map sections, and the road's geometry |
 | `src/world/` | What you see: terrain, road, bridges, signs, sea, sky, plants |
-| `src/vehicles/` | The car and auto-drive. Tires, springs, engine, gearbox and brakes are in `parts/` |
+| `src/vehicles/` | The car, the truck with its trailer, and auto-drive. Tires, springs, engines, gearboxes and brakes are in `parts/` |
 | `src/physics/`, `src/cameras/`, `src/input/` | Solid ground, rails and signs; views; keys |
-| `src/effects/` | Tire marks and dust |
+| `src/render/` | Drawing the picture, and the truck's mirrors |
+| `src/effects/` | Tire marks, dust and brake smoke |
+| `src/game/` | Puts it all together: what happens in every frame |
 | `src/ui/` | Menus, gauges and the route map |
 | `public/maps/` | Finished map data, one folder per section |
 | `public/models/` | GLB models. Replace any with your own from Blender: [docs/MODELS.md](docs/MODELS.md) |
@@ -72,13 +80,16 @@ stays put until you accelerate. Remappable keys, gamepad and steering wheel arri
 | `npm run dev` | Play while editing; saving a file reloads the running game |
 | `npm run build` | Makes a finished copy in `dist/` for any web host |
 | `npm run measure` | Tests the car (0 to 60, braking, skidpad...) and compares it with real ones: [docs/CAR.md](docs/CAR.md) |
-| `npm test` | Checks the map and the car, crashes into every guardrail and drives the whole route in both directions, about two minutes |
-| `npm run test:browser` | Plays the real game in a hidden browser for several minutes. It needs [Playwright](https://playwright.dev/), once: `npm install --no-save playwright`, then `npx playwright install chromium` |
+| `npm run measure -- truck` | The same for the truck (hills, air brakes, hot drums, tipping over...): [docs/TRUCK.md](docs/TRUCK.md) |
+| `npm test` | Checks the map, the models, the car and the truck, crashes into every guardrail and drives the whole route in both directions with both. That takes 3 to 10 minutes, depending on the computer |
+| `npm run test:browser` | Plays the real game in a hidden browser, for half an hour or so. It needs [Playwright](https://playwright.dev/), once: `npm install --no-save playwright`, then `npx playwright install chromium` |
+| `node tests/e2e/budget.mjs high` | Counts what the graphics card has to draw, on `low`, `medium` or `high`. It needs Playwright too |
 | `npm run models` | Regenerates the placeholder models (keeps ones you replaced) |
 
 ## More
 
 - [The car, and how to tune it](docs/CAR.md)
+- [The truck, and how to tune it](docs/TRUCK.md)
 - [Adding Monterey, San Simeon, Malibu and Santa Monica](docs/ADDING_MAP_SECTIONS.md)
 - [Map file format](docs/MAP_FORMAT.md)
 - [Road signs, and what happens when you hit one](docs/SIGNS.md)

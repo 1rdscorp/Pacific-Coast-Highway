@@ -1,12 +1,12 @@
 /**
- * Stability and traction control. Compares how the car turns with what the steering asks for, and pulls it straight by
- * braking a single wheel: the outer front one when the tail comes round, the inner rear one when the nose runs wide. When
- * driven wheels spin, it brakes them at once and holds the engine back until they grip.
+ * Stability control. Compares how the car turns with what the steering asks for, and pulls it straight by braking a single
+ * wheel: the outer front one when the tail comes round, the inner rear one when the nose runs wide. Traction control belongs to it.
  */
 import { PHYSICS } from '../../config/physics';
 import { clamp, damp } from '../../core/math';
 import type { BrakeHelp } from './Brakes';
 import type { Chassis } from './Chassis';
+import { TractionControl, type TractionNumbers } from './TractionControl';
 
 export interface StabilityNumbers {
   /**
@@ -29,14 +29,7 @@ export interface StabilityNumbers {
   above: number;
   /** It expects the car to answer the steering with this half-life, seconds. */
   answer: number;
-  traction: {
-    /** Driven wheels may turn this much faster than they roll, and by this many m/s in any case. */
-    slip: number; speed: number;
-    /** Brake torque for every m/s beyond that, N m: this works at once. */
-    brake: number;
-    /** Share of the engine's torque taken away per second for every m/s, at most, and given back per second. */
-    cut: number; most: number; giveBack: number;
-  };
+  traction: TractionNumbers;
 }
 
 /** The lamp stays on for this long after it has worked, seconds. */
@@ -47,8 +40,6 @@ export class StabilityControl {
   off = false;
   /** Working right now. */
   active = false;
-  /** Share of its torque the engine may give. */
-  engine = 1;
   /** What it asks of the brakes at each wheel. */
   readonly help: BrakeHelp;
   private readonly add: number[];
@@ -59,12 +50,14 @@ export class StabilityControl {
   private lit = 0;
   /** The turning speed asked for, as late as any car answers its steering. */
   private expected = 0;
+  private readonly traction: TractionControl;
 
   constructor(private readonly n: StabilityNumbers, private readonly chassis: Chassis) {
     const { wheels } = chassis;
     this.add = wheels.map(() => 0);
     this.share = wheels.map(() => 1);
     this.help = { add: this.add, share: this.share };
+    this.traction = new TractionControl(n.traction, n.tail.most);
     const corner = (end: 1 | -1, side: 1 | -1): number => {
       const far = Math.max(...wheels.map((w) => w.spec.z * end));
       return wheels.findIndex((w) => w.spec.z * end === far && w.spec.x * side > 0);
@@ -73,8 +66,13 @@ export class StabilityControl {
     this.rear = [corner(-1, 1), corner(-1, -1)];
   }
 
+  /** Share of its torque the engine may give. */
+  get engine(): number {
+    return this.traction.engine;
+  }
+
   reset(): void {
-    this.engine = 1;
+    this.traction.reset();
     this.active = false;
     this.add.fill(0);
     this.share.fill(1);
@@ -94,7 +92,7 @@ export class StabilityControl {
     this.lit = Math.max(0, this.lit - dt);
     this.expected += (asked - this.expected) * damp(n.answer, dt);
     if (this.off) {
-      this.engine = 1;
+      this.traction.reset();
       this.active = false;
       return;
     }
@@ -115,17 +113,7 @@ export class StabilityControl {
       if (beyond > 0) this.lit = LIT;
     }
 
-    const { traction } = n;
-    let excess = 0;
-    wheels.forEach((w, i) => {
-      if (!w.spec.driven || !w.touching || braking || !pulling) return;
-      const faster = (w.spin * w.rolling - w.vx) * Math.sign(w.spin) - Math.max(traction.speed, Math.abs(w.vx) * traction.slip);
-      if (faster <= 0) return;
-      excess = Math.max(excess, faster);
-      add[i]! += Math.min(n.tail.most, faster * traction.brake);
-    });
-    if (excess > 0) this.engine = Math.max(0.1, this.engine - Math.min(excess * traction.cut, traction.most) * dt);
-    else this.engine = Math.min(1, this.engine + traction.giveBack * dt);
+    const excess = this.traction.watch(dt, wheels, pulling && !braking, add);
     if (excess > 0.3) this.lit = LIT;
     this.active = this.lit > 0;
   }

@@ -1,4 +1,4 @@
-/** What the game, cameras, display and effects need from any vehicle: the car now, the truck in Stage 3. */
+/** What the game, cameras, display and effects need from any vehicle: the car, or the truck with its trailer. */
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type * as THREE from 'three';
 import type { ModelLibrary } from '../assets/ModelLibrary';
@@ -6,6 +6,7 @@ import type { FloatingOrigin } from '../core/origin';
 import type { DriveInput } from '../input/Input';
 import type { Ground } from '../map/Ground';
 import type { Surface } from '../map/types';
+import type { Manner } from './Autopilot';
 
 /** What a vehicle needs from the game. It outlives the scenery, which is rebuilt when the picture quality changes. */
 export interface VehicleContext {
@@ -13,7 +14,12 @@ export interface VehicleContext {
   origin: FloatingOrigin;
   ground: Ground;
   models: ModelLibrary;
+  /** Tells the player something, for example that the trailer is on. */
+  say?(message: string): void;
 }
+
+/** A plain box in the frame of the body it belongs to: its middle and its size, metres. */
+export interface Box { x: number; y: number; z: number; width: number; height: number; length: number }
 
 /** One rigid part of a vehicle: the car, or a tractor and its trailer. The sizes are those of a box around its bodywork. */
 export interface VehicleBody {
@@ -26,6 +32,13 @@ export interface VehicleBody {
   middle: THREE.Vector3;
   /** Height of the object's origin above the ground when it stands on its wheels. */
   restHeight: number;
+  /**
+   * What the bodywork really looks like, as a few boxes that overlap: for signs that it hits, and for the shade and the dust around
+   * it. Without them a low body is taken for a car with a cabin, and a tall one for a single box.
+   */
+  parts?: readonly Box[];
+  /** The wheels, one box for each tyre or pair of tyres. */
+  wheels?: readonly Box[];
 }
 
 /** What one tyre does to the ground, for marks, dust and later sound. MAP coordinates. */
@@ -38,15 +51,40 @@ export interface TyreContact {
   surface: Surface;
   /** Tread width, metres. */
   width: number;
+  /** Two tyres side by side: how far apart their middles are, metres. x, y and z are then half way between them. */
+  dual?: number;
+  /** The way its axle points, to the left, one metre long. A pair of tyres needs it: that is how they stand beside each other. */
+  left?: { readonly x: number; readonly y: number; readonly z: number };
   /** How hard it presses on the ground, newtons. */
   load: number;
   /** Speed of the wheel over the ground, m/s. */
   speed: number;
   /** Speed at which the rubber slides over the ground, m/s: near 0 while it grips, `speed` when the wheel is locked. */
   slide: number;
+  /** Of its brake drum, degrees Fahrenheit. Only for vehicles whose brakes can get hot enough to smoke. */
+  heat?: number;
 }
 
-export type Lamp = 'parkingBrake' | 'abs' | 'stability' | 'stabilityOff';
+export type Lamp = 'parkingBrake' | 'abs' | 'stability' | 'stabilityOff' | 'antiLockOff' | 'lowAir' | 'hotBrakes';
+
+/** What a truck's dashboard has on top of a car's. */
+export interface TruckDash {
+  /** Air in the tanks of the front and of the rear brakes, and what the pedal sends to the brakes, psi. */
+  air: { front: number; rear: number; applied: number };
+  /** Below this the warning comes on, and the end of the scale, psi. */
+  lowAir: number;
+  mostAir: number;
+  /** The hottest brake drum, degrees Fahrenheit, where brakes begin to hold less, and where they have lost half. */
+  drum: number;
+  fades: number;
+  half: number;
+  /** Step of the engine brake that is switched on, 0 for off, how many there are, and whether it is holding the truck back right now. */
+  engineBrake: number;
+  engineBrakeSteps: number;
+  retarding: boolean;
+  /** `busy` while the legs of the trailer go up or down. */
+  trailer: 'on' | 'busy' | 'off';
+}
 
 /** What the instruments show. */
 export interface Dash {
@@ -60,6 +98,7 @@ export interface Dash {
   maxRpm: number;
   /** Warning lamps that are lit. `abs` and `stability` are lit while they are working. */
   lamps: Record<Lamp, boolean>;
+  truck?: TruckDash;
 }
 
 /** What auto-drive has to know about a vehicle to steer it. */
@@ -73,19 +112,50 @@ export interface Handling {
   rearAxle: number;
   /** Angle at which the rear tyres run in a bend, radians per m/s^2 of sideways pull. */
   rearSlip: number;
+  /** Metres that it has to keep to the outside of a bend of this curvature, because its trailer cuts the corner. */
+  wide(curvature: number): number;
+  /** How fast it can be driven, and how gently it has to be. */
+  manner: Manner;
 }
 
 /** Things a driver does besides steering and pedals. */
-export type VehicleCommand = 'shiftUp' | 'shiftDown' | 'gearbox' | 'automatic' | 'stability';
+export type VehicleCommand = 'shiftUp' | 'shiftDown' | 'gearbox' | 'automatic' | 'stability' | 'engineBrake' | 'trailer';
+
+/** Mirrors beside the doors: on each side a flat one, and a wide-angle one below it. In a model their glass is called `mirror_left` and so on. */
+export type MirrorName = 'left' | 'right' | 'left_wide' | 'right_wide';
+
+/** What one mirror shows. */
+export interface MirrorView {
+  /** Where its picture is taken from if the model has no such glass, in the vehicle's own frame. Otherwise that is the middle of the glass. */
+  at: THREE.Vector3;
+  /** Width of the picture compared with its height. */
+  shape: number;
+  /** Which way it shows: radians to the left of straight behind, and down from level. */
+  left: number;
+  down: number;
+  /** How much it shows from one side to the other, radians. */
+  across: number;
+}
+
+/** Metres behind something, metres above the road there, and how steeply a camera looks down from there, radians. */
+export interface Hang { behind: number; above: number; down: number }
 
 export interface VehicleViews {
   /** Camera mount points in the vehicle's own frame: +z forward, +y up, +x left, origin at the centre of mass. */
   hood: THREE.Vector3;
+  /** How far the view over the hood tips down from straight ahead, radians. 0.045 if it is not given. */
+  hoodDown?: number;
   driver: THREE.Vector3;
   /** Point the chase camera looks at, and how far behind and above it sits. */
   chaseTarget: THREE.Vector3;
   chaseDistance: number;
   chaseHeight: number;
+  /** Only for a vehicle that can pull a trailer: where that camera hangs behind the trailer, and what is added while it backs up. */
+  chaseTrailer?: Hang & { backing: Hang };
+  /** Mirrors that show what is behind it. The car has none that work. */
+  mirrors?: Record<MirrorName, MirrorView>;
+  /** Where a camera stands to show it while the player chooses a vehicle, and what it looks at. Without this it hangs behind it, as on the road. */
+  portrait?: { from: THREE.Vector3; aim: THREE.Vector3 };
 }
 
 export interface Vehicle {
@@ -104,6 +174,11 @@ export interface Vehicle {
   readonly wheelsDown: number;
   /** True when it is lying on its side or roof. */
   readonly upset: boolean;
+  /** Metres from its origin to its very end, with the trailer if that is on; and what `place` needs, which always brings the trailer. */
+  readonly tail: number;
+  readonly room: number;
+  /** What the driver should know right now, such as how to get back under the trailer. */
+  readonly hint: string | null;
   /** Loads, slip and the like for whoever tunes the numbers, as lines of text. Shown with the frame rate. */
   details(): string[];
   /** Returns what to tell the player, if anything. */
@@ -114,7 +189,10 @@ export interface Vehicle {
   afterStep(): void;
   /** Moves the visible model to `alpha` (0..1) of the way between the last two ticks. */
   present(alpha: number, dt: number): void;
-  /** Puts it down at rest (or rolling at `speed`), MAP coordinates. `heading` is clockwise from north. */
-  place(x: number, y: number, z: number, heading: number, speed?: number): void;
+  /**
+   * Puts it down at rest (or rolling at `speed`), MAP coordinates. `heading` is clockwise from north. `behind` says where the road was
+   * so many metres before that place: a trailer has to stand on it too. Without it the road is straight.
+   */
+  place(x: number, y: number, z: number, heading: number, speed?: number, behind?: (metres: number) => { x: number; y: number; z: number }): void;
   dispose(): void;
 }

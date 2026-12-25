@@ -1,5 +1,5 @@
 /**
- * How much a tyre marks the ground, raises dust and smokes. The numbers to tune are all in this file.
+ * How much a tyre marks the ground, raises dust and smokes, and how much its brake smokes. The numbers to tune are all in this file.
  *
  * What matters most is `slide`, the speed at which the rubber slides over the ground, m/s. A rolling tyre stays below 0.1
  * and below 0.5 in ordinary bends. Braking hard with ABS makes short bursts of 1 to 4. For a locked wheel it is the speed
@@ -37,6 +37,8 @@ const DIGS_IN = [0.8, 5] as const;
 const DEPOSIT = 3;
 const SHOWS = 1.15;
 const NORMAL_PRESS = 18500;
+/** Truck tyres press several times harder, but their rubber wears more slowly: more than this many NORMAL_PRESS leave no more. */
+const MOST_PRESS = 2;
 
 /** Dust from a rolling tyre is 1 at 20 m/s (45 mph) and grows with this power of the speed. */
 const ROLLING_POWER = 1.3;
@@ -47,13 +49,18 @@ const MOST_DUST = 1.8;
 const SMOKES = [6, 15] as const;
 /** Newtons on one tyre of a parked car. */
 const NORMAL_LOAD = 4000;
+/** A brake begins to smoke when its drum is this hot, and smokes as much as it ever does at the second temperature, degrees Fahrenheit. */
+const BRAKE_SMOKES = [600, 900] as const;
+
+/** Newtons on a single tyre: a pair of them shares the load. */
+const onOne = (t: TyreContact): number => (t.dual ? t.load / 2 : t.load);
 
 /** How strongly the tyre marks the ground at the moment, 0 to 1. */
 export function markStrength(t: TyreContact): number {
   if (!t.touching) return 0;
   const loose = LOOSE[t.surface];
   if (loose) return loose.ruts * smoothstep(DIGS_IN[0], DIGS_IN[1], t.slide);
-  const rubber = (t.load / (t.width * NORMAL_PRESS)) * (t.slide / Math.max(t.speed, 0.5));
+  const rubber = Math.min(MOST_PRESS, onOne(t) / (t.width * NORMAL_PRESS)) * (t.slide / Math.max(t.speed, 0.5));
   return (HARD[t.surface] ?? 0) * smoothstep(RUBS_OFF[0], RUBS_OFF[1], t.slide) * (1 - Math.exp(-DEPOSIT * rubber ** SHOWS));
 }
 
@@ -71,11 +78,19 @@ export function smokeAmount(t: TyreContact): number {
   return smoothstep(SMOKES[0], SMOKES[1], t.slide) * press(t);
 }
 
-const press = (t: TyreContact): number => clamp(Math.sqrt(t.load / NORMAL_LOAD), 0.3, 1.6);
+const press = (t: TyreContact): number => clamp(Math.sqrt(onOne(t) / NORMAL_LOAD), 0.3, 1.6);
+
+/** How much smoke comes from an overheated brake, 0 to 1. One that is merely warm does not smoke. */
+export function brakeSmoke(t: TyreContact): number {
+  const [from, to] = BRAKE_SMOKES;
+  return t.touching && t.heat ? clamp((t.heat - from) / (to - from), 0, 1) : 0;
+}
 
 /** Fine dust is much paler than the ground it comes from: brighter by this factor, then this share of the way to `powder`. */
 const PALER = { brighter: 1.35, share: 0.5, powder: [0.48, 0.43, 0.34] };
 const SMOKE_COLOUR: Colour = [0.72, 0.73, 0.75];
+/** Thin smoke of glowing brake linings looks bluish. */
+export const BRAKE_COLOUR: Colour = [0.55, 0.62, 0.73];
 const DUST_COLOURS = new Map(Object.entries(LOOSE).map(([surface, { colour }]) =>
   [surface, mix(colour.map((v) => v * PALER.brighter), PALER.powder, PALER.share)]));
 

@@ -29,6 +29,8 @@ export interface ViewInfo {
   camera: THREE.PerspectiveCamera;
   /** Camera position in map coordinates. */
   x: number; y: number; z: number;
+  /** A camera that sees everything that the truck's mirrors show, or null while nobody can see them. */
+  behind: THREE.PerspectiveCamera | null;
   dt: number;
   time: number;
 }

@@ -1,6 +1,6 @@
 // What the skin of the car is divided into: where it is cut, what every place on it belongs to, and what that is made of.
 import { FLANGE } from './chassis.mjs';
-import { outline } from './curves.mjs';
+import { outline } from '../shared/curves.mjs';
 import * as LINES from './lines.mjs';
 import { belt, cabin, crest, DOME, fromArch, inBowl, lower, outside, rocker, TUCK } from './shape.mjs';
 

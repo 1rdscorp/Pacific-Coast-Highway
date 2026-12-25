@@ -114,7 +114,10 @@ What Stage 2 added:
   no special case at standstill.
 - Suspension links feel the brake, not the direction of motion. Using the sign of the speed there made a parked car rock.
 - Forgive a ray that finds nothing for two ticks: about one in a million slips through a seam.
-- The body may fall asleep only when it is held and still. Call `sleep()` yourself, and skip the tick while it sleeps.
+- The body may fall asleep only when it is held and still. Call `sleep()` yourself, and skip the tick while it sleeps. Never do that to
+  a body that something awake is touching: Rapier goes on moving it, `isSleeping()` stays true, and the last forces of its wheels stay on
+  it like a motor. A parked trailer that the tractor leaned on threw the tractor 0.9 m into the air. `Truck.touches()` looks for that;
+  parked traffic will need the same.
 - Rapier's body weighs as much as the whole vehicle, wheels included, but the wheels move up and down on their own. Give back what
   it would take to carry them along (`bounce()` in `Chassis.ts`), or the car falls too slowly and drifts sideways in the air.
 - Let the contact patch move aside as the body leans (`aside`). Without that the body leans about road level instead of its roll
@@ -176,6 +179,35 @@ At 120 Hz with 15 t and 30 t bodies:
 
 createImpulseJoint and removeImpulseJoint work while running. Re-coupling with a 253 mm misalignment snapped shut in one step with almost no velocity kick (0.06 m/s), so align before coupling or the jump will be visible. createImpulseJoint(..., true) wakes both bodies. setContactsEnabled(false) stops tractor-trailer contact entirely.
 
+## What building the truck added (Stage 3)
+
+The coupling is in `src/vehicles/parts/Hitch.ts`: a generic joint with the three linear axes locked, limits on the angles, and two
+motors that Rapier's raw joint set offers: a stiff spring against leaning whose force has a limit (beyond it one edge of the trailer
+lifts off the plate), and a brake against turning (grease).
+
+- **Each body has to know what the other one does to it.** Our springs and tires are worked out 480 times a second, Rapier moves
+  the bodies 120 times. In between, the tractor's springs have to know that 25,000 lb of trailer rest on it. `Chassis.feelPull()`
+  finds that out by comparing how the body really moved with what road and air alone would have done. Taken over at once, this
+  feeds back through the heavy axles and the truck shakes itself to pieces while it stands. Taken over by 35% per tick it is
+  stable; above 60% the shaking starts.
+- **After putting the truck down somewhere, tell both bodies what to expect** (`Chassis.expect()`), or the tractor springs up and
+  sinks down again.
+- **Heavy trucks need extra solver rounds.** With the normal 4, one of 76 crashes at 80,000 lb went through a guardrail. With
+  `setAdditionalSolverIterations(10)` on tractor and trailer, none of 144 did. That costs about 0.01 ms per tick.
+- **A joint under full braking, on hills and in bends:** the kingpin stays within a millimeter of its place.
+- **Legs of a parked trailer** are small colliders on the trailer that are switched on when they go down. With wheels locked and legs
+  down it stands still and falls asleep.
+- **A trailer left more than 230 m behind is switched off** with `setEnabled(false)`, because the ground under it is taken away there.
+  It comes back to life in the same place. When the zero point of the coordinates moves, only bodies that are switched on may be
+  switched off and on again: otherwise the trailer falls for one tick each time, and after 16 of them its legs are in the road.
+- **Rapier measures the angles of a joint about axes half way between the two bodies.** A real plate tips about the tractor's own cross
+  axis. So with the rig folded at a right angle the stiff spring against leaning takes half of the tractor's nose-up movement for
+  leaning: with a rise of 10% ahead the tractor leans by 2 degrees. That only happens when turning round tightly on uneven ground. To
+  be exact, the spring would have to be worked out by hand in `Hitch.tick()`.
+- **Rolling over:** a trailer lying on its side slides on its box collider and stops. Nothing has to be done about it.
+
+The truck costs 0.41 ms for one frame at 60 fps (two ticks), the car 0.27 ms, on the test track in Node.
+
 ## Recommended timestep and solver settings
 
 world.timestep = 1/120 fixed, with everything else at its default (numSolverIterations 4, maxCcdSubsteps 1, lengthUnit 1).
@@ -234,7 +266,7 @@ What else came up:
 - TriMeshFlags and HeightFieldFlags are not interchangeable even though both have FIX_INTERNAL_EDGES. The wrong one is accepted and the edge fix is silently lost.
 - Bodywork that touches a very large flat cuboid (8 km) is now and then pushed the wrong way: 2 of 40 landings at 60 mph. The real road mesh was fine in 442 landings, and so is a slab of 400 m. The test track in tools/car is only for driving on.
 - joint.rawSet is not public API and may change in a later release. Pin @dimforge/rapier3d-compat to exactly 0.21.0 and keep the coupling code in one file.
-- Not covered: these tests used synthetic terrain, not the real Big Sur data. Timings come from a 2.1 GHz cloud VM. The security policy was tested only in Chromium. The truck numbers are plausible placeholders that still need tuning in Stage 3.
+- Not covered: these tests used synthetic terrain, not the real Big Sur data. Timings come from a 2.1 GHz cloud VM. The security policy was tested only in Chromium.
 
 ## Tested code
 
@@ -247,23 +279,8 @@ export function shiftOrigin(world, sx, sz) {
   world.forEachRigidBody((b) => {
     const t = b.translation();
     b.setTranslation({ x: t.x - sx, y: t.y, z: t.z - sz }, false);
-    if (b.isDynamic()) { b.setEnabled(false); b.setEnabled(true); } // forces stale cached contacts to be rebuilt
+    if (b.isDynamic() && b.isEnabled()) { b.setEnabled(false); b.setEnabled(true); } // forces stale cached contacts to be rebuilt
   });
 }
 // Kinematic traffic: call setNextKinematicTranslation with the already shifted coordinates in the same tick.
-```
-
-### Fifth-wheel coupling with angular limits (Stage 3)
-
-```js
-const UP_FRAME = { x: 0.5, y: 0.5, z: 0.5, w: 0.5 }; // joint X = body up (yaw), Y = body +Z (roll), Z = body +X (pitch)
-export function couple(world, tractor, trailer, plate, kingpin) {
-  const j = world.createImpulseJoint(RAPIER.JointData.generic(plate, kingpin, { x: 0, y: 1, z: 0 }, 1 | 2 | 4), tractor, trailer, true); // lock LinX|LinY|LinZ
-  j.setLocalFrame1(plate, UP_FRAME); j.setLocalFrame2(kingpin, UP_FRAME);
-  const raw = j.rawSet, A = RAPIER.JointAxis;            // TypeScript: (j as any).rawSet - no public limits API on generic joints
-  raw.jointSetLimits(j.handle, A.AngX, -1.75, 1.75);     // yaw
-  raw.jointSetLimits(j.handle, A.AngY, -0.035, 0.035);   // roll: 2 deg, this is what lets the trailer roll the tractor
-  raw.jointSetLimits(j.handle, A.AngZ, -0.21, 0.21);     // pitch
-  return j;                                              // uncouple: world.removeImpulseJoint(j, true)
-}
 ```

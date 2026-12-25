@@ -1,6 +1,7 @@
 /** Turns numbers from the game into the words and figures people read on American roads. */
 import { M_TO_FT } from '../core/math';
 import type { Compass, Landmark } from '../map/types';
+import type { VehicleId } from '../vehicles/catalog';
 
 export const METRES_PER_MILE = 1609.344;
 const FEET_PER_MILE = 5280;
@@ -29,3 +30,6 @@ export function nearestLandmark(landmarks: Landmark[], s: number): Landmark {
 
 /** Where a drive to a landmark begins: some way before it, whichever way you are heading. */
 export const approach = (l: Landmark, direction: 1 | -1): number => (direction > 0 ? l.start : 2 * l.s - l.start);
+
+/** "car" or "truck", for sentences. */
+export const vehicleWord = (vehicle: VehicleId): string => (vehicle === 'car' ? 'car' : 'truck');

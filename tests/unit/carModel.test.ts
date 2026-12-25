@@ -8,8 +8,8 @@ import type { DriveInput } from '../../src/input/Input';
 import type { Ground } from '../../src/map/Ground';
 import { COLLIDES, PhysicsWorld } from '../../src/physics/PhysicsWorld';
 import { plainCar } from '../../src/vehicles/CarModel';
-import { whatIsWrong } from '../../src/vehicles/checkCar';
-import { createSedan } from '../../src/vehicles/Sedan';
+import { whatIsWrong } from '../../src/vehicles/checkModel';
+import { createSedan, sedanPlan } from '../../src/vehicles/Sedan';
 
 const { wheelbase, track, wheels: { radius: wheelRadius }, weightOnFront, centerOfMassHeight } = PHYSICS.sedan;
 /** Name and place in the model, whose origin is half way between the axles. */
@@ -191,12 +191,13 @@ describe('a mistake in a car model', () => {
   const wrong = (spoil: (car: THREE.Group) => void) => {
     const car = good();
     spoil(car);
-    return whatIsWrong(car, size.length, places);
+    return whatIsWrong(car, sedanPlan());
   };
 
   it('is not found where there is none', () => {
     expect(places[0]).toEqual({ x: track.front / 2, z: wheelbase / 2, radius: wheels.radius });
-    expect(whatIsWrong(good(), size.length, places)).toBeNull();
+    expect(sedanPlan().places).toEqual(places);
+    expect(whatIsWrong(good(), sedanPlan())).toBeNull();
   });
 
   it('is named in words that help', () => {

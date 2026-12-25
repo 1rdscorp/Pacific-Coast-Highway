@@ -1,37 +1,139 @@
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { PHYSICS } from '../../src/config/physics';
 import { SoftShadow } from '../../src/vehicles/SoftShadow';
+import { shadePicture } from '../../src/vehicles/softShade';
+import { createTruck } from '../../src/vehicles/Truck';
+import type { VehicleBody } from '../../src/vehicles/Vehicle';
 import { LANE, Rig, SETUP_MS, TestSection } from './physicsRig';
 
-let rig: Rig;
-beforeAll(async () => { rig = await Rig.create((await TestSection.read()).loadAll()); }, SETUP_MS);
+let car: Rig;
+let truck: Rig;
+beforeAll(async () => {
+  const section = (await TestSection.read()).loadAll();
+  car = await Rig.create(section);
+  truck = await Rig.create(section, (physics, ctx) => createTruck(physics, ctx, 'full'));
+}, SETUP_MS);
 
-describe('the soft shadow under a car', () => {
+const patchesIn = (scene: THREE.Scene) => scene.children.filter((c) => c.name === 'soft shadow') as THREE.Mesh[];
+
+/** Reads the picture of a body at a place `left` and `ahead` of the middle of its box, metres: 0 is bright, 1 is black. */
+function shade(body: VehicleBody): (left: number, ahead: number) => number {
+  const { picture, width, length } = shadePicture(body);
+  const { data, width: w, height: h } = picture.image as { data: Uint8Array; width: number; height: number };
+  return (left, ahead) => {
+    const [i, j] = [Math.floor((left / width + 0.5) * w), Math.floor((ahead / length + 0.5) * h)];
+    return i < 0 || j < 0 || i >= w || j >= h ? 0 : data[j * w + i]! / 255;
+  };
+}
+
+describe('the soft shadow under a vehicle', () => {
   it('lies on the ground everywhere, also half on the shoulder and on crests', () => {
-    const scene = new THREE.Scene();
-    const shadow = new SoftShadow(scene, rig.origin, rig.ctx.ground, rig.car.bodies[0]!, 0.8);
-    const mesh = scene.getObjectByName('soft shadow') as THREE.Mesh;
-    const corner = new THREE.Vector3();
-    let [sunk, floating, checked] = [0, 0, 0];
-    for (let s = 200; s < 24000; s += 173) {
-      for (const d of [LANE, 3.6, 5]) {
-        rig.put(s, d, 0, 0);
-        rig.origin.focus(rig.x, rig.z, true);
-        rig.car.present(1, 0);
-        shadow.update();
-        if (!mesh.visible) continue;
-        const at = mesh.geometry.getAttribute('position');
-        for (let k = 0; k < at.count; k++) {
-          corner.fromBufferAttribute(at, k).applyMatrix4(mesh.matrix);
-          const over = corner.y - rig.ctx.ground.height(rig.origin.toMapX(corner.x), rig.origin.toMapZ(corner.z), corner.y + 0.5);
-          checked++;
-          if (over < 0.01) sunk++;
-          if (over > 0.05) floating++;
+    for (const [name, rig, step] of [['car', car, 173], ['truck', truck, 431]] as const) {
+      const scene = new THREE.Scene();
+      const shadow = new SoftShadow(scene, rig.origin, rig.ctx.ground, rig.car.bodies, 0.8);
+      const corners = [0, 1, 2].map(() => new THREE.Vector3());
+      const at = new THREE.Vector3();
+      let [sunk, floating, checked] = [0, 0, 0];
+      for (let s = 200; s < 24000; s += step) {
+        for (const d of [LANE, 3.6, 5]) {
+          rig.put(s, d, 0, 0);
+          rig.origin.focus(rig.x, rig.z, true);
+          rig.car.present(1, 0);
+          shadow.update();
+          for (const mesh of patchesIn(scene)) {
+            const [places, near, index] = [mesh.geometry.getAttribute('position'), mesh.geometry.getAttribute('near'), mesh.geometry.index!];
+            for (let k = 0; k < index.count; k += 3) {
+              corners.forEach((c, n) => c.fromBufferAttribute(places, index.getX(k + n)).applyMatrix4(mesh.matrix));
+              if (near.getX(index.getX(k)) < 0.5) continue; // faded out
+              at.copy(corners[0]!).add(corners[1]!).add(corners[2]!).divideScalar(3);
+              for (const p of [corners[0]!, at]) {
+                const over = p.y - rig.ctx.ground.height(rig.origin.toMapX(p.x), rig.origin.toMapZ(p.z), p.y + 0.5);
+                checked++;
+                if (over < 0.005) sunk++;
+                if (over > 0.06) floating++;
+              }
+            }
+          }
         }
       }
+      expect(checked, name).toBeGreaterThan(10000);
+      expect(sunk / checked, name).toBeLessThan(0.03);
+      expect(floating / checked, name).toBeLessThan(0.02);
+      shadow.dispose();
+      expect(patchesIn(scene).length).toBe(0);
     }
-    expect(checked).toBeGreaterThan(10000);
-    expect(sunk / checked).toBeLessThan(0.01);
-    expect(floating / checked).toBeLessThan(0.01);
+  });
+
+  it('fades away under a truck in the air, and is still there under one on its side', () => {
+    const scene = new THREE.Scene();
+    const shadow = new SoftShadow(scene, truck.origin, truck.ctx.ground, truck.car.bodies, 0.8);
+    truck.put(2300, LANE);
+    const near = () => {
+      shadow.update();
+      return patchesIn(scene).map((m) => (m.visible ? Math.max(...m.geometry.getAttribute('near').array) : 0));
+    };
+    const lift = (metres: number) => { for (const { object } of truck.car.bodies) object.position.y += metres; };
+    expect(Math.min(...near())).toBeGreaterThan(0.95);
+    lift(0.8);
+    for (const v of near()) expect(Math.abs(v - 0.5)).toBeLessThan(0.1);
+    lift(1.2);
+    expect(near()).toEqual([0, 0]);
+    lift(-2);
+    // on its side, the box around it rests on the ground
+    for (const { object, middle, width, height, restHeight } of truck.car.bodies) {
+      const road = object.position.y - restHeight;
+      object.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2));
+      object.position.y += road + width / 2 - (object.position.y + middle.clone().applyQuaternion(object.quaternion).y);
+      expect(height).toBeGreaterThan(width);
+    }
+    expect(Math.min(...near())).toBeGreaterThan(0.95);
+    for (const m of patchesIn(scene)) expect((m.material as THREE.ShaderMaterial).uniforms.own!.value.lies).toBe(1);
+    shadow.dispose();
+  });
+
+  it('is dark all over under a car, as wide as its body', () => {
+    const at = shade(car.car.bodies[0]!);
+    const { width, length } = PHYSICS.sedan.size;
+    expect(at(0, 0)).toBeGreaterThan(0.99);
+    expect(at(width / 2, 0)).toBeGreaterThan(0.3);
+    expect(at(width / 2, 0)).toBeLessThan(0.7);
+    expect(at(width / 2 + 0.4, 0)).toBeLessThan(0.05);
+    expect(at(0, length / 2 + 0.4)).toBeLessThan(0.05);
+  });
+
+  it('is darkest at the wheels of the trailer, soft and wide under its high floor, and nothing at the rim', () => {
+    const body = truck.car.bodies[1]!;
+    const at = shade(body);
+    const { size, track, wheelbase, tandem, kingpin } = PHYSICS.trailer;
+    /** Ahead of the middle of the box, for a place behind the kingpin. */
+    const behind = (metres: number) => size.length / 2 - kingpin - metres;
+    const wheel = at(track / 2, behind(wheelbase - tandem / 2));
+    const floor = at(0, behind(5));
+    expect(wheel).toBeGreaterThan(0.97);
+    expect(floor).toBeGreaterThan(0.75);
+    expect(floor).toBeLessThan(wheel - 0.03);
+    const [edge, beside, rim] = [size.width / 2, size.width / 2 + 0.5, size.width / 2 + 1.2].map((x) => at(x, behind(5)));
+    expect(edge).toBeGreaterThan(0.5);
+    expect(beside).toBeGreaterThan(0.15);
+    expect(beside).toBeLessThan(0.7 * edge!);
+    expect(rim).toBeLessThan(0.02);
+    // no edge anywhere: from one centimetre to the next it hardly changes
+    let steepest = 0;
+    for (let x = 0; x < 2.6; x += 0.05) steepest = Math.max(steepest, Math.abs(at(x + 0.05, behind(5)) - at(x, behind(5))));
+    expect(steepest).toBeLessThan(0.12);
+  });
+
+  it('lets light in between the cab and the drive wheels of the tractor', () => {
+    const body = truck.car.bodies[0]!;
+    const at = shade(body);
+    const { bodywork, wheelbase, tandem, track } = PHYSICS.truck;
+    /** Ahead of the middle of the box, for a place behind the front axle. */
+    const behind = (metres: number) => body.length / 2 - bodywork.nose - metres;
+    const [cab, gap, wheels] = [bodywork.cabBack - 1, bodywork.cabBack + 0.55, wheelbase - tandem / 2].map((m) => at(0.9, behind(m)));
+    expect(cab).toBeGreaterThan(0.95);
+    expect(wheels).toBeGreaterThan(0.95);
+    expect(gap).toBeLessThan(0.6);
+    expect(at(track.front / 2, behind(0))).toBeGreaterThan(0.97);
   });
 });

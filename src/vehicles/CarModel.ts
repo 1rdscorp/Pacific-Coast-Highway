@@ -1,11 +1,16 @@
 /**
- * Dresses a car's physics in its GLB model: the wheels roll, steer and follow the road, the brake calipers go with them, the
- * steering wheel turns and the lamps light up. docs/MODELS.md lists the names it looks for; any of them may be missing.
+ * Dresses the physics of a car, a tractor or a trailer in its GLB model: the wheels roll, steer and follow the road, the brake
+ * calipers go with them, the steering wheel turns and the lamps light up. docs/MODELS.md lists the names it looks for; any of
+ * them may be missing.
  */
 import * as THREE from 'three';
+import type { WheelPlace } from './checkModel';
 import type { Wheel } from './parts/Wheel';
 
+/** Front and rear, left and right: the wheels of a car, and those of a trailer with two axles. */
 export const WHEEL_NAMES = ['fl', 'fr', 'rl', 'rr'] as const;
+/** A tractor has an axle in the middle too. */
+export const TRACTOR_WHEEL_NAMES = ['fl', 'fr', 'ml', 'mr', 'rl', 'rr'] as const;
 
 /** How brightly a lamp's material glows when it is lit, on top of the colour it has in the model. */
 const GLOW = { brakelight: 4, reverselight: 7 };
@@ -25,7 +30,7 @@ export class CarModel {
   private readonly straight = new THREE.Quaternion();
 
   /** `sag` is how far the tyres are squashed at rest, on average: the whole model stands that much lower, tyres in the road. */
-  constructor(readonly model: THREE.Object3D, private readonly wheels: Wheel[], private readonly sag: number) {
+  constructor(readonly model: THREE.Object3D, private readonly wheels: Wheel[], private readonly sag: number, names: readonly string[] = WHEEL_NAMES) {
     model.traverse((o) => {
       o.castShadow = o.receiveShadow = true;
       if (!(o instanceof THREE.Mesh)) return;
@@ -37,13 +42,16 @@ export class CarModel {
         if (list && !list.includes(m)) list.push(m);
       }
     });
-    this.corners = WHEEL_NAMES.map((id) => {
+    this.corners = names.map((id) => {
       const wheel = model.getObjectByName(`wheel_${id}`);
       return wheel ? corner(model, wheel, model.getObjectByName(`caliper_${id}`)) : null;
     });
     this.column = model.getObjectByName('steering_wheel') ?? null;
     if (this.column) this.straight.copy(this.column.quaternion);
-    for (const name of Object.keys(GLOW) as LampName[]) this.light(name, false);
+    for (const name of Object.keys(GLOW) as LampName[]) { // the vehicle before may have left them on: models share their materials
+      this.lit[name] = true;
+      this.light(name, false);
+    }
   }
 
   /** Shows the wheels `behind` seconds before the last physics tick, whose length is `tick` seconds. `handwheel` is the steering wheel's turn to the right, radians. */
@@ -112,7 +120,7 @@ function shadowOfLargestPart(wheel: THREE.Object3D): void {
 }
 
 /** A grey box on wheels, for when the model cannot be read. Stands on y = 0, half way between its axles. */
-export function plainCar(size: { width: number; height: number; length: number }, clearance: number, ahead: number, wheels: { x: number; z: number; radius: number }[]): THREE.Group {
+export function plainCar(size: { width: number; height: number; length: number }, clearance: number, ahead: number, wheels: readonly WheelPlace[]): THREE.Group {
   const g = new THREE.Group();
   const height = size.height - clearance;
   const body = new THREE.Mesh(new THREE.BoxGeometry(size.width, height, size.length), new THREE.MeshStandardMaterial({ color: 0x9aa3a8 }));

@@ -40,7 +40,8 @@ export async function open(url, { width = 1280, height = 720, query = 'manual&qu
   const problems = [];
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`${m.type()}: ${m.text()}`); });
   page.on('pageerror', (e) => problems.push(`uncaught: ${e.stack ?? e.message}`));
-  page.on('requestfailed', (r) => problems.push(`request failed: ${r.url()} ${r.failure()?.errorText}`));
+  // on a very busy computer the game itself breaks off a download that has gone silent, and starts it again
+  page.on('requestfailed', (r) => { if (r.failure()?.errorText !== 'net::ERR_ABORTED') problems.push(`request failed: ${r.url()} ${r.failure()?.errorText}`); });
   await before?.(page);
   await page.goto(`${url}?${query}`);
   await page.waitForFunction(() => document.body.dataset.state === 'loaded', null, { timeout: 120000 }).catch((e) => {

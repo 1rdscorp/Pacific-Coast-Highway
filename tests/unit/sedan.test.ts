@@ -412,7 +412,7 @@ describe('the pedals under the keys', () => {
     const out: number[] = [];
     while (t.time < seconds) {
       t.run(0.25);
-      out.push((t.car as unknown as { throttle: number }).throttle);
+      out.push(t.car.feet.throttle);
     }
     return out;
   };

@@ -9,6 +9,9 @@ import type { RoadPath, RoadPoint } from '../map/RoadPath';
 import { planSpeeds } from './speedPlan';
 import type { Handling } from './Vehicle';
 
+/** How a vehicle is driven: the settings under `autopilot` in config/physics.ts, and for the truck its own. */
+export type Manner = typeof PHYSICS.autopilot;
+
 /** It can find its way back to the road from this far away, metres. */
 const REACH = 120;
 
@@ -18,7 +21,7 @@ export class Autopilot {
   private readonly speeds: Record<1 | -1, Float32Array>;
 
   constructor(readonly road: RoadPath, private readonly handling: Handling) {
-    this.speeds = { [1]: planSpeeds(road, 1), [-1]: planSpeeds(road, -1) };
+    this.speeds = { [1]: planSpeeds(road, 1, handling.manner), [-1]: planSpeeds(road, -1, handling.manner) };
   }
 
   /** Map position, heading and speed in; pedal and wheel positions out. */
@@ -26,17 +29,18 @@ export class Autopilot {
     out.throttle = out.brake = out.steer = 0;
     out.handbrake = false;
     out.analog = true;
+    out.retarder = 0;
     const at = this.road.locate(x, z, REACH);
     if (!at) {
       out.handbrake = true;
       return;
     }
-    const { laneCenter, steerResponse, steerAhead, lookAhead, returnAngle, returnSpeed, pedal, coasting, brake } = PHYSICS.autopilot;
+    const { laneCenter, steerResponse, steerAhead, lookAhead, returnAngle, returnSpeed, pedal, coasting, brake, retarder } = this.handling.manner;
     const way = this.direction;
-    /** Metres to the right of the middle of the lane, and radians clockwise of the road. */
-    const off = at.d * way - laneCenter;
     const here = this.road.at(at.s, point);
     const bend = here.curvature * way;
+    /** Metres to the right of where it wants to be, which is the middle of the lane or, with a trailer, further out in a bend. */
+    const off = at.d * way - laneCenter + Math.sign(bend) * this.handling.wide(bend);
     // slowly round a bend the nose points a little outwards, because the rear wheels cut the corner; fast, the tail hangs out
     const { rearAxle, rearSlip } = this.handling;
     const banking = PHYSICS.world.gravity * this.road.value(way > 0 ? 'slope_r' : 'slope_l', at.s); // positive leans the car to the left
@@ -52,9 +56,10 @@ export class Autopilot {
     const allowed = Math.min(this.speedAt(at.s), this.speedAt(at.s + way * speed * lookAhead));
     const target = Math.abs(off) > 2.5 || Math.abs(turned) > 0.6 ? Math.min(allowed, returnSpeed) : allowed;
     const slack = target - speed;
+    if (retarder && slack < 0) out.retarder = clamp(-slack * retarder, 0, 1);
     if (target < 0.5 && Math.abs(speed) < 1) out.handbrake = true;
     else if (slack < -coasting) out.brake = clamp((-slack - coasting) * brake, 0, 1);
-    else out.throttle = clamp(pedal.steady + pedal.uphill * Math.max(0, here.grade * way) + pedal.catchUp * slack, 0, pedal.most);
+    else if (out.retarder === 0) out.throttle = clamp(pedal.steady + pedal.uphill * Math.max(0, here.grade * way) + pedal.catchUp * slack, 0, pedal.most);
   }
 
   /** Planned speed at `s` for the current direction, m/s. */

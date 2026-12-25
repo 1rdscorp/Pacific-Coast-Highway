@@ -1,95 +1,190 @@
 /**
- * A soft dark patch on the ground under a vehicle, where daylight cannot reach. On Low, which has no real
- * shadows, it is what keeps the car from seeming to float.
+ * Soft dark patches on the ground under a vehicle, where daylight cannot reach. On Low, which has no real shadows, they are what
+ * keeps it from seeming to float.
+ *
+ * Each rigid part of the vehicle has a patch of its own, which bends with the ground. How dark it is where comes from a small
+ * picture that softShade.ts works out once. Where the patches of a tractor and its trailer overlap, both arrive at the same
+ * darkness, and each spot is painted only by the one whose body is nearer.
  */
 import * as THREE from 'three';
+import { clamp, lerp, smoothstep } from '../core/math';
 import type { FloatingOrigin } from '../core/origin';
 import type { Ground } from '../map/Ground';
+import { shadePicture } from './softShade';
 import type { VehicleBody } from './Vehicle';
 
-/** The patch reaches this far past the body on every side, metres. */
-const SPREAD = 0.45;
-/** It fades out by the time the vehicle is this far off the ground, metres. */
+/** It fades out where the ground is this much further below the vehicle than a road is, metres: in the air, or beyond the edge of a cliff. */
 const GONE_AT = 1.6;
 /** Height above the ground, just enough not to flicker. */
 const LIFT = 0.025;
-/** The patch bends with the ground at this many places across and along. */
-const BENDS = { across: 5, along: 9 };
+/**
+ * Bumps in the ground between the places where the patch bends would hide it, so it counts as this much nearer to the eye than it is,
+ * metres. More than that, and it would show in front of the bumpers and sills.
+ */
+const NEARER = 0.15;
+/** The patch bends with the ground at this many places across, and along at least at so many and after so many metres. */
+const BENDS = { across: 5, along: 9, metres: 1.7 };
+/** One patch goes over into the other within this distance of where both bodies are equally far away, metres. */
+const MELTS = 0.15;
+/** A body that has tipped over lies flat on the ground, dark up to its edge. It counts as lying as its side points down this much, 1 being straight down. */
+const LIES = [0.5, 0.85] as const;
+
+const vertexShader = /* glsl */ `
+attribute vec2 near; // 1 where the ground is as close as a road, 0 where it is out of reach: of this body, and of the other
+varying vec4 vAt;    // local x and z, and \`near\`
+void main() {
+  vec4 at = modelMatrix * vec4(position, 1.0);
+  vAt = vec4(at.xz, near);
+  vec4 eye = viewMatrix * at;
+  gl_Position = projectionMatrix * eye;
+  vec4 nearer = projectionMatrix * vec4(eye.xyz * (1.0 - ${NEARER.toFixed(2)} / max(length(eye.xyz), 1.0)), 1.0);
+  gl_Position.z = nearer.z / nearer.w * gl_Position.w;
+}`;
+
+const fragmentShader = /* glsl */ `
+varying vec4 vAt;
+struct Patch {
+  vec4 place; // middle, and the way ahead: x and z
+  vec4 size;  // half the width and length of the picture and of the body
+  float lies; // 0 on its wheels, 1 on its side
+};
+uniform sampler2D ownPicture, nextPicture;
+uniform Patch own, next;
+uniform float strength;
+
+/** Metres to the left and ahead of the middle of a patch. */
+vec2 within(Patch p) {
+  vec2 d = vAt.xy - p.place.xy;
+  return vec2(d.x * p.place.w - d.y * p.place.z, dot(d, p.place.zw));
+}
+/** Metres from the outline of the body, less than 0 under it. */
+float beside(Patch p, vec2 at) {
+  vec2 past = abs(at) - p.size.zw;
+  return length(max(past, 0.0)) + min(max(past.x, past.y), 0.0);
+}
+float dark(Patch p, vec2 at, float picture) {
+  return mix(picture, smoothstep(0.5, -0.3, beside(p, at)), p.lies);
+}
+
+void main() {
+  vec2 at = within(own);
+  float shade = vAt.z * dark(own, at, texture2D(ownPicture, 0.5 + 0.5 * at / own.size.xy).r);
+  float mine = 1.0;
+  #ifdef NEIGHBOUR
+  vec2 other = within(next);
+  float b = vAt.w * dark(next, other, texture2D(nextPicture, 0.5 + 0.5 * other / next.size.xy).r);
+  shade = min(1.0, pow(pow(shade, 4.0) + pow(b, 4.0), 0.25)); // the darker of the two, without a crease between them
+  mine = smoothstep(-${MELTS.toFixed(2)}, ${MELTS.toFixed(2)}, beside(next, other) - beside(own, at));
+  #endif
+  gl_FragColor = vec4(vec3(0.0), 1.0 - pow(1.0 - strength * shade, mine));
+}`;
+
+interface Patch {
+  body: VehicleBody;
+  picture: THREE.Texture;
+  /** What the shader has to know about it. */
+  looks: { place: THREE.Vector4; size: THREE.Vector4; lies: number };
+  /** Height of the road that the body would stand or lie on, under its middle, and how that rises along it. */
+  road: number;
+  rise: number;
+  /** Where each corner of the mesh belongs, metres to the left and ahead. */
+  flat: THREE.BufferAttribute;
+  mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+}
 
 export class SoftShadow {
-  private readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
-  private readonly flat: THREE.BufferAttribute;
+  private readonly patches: Patch[];
 
+  /** `strength` is how dark it is where no light gets to at all, 0 to 1. */
   constructor(
     private readonly scene: THREE.Scene, private readonly origin: FloatingOrigin, private readonly ground: Ground,
-    private readonly body: VehicleBody, private readonly strength: number,
+    bodies: readonly VehicleBody[], strength: number,
   ) {
-    const [w, l] = [body.width + 2 * SPREAD, body.length + 2 * SPREAD];
-    const geometry = new THREE.PlaneGeometry(w, l, BENDS.across - 1, BENDS.along - 1).rotateX(-Math.PI / 2);
-    this.flat = geometry.getAttribute('position').clone() as THREE.BufferAttribute;
-    this.mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
-      color: 0x000000, map: patch(w, l), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-    }));
-    this.mesh.name = 'soft shadow';
-    this.mesh.matrixAutoUpdate = false;
-    this.mesh.frustumCulled = false;
-    scene.add(this.mesh);
+    const known = bodies.map((body) => {
+      const { picture, width, length } = shadePicture(body);
+      return { body, picture, width, length, looks: { place: new THREE.Vector4(), size: new THREE.Vector4(width / 2, length / 2, body.width / 2, body.length / 2), lies: 0 } };
+    });
+    this.patches = known.map(({ body, picture, width, length, looks }, k) => {
+      const next = known[k ? 0 : 1];
+      const along = Math.max(BENDS.along, Math.ceil(length / BENDS.metres) + 1);
+      const geometry = new THREE.PlaneGeometry(width, length, BENDS.across - 1, along - 1).rotateX(-Math.PI / 2);
+      geometry.setAttribute('near', new THREE.BufferAttribute(new Float32Array(2 * BENDS.across * along), 2));
+      const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+        name: 'SoftShadow', vertexShader, fragmentShader, defines: next ? { NEIGHBOUR: '' } : {},
+        uniforms: {
+          strength: { value: strength }, own: { value: looks }, ownPicture: { value: picture },
+          ...(next && { next: { value: next.looks }, nextPicture: { value: next.picture } }),
+        },
+        transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      }));
+      mesh.name = 'soft shadow';
+      mesh.matrixAutoUpdate = false;
+      mesh.frustumCulled = false;
+      scene.add(mesh);
+      return { body, picture, looks, road: 0, rise: 0, flat: geometry.getAttribute('position').clone() as THREE.BufferAttribute, mesh };
+    });
   }
 
+  /** Once per frame, after the vehicle has been moved. */
   update(): void {
-    const { object, middle, restHeight } = this.body;
-    forward.set(0, 0, 1).applyQuaternion(object.quaternion);
-    const { y } = object.position;
-    const x = object.position.x + forward.x * middle.z;
-    const z = object.position.z + forward.z * middle.z;
-    const g = this.ground.sample(this.origin.toMapX(x), this.origin.toMapZ(z), y + 0.5);
-    const off = g ? y - restHeight - g.height : Infinity;
-    this.mesh.visible = off < GONE_AT;
-    if (!g || !this.mesh.visible) return;
-    this.mesh.material.opacity = this.strength * (1 - Math.max(0, off) / GONE_AT);
-    up.set(g.nx, g.ny, g.nz);
-    forward.addScaledVector(up, -forward.dot(up)).normalize();
-    left.crossVectors(up, forward);
-    const at = this.mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
-    for (let k = 0; k < at.count; k++) {
-      const [u, v] = [this.flat.getX(k), this.flat.getZ(k)];
-      const [dx, dz] = [left.x * u + forward.x * v, left.z * u + forward.z * v];
-      const level = left.y * u + forward.y * v; // of the slope under the middle
-      const h = this.ground.height(this.origin.toMapX(x + dx), this.origin.toMapZ(z + dz), y + 0.5) - g.height;
-      at.setXYZ(k, dx, Math.min(Math.max(h, level - 1), level + 1) + LIFT, dz);
+    this.patches.forEach(follow);
+    this.patches.forEach((p, k) => this.lay(p, this.patches[k ? 0 : 1] ?? p));
+  }
+
+  /** Spreads a patch over the ground. */
+  private lay(own: Patch, next: Patch): void {
+    const { mesh, flat, road } = own;
+    const { x, y: z, z: east, w: south } = own.looks.place;
+    const corners = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const near = mesh.geometry.getAttribute('near') as THREE.BufferAttribute;
+    mesh.visible = false;
+    for (let k = 0; k < corners.count; k++) {
+      const [left, ahead] = [flat.getX(k), flat.getZ(k)];
+      const [dx, dz] = [east * ahead + south * left, south * ahead - east * left];
+      const h = this.ground.height(this.origin.toMapX(x + dx), this.origin.toMapZ(z + dz), road + 1);
+      corners.setXYZ(k, dx, h - road + LIFT, dz);
+      near.setXY(k, reaches(own, x + dx, z + dz, h), reaches(next, x + dx, z + dz, h));
+      mesh.visible ||= near.getX(k) > 0;
     }
-    at.needsUpdate = true;
-    this.mesh.matrix.makeTranslation(x, g.height, z);
-    this.mesh.matrixWorldNeedsUpdate = true;
+    corners.needsUpdate = near.needsUpdate = true;
+    mesh.matrix.makeTranslation(x, road, z);
+    mesh.matrixWorldNeedsUpdate = true;
   }
 
   dispose(): void {
-    this.scene.remove(this.mesh);
-    this.mesh.geometry.dispose();
-    this.mesh.material.map?.dispose();
-    this.mesh.material.dispose();
-  }
-}
-
-/** Dark under the body, fading over the last part to nothing at the edge. */
-function patch(width: number, length: number): THREE.DataTexture {
-  const [w, h] = [32, 64];
-  const data = new Uint8Array(w * h * 4);
-  for (let j = 0; j < h; j++) {
-    for (let i = 0; i < w; i++) {
-      // metres inside the nearest side and end
-      const side = Math.min(i + 0.5, w - i - 0.5) * (width / w);
-      const end = Math.min(j + 0.5, h - j - 0.5) * (length / h);
-      const fade = (d: number) => { const t = Math.min(1, d / (2.2 * SPREAD)); return t * t * (3 - 2 * t); };
-      data[(j * w + i) * 4 + 3] = 255 * fade(side) * fade(end);
+    for (const { mesh, picture } of this.patches) {
+      this.scene.remove(mesh);
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+      picture.dispose();
     }
   }
-  const t = new THREE.DataTexture(data, w, h);
-  t.magFilter = t.minFilter = THREE.LinearFilter;
-  t.needsUpdate = true;
-  return t;
 }
 
+/** Finds out where a body is and how it stands. */
+function follow(p: Patch): void {
+  const { object, middle, restHeight, width, height } = p.body;
+  left.set(1, 0, 0).applyQuaternion(object.quaternion);
+  up.set(0, 1, 0).applyQuaternion(object.quaternion);
+  forward.set(0, 0, 1).applyQuaternion(object.quaternion);
+  const lies = up.y < 0 ? 1 : smoothstep(LIES[0], LIES[1], Math.abs(left.y));
+  // on its wheels it is dark around their feet, which do not lean with the body; lying down, under the body itself
+  const at = foot.set(middle.x, lerp(-restHeight, middle.y, lies), middle.z).applyQuaternion(object.quaternion).add(object.position);
+  const level = Math.max(Math.hypot(forward.x, forward.z), 0.1);
+  p.road = at.y - (lies * (height * Math.abs(up.y) + width * Math.abs(left.y))) / 2;
+  p.rise = clamp(forward.y / level, -1, 1);
+  p.looks.lies = lies;
+  p.looks.place.set(at.x, at.z, forward.x / level, forward.z / level);
+  p.looks.size.z = lerp(width, height, lies) / 2;
+}
+
+/** 1 where the ground is as close to a body as a road, 0 where it is out of reach. */
+function reaches({ road, rise, looks: { place } }: Patch, x: number, z: number, ground: number): number {
+  const ahead = (x - place.x) * place.z + (z - place.y) * place.w;
+  return clamp(1 - (road + rise * ahead - ground) / GONE_AT, 0, 1);
+}
+
+const left = new THREE.Vector3();
 const up = new THREE.Vector3();
 const forward = new THREE.Vector3();
-const left = new THREE.Vector3();
+const foot = new THREE.Vector3();

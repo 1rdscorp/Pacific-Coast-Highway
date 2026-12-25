@@ -78,7 +78,8 @@ export class Ocean implements WorldPart {
   update(view: ViewInfo): void {
     this.time.value = view.time;
     view.camera.updateMatrixWorld();
-    this.mesh.visible = this.net.sees(view.camera);
+    // whoever looks up at the sky can still have the sea in the truck's mirrors
+    this.mesh.visible = this.net.sees(view.camera) || !!view.behind;
   }
 
   /** Repaints the waves for this moment. The renderer calls this once per frame, before anything else is drawn. */

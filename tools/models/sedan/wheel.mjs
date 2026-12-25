@@ -3,9 +3,9 @@
 import { put, THREE } from '../lib.mjs';
 import { paint } from '../parts/roadside.mjs';
 import { badge } from './badges.mjs';
-import { ease, evenly, lerp } from './curves.mjs';
-import { mirrored } from './skin.mjs';
-import { outwards, sheet, towards, turned } from './solids.mjs';
+import { ease, evenly, lerp } from '../shared/curves.mjs';
+import { mirrored } from '../shared/skin.mjs';
+import { outwards, sheet, towards, turned } from '../shared/solids.mjs';
 
 const ROUND = 40; // segments round the tyre
 const SPOKES = 5; // pairs

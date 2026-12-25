@@ -16,6 +16,9 @@ const SATURATION = 1.26;
 /** Cancels the slight orange of sun plus sky, so grey asphalt looks grey. Raise red or lower blue for a warmer picture. */
 const WHITE_BALANCE: [red: number, green: number, blue: number] = [0.95, 1, 1.06];
 
+/** A part of the canvas: its middle, and half its width and height. The canvas runs from -1 to 1 both ways, and up is positive. */
+export interface Place { x: number; y: number; width: number; height: number }
+
 const fragmentShader = /* glsl */ `
 uniform sampler2D image;
 uniform float exposure;
@@ -89,9 +92,9 @@ export class FinalPass {
   constructor() {
     this.material = new THREE.ShaderMaterial({
       name: 'FinalPass', depthTest: false, depthWrite: false, toneMapped: false,
-      uniforms: { image: { value: null }, exposure: { value: 1 }, pixel: { value: new THREE.Vector2() } },
-      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-      fragmentShader,
+      uniforms: { image: { value: null }, exposure: { value: 1 }, pixel: { value: new THREE.Vector2() }, place: { value: new THREE.Vector4() } },
+      vertexShader: 'uniform vec4 place; varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(place.xy + place.zw * position.xy, 0.0, 1.0); }',
+      fragmentShader, side: THREE.DoubleSide, // a mirrored picture is seen from behind
     });
     const screen = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material);
     screen.frustumCulled = false;
@@ -106,9 +109,22 @@ export class FinalPass {
 
   /** Paints the finished scene onto whatever is bound, normally the canvas. */
   draw(gl: THREE.WebGLRenderer, scene: THREE.WebGLRenderTarget, exposure: number): void {
-    this.material.uniforms.image!.value = scene.texture;
-    (this.material.uniforms.pixel!.value as THREE.Vector2).set(1 / scene.width, 1 / scene.height);
-    this.material.uniforms.exposure!.value = exposure * EXPOSURE;
+    this.paint(gl, scene, exposure, 0, 0, 1, 1);
+  }
+
+  /** Paints a small picture over it, with left and right swapped, as a mirror shows it. */
+  drawMirrored(gl: THREE.WebGLRenderer, picture: THREE.WebGLRenderTarget, exposure: number, { x, y, width, height }: Place): void {
+    gl.autoClear = false;
+    this.paint(gl, picture, exposure, x, y, -width, height);
+    gl.autoClear = true;
+  }
+
+  private paint(gl: THREE.WebGLRenderer, picture: THREE.WebGLRenderTarget, exposure: number, ...place: [number, number, number, number]): void {
+    const { uniforms } = this.material;
+    uniforms.image!.value = picture.texture;
+    (uniforms.pixel!.value as THREE.Vector2).set(1 / picture.width, 1 / picture.height);
+    uniforms.exposure!.value = exposure * EXPOSURE;
+    (uniforms.place!.value as THREE.Vector4).set(...place);
     gl.render(this.scene, this.camera);
   }
 }

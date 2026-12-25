@@ -7,8 +7,8 @@
   border-radius: 0.6rem; background: #20282bf0; color: var(--white); box-shadow: var(--lift);
   line-height: 1; font-variant-numeric: tabular-nums;
 }
-/* There is room for three figures, and they stand on the same line as those on the limit sign. */
-.dials .mph { font-size: 3.2rem; font-weight: 800; line-height: 0.96; text-align: right; }
+/* There is just room for three figures, and they stand on the same line as those on the limit sign. */
+.dials .mph { margin-left: -0.25rem; font-size: 3.2rem; font-weight: 800; line-height: 0.96; text-align: right; }
 .dials .unit { font-size: 0.95rem; }
 .dials.speeding .mph { color: var(--yellow); }
 
@@ -17,17 +17,19 @@
 .gear .selector, .by-hand .gear .number { font-size: 2.6rem; }
 .gear .number { font-size: 1.2rem; }
 .by-hand .gear .selector { font-size: 1.1rem; }
+.by-hand.tenth .gear .number { font-size: 1.9rem; line-height: 3.09rem; } /* on the same line as the others */
 .shift .gear { background: var(--yellow); color: var(--ink); }
+
+/* A bar that fills up */
+.bar { display: block; overflow: hidden; background: #ffffff38; }
+.bar i { display: block; height: 100%; background: var(--lit, var(--white)); transform-origin: 0 0; will-change: transform; }
 
 /* The rev counter: a ramp that fills up, with a gap at every thousand. The last gap lies beyond the end. */
 .revs {
-  --lit: var(--white);
   --gap: 0.11rem;
   position: relative; grid-column: 1 / -1; display: grid; grid-template-columns: var(--redline) 1fr; height: 0.85rem;
   margin-right: calc(-1 * var(--gap)); clip-path: polygon(0 38%, 100% 0, 100% 100%, 0 100%);
 }
-.revs span { background: #ffffff38; }
-.revs i { display: block; height: 100%; background: var(--lit); transform-origin: 0 0; will-change: transform; }
 .revs .red { --lit: #ff5f4c; background: #a5372d; }
 .shift .revs { --lit: var(--yellow); }
 .revs::after {
@@ -40,37 +42,30 @@
 .lamp {
   display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 0.45rem; background: #20282bf0; color: var(--yellow);
 }
-.lamp.parkingBrake { color: #ff5f4c; }
+:is(.parkingBrake, .lowAir) { color: #ff5f4c; }
 .lamp svg { width: 86%; height: 86%; overflow: visible; fill: currentColor; }
 .lamp .line { fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; }
 .lamp text { font-weight: 800; text-anchor: middle; }
 
-/* While driving. Two lamps are as high as the plates beside them. Instruments.ts gives each lamp its place. */
-.lamps { display: grid; grid-template: repeat(2, 2.25rem) / repeat(2, 2.25rem); gap: 0.3rem; }
-.lamps li { border-radius: 0.45rem; box-shadow: var(--lift); pointer-events: auto; }
-.lamps [data-place='1'] { grid-area: 1 / 1; }
-.lamps [data-place='2'] { grid-area: 2 / 1; }
-.lamps [data-place='3'] { grid-area: 1 / 2; }
-.lamps [data-place='4'] { grid-area: 2 / 2; }
+/* While driving. Two lamps are as high as the plates beside them. A place without a lamp stays free. */
+.lamps { display: grid; grid-template-rows: repeat(2, 2.25rem); grid-auto-columns: 2.25rem; grid-auto-flow: column; gap: 0.3rem; }
+.lamps li:empty { visibility: hidden; }
+.lamps .lamp { box-shadow: var(--lift); pointer-events: auto; }
 /* Stability control blinks while it works, a little less than three times a second. */
 .lamps .stability svg { animation: blink 0.36s step-end infinite; }
 @keyframes blink { 50% { opacity: 0.12; } }
 
 /* No room beside the plates: the lamps stand in a row above them. */
-@media (max-width: 760px) {
-  .car { grid-template: 'lamps lamps' 'tag tag' 'dials limit'; }
-  .lamps { grid-template: 2.25rem / repeat(4, 2.25rem); margin-bottom: 0.45rem; }
-  .lamps [data-place='2'] { grid-area: 1 / 2; }
-  .lamps [data-place='3'] { grid-area: 1 / 3; }
-  .lamps [data-place='4'] { grid-area: 1 / 4; }
+@media (max-width: 47.5em) {
+  .car { grid-template: 'lamps lamps' 'tag tag' 'truck truck' 'dials limit'; }
+  .lamps { grid-template-rows: 2.25rem; margin-bottom: 0.45rem; }
 }
-@media (max-width: 350px) {
+@media (max-width: 21.875em) {
   .dials { grid-template-columns: 5.65rem 3.6rem; width: 10.6rem; }
   .dials .unit { display: none; }
 }
 
-/* In high-contrast mode the rev counter and the shift light keep their own colours: they are all there is to see. */
+/* In high-contrast mode the plates stay as they are: white on black already, and their colours mean something. */
 @media (forced-colors: active) {
-  .revs, .shift .gear { forced-color-adjust: none; }
-  .revs { background: #20282b; }
+  .dials, .truck { forced-color-adjust: none; }
 }

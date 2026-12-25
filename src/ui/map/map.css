@@ -66,20 +66,20 @@
 .strip-pin::after { content: ''; position: absolute; left: -0.5px; top: -20rem; width: 1px; height: 40rem; background: var(--ink); }
 
 /* Shallow panes */
-@media (max-height: 620px) {
+@media (max-height: 38.75em) {
   .strip { height: 7.2rem; }
   .map-title { max-width: 17.5rem; }
   .map-readout { max-width: 20rem; margin-bottom: 2.7rem; }
   .map-readout p:last-child b { font-size: 1.1rem; }
   .map-sea { display: none; }
 }
-@media (max-height: 460px) {
+@media (max-height: 28.75em) {
   .map-title p { display: none; }
   .map > .credit { max-width: 19rem; }
   .map-readout { margin-bottom: 3.6rem; }
 }
 /* Narrow panes: there is no open sea to write on, so everything gets a row of its own. */
-@media (max-width: 1000px) and (min-height: 621px), (max-width: 799px) {
+@media (max-width: 62.5em) and (min-height: 38.8125em), (max-width: 49.9375em) {
   .map { grid-template-rows: auto minmax(20rem, 1fr) auto auto auto; overflow: auto; }
   .map > .map-title { grid-row: 1; max-width: none; margin: 1.1rem 8.5rem 0.9rem 1.2rem; }
   .map > .button { grid-row: 1; margin: 0.9rem; box-shadow: inset 0 0 0 0.13rem var(--ink); }
@@ -90,7 +90,7 @@
   .map-scale { top: 0.9rem; bottom: auto; }
   .map-sea { display: none; }
 }
-@media (max-width: 680px) {
+@media (max-width: 42.5em) {
   .map { border-radius: 0; }
   .map-title p { font-size: 0.95rem; }
 }

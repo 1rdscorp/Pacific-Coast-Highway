@@ -56,12 +56,14 @@ export class World {
       this.terrain, this.road, this.ocean, this.bridges, new Guardrails(this.ctx, this.breakables),
       new Signs(this.ctx, this.breakables), new Buildings(this.ctx), this.plants,
     );
-    this.view = { camera: null as unknown as THREE.PerspectiveCamera, x: 0, y: 0, z: 0, dt: 0, time: 0 };
+    this.view = { camera: null as unknown as THREE.PerspectiveCamera, x: 0, y: 0, z: 0, behind: null, dt: 0, time: 0 };
   }
 
-  update(camera: THREE.PerspectiveCamera, dt: number): void {
+  /** `behind` is a camera that sees everything that the truck's mirrors show, if they show anything now. */
+  update(camera: THREE.PerspectiveCamera, dt: number, behind: THREE.PerspectiveCamera | null = null): void {
     const v = this.view;
     v.camera = camera;
+    v.behind = behind;
     v.x = this.ctx.origin.toMapX(camera.position.x);
     v.y = camera.position.y;
     v.z = this.ctx.origin.toMapZ(camera.position.z);

@@ -1,5 +1,6 @@
 /** Draws every visible plant of one species: one instanced mesh for each detail level of its model. */
 import * as THREE from 'three';
+import { cullByCopies } from '../inView';
 import { makePlantMaterials, type PlantMaterialOptions, type PlantMaterials } from './PlantMaterial';
 import type { PlantGroup } from './Planter';
 
@@ -44,7 +45,7 @@ export class PlantField {
         g.setIndex(part.geometry.index);
         const mesh = new THREE.Mesh(g, materials.draw);
         mesh.customDepthMaterial = materials.shadow;
-        mesh.frustumCulled = false; // squares out of view are left out by Plants.ts
+        mesh.frustumCulled = false; // squares out of view are left out by PlantView.ts
         mesh.castShadow = l < shadowLevels;
         mesh.receiveShadow = true;
         mesh.visible = false;
@@ -54,6 +55,16 @@ export class PlantField {
       }
       this.levels.push(level);
       this.grow(level, START_SIZE);
+    }
+  }
+
+  /** For plants that several cameras share, like the mirrors: one that sees none of them does not draw them. `radius` as in cullByCopies. */
+  share(radius: number): void {
+    for (const l of this.levels) {
+      for (const m of l.meshes) {
+        m.frustumCulled = true;
+        cullByCopies(m, () => ({ places: l.place, first: 0, step: 4, count: l.count }), () => radius);
+      }
     }
   }
 

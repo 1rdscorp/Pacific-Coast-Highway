@@ -8,6 +8,7 @@
  */
 import * as THREE from 'three';
 import type { ViewInfo, WorldContext } from '../context';
+import { cullByCopies, instances } from '../inView';
 import { BEND, bendable, bendableShadow } from './RoadsideBend';
 import { cutModel } from './RoadsideCut';
 
@@ -147,6 +148,7 @@ export class RoadsideInstances {
       mesh.receiveShadow = true;
       mesh.matrixAutoUpdate = false;
       mesh.boundingSphere = level.ball;
+      cullByCopies(mesh, instances(mesh), () => level.size * this.stretch);
       part.geometry.computeBoundingSphere();
       const own = part.geometry.boundingSphere!;
       level.size = Math.max(level.size, own.center.length() + own.radius);

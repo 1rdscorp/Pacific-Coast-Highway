@@ -1,0 +1,32 @@
+/**
+ * Side views of the vehicles, drawn for this game in the plain shapes of road signs. They take the colour of the text around them.
+ * The unit is a tenth of a metre and the lower edge is the road, so the drawings have the proportions of the real thing.
+ */
+import type { VehicleId } from '../vehicles/catalog';
+import { drawing } from './dom';
+
+const tyres = (radius: number, y: number, ...places: number[]): string => places.map((x) =>
+  `<circle cx="${x}" cy="${y}" r="${radius * 0.68}" fill="none" stroke="currentColor" stroke-width="${radius * 0.64}"/>`).join('');
+
+const CAR = '<path fill-rule="evenodd" d="M1.9 12.5C1 12.5.6 12 .5 11.2L.2 7C.1 5.6.4 4.9 1.5 4.7L6.8 4C10.3 2 13.6.3 19 .1 24.6-.1 28 .5 31 2l5.8 2.9'
+  + 'c4.7.3 8.2.9 10.3 1.9 1.5.7 1.8 1.8 1.8 3.2v1.3c0 .8-.4 1.2-1.2 1.2h-4.2a4.2 4.2 0 1 0-8 0H15.2a4.2 4.2 0 1 0-8 0z'
+  + `M9.9 4.5H20V1.4c-4.4.2-7.3 1.3-10.1 3.1zM21.3 1.4v3.1H33L30.1 3c-2.2-1.1-4.8-1.7-8.8-1.6z"/>${tyres(3.3, 11.2, 11.2, 39.5)}`;
+
+/** Cab, sleeper, and the frame with the plate that carries the trailer, where they are when it is on. */
+export const TRACTOR = '<path fill-rule="evenodd" d="M168.8 37.2v-33a2.4 2.4 0 0 1 2.4-2.4h5.6c4 0 6.7 1.5 9 4.6l5 6.9 7.7 8.3 14.9 2.7c4.6.8 6 2.9 6.3 6.7l.5 5.9'
+  + 'a1.6 1.6 0 0 1-1.6 1.7h-2.3a6.9 6.9 0 1 0-13.4 0h-32.7a1.4 1.4 0 0 1-1.4-1.4zM185 13.6v7.3h11.3l-6.5-7.3zM174 13.6v5h6.5v-5z"/>'
+  + `<path d="M141 31.2h5l2-1.9h10l2 1.9h9v3.6h-28z"/>${tyres(5.1, 36.9, 143.5, 156.7, 209.6)}`;
+
+/** The legs on which the trailer stands without a tractor: pulled up, and down on the road. */
+export const LEGS = { up: '<path d="M125 29.9h2.6v7H125z"/>', down: '<path d="M125 29.9h2.6v10.5h1.9V42h-6.4v-1.6h1.9z"/>' };
+
+/** The trailer without its legs. An empty one is only an outline. */
+export const van = (full: boolean): string =>
+  `<path fill-rule="evenodd" d="M1.5.9H160a1.5 1.5 0 0 1 1.5 1.5V30H0V2.4A1.5 1.5 0 0 1 1.5.9z${full ? '' : 'M2.6 3.5v23.9h156.3V3.5z'}"/>`
+  + `<path d="M21 29.9h32v3.5H21zM1.5 29.9h1.8v6.6H1.5z"/>${tyres(5.1, 36.9, 30.5, 43)}`;
+
+/** The drawing stands at the lower left of whatever room it is given. The air above the car keeps it smaller than a truck. */
+export function sideView(vehicle: VehicleId): Element {
+  const [box, parts] = vehicle === 'car' ? ['0 -3 49 17.5', CAR] : ['0 0 221 42', van(vehicle === 'truck-full') + LEGS.up + TRACTOR];
+  return drawing(`<svg class="side-view" viewBox="${box}" preserveAspectRatio="xMinYMax" aria-hidden="true">${parts}</svg>`);
+}

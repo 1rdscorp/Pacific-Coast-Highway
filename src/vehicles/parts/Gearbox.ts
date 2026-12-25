@@ -7,7 +7,9 @@
  */
 import { clamp, damp, lerp, smoothstep } from '../../core/math';
 import type { Chassis } from './Chassis';
+import { Differential } from './Differential';
 import { RPM, table, type Engine } from './Engine';
+import type { Selector } from './Feet';
 import type { Wheel } from './Wheel';
 
 export interface GearboxNumbers {
@@ -60,8 +62,6 @@ export interface GearboxNumbers {
   handBack: number;
 }
 
-export type Selector = 'P' | 'R' | 'N' | 'D';
-
 export class Gearbox {
   selector: Selector = 'P';
   /** Shifted by hand. */
@@ -92,7 +92,11 @@ export class Gearbox {
   private restUntil = 0;
   private clock = 0;
 
-  constructor(readonly n: GearboxNumbers, private readonly engine: Engine, private readonly wheels: Wheel[]) {}
+  private readonly axle: Differential;
+
+  constructor(readonly n: GearboxNumbers, private readonly engine: Engine, private readonly wheels: Wheel[]) {
+    this.axle = new Differential(wheels);
+  }
 
   get shifting(): boolean {
     return this.progress < 1;
@@ -247,21 +251,12 @@ export class Gearbox {
 
   /** One small step: the engine, the converter, the gears and the driven wheels all pull on one another. */
   turn(h: number, chassis: Chassis): void {
-    const { n, engine, wheels } = this;
+    const { n, engine, axle } = this;
     const { converter, lockUp } = n;
-    const count = wheels.length;
     const ratio = this.ratio;
-    let mean = 0;
-    let ease = 0; // how easily the driven wheels are turned: the sum of 1 / heft
-    let held = 0; // how tyres, brakes and ground hold them back
-    for (const w of wheels) {
-      const drag = chassis.drag(w);
-      mean += w.spin / count;
-      ease += 1 / w.heft;
-      held += (w.pull * w.rolling + clamp((w.spin * w.heft) / h, -drag, drag)) / w.heft; // a brake only stops a wheel
-    }
-    const own = (n.inertia * ratio * ratio) / (count * count);
-    const turbine = ratio ? mean * ratio : engine.spin;
+    axle.feel(h, chassis);
+    const own = axle.own(n.inertia, ratio);
+    const turbine = ratio ? axle.mean * ratio : engine.spin;
 
     // the converter: two fans in oil. It lets the engine idle in gear, and multiplies its torque when pulling away
     const fast = Math.max(engine.spin, turbine, 1); // turned backwards by the wheels, the turbine only stirs the oil
@@ -280,7 +275,7 @@ export class Gearbox {
     // the lock-up clutch: ties the two together with a little slip. Solved for the end of the step, so it cannot chatter
     let clutch = 0;
     if (this.lock > 0 && ratio && !this.catching) {
-      const yields = 1 / engine.n.inertia + ((ratio / count) ** 2 * ease) / (1 + own * ease);
+      const yields = 1 / engine.n.inertia + axle.yields(ratio, own);
       const apart = engine.spin - turbine;
       const most = lockUp.torque * this.lock;
       clutch = clamp((lockUp.perRadian * apart) / (1 + lockUp.perRadian * h * yields), -Math.min(most, gently + Math.min(pump, 0)), most);
@@ -294,10 +289,6 @@ export class Gearbox {
     const through = Math.min(all, most);
     if (!this.shifting && all <= most) this.up = false;
     this.carried = through;
-    const shaft = through * ratio * (through > 0 ? n.efficiency : 1 / n.efficiency);
-    // an open differential: every driven wheel gets the same torque, whatever its speed
-    const share = shaft / count;
-    const gathered = (h * (share * ease - held)) / (1 + own * ease);
-    for (const w of wheels) chassis.turnWheel(w, h, share - (own * gathered) / h);
+    axle.turn(h, chassis, through * ratio * (through > 0 ? n.efficiency : 1 / n.efficiency), own);
   }
 }

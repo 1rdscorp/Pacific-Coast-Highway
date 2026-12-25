@@ -12,11 +12,13 @@ export interface DriveInput {
    * say. Keys are only down or up, so for them the car plays a careful pair of hands and feet.
    */
   analog?: boolean;
+  /** For auto-drive: how hard the engine brake shall pull, 0 to 1. Otherwise the truck's own switch decides. */
+  retarder?: number;
 }
 
 /**
- * While the player flies the camera around, the car slows down and stops by itself. This is light enough
- * not to count as the driver taking over, so auto-drive keeps going and can be watched from the air.
+ * While the player flies the camera around, the vehicle is held with a light foot on the brake; Game sees to it that it stops. This is
+ * light enough not to count as the driver taking over, so auto-drive keeps going and can be watched from the air.
  */
 const HANDS_OFF_BRAKE = 0.2;
 

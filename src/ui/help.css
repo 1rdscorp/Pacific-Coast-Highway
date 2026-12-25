@@ -1,29 +1,65 @@
-/* Panels that cover the game (controls and the route map), and the controls panel itself. */
+/* Panels that cover the game (help and the route map), and the help panel itself. */
 
-.cover { position: absolute; inset: 0; display: grid; padding: 1.4rem; background: #0f1b2099; pointer-events: auto; }
+.cover { position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); padding: 1.4rem; background: #0f1b2099; pointer-events: auto; }
 
-.help {
-  place-self: center; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.3rem 2.2rem; width: min(100%, 68rem); max-height: 100%; overflow: auto;
-  padding: 1.7rem 2rem 1.6rem;
+/* The pages scroll inside the line of the plate, if they have to. They lie on top of each other, so the tabs never move. */
+.help { place-self: center; display: grid; grid-template-rows: minmax(0, 1fr); width: min(100%, 68rem); max-height: 100%; padding: 0.41rem; }
+.pages { display: grid; grid-template-rows: auto 1fr; overflow: auto; padding: 0 1.6rem 1.2rem; border-radius: 0.3rem; }
+.help header {
+  position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap-reverse; align-items: center; justify-content: space-between; gap: 0.3rem 1rem;
+  margin-bottom: 0.7rem; padding: 1.3rem 0 0.6rem; background: var(--white);
 }
-.help header, .help footer { grid-column: 1 / -1; }
-.help header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-.help h2 { font-size: 1.7rem; font-weight: 800; }
-.help h3 { font-size: 1.05rem; font-weight: 800; }
-.help .keys { margin-top: 0.4rem; }
+.help header > .button { margin-left: auto; }
+.tabs { display: flex; gap: 0.3rem; margin-left: -0.9rem; }
+.tabs button { min-height: 2.75rem; padding: 0.4rem 0.9rem; border: 0; border-radius: 0.5rem; background: none; font-size: 1.25rem; font-weight: 800; line-height: 1; }
+.tabs button:hover { background: #14191b14; }
+.tabs button[aria-selected='true'] { background: var(--ink); color: var(--white); }
+.page { grid-area: 2 / 1; columns: 3; column-gap: 2.2rem; }
+.page[inert] { visibility: hidden; }
+.page section { break-inside: avoid; margin-bottom: 1.3rem; }
+.help h3 { margin-bottom: 0.4rem; font-size: 1.05rem; font-weight: 800; }
 .help .keys div { min-height: 1.95rem; }
-.help footer {
-  display: grid; grid-template-columns: subgrid; align-items: start; padding-top: 0.9rem; border-top: 1px solid var(--hairline); font-size: 0.92rem;
-}
-.help footer :where(p, ul) { margin-top: 0.25rem; }
-.help footer p + h3 { margin-top: 0.8rem; }
-.help footer ul { display: grid; gap: 0.18rem; text-wrap: pretty; }
+.help :is(p, li, dd) { font-size: 0.92rem; text-wrap: pretty; }
+[data-page='Truck'] :is(p, li) { font-size: 1rem; }
+.help ul { display: grid; gap: 0.18rem; }
 .legend li { display: flex; align-items: center; gap: 0.6rem; }
-.legend .lamp { width: 1.9rem; height: 1.9rem; border-radius: 0.35rem; }
+.legend .lamp { flex: none; width: 1.9rem; height: 1.9rem; border-radius: 0.35rem; }
 
-@media (max-width: 960px) { .help { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 680px) {
+/* Samples of what the display shows, and what it means */
+.help :is(.dials, .truck) { box-shadow: none; }
+.help .truck { display: grid; }
+.help :is(.dials, .truck) + * { margin-top: 0.6rem; }
+.letters { display: grid; gap: 0.1rem; margin-top: 0.5rem; }
+.letters div { display: flex; gap: 0.6rem; }
+.letters dt { flex: none; width: 1.1em; font-weight: 800; text-align: center; }
+.gauges { display: grid; gap: 0.4rem; }
+.gauges dt { font-weight: 800; }
+
+/* Going downhill, and the trailer */
+.scene { display: block; width: 100%; margin-bottom: 0.8rem; border-radius: 0.4rem; background: linear-gradient(#cfdadd, #eef2f2); fill: currentColor; }
+.scene .far { fill: #b4c5c9; }
+.scene .land { fill: #a9a67f; }
+.scene .asphalt { fill: var(--asphalt); }
+.scene .dashes { stroke: var(--yellow); stroke-width: 1.8; stroke-dasharray: 14 10; }
+.scene :is(.arrow, .kingpin) { fill: var(--green); }
+.scene .here { fill: none; stroke: var(--green); stroke-width: 1.7; }
+.help ol { display: grid; gap: 0.4rem; margin: 0; padding-left: 1.4em; }
+.help p + ol { margin-top: 0.6rem; }
+.help li::marker { font-weight: 800; }
+.help li kbd { height: 1.4em; min-width: 1.4em; margin: -0.2em 0; }
+
+@media (min-width: 60.0625em) { [data-page='Truck'] section:is(:nth-child(3), :nth-child(5)) { break-before: column; } } /* what belongs together */
+@media (max-width: 60em) { .page { columns: 2; } }
+@media (max-width: 42.5em) {
   .cover { padding: 0; }
-  .help footer { grid-template-columns: minmax(0, 1fr); }
-  .help { grid-template-columns: minmax(0, 1fr); align-self: stretch; align-content: start; width: 100%; padding: 1.2rem; border-radius: 0; }
+  .help { align-self: stretch; width: 100%; border-radius: 0; }
+  .pages { padding: 0 0.8rem 0.8rem; }
+  .help header { padding-top: 0.8rem; }
+  .tabs { gap: 0; margin-left: -0.3rem; }
+  .tabs button { padding: 0.4rem 0.6rem; font-size: 1.1rem; }
+  .page { columns: 1; }
+  .page[inert] { display: none; }
+}
+@media (forced-colors: active) {
+  .tabs button[aria-selected='true'] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }

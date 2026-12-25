@@ -1,11 +1,11 @@
 /**
  * The outside of a vehicle, for the things it knocks over.
  *
- * It is made from nothing but the box around the bodywork: a low vehicle gets a bonnet, a cabin and a boot, a tall one stays a
- * box. Edges are round and faces bulge a little, so whatever lands on it slides off. Positions are MAP coordinates.
+ * A car is made from nothing but the box around its bodywork: it gets a bonnet, a cabin and a boot. A truck says itself which boxes
+ * it is made of. Edges are round and faces bulge a little, so whatever lands on it slides off. Positions are MAP coordinates.
  */
 import * as THREE from 'three';
-import type { VehicleBody } from '../vehicles/Vehicle';
+import type { Box, VehicleBody } from '../vehicles/Vehicle';
 import type { PhysicsWorld } from './PhysicsWorld';
 
 /** Boxes up to this height belong to cars, metres. */
@@ -24,8 +24,18 @@ const CROWN = 0.09;
 const BOW = 0.12;
 /** They also slope down to the side that `tilt` names, by this much from the middle to the edge, metres. */
 const TILT = 0.15;
+/** Below a floor this high above the road there is room for what the vehicle has run over, metres. It can get out that way too. */
+const ROOMY = 1;
 /** What `distance` answers for places that are nowhere near. */
 const FAR = 9;
+
+/** One box of the bodywork, or a whole car. */
+interface Shape {
+  /** Its middle, seen from the middle of the box around everything, and half its size. */
+  middle: THREE.Vector3;
+  half: THREE.Vector3;
+  kind: 'car' | 'box' | 'raised box';
+}
 
 export class Bodywork {
   /** Middle of the box after the last tick, and which way round it is. */
@@ -46,12 +56,18 @@ export class Bodywork {
   /** The moment that `distance` answers for. */
   private readonly now = new THREE.Vector3();
   private readonly unturn = new THREE.Quaternion();
-  /** Half the size of the box. */
-  private readonly half: THREE.Vector3;
+  private readonly shapes: Shape[];
+  /** What can hold something down that bends. */
+  private readonly undersides: { middle: THREE.Vector3; half: THREE.Vector3; bow: number }[];
 
   constructor(readonly body: VehicleBody) {
-    this.half = new THREE.Vector3(body.width / 2, body.height / 2, body.length / 2);
-    this.radius = this.half.length();
+    const shape = ({ x, y, z, width, height, length }: Box, kind: Shape['kind']): Shape =>
+      ({ middle: new THREE.Vector3(x, y, z).sub(body.middle), half: new THREE.Vector3(width / 2, height / 2, length / 2), kind });
+    const { x, y, z } = body.middle;
+    this.shapes = body.parts?.map((b) => shape(b, body.restHeight + b.y - b.height / 2 > ROOMY ? 'raised box' : 'box'))
+      ?? [shape({ x, y, z, width: body.width, height: body.height, length: body.length }, body.height <= CAR_HEIGHT ? 'car' : 'box')];
+    this.undersides = [...this.shapes.map((s) => ({ ...s, bow: BOW })), ...(body.wheels ?? []).map((b) => ({ ...shape(b, 'box'), bow: 0 }))];
+    this.radius = Math.max(...this.shapes.map(({ middle, half }) => Math.hypot(Math.abs(middle.x) + half.x, Math.abs(middle.y) + half.y, Math.abs(middle.z) + half.z)));
   }
 
   get mass(): number {
@@ -93,58 +109,67 @@ export class Bodywork {
 
   /** Metres from a point to the bodywork, less than 0 inside. `away` is given the shortest way out. */
   distance(x: number, y: number, z: number, away: THREE.Vector3): number {
-    const { half } = this;
     p.set(x, y, z).sub(this.now).applyQuaternion(this.unturn);
-    if (p.y < -half.y || p.y > half.y + FAR || Math.abs(p.x) > half.x + FAR || Math.abs(p.z) > half.z + FAR) return FAR;
-    const car = half.y * 2 <= CAR_HEIGHT;
+    let nearest = FAR;
+    for (const s of this.shapes) {
+      const d = this.toShape(s, out);
+      if (d >= nearest) continue;
+      nearest = d;
+      away.copy(out);
+    }
+    if (nearest < FAR) away.applyQuaternion(turned.copy(this.unturn).invert());
+    return nearest;
+  }
+
+  /** The same from `p` to one of the shapes, both in the vehicle's directions. */
+  private toShape({ middle, half, kind }: Shape, away: THREE.Vector3): number {
+    q.copy(p).sub(middle);
+    const raised = kind === 'raised box';
+    if (q.y < -half.y - (raised ? FAR : 0) || q.y > half.y + FAR || Math.abs(q.x) > half.x + FAR || Math.abs(q.z) > half.z + FAR) return FAR;
     // bulging and sloping faces: the same as if the point were a little higher, and further out at the ends
-    const side = p.x / half.x;
-    const end = Math.sign(p.z);
-    const slope = car && p.y > BUMPER - half.y ? RAKE : 0;
-    p.z += end * (BOW * side * side + slope * (p.y + half.y - BUMPER));
-    p.y += CROWN * side * side + TILT * this.tilt * side;
+    const beyond = kind !== 'car' && Math.abs(q.x) > half.x; // beside a truck, only as far as its outer edge
+    const side = beyond ? Math.sign(q.x) : q.x / half.x;
+    const bulge = kind === 'car' ? 1 : Math.min(1, half.x); // narrow parts bulge less
+    const end = Math.sign(q.z);
+    const slope = kind === 'car' && q.y > BUMPER - half.y ? RAKE : 0;
+    const roof = raised && q.y < 0 ? 0 : bulge;
+    q.z += end * (BOW * bulge * side * side + slope * (q.y + half.y - BUMPER));
+    q.y += roof * (CROWN * side * side + TILT * this.tilt * side);
     let d: number;
-    if (!car) d = roundBox(0, 0, half.x, half.y, half.z, ROUND.box, away);
+    if (kind !== 'car') d = roundBox(0, 0, half.x, half.y, half.z, Math.min(ROUND.box, half.x, half.y, half.z), raised, away);
     else {
       const waist = WAIST * half.y;
-      d = roundBox(waist - half.y, 0, half.x, waist, half.z, ROUND.body, away);
-      const cabin = roundBox(0, 2 * CABIN.middle * half.z, CABIN.width * half.x, half.y, 2 * CABIN.half * half.z, ROUND.cabin, other);
+      d = roundBox(waist - half.y, 0, half.x, waist, half.z, ROUND.body, false, away);
+      const cabin = roundBox(0, 2 * CABIN.middle * half.z, CABIN.width * half.x, half.y, 2 * CABIN.half * half.z, ROUND.cabin, false, other);
       if (cabin < d) {
         d = cabin;
         away.copy(other);
       }
     }
-    away.x += ((2 * CROWN * side + TILT * this.tilt) * away.y + 2 * BOW * side * end * away.z) / half.x;
+    if (!beyond) away.x += (roof * (2 * CROWN * side + TILT * this.tilt) * away.y + 2 * BOW * bulge * side * end * away.z) / half.x;
     away.y += end * slope * away.z;
     const steep = away.length();
-    away.divideScalar(steep).applyQuaternion(turned.copy(this.unturn).invert());
+    away.divideScalar(steep);
     return d / steep;
   }
 
   /**
-   * The part of a level line that lies under the vehicle. The line starts at (x, z) and runs towards (dirX, dirZ); `from` and
-   * `to` are metres along it, `belly` is the height of the underside there. Null if the line misses the vehicle.
+   * The parts of a level line that lie under the vehicle. The line starts at (x, z) and runs towards (dirX, dirZ); `from` and
+   * `to` are metres along it, `belly` is the height of the underside there.
    */
-  above(x: number, z: number, dirX: number, dirZ: number): { from: number; to: number; belly: number } | null {
-    const { half } = this;
+  above(x: number, z: number, dirX: number, dirZ: number): { from: number; to: number; belly: number }[] {
     p.set(x, this.now.y, z).sub(this.now).applyQuaternion(this.unturn);
     other.set(dirX, 0, dirZ).applyQuaternion(this.unturn);
-    const side = Math.min(1, Math.abs(p.x) / half.x);
-    let from = -Infinity;
-    let to = Infinity;
-    for (const [at, way, end] of [[p.x, other.x, half.x], [p.z, other.z, half.z - BOW * side * side]] as const) {
-      const a = (-end - at) / way;
-      const b = (end - at) / way;
-      if (Math.abs(way) < 1e-4) {
-        if (Math.abs(at) > end) return null;
-      } else {
-        from = Math.max(from, Math.min(a, b));
-        to = Math.min(to, Math.max(a, b));
-      }
+    turned.copy(this.unturn).invert();
+    const found: { from: number; to: number; belly: number }[] = [];
+    for (const { middle, half, bow } of this.undersides) {
+      q.copy(p).sub(middle);
+      const side = Math.min(1, Math.abs(q.x) / half.x);
+      const [a, b] = [within(q.x, other.x, half.x), within(q.z, other.z, half.z - bow * side * side)];
+      const [from, to] = [Math.max(a[0], b[0]), Math.min(a[1], b[1])];
+      if (from <= to) found.push({ from, to, belly: this.now.y + q.set(p.x, middle.y - half.y, p.z).applyQuaternion(turned).y });
     }
-    if (from > to) return null;
-    const belly = this.now.y + p.set(p.x, -half.y, p.z).applyQuaternion(turned.copy(this.unturn).invert()).y;
-    return { from, to, belly };
+    return found;
   }
 
   /** Velocity of the vehicle where it touches a point, m/s. */
@@ -158,28 +183,38 @@ export class Bodywork {
   }
 }
 
+/** Where something at `at` that moves `way` per metre is no further than `end` from 0: from and to, metres. */
+function within(at: number, way: number, end: number): [number, number] {
+  if (Math.abs(way) < 1e-4) return Math.abs(at) > end ? [Infinity, -Infinity] : [-Infinity, Infinity];
+  const [a, b] = [(-end - at) / way, (end - at) / way];
+  return [Math.min(a, b), Math.max(a, b)];
+}
+
 /**
- * Distance from `p` to a box with round edges. (0, cy, cz) is its middle and hx, hy, hz are half its size. Its lower half counts
- * as going on downwards for ever: a sign in front of the bumper has to be pushed along, not down into the road.
+ * Distance from `q` to a box with round edges. (0, cy, cz) is its middle and hx, hy, hz are half its size. Unless it is `raised`, its
+ * lower half counts as going on downwards for ever: a sign in front of the bumper has to be pushed along, not down into the road.
  */
-function roundBox(cy: number, cz: number, hx: number, hy: number, hz: number, round: number, away: THREE.Vector3): number {
-  const y = p.y - cy;
-  const z = p.z - cz;
+function roundBox(cy: number, cz: number, hx: number, hy: number, hz: number, round: number, raised: boolean, away: THREE.Vector3): number {
+  const y = q.y - cy;
+  const z = q.z - cz;
+  const below = raised && y < 0 ? -1 : 1;
   // beyond the flat part of each face: how far in x, y and z
-  const qx = Math.abs(p.x) - (hx - round);
-  const qy = y < 0 ? -FAR : y - (hy - round);
+  const qx = Math.abs(q.x) - (hx - round);
+  const qy = y < 0 && !raised ? -FAR : Math.abs(y) - (hy - round);
   const qz = Math.abs(z) - (hz - round);
   const ox = Math.max(qx, 0);
   const oy = Math.max(qy, 0);
   const oz = Math.max(qz, 0);
   const outside = Math.hypot(ox, oy, oz);
-  if (outside > 1e-6) away.set((ox / outside) * Math.sign(p.x), oy / outside, (oz / outside) * Math.sign(z));
-  else if (qy > qx && qy > qz) away.set(0, 1, 0);
-  else if (qx > qz) away.set(Math.sign(p.x), 0, 0);
+  if (outside > 1e-6) away.set((ox / outside) * Math.sign(q.x), (oy / outside) * below, (oz / outside) * Math.sign(z));
+  else if (qy > qx && qy > qz) away.set(0, below, 0);
+  else if (qx > qz) away.set(Math.sign(q.x), 0, 0);
   else away.set(0, 0, Math.sign(z));
   return outside + Math.min(Math.max(qx, qy, qz), 0) - round;
 }
 
 const p = new THREE.Vector3();
+const q = new THREE.Vector3();
+const out = new THREE.Vector3();
 const other = new THREE.Vector3();
 const turned = new THREE.Quaternion();

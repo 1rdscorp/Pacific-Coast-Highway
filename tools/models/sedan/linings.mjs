@@ -1,10 +1,10 @@
 // Second sheets behind and over the skin: the lining of roof and pillars, and the clear covers of the lamps.
 import { THREE } from '../lib.mjs';
-import { across } from './bodywork.mjs';
+import { across } from '../shared/panels.mjs';
+import { thin } from '../shared/thin.mjs';
 import { COLOUR } from './interior.mjs';
 import * as LINES from './lines.mjs';
 import { belt, lower } from './shape.mjs';
-import { thin } from './thin.mjs';
 import { bar, COVER, HEAD_FRAME, inWindow, PRINT, RUBBER, TAIL_FRAME } from './zones.mjs';
 
 const { BARS, VIEW } = LINES;

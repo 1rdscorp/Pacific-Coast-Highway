@@ -1,8 +1,8 @@
 // The dark parts under the car: the housings the wheels stand in, and the floor.
 import { box, put, THREE } from '../lib.mjs';
-import { evenly, root } from './curves.mjs';
+import { evenly, root } from '../shared/curves.mjs';
 import { ARCHES, hem, outside } from './shape.mjs';
-import { outwards, sheet, towards } from './solids.mjs';
+import { outwards, sheet, towards } from '../shared/solids.mjs';
 
 /** The housings have to clear a wheel pushed up by 9 cm, the front ones also a wheel steered by 36 degrees. */
 const HOUSING = { r: 0.425, y: 0.352, inner: { front: 0.455, rear: 0.665 } };

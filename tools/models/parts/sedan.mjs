@@ -9,7 +9,7 @@ import { interior, steeringWheel, WHEEL } from '../sedan/interior.mjs';
 import { covers, lining } from '../sedan/linings.mjs';
 import { bodyNet } from '../sedan/net.mjs';
 import { AXLE, HUB } from '../sedan/shape.mjs';
-import { mirrored } from '../sedan/skin.mjs';
+import { mirrored } from '../shared/skin.mjs';
 import { caliper, wheel } from '../sedan/wheel.mjs';
 import { picture } from './roadside.mjs';
 

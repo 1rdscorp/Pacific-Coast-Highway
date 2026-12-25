@@ -3,10 +3,12 @@ import { Game } from './game/Game';
 import { suggestQuality } from './render/suggestQuality';
 import { showError } from './ui/ErrorScreen';
 import './ui/ui.css';
+import { VEHICLES, type VehicleId } from './vehicles/catalog';
 
 const query = new URLSearchParams(location.search);
-const saved = (() => { try { return localStorage.getItem('pch.quality'); } catch { return null; } })();
-const chosen = [query.get('quality'), saved].find((q): q is QualityName => q === 'low' || q === 'medium' || q === 'high');
+const saved = (key: string): string | null => { try { return localStorage.getItem(key); } catch { return null; } };
+const chosen = [query.get('quality'), saved('pch.quality')].find((q): q is QualityName => q === 'low' || q === 'medium' || q === 'high');
+const vehicle = [query.get('vehicle'), saved('pch.vehicle')].find((v): v is VehicleId => VEHICLES.some(({ id }) => id === v));
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 const host = document.querySelector<HTMLElement>('#ui')!;
 const status = document.body.dataset;
@@ -19,7 +21,7 @@ const fail = (e: unknown): void => {
 };
 
 try {
-  const game = new Game(canvas, host, import.meta.env.BASE_URL, chosen ?? suggestQuality());
+  const game = new Game(canvas, host, import.meta.env.BASE_URL, chosen ?? suggestQuality(), vehicle);
   // for the automated tests and the browser console
   (window as unknown as { pch: Game }).pch = game;
   // The graphics driver was reset, or the computer slept, and everything on the card is gone. Browsers usually bring it back

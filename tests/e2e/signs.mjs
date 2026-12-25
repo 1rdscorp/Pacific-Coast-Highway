@@ -1,15 +1,16 @@
 // Drives into a speed limit sign, a big sign on two posts, a postmile and a marker post in the real game, checks what
 // becomes of them and takes pictures before, during and after.
-//   node tests/e2e/signs.mjs out-dir [mph]
+//   node tests/e2e/signs.mjs out-dir [mph] [car | truck-full | truck-empty]
 import { mkdirSync } from 'node:fs';
 import { open, serve } from './harness.mjs';
 
-const [out, mph = '35'] = process.argv.slice(2);
-if (!out) throw new Error('Usage: node tests/e2e/signs.mjs out-dir [mph]');
+const [out, mph = '35', vehicle = 'car'] = process.argv.slice(2);
+if (!out) throw new Error('Usage: node tests/e2e/signs.mjs out-dir [mph] [car | truck-full | truck-empty]');
+const truck = vehicle !== 'car';
 mkdirSync(out, { recursive: true });
 const server = await serve();
 const { browser, page, problems } = await open(server.url, {
-  width: Number(process.env.W ?? 960), height: Number(process.env.H ?? 540), query: `manual&quality=${process.env.Q ?? 'low'}`,
+  width: Number(process.env.W ?? 960), height: Number(process.env.H ?? 540), query: `manual&quality=${process.env.Q ?? 'low'}&vehicle=${vehicle}`,
 });
 const failures = [];
 const expect = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) failures.push(text); };
@@ -27,7 +28,7 @@ await page.evaluate(async () => {
     g.frame(1 / 60);
   };
   t.item = () => g.breakaway.items.get(t.thing);
-  /** Puts the car on the edge of the road, 14 m before a thing and heading for it. `plate` is the start of the upper plate's name. */
+  /** Puts the vehicle on the edge of the road, 14 m before a thing and heading for it. `plate` is the start of the upper plate's name. */
   t.start = async (plate, speed) => {
     const { road, features } = g.section;
     const railed = (at) => features.guardrails.some((q) => (q.side === 'l') === at.d < 0 && at.s > q.s0 - 25 && at.s < q.s1 + 25);
@@ -69,8 +70,16 @@ const go = async (name, seconds, until = 'false') => {
 
 const speed = Number(mph) * 0.44704;
 const start = (plate) => page.evaluate(({ plate, speed }) => window.trial.start(plate, speed), { plate, speed });
+/** Watches the thing from the road: so many metres further along the lane, towards the middle, and up. */
+const watch = (along, across, up, at = 0.7) => page.evaluate(([along, across, up, at]) => {
+  const { trial: { thing }, pch: g } = window;
+  const p = g.section.road.locate(thing.x, thing.z);
+  const c = g.section.road.offset(p.s + Math.sign(p.d) * along, p.d - Math.sign(p.d) * across);
+  g.look({ x: c.x, y: c.y + up, z: c.z }, { x: thing.x, y: thing.y + at, z: thing.z });
+}, [along, across, up, at]);
 for (const [name, plate] of [['speed-limit', 'R2-1'], ['two-posts', 'distance'], ['postmile', 'pm-']]) {
   const s = await start(plate);
+  if (truck) await watch(11, 7, 2.6, 1.6); // from behind, the trailer would hide it
   const before = await go(`${name}-1-before`, 0.1);
   const hit = await go(`${name}-2-hit`, 3, 't.item()?.piece');
   expect(!before.loose && hit.loose, `${name} at ${s} m: breaks off`);
@@ -80,7 +89,7 @@ for (const [name, plate] of [['speed-limit', 'R2-1'], ['two-posts', 'distance'],
   }
   for (const [k, more] of [[3, 0.12], [4, 0.2], [5, 0.4]]) await go(`${name}-${k}-later`, more);
   const lost = (hit.speed - (await go(`${name}-6-later`, 0.02)).speed) / 0.44704;
-  expect(lost > -0.5 && lost < 8, `${name}: the car drives on, ${lost.toFixed(1)} mph slower after 0.7 s`);
+  expect(lost > -0.5 && lost < (truck ? 2 : 8), `${name}: the ${truck ? 'truck' : 'car'} drives on, ${lost.toFixed(1)} mph slower after 0.7 s`);
   await page.evaluate(() => { window.pch.input.isHeld = (a) => a === 'handbrake'; });
   const rest = await go(`${name}-7-rest`, 15, 't.item().piece.resting && Math.abs(g.vehicle.speed) < 0.1');
   await page.evaluate(() => { delete window.pch.input.isHeld; });
@@ -101,16 +110,13 @@ for (const [name, plate] of [['speed-limit', 'R2-1'], ['two-posts', 'distance'],
 }
 
 const s = await start('marker');
-await page.evaluate(() => { // watch it from the road, looking back at the car
-  const { trial: { thing }, pch: g } = window;
-  const at = g.section.road.locate(thing.x, thing.z);
-  const c = g.section.road.offset(at.s + Math.sign(at.d) * 4.5, at.d - Math.sign(at.d) * 2.8);
-  g.look({ x: c.x, y: c.y + 1.4, z: c.z }, { x: thing.x, y: thing.y + 0.7, z: thing.z });
-});
+await watch(...(truck ? [7, 5, 1.4] : [4.5, 2.8, 1.4])); // looking back at what comes
 await go('marker-1-before', 0.1);
 const flat = await go('marker-2-down', 3, 't.item()?.lean?.angle > 1.2');
 expect(flat.lean > 1.2 && !flat.loose, `marker post at ${s} m: lies down`);
 await go('marker-3-under', 0.1);
+// between tractor and trailer there is room for it to spring up for a moment: wait until all of the truck has passed
+if (truck) await go('marker-3-past', 4, 'Math.hypot(g.origin.toMapX(g.vehicle.object.position.x) - t.thing.x, g.origin.toMapZ(g.vehicle.object.position.z) - t.thing.z) > g.vehicle.tail + 1');
 const back = await go('marker-4-back', 2, 't.item().lean.angle < 0');
 expect(back.lean < 0, `marker post: swings back up after ${back.seconds.toFixed(2)} s`);
 await go('marker-5-past-upright', 0.04);

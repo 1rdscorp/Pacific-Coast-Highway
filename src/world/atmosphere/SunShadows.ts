@@ -46,6 +46,8 @@ export class SunShadows extends THREE.LightShadow<THREE.OrthographicCamera> {
   readonly isSunLightShadow = true;
   /** Per slice, read by the shader: start, end, where the blend starts (metres ahead), size of a pixel on the ground. */
   readonly _cascadeData = many(SLICES, () => new THREE.Vector4());
+  /** What each picture covers: a ball round the slice, local coordinates. */
+  private readonly balls = many(SLICES, () => new THREE.Sphere());
   private readonly cameras = many(SLICES, () => new THREE.OrthographicCamera());
   private readonly matrices = many(SLICES, () => new THREE.Matrix4());
   private readonly frusta = many(SLICES, () => new THREE.Frustum());
@@ -109,14 +111,12 @@ export class SunShadows extends THREE.LightShadow<THREE.OrthographicCamera> {
       }
       centre.multiplyScalar(1 / 8);
       let radius = 0;
-      let floor = Infinity;
-      for (const p of corners) {
-        radius = Math.max(radius, p.distanceTo(centre));
-        floor = Math.min(floor, p.z);
-      }
+      for (const p of corners) radius = Math.max(radius, p.distanceTo(centre));
       // a ball round the slice keeps its size however the camera turns; rounding hides tiny errors
       radius = Math.ceil(radius * 16) / 16 / (1 - 1 / pixels);
+      const floor = centre.z - radius;
       const pixel = (2 * radius) / pixels;
+      this.balls[i]!.set(centre, radius - 2 * pixel).applyMatrix4(turn);
       centre.set(Math.round(centre.x / pixel) * pixel, Math.round(centre.y / pixel) * pixel, ceiling + 0.5).applyMatrix4(turn);
       this._cascadeData[i]!.set(i === 0 ? -1e10 : start, end, blendStart, pixel);
 
@@ -133,6 +133,28 @@ export class SunShadows extends THREE.LightShadow<THREE.OrthographicCamera> {
       const place = inner._viewports[i]!.set(i + rim, rim, 1 - 2 * rim, 1 - 2 * rim);
       inner._updateMatrix(camera, this.matrices[i]!, this.frusta[i]!, place);
     }
+  }
+
+  /**
+   * Lends the shadows to a camera that looks elsewhere, such as a mirror, until the main view is painted again. The pictures were made
+   * for the slices of the main view, but each covers a whole ball, which reaches behind the main camera too. So each serves as
+   * far as its ball reaches around the other camera. Beyond the last one there are no shadows.
+   */
+  lend(camera: THREE.PerspectiveCamera): void {
+    // a slice ends at a distance straight ahead; in the corners of the picture that is further from the camera
+    const up = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const straight = 1 / Math.hypot(1, up, up * camera.aspect);
+    let [start, before] = [-1e10, 0];
+    this._cascadeData.forEach((slice, i) => {
+      const { center, radius } = this.balls[i]!;
+      const end = (radius - center.distanceTo(camera.position)) * straight;
+      if (end <= before) {
+        slice.y = slice.x; // never used
+        return;
+      }
+      slice.set(start, end, end - BLEND * (end - before), slice.w);
+      [start, before] = [slice.z, end];
+    });
   }
 }
 

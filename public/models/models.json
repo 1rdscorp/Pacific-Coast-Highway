@@ -277,6 +277,38 @@
         "post"
       ],
       "made": "5117e0a85d899da3"
+    },
+    "tractor": {
+      "file": "vehicles/tractor.glb",
+      "about": "The truck: Harraven Homeward, a sleeper-cab tractor 8.65 m long. Front faces +Z, ground at y = 0, origin under the kingpin of the trailer, 5.61 m behind the front axle. See [The truck](#the-truck).",
+      "nodes": [
+        "body",
+        "steering_wheel",
+        "fifth_wheel",
+        "lines_cab",
+        "lines_hook",
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_ml",
+        "wheel_mr",
+        "wheel_rl",
+        "wheel_rr"
+      ],
+      "made": "50dca3b3d668aaf0"
+    },
+    "trailer": {
+      "file": "vehicles/trailer.glb",
+      "about": "The trailer of the semi truck: a 53 ft dry van, 16.15 m long, with a sliding tandem axle. Front faces +Z, ground at y = 0, origin under the kingpin, which is 0.914 m behind the front wall. See [The trailer](#the-trailer).",
+      "nodes": [
+        "body",
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_rl",
+        "wheel_rr",
+        "landing_gear",
+        "lines_trailer"
+      ],
+      "made": "fd16b811c44fdcfa"
     }
   }
 }

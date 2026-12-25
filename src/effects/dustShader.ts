@@ -7,6 +7,7 @@
  * same colour, so it does not matter in which order they are painted and nothing has to be sorted.
  */
 import * as THREE from 'three';
+import type { VehicleBody } from '../vehicles/Vehicle';
 import { hazeUniforms, HAZE_GLSL } from '../world/atmosphere/haze';
 import { SLICES } from '../world/atmosphere/SunShadows';
 import type { WorldContext } from '../world/context';
@@ -33,8 +34,9 @@ const SKY = 0.28;
 const ROUND = 0.35;
 /** Puffs are soft where they meet the ground and the bodywork, over this share of their width. */
 const SOFT = { ground: 0.25, vehicle: 0.3 };
-/** Most rigid parts of a vehicle: a tractor and its trailer. */
-export const MOST_BODIES = 2;
+/** Most rigid parts of a vehicle, a tractor and its trailer, and most boxes that all of them are made of. */
+const MOST_BODIES = 2;
+const MOST_BOXES = 20;
 
 const vertexShader = /* glsl */ `
 ${HAZE_GLSL}
@@ -46,7 +48,9 @@ attribute vec4 aGround; // rise of the ground to the east and south, height abov
 uniform float time;
 uniform vec3 sun, sunlight, skylight;
 uniform mat4 intoBody[${MOST_BODIES}]; // from local coordinates into the frame of each part of the vehicle
-uniform vec4 body[${MOST_BODIES}];     // half its width and length, its middle to the left and forward; all 0 if there is none
+uniform int boxes;            // what these are made of: how many boxes, their middles and which part they belong to, half their sizes
+uniform vec4 middles[${MOST_BOXES}];
+uniform vec3 halves[${MOST_BOXES}];
 varying vec2 vPlace;    // in the picture
 varying vec4 vPuff;     // opacity, share worn away, height above the ground, distance from the vehicle (1 = all there)
 varying vec3 vShady;    // colour in the shade, and what the sun adds
@@ -66,13 +70,13 @@ float sunAt(vec3 p, float ahead) {
 }
 #endif
 
-/** Metres from the outline of the vehicle as seen from above, negative inside. */
+/** Metres from the outside of the vehicle, negative inside. */
 float besideVehicle(vec3 p) {
   float nearest = 1000.0;
-  for (int k = 0; k < ${MOST_BODIES}; k++) {
-    if (body[k].y <= 0.0) continue;
-    vec2 past = abs((intoBody[k] * vec4(p, 1.0)).xz - body[k].zw) - body[k].xy;
-    nearest = min(nearest, length(max(past, 0.0)) + min(max(past.x, past.y), 0.0));
+  for (int k = 0; k < ${MOST_BOXES}; k++) {
+    if (k >= boxes) break;
+    vec3 past = abs((intoBody[int(middles[k].w)] * vec4(p, 1.0)).xyz - middles[k].xyz) - halves[k];
+    nearest = min(nearest, length(max(past, 0.0)) + min(max(past.x, max(past.y, past.z)), 0.0));
   }
   return nearest;
 }
@@ -148,7 +152,7 @@ void main() {
 
 export function makeDustMaterial(ctx: WorldContext): THREE.ShaderMaterial {
   const { sunDirection, sunlight, skylight } = ctx.atmosphere;
-  const some = <T>(make: () => T): T[] => Array.from({ length: MOST_BODIES }, make);
+  const some = <T>(length: number, make: () => T): T[] => Array.from({ length }, make);
   return new THREE.ShaderMaterial({
     name: 'Dust', vertexShader, fragmentShader, transparent: true, premultipliedAlpha: true, depthWrite: false,
     lights: true, // so that three.js hands us the shadow maps
@@ -156,7 +160,28 @@ export function makeDustMaterial(ctx: WorldContext): THREE.ShaderMaterial {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), ...hazeUniforms,
       puffs: { value: makePuffs() }, time: { value: 0 },
       sun: { value: sunDirection }, sunlight: { value: sunlight }, skylight: { value: skylight },
-      intoBody: { value: some(() => new THREE.Matrix4()) }, body: { value: some(() => new THREE.Vector4()) },
+      intoBody: { value: some(MOST_BODIES, () => new THREE.Matrix4()) },
+      boxes: { value: 0 }, middles: { value: some(MOST_BOXES, () => new THREE.Vector4()) }, halves: { value: some(MOST_BOXES, () => new THREE.Vector3()) },
     },
   });
 }
+
+/** Tells the shader where the bodywork is. A car counts from the ground up; there is no room for dust under it. */
+export function showBodies({ uniforms }: THREE.ShaderMaterial, bodies: readonly VehicleBody[]): void {
+  const { intoBody, boxes, middles, halves } = uniforms as {
+    intoBody: { value: THREE.Matrix4[] }; boxes: { value: number }; middles: { value: THREE.Vector4[] }; halves: { value: THREE.Vector3[] };
+  };
+  boxes.value = 0;
+  bodies.slice(0, MOST_BODIES).forEach(({ object, parts, middle, width, length }, k) => {
+    intoBody.value[k]!.compose(object.position, object.quaternion, UNSCALED).invert();
+    for (const b of parts ?? [{ x: middle.x, y: 0, z: middle.z, width, height: TALL, length }]) {
+      if (boxes.value >= MOST_BOXES) return;
+      middles.value[boxes.value]!.set(b.x, b.y, b.z, k);
+      halves.value[boxes.value++]!.set(b.width / 2, b.height / 2, b.length / 2);
+    }
+  });
+}
+
+const UNSCALED = new THREE.Vector3(1, 1, 1);
+/** Metres. */
+const TALL = 100;

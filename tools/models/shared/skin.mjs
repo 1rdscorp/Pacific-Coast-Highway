@@ -230,8 +230,9 @@ export class Skin {
 
   /**
    * Makes the parts of one side; `named` holds the zone of every triangle. `styles[zone]` is
-   *   { material, depth = 0, wall, normals, tint, inward }
-   * depth sinks the zone below the skin; where it meets a zone that lies higher, a wall of the material `wall` closes the step.
+   *   { material, depth = 0, wall, wallTint, normals, tint, inward }
+   * depth sinks the zone below the skin; where it meets a zone that lies higher, a wall of the material `wall` closes the step,
+   * in the colour `wallTint` if that is not the colour of the zone.
    * No material: a hole. `normals` is the formula to take the normals from instead of the skin's own, `tint` a colour [r, g, b]
    * or [r, g, b, opacity] for the points, and an `inward` zone is seen from inside the car.
    * `right` leaves out what only the left side has. Returns [[geometry, material name], ...].
@@ -245,7 +246,8 @@ export class Skin {
     const deep = (name) => styles[name].depth ?? 0;
     const put = (material, name, k, depth, face = null) => {
       const b = bin(material);
-      const { normals, tint, inward } = styles[name];
+      const { normals, inward, wallTint } = styles[name];
+      const tint = (face && wallTint) || styles[name].tint;
       const id = `${name},${k},${depth},${face ? face.map((v) => v.toFixed(2)).join() : ''}`;
       if (b.seen.has(id)) return b.seen.get(id);
       const index = b.position.length / 3;
@@ -295,9 +297,10 @@ export class Skin {
   }
 }
 
-/** The same part on the other side of the car. */
+/** The same part on the other side of the vehicle. */
 export function mirrored(g) {
   const m = g.clone();
+  if (!m.index) m.setIndex([...Array(m.attributes.position.count).keys()]);
   for (const name of ['position', 'normal']) {
     const a = m.attributes[name].array;
     for (let k = 0; k < a.length; k += 3) a[k] = -a[k];

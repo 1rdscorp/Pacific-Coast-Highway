@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { loadBytes, loadJson, MANY } from '../core/files';
+import { loadBytes, loadJson, LostDownload, MANY } from '../core/files';
 
 /** `made` and `custom` are for tools/models/build.mjs, which must not overwrite your own models. */
 export interface ModelEntry { file: string; about: string; nodes?: string[]; made?: string; custom?: boolean }
@@ -43,7 +43,7 @@ export class ModelLibrary {
       model.catch((e: unknown) => {
         this.cache.delete(id);
         console.error(e);
-        this.report?.(e instanceof Error ? e.message : String(e));
+        this.report?.(e instanceof LostDownload ? 'A model could not be loaded. Check your internet connection.' : e instanceof Error ? e.message : String(e));
       });
     }
     return (await model).clone(true) as THREE.Group;

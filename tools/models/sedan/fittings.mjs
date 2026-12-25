@@ -1,11 +1,11 @@
 // What is bolted onto the bodywork: mirrors, door handles, wipers, aerial and exhaust tips.
 import { put } from '../lib.mjs';
 import { paint } from '../parts/roadside.mjs';
-import { ease, evenly, lerp, root, rounded } from './curves.mjs';
+import { ease, evenly, lerp, root, rounded } from '../shared/curves.mjs';
 import { frontFoot } from './lines.mjs';
 import { BOWLS, outside } from './shape.mjs';
-import { slope, vec } from './skin.mjs';
-import { cushion, sheet, towards } from './solids.mjs';
+import { slope, vec } from '../shared/skin.mjs';
+import { cushion, sheet, towards } from '../shared/solids.mjs';
 
 const { cross, minus, unit } = vec;
 const loop = (n) => evenly(0, 2 * Math.PI, n);

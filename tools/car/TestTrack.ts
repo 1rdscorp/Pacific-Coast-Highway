@@ -1,4 +1,4 @@
-/** An endless flat (or sloping) test track for measuring the car without the map or a browser. */
+/** An endless flat (or sloping) test track for measuring the car and the truck without the map or a browser. */
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { PHYSICS } from '../../src/config/physics';
@@ -8,6 +8,9 @@ import type { Ground, GroundSample } from '../../src/map/Ground';
 import type { Surface } from '../../src/map/types';
 import { COLLIDES, PhysicsWorld } from '../../src/physics/PhysicsWorld';
 import { Sedan } from '../../src/vehicles/Sedan';
+import { Truck } from '../../src/vehicles/Truck';
+import type { LoadName } from '../../src/vehicles/truckSpec';
+import type { VehicleContext } from '../../src/vehicles/Vehicle';
 
 export interface TrackOptions {
   /** Rise per metre in the way the car faces, and to its left. */
@@ -18,28 +21,44 @@ export interface TrackOptions {
 
 /** Metres. Only for driving on: when bodywork touches a slab as large as this, Rapier now and then pushes it the wrong way. */
 const SIZE = 4000;
+/** When the car gets this far from the middle of the slab, the slab is moved under it. Metres. */
+const FAR = 2000;
 
-export class TestTrack {
+export class TestTrack<V extends Sedan | Truck = Sedan> {
   readonly input: DriveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
   /** Seconds since the car was put down. */
   time = 0;
+  /** What the vehicle has told its driver. */
+  said: string[] = [];
 
-  private constructor(readonly physics: PhysicsWorld, readonly car: Sedan) {}
+  private constructor(readonly physics: PhysicsWorld, readonly car: V, private readonly origin: FloatingOrigin, private readonly slab: RAPIER.RigidBody, private readonly options: TrackOptions) {}
 
-  static async create({ grade = 0, bank = 0, surface = 'asphalt' }: TrackOptions = {}): Promise<TestTrack> {
+  static create(options: TrackOptions = {}): Promise<TestTrack> {
+    return TestTrack.with(options, (physics, ctx) => new Sedan(physics, ctx, new THREE.Group()));
+  }
+
+  static truck(load: LoadName, options: TrackOptions = {}, models = { tractor: new THREE.Group(), trailer: new THREE.Group() }): Promise<TestTrack<Truck>> {
+    return TestTrack.with(options, (physics, ctx) => new Truck(physics, ctx, load, models));
+  }
+
+  private static async with<V extends Sedan | Truck>(options: TrackOptions, make: (physics: PhysicsWorld, ctx: VehicleContext) => V): Promise<TestTrack<V>> {
+    const { grade = 0, bank = 0, surface = 'asphalt' } = options;
     const origin = new FloatingOrigin();
     const physics = await PhysicsWorld.create(origin);
     const normal = new THREE.Vector3(-bank, 1, -grade).normalize();
-    const plane = physics.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(-normal.x, -normal.y, -normal.z)
+    const slab = physics.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(-normal.x, -normal.y, -normal.z)
       .setRotation(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal)));
-    physics.world.createCollider(RAPIER.ColliderDesc.cuboid(SIZE, 1, SIZE).setDensity(0).setFriction(PHYSICS.scenery.groundFriction).setCollisionGroups(COLLIDES.ground), plane);
+    physics.world.createCollider(RAPIER.ColliderDesc.cuboid(SIZE, 1, SIZE).setDensity(0).setFriction(PHYSICS.scenery.groundFriction).setCollisionGroups(COLLIDES.ground), slab);
+    const height = (x: number, z: number): number => bank * x + grade * z;
     const sample = (x: number, z: number): GroundSample => ({
-      height: bank * x + grade * z, nx: normal.x, ny: normal.y, nz: normal.z, surface: typeof surface === 'function' ? surface(x, z) : surface,
+      height: height(x, z), nx: normal.x, ny: normal.y, nz: normal.z, surface: typeof surface === 'function' ? surface(x, z) : surface,
       onRoad: true, bridge: false, s: null, d: null,
     });
-    const car = new Sedan(physics, { scene: new THREE.Scene(), origin, ground: { sample } as unknown as Ground, models: null as never }, new THREE.Group());
+    const said: string[] = [];
+    const car = make(physics, { scene: new THREE.Scene(), origin, ground: { sample, height } as unknown as Ground, models: null as never, say: (text) => said.push(text) });
     physics.step();
-    const track = new TestTrack(physics, car);
+    const track = new TestTrack(physics, car, origin, slab, options);
+    track.said = said;
     track.put();
     return track;
   }
@@ -59,6 +78,19 @@ export class TestTrack {
     physics.step();
     car.afterStep();
     this.time += physics.dt;
+    this.carryOn();
+  }
+
+  /** Far from zero the physics engine gets imprecise, and the slab comes to an end. So both follow the car. */
+  private carryOn(): void {
+    const { physics, slab } = this;
+    const [x, z] = [this.x, this.z];
+    const at = slab.translation();
+    if (Math.hypot(x - physics.toMapX(at.x), z - physics.toMapZ(at.z)) < FAR) return;
+    this.origin.focus(x, z);
+    const { grade = 0, bank = 0 } = this.options;
+    const normal = new THREE.Vector3(-bank, 1, -grade).normalize();
+    slab.setTranslation({ x: physics.toLocalX(x) - normal.x, y: bank * x + grade * z - normal.y, z: physics.toLocalZ(z) - normal.z }, false);
   }
 
   /** Runs until `done` says so, or gives up after `most` seconds. Returns the seconds it took. */
@@ -77,9 +109,9 @@ export class TestTrack {
   }
 
   get body(): RAPIER.RigidBody { return this.car.bodies[0]!.rigid; }
-  get x(): number { return this.body.translation().x; }
+  get x(): number { return this.physics.toMapX(this.body.translation().x); }
   get y(): number { return this.body.translation().y; }
-  get z(): number { return this.body.translation().z; }
+  get z(): number { return this.physics.toMapZ(this.body.translation().z); }
   get mph(): number { return this.car.speed / 0.44704; }
 
   /** Lean to the right and nose-down angle against the horizon, radians, and turning speed to the left, rad/s. */

@@ -1,6 +1,8 @@
 /** The graphics-card side of one terrain tile: shape, photo and material. */
 import * as THREE from 'three';
 import type { TileData } from '../../map/MapSection';
+import { ONLY_MIRRORS } from '../../render/layers';
+import { cullByBox } from '../inView';
 import {
   makeGroundMaterial, makeGroundShadowMaterial, makeTileUniforms, type GroundKind, type SharedUniforms, type TileUniforms,
 } from './TerrainMaterial';
@@ -11,6 +13,9 @@ const BLEND = { from: 0.68, to: 0.96 };
 /** How deep skirts reach into the ground, and how far the shadow-casting copy is sunk: metres + share of the vertex spacing. */
 const SKIRT = { metres: 0.4, spacings: 0.6 };
 const SHADOW_SINK = { metres: 0.1, spacings: 0.2 };
+
+/** Quadrants of a tile, as bits: see gridIndices(). */
+const [NORTH, SOUTH, WEST, EAST] = [0b0011, 0b1100, 0b0101, 0b1010];
 
 /** What all tiles of a terrain have in common. */
 export interface TileStyle {
@@ -27,6 +32,9 @@ export class TileView {
   usedInFrame = 0;
   usedAt = 0;
   private readonly grid: TileGrid;
+  private readonly size: number;
+  /** Around the quadrants that are drawn. */
+  private readonly box: THREE.Box3;
   private mask = 0;
   private sharpShadow = false;
 
@@ -34,6 +42,7 @@ export class TileView {
   constructor(private readonly style: TileStyle, t: TileData, shape: TileShape, roadside: Uint8Array | null, reach: number) {
     const { attributes: a, spacing, grid } = shape;
     this.grid = grid;
+    this.size = t.size;
     const u = (this.uniforms = makeTileUniforms());
     u.uSize.value = t.size;
     u.uLow.value = Math.round(a.base / a.unit);
@@ -59,11 +68,15 @@ export class TileView {
     if (roadside) g.setAttribute('aRoadside', new THREE.BufferAttribute(roadside, 1, true));
     // blending to the coarser level can lift or lower the ground a little beyond the tile's own range
     const slack = 4 * spacing;
-    g.boundingSphere = new THREE.Sphere(
-      new THREE.Vector3(t.size / 2, (t.min + t.max) / 2, t.size / 2),
-      Math.hypot(t.size * Math.SQRT1_2, (t.max - t.min) / 2 + slack),
-    );
+    const box = (this.box = new THREE.Box3(new THREE.Vector3(0, t.min - slack, 0), new THREE.Vector3(t.size, t.max + slack, t.size)));
+    g.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
     const mesh = (this.mesh = new THREE.Mesh(g, makeGroundMaterial(style.kind, style.uniforms, u)));
+    cullByBox(mesh, box, Infinity);
+    // Every other vertex will do in the small picture of a mirror. On Low most tiles have no more than that anyway.
+    if (spacing === t.spacing) {
+      mesh.onBeforeRender = (_gl, _scene, camera) => this.thin(camera.layers.isEnabled(ONLY_MIRRORS));
+      mesh.onAfterRender = () => this.thin(false);
+    }
     mesh.position.set(t.x0, 0, t.z0);
     mesh.updateMatrix();
     mesh.matrixAutoUpdate = false;
@@ -76,13 +89,20 @@ export class TileView {
     if (!mask || mask === this.mask) return;
     this.mask = mask;
     this.mesh.geometry.setIndex(this.grid.index[mask]!);
-    this.mesh.geometry.setDrawRange(0, this.grid.fullCount[mask]!);
+    this.thin(false);
+    const { size } = this;
+    const { min, max } = this.box;
+    [min.x, max.x] = [mask & WEST ? 0 : size / 2, mask & EAST ? size : size / 2];
+    [min.z, max.z] = [mask & NORTH ? 0 : size / 2, mask & SOUTH ? size : size / 2];
   }
 
-  /**
-   * Lets the tile throw a shadow. `sharp` uses every triangle, for the ground right around the camera;
-   * otherwise a thinned-out copy at a quarter of the cost.
-   */
+  /** Draws all triangles, or the thinned-out copy of them that costs a quarter. */
+  private thin(on: boolean): void {
+    const full = this.grid.fullCount[this.mask]!;
+    this.mesh.geometry.setDrawRange(on ? full : 0, on ? Infinity : full);
+  }
+
+  /** Lets the tile throw a shadow. `sharp` uses every triangle, for the ground right around the camera. */
   castShadow(on: boolean, sharp: boolean): void {
     const { mesh } = this;
     mesh.castShadow = on;
@@ -92,11 +112,8 @@ export class TileView {
     mesh.material.shadowSide = sharp ? THREE.DoubleSide : THREE.BackSide;
     if (!on || mesh.customDepthMaterial) return;
     mesh.customDepthMaterial = makeGroundShadowMaterial(this.style.uniforms, this.uniforms);
-    const full = () => this.grid.fullCount[this.mask]!;
-    mesh.onBeforeShadow = () => {
-      if (!this.sharpShadow) mesh.geometry.setDrawRange(full(), Infinity);
-    };
-    mesh.onAfterShadow = () => mesh.geometry.setDrawRange(0, full());
+    mesh.onBeforeShadow = () => this.thin(!this.sharpShadow);
+    mesh.onAfterShadow = () => this.thin(false);
   }
 
   dispose(): void {

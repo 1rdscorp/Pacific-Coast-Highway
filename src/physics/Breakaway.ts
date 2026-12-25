@@ -8,7 +8,7 @@
  */
 import * as THREE from 'three';
 import { PHYSICS } from '../config/physics';
-import { clamp } from '../core/math';
+import { clamp, lerp, smoothstep } from '../core/math';
 import type { Vehicle, VehicleBody } from '../vehicles/Vehicle';
 import type { World } from '../world/World';
 import { Bodywork } from './Bodywork';
@@ -30,6 +30,9 @@ const BUMPER = 0.45;
 const FREEZE = { resting: 250, any: 340 };
 /** A piece further away than it can be seen, and this much more, stands up again. Metres. */
 const UNSEEN = 100;
+/** Under a low floor a marker post lies at this share of its height, and between these shares of the post's own length a floor is high. */
+const LIES_AT = 0.5;
+const HIGH_FLOOR = [0.35, 0.95] as const;
 
 /** What is known about one sign or post. */
 interface Item {
@@ -120,7 +123,9 @@ export class Breakaway {
     vehicle.velocityAt(point.x, point.y, point.z, velocity);
     // so deep at once: a car in the air has come down on it, or clips it with its belly
     if (!item.lean && depth > 2 * STRIDE) away.copy(velocity);
-    away.setY(0).normalize();
+    away.setY(0);
+    if (away.lengthSq() < 1e-6) away.copy(velocity).setY(0); // it only touches from above
+    away.normalize();
     const closing = velocity.dot(away);
     if (thing.kind !== 'marker' && (closing > snapSpeed || depth > give)) {
       this.snap(item, vehicle, closing, rest);
@@ -254,16 +259,20 @@ function deepest(item: Item, vehicle: Bodywork): boolean {
 
 /** How far a marker post has to lie down to be out of the vehicle's way, radians. */
 function flattened(thing: Breakable, lean: Leaning, vehicle: Bodywork): number {
-  const under = vehicle.above(thing.x, thing.z, lean.dirX, lean.dirZ);
-  if (!under) return 0;
   const { top } = thing.posts[0]!;
-  const gap = under.belly - thing.y;
-  if (under.to <= 0 || gap > top) return 0;
-  const down = Math.acos(clamp((0.5 * gap) / top, 0.05, 1));
-  // the bumper has gone past its foot by `to`
-  if (under.from <= 0) return Math.min(down, Math.atan2(under.to, Math.max(gap, 0.05)));
-  // the whole vehicle has gone past its foot, but the tip is still caught under it
-  return under.from < top * Math.sin(lean.angle) && lean.angle > Math.atan2(under.from, gap) ? down : 0;
+  let most = 0;
+  for (const { from, to, belly } of vehicle.above(thing.x, thing.z, lean.dirX, lean.dirZ)) {
+    const gap = belly - thing.y;
+    if (to <= 0 || gap > top) continue;
+    // it lies well below a low floor, but only brushes along a high one
+    const reaches = gap * lerp(LIES_AT, 1, smoothstep(...HIGH_FLOOR, gap / top));
+    const down = Math.acos(clamp(reaches / top, 0.05, 1));
+    // the bumper has gone past its foot by `to`
+    if (from <= 0) most = Math.max(most, Math.min(down, Math.atan2(to, Math.max(gap, 0.05))));
+    // everything has gone past its foot, but the tip is still caught under it
+    else if (from < top * Math.sin(lean.angle) && lean.angle > Math.atan2(from, gap)) most = Math.max(most, down);
+  }
+  return most;
 }
 
 const way = new THREE.Vector3();

@@ -211,7 +211,7 @@ describe('fly camera', () => {
     expect(input.flying).toBe(false);
   });
 
-  it('leaves the camera alone when a screenshot tool places it, until the next snap', () => {
+  it('leaves the camera alone when a screenshot tool places it, until the next snap or change of view', () => {
     const { camera, cameras } = setUp();
     rig.put(15000, LANE);
     cameras.snap();
@@ -222,5 +222,12 @@ describe('fly camera', () => {
     cameras.snap();
     cameras.update(1 / 60, rig.car);
     expect(camera.position.distanceTo(rig.car.object.position)).toBeLessThan(10);
+    for (const nearest of [3, 10]) { // on the hood, and behind the car
+      camera.position.set(12, 300, 34);
+      cameras.update(1 / 60, rig.car);
+      cameras.next();
+      cameras.update(1 / 60, rig.car);
+      expect(camera.position.distanceTo(rig.car.object.position), cameras.mode).toBeLessThan(nearest);
+    }
   });
 });

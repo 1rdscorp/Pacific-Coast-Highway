@@ -13,7 +13,7 @@ export interface Row {
 }
 
 type Numbers = Record<string, number>;
-interface Sheet { title: string; run(): Promise<Numbers>; rows: Record<string, [what: string, unit: string, low: number, high: number, digits: number, ours?: true]> }
+export interface Sheet { title: string; run(): Promise<Numbers>; rows: Record<string, [what: string, unit: string, low: number, high: number, digits: number, ours?: true]> }
 
 export const SHEETS: Sheet[] = [
   {
@@ -85,15 +85,17 @@ export async function fill(sheet: Sheet): Promise<Row[]> {
 }
 
 /** The whole sheet as text. */
-export async function report(): Promise<string> {
-  const lines = [`${'This car'.padStart(46)}           ${'Real cars'.padStart(13)}`];
-  for (const sheet of SHEETS) {
+export const report = (): Promise<string> => print(SHEETS, 'car');
+
+export async function print(sheets: Sheet[], what: 'car' | 'truck'): Promise<string> {
+  const lines = [`${`This ${what}`.padStart(46)}           ${`Real ${what}s`.padStart(13)}`];
+  for (const sheet of sheets) {
     lines.push('', sheet.title);
-    for (const { what, unit, value, real: [low, high], digits, ours } of await fill(sheet)) {
+    for (const { what: test, unit, value, real: [low, high], digits, ours } of await fill(sheet)) {
       const range = `${low.toFixed(digits)} to ${high.toFixed(digits)}`;
-      const limit = ours ? 'our own limit' : 'real cars';
-      const note = value < low ? `  <- lower than ${limit}` : value > high ? `  <- higher than ${limit}` : ours ? '  (our own limit)' : '';
-      lines.push(`  ${what.padEnd(36)}${value.toFixed(digits).padStart(8)} ${unit.padEnd(6)}  ${range.padStart(13)}${note}`);
+      const limit = ours ? 'our own limit' : `real ${what}s`;
+      const note = value < low ? `  <- lower than ${limit}` : value > high ? `  <- higher than ${limit}` : !Number.isFinite(value) ? '  <- it never got there' : ours ? '  (our own limit)' : '';
+      lines.push(`  ${test.padEnd(36)}${value.toFixed(digits).padStart(8)} ${unit.padEnd(6)}  ${range.padStart(13)}${note}`);
     }
   }
   return lines.join('\n');

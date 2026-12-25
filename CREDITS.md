@@ -37,10 +37,10 @@ License pages: [ambientCG](https://docs.ambientcg.com/license/), [Poly Haven](ht
 ## Models
 
 Every GLB in `public/models`, with the leaf, steel and timber pictures inside them, is original work made for this project by
-the scripts in `tools/models`. No real vehicle brands,
-logos or names are used: the sedan's shape, its brand and model name and its license plate are invented. The lettering on the ROAD
-CLOSED signs, and that on the sedan and its plate, is drawn from the Overpass font (see below). The positions and
-footprints of the Point Sur light station buildings, and of all houses, come from OpenStreetMap (ODbL, see above).
+the scripts in `tools/models`. No real vehicle brands, logos or names are used: the shapes of the sedan, the tractor and the trailer,
+their brand and model names and their license plates are invented. The lettering on all of them, and on the ROAD CLOSED signs, is drawn
+from the Overpass font (see below). The positions and footprints of the Point Sur light station buildings, and of all houses, come from
+OpenStreetMap (ODbL, see above).
 
 ## The car
 
@@ -48,6 +48,23 @@ Its weight, springs, tires, engine and gears are facts and measurements looked u
 [docs/CAR.md](docs/CAR.md#where-the-numbers-come-from), most of them published by US government agencies. No files, texts or
 pictures from them are in the game. Its brand and model name are invented: they were compared with long lists of real makes and
 models, which is not a trademark search.
+
+## The tractor
+
+Its measurements are facts: widths, heights and places of parts from the body builder manuals of several truck makers, from data
+sheets of fifth wheels, tires and wheels, and from a laser scan that the US Environmental Protection Agency published
+([tractor-trailer geometries](https://www.epa.gov/verified-diesel-tech/tractor-trailer-geometries-computational-fluid-dynamics)).
+Lamps and reflecting tape are where US law (49 CFR 571.108) wants them. No file, drawing or picture from these sources is in the
+game; the shape, with its grille and its lamps, was drawn for this project. Like that of the car, its brand and model name are
+invented and were compared with lists of real ones, which is not a trademark search.
+
+## The trailer
+
+Its measurements are facts taken from makers' data sheets and drawings of 53 ft vans and measured in a laser scan that the US
+Environmental Protection Agency published
+([tractor-trailer geometries](https://www.epa.gov/verified-diesel-tech/tractor-trailer-geometries-computational-fluid-dynamics)).
+Lamps and reflecting tape are where US law (49 CFR 571.108, 571.223 and 571.224) wants them. No file, drawing or picture from these
+sources is in the game. The paint is invented and carries no name; so is the license plate.
 
 ## Road signs
 

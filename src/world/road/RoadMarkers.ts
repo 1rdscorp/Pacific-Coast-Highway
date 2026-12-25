@@ -1,6 +1,7 @@
 /** The amber reflectors glued in pairs beside the double yellow line. One small instanced mesh near the camera. */
 import * as THREE from 'three';
 import type { RoadPath, RoadPoint } from '../../map/RoadPath';
+import { ONLY_MAIN_VIEW } from '../../render/layers';
 import type { ViewInfo } from '../context';
 import { LOOK } from './roadLook';
 
@@ -28,6 +29,7 @@ export class RoadMarkers {
     this.mesh.name = 'road reflectors';
     this.mesh.receiveShadow = true;
     this.mesh.frustumCulled = false; // they are always around the camera
+    this.mesh.layers.set(ONLY_MAIN_VIEW); // too small for the truck's mirrors
     this.mesh.count = 0;
     parent.add(this.mesh);
   }

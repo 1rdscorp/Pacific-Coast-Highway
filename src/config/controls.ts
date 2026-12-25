@@ -1,6 +1,7 @@
 /** Default keys. The controls screen that lets players change them arrives in Stage 4. */
 export type Action =
   | 'throttle' | 'brake' | 'left' | 'right' | 'handbrake' | 'shiftUp' | 'shiftDown' | 'gearbox' | 'stability'
+  | 'engineBrake' | 'trailer' | 'mirrors'
   | 'camera' | 'fly' | 'autodrive' | 'reset' | 'map' | 'help' | 'pause' | 'nextLandmark' | 'previousLandmark' | 'stats'
   | 'flyUp' | 'flyDown' | 'flyFast';
 
@@ -15,6 +16,9 @@ export const DEFAULT_KEYS: Record<Action, string[]> = {
   shiftDown: ['KeyQ'],
   gearbox: ['KeyT'],
   stability: ['KeyX'],
+  engineBrake: ['KeyV'],
+  trailer: ['KeyG'],
+  mirrors: ['KeyZ'],
   camera: ['KeyC'],
   fly: ['KeyF'],
   autodrive: ['KeyP'],

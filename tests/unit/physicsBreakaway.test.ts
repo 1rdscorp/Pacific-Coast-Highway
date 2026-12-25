@@ -8,8 +8,11 @@ import { GRAPHICS } from '../../src/config/graphics';
 import { PHYSICS } from '../../src/config/physics';
 import { clamp } from '../../src/core/math';
 import type { DriveInput } from '../../src/input/Input';
+import { Bodywork } from '../../src/physics/Bodywork';
 import { Breakaway } from '../../src/physics/Breakaway';
 import type { Breakable } from '../../src/physics/Breakable';
+import { createTruck } from '../../src/vehicles/Truck';
+import { kingpin, PLATE } from '../../src/vehicles/truckSpec';
 import type { Vehicle } from '../../src/vehicles/Vehicle';
 import { BreakableSign, Copies, type SignCopies } from '../../src/world/signs/BreakableSign';
 import { platesOf, type SignFile } from '../../src/world/signs/faces';
@@ -451,7 +454,7 @@ describe('marker posts', () => {
   });
 });
 
-describe('a truck and trailer', () => {
+describe('two tall boxes', () => {
   /** Two weights gliding along the road: a cab and the trailer behind it, 0.5 and 1.1 m above the asphalt. */
   function truck(speed: number, d: number, from: number): { vehicle: Vehicle; move: () => void; dispose: () => void } {
     const { road, physics } = rig;
@@ -520,6 +523,201 @@ describe('a truck and trailer', () => {
       expect(Math.min(...corners(sign).map(aboveGround)), plates[0]).toBeGreaterThan(-0.12);
       expect(Math.max(...corners(sign).map(aboveGround)), plates[0]).toBeLessThan(1.3);
       t.dispose();
+      breakables.length = real;
+    }
+  });
+});
+
+describe('the truck', () => {
+  let truck: Rig;
+  let knocks: Breakaway;
+  beforeAll(async () => {
+    truck = await Rig.create(rig.section, (physics, ctx) => createTruck(physics, ctx, 'full'));
+    knocks = new Breakaway(truck.physics, { ctx: truck.ctx, breakables });
+    truck.onTick = () => knocks.tick(truck.car);
+  }, SETUP_MS);
+  afterEach(() => knocks.restore());
+
+  type Known = Item & { piece: { body: RAPIER.RigidBody | null; points: THREE.Vector3[] } | null };
+  const known = (thing: Breakable) => (knocks as unknown as { items: Map<Breakable, Known> }).items.get(thing);
+  /** How far a thing is ahead of the kingpin's place in the tractor, and to its left, metres. */
+  const fromPin = (thing: Breakable): { ahead: number; left: number } => {
+    const p = new THREE.Vector3(thing.x - truck.x, 0, thing.z - truck.z).applyQuaternion(truck.car.object.quaternion.clone().invert());
+    return { ahead: p.z - PLATE.z, left: p.x };
+  };
+  const go = (seconds: number, speed: number, each?: () => void): void => {
+    const input = idle();
+    for (let t = 0; t < seconds; t += FRAME) {
+      input.throttle = clamp((speed - truck.car.speed) * 0.5 + 0.1, 0, 1);
+      truck.frame(FRAME, input);
+      knocks.present(truck.alpha);
+      each?.();
+    }
+  };
+  /** Corners and edges of a loose sign that are more than `deep` metres inside one of the truck's boxes on all sides. */
+  const swallowed = (sign: Breakable, deep = 0.4): number => {
+    const { at, body, points } = known(sign)!.piece!;
+    if (!body) return 0;
+    const turn = new THREE.Quaternion().copy(body.rotation() as THREE.Quaternion);
+    return points.filter((point) => truck.car.bodies.some(({ rigid, parts }) => {
+      const p = point.clone().applyQuaternion(turn).add(at);
+      p.set(truck.physics.toLocalX(p.x), p.y, truck.physics.toLocalZ(p.z)).sub(rigid.translation() as THREE.Vector3);
+      p.applyQuaternion(new THREE.Quaternion().copy(rigid.rotation() as THREE.Quaternion).invert());
+      return parts!.some((b) => Math.abs(p.x - b.x) < b.width / 2 - deep && Math.abs(p.y - b.y) < b.height / 2 - deep && Math.abs(p.z - b.z) < b.length / 2 - deep);
+    })).length;
+  };
+
+  it('has the outline of a truck: a hood, a tall cab, a low frame, and a trailer with room below', () => {
+    truck.put(TRIALS, LANE);
+    const [tractor, trailer] = truck.car.bodies.map((b) => {
+      const w = new Bodywork(b);
+      for (let k = 0; k < 2; k++) w.follow(truck.physics);
+      return w;
+    });
+    const way = new THREE.Vector3();
+    /** Metres to the bodywork from a place seen from the kingpin on the road: ahead, up, to the left. */
+    const gap = (w: Bodywork, pin: number, ahead: number, up: number, left = 0): number => {
+      const p = new THREE.Vector3(left, up - w.body.restHeight, ahead + pin).applyQuaternion(w.turn).add(w.body.rigid.translation() as THREE.Vector3);
+      return w.distance(truck.physics.toMapX(p.x), p.y, truck.physics.toMapZ(p.z), way);
+    };
+    const { bodywork, wheelbase, fifthWheel, size } = PHYSICS.truck;
+    const van = PHYSICS.trailer;
+    const axle = wheelbase - fifthWheel.ahead;
+    const [nose, back] = [axle + bodywork.nose, axle - bodywork.cabBack];
+    const onTractor = (...at: [number, number, number?]) => gap(tractor!, PLATE.z, ...at);
+    const onTrailer = (...at: [number, number, number?]) => gap(trailer!, kingpin('full').z, ...at);
+
+    expect(onTractor(nose + 1, 0.6), 'ahead of the bumper').toBeCloseTo(1, 1);
+    expect(onTractor(nose - 1, 0.6), 'behind the bumper').toBeLessThan(-0.5);
+    expect(onTractor(nose - 1, bodywork.hood + 0.5), 'over the hood').toBeCloseTo(0.5, 1);
+    expect(onTractor(nose - 1, 1.5, size.width / 2), 'beside the hood, over the fender').toBeGreaterThan(0.2);
+    expect(onTractor(back + 1, size.height - 0.5), 'in the sleeper').toBeLessThan(-0.3);
+    expect(onTractor(back - 1.5, 2.2), 'behind the cab').toBeGreaterThan(1);
+    expect(onTractor(back - 0.3, 2.2, size.width / 2 + 0.5), 'beside the panel over the gap to the trailer').toBeCloseTo(0.5, 1);
+    expect(onTractor(back - 0.6, 0.8, 0.9), 'between the cab and the wheels, beside the frame').toBeGreaterThan(0.1);
+    expect(onTractor(-fifthWheel.ahead, 0.7, 0.9), 'in the drive wheels').toBeLessThan(-0.1);
+    expect(onTractor(-fifthWheel.ahead, 0.1), 'under the drive axles').toBeGreaterThan(0);
+
+    expect(onTrailer(-6, 2.5), 'in the van').toBeLessThan(-0.8);
+    expect(onTrailer(-6, van.floor - 0.4), 'under its floor').toBeCloseTo(0.4, 1);
+    expect(way.y, 'and the way out from there is down').toBeLessThan(-0.9);
+    expect(onTrailer(-6, 0.6, van.size.width / 2 + 0.5), 'beside the panel between legs and wheels').toBeCloseTo(0.5, 1);
+    expect(onTrailer(-van.wheelbase, 0.6), 'in its axles').toBeLessThan(-0.1);
+    expect(onTrailer(-van.legs.behind, 0.6, van.legs.aside), 'in a leg').toBeLessThan(0);
+    expect(onTrailer(-van.legs.behind, 0.6), 'between the legs').toBeGreaterThan(0.4);
+    expect(onTrailer(van.kingpin - van.size.length + 0.17, 0.8), 'in the bar at the end').toBeLessThan(0);
+  });
+
+  it('breaks signs off with its bumper and its cab, and hardly notices', () => {
+    const { bodywork, wheelbase, fifthWheel, size } = PHYSICS.truck;
+    const nose = wheelbase - fifthWheel.ahead + bodywork.nose;
+    const half = size.width / 2;
+    const lines: string[] = [];
+    // `side` is from the middle of the truck to the post, and it should break when the post is so far ahead of the kingpin
+    for (const { name, plates, side, at } of [
+      { name: 'speed limit', plates: ['R2-1_55'], side: 0, at: [nose - 0.6, nose + 0.5] },
+      { name: 'big sign', plates: ['distance'], side: 0.3, at: [nose - 0.6, nose + 0.5] },
+      { name: 'postmile', plates: ['postmile'], side: -0.8, at: [nose - 0.6, nose + 0.5] },
+      // the bumper and the hood pass under its plate, which reaches over the lane, but the cab does not
+      { name: 'warning sign beside the lane', plates: ['W5-2'], side: half + 0.25, at: [2, nose - 1.4] },
+    ]) {
+      const sign = plant(plates);
+      for (const mph of [10, 30, 55]) {
+        const what = `${name} at ${mph} mph`;
+        const { d } = rig.road.locate(sign.x, sign.z)!;
+        const run = (standing: boolean) => {
+          knocks.restore();
+          if (!standing) breakables.length = real;
+          truck.put(TRIALS - 6, d + sign.posts[0]!.x - side, 0, mph * MPH);
+          const speeds: number[] = [];
+          const hits: number[] = [];
+          let deep = 0;
+          go(26 / (mph * MPH), mph * MPH, () => {
+            speeds.push(truck.car.speed);
+            if (!known(sign)?.piece || !standing) return;
+            hits.push(fromPin(sign).ahead);
+            deep = Math.max(deep, swallowed(sign));
+          });
+          if (!standing) breakables.push(sign);
+          return { speeds, hit: hits[0] ?? NaN, deep };
+        };
+        const free = run(false);
+        const { speeds, hit, deep } = run(true);
+        expect(hit, `${what}: breaks`).toBeGreaterThan(at[0]!);
+        expect(hit, what).toBeLessThan(at[1]!);
+        expect(deep, `${what}: passes through the truck`).toBe(0);
+        const lost = Math.max(...speeds.map((v, k) => free.speeds[k]! - v)) / MPH;
+        expect(lost, what).toBeLessThan(0.4);
+        lines.push(`${what}: ${hit.toFixed(1)} m ahead of the kingpin, loses ${lost.toFixed(2)} mph`);
+        // the trailer has gone over it or past it as well
+        go(8, 0);
+        expect(known(sign)!.piece!.resting, `${what}: comes to rest`).toBe(true);
+        const heights = corners(sign).map(aboveGround);
+        expect(Math.min(...heights), what).toBeGreaterThan(-0.12);
+        expect(Math.min(...heights), what).toBeLessThan(0.12);
+      }
+      breakables.length = real;
+    }
+    report(`the truck against signs\n  ${lines.join('\n  ')}`);
+  }, LONG_MS);
+
+  it('takes a sign along with the side of its trailer, which cuts the corner', () => {
+    // the tightest bend, to the left: find out where the tractor and the trailer pass on the inside
+    const [from, to] = [15040, 15118];
+    const drive = (each: () => void) => {
+      truck.put(from, LANE, 0, 8);
+      truck.autopilot.direction = 1;
+      const input = idle();
+      for (let k = 0; k < 60 * 14; k++) {
+        truck.autodrive(FRAME, input);
+        each();
+      }
+    };
+    /** Metres to the right of the centre line of the innermost points of both, where they pass `to`. */
+    const inner = [Infinity, Infinity];
+    drive(() => truck.car.bodies.forEach(({ object, width, length, middle }, k) => {
+      for (let z = -length / 2; z < length / 2; z += 0.25) {
+        const p = new THREE.Vector3(width / 2, 0, middle.z + z).applyQuaternion(object.quaternion).add(object.position);
+        const at = truck.road.locate(truck.origin.toMapX(p.x), truck.origin.toMapZ(p.z))!;
+        if (Math.abs(at.s - to) < 0.5) inner[k] = Math.min(inner[k]!, at.d);
+      }
+    }));
+    expect(inner[0]! - inner[1]!, 'the trailer runs further in').toBeGreaterThan(0.6);
+
+    const sign = plant(['postmile'], to - TRIALS, (inner[0]! + inner[1]!) / 2);
+    const hits: number[] = [];
+    drive(() => { if (known(sign)?.piece) hits.push(fromPin(sign).ahead); });
+    expect(hits.length, 'broken').toBeGreaterThan(0);
+    expect(hits[0], 'by the trailer').toBeLessThan(-3);
+    report(`tightest bend: the trailer runs ${(inner[0]! - inner[1]!).toFixed(2)} m further in than the tractor and breaks a sign ${(-hits[0]!).toFixed(1)} m behind the kingpin`);
+  }, LONG_MS);
+
+  it('runs over marker posts, which stand up again under the trailer until its wheels come', () => {
+    const { wheelbase, tandem, floor } = PHYSICS.trailer;
+    const { radius } = PHYSICS.truck.wheels;
+    for (const side of [0, 0.95]) { // between the wheels, and under them
+      const at = truck.road.offset(TRIALS, LANE + side);
+      const post: Breakable = { kind: 'marker', ...at, yaw: 0, posts: [{ x: 0, z: 0, top: 1.2, thick: 0.1 }], plates: [], visible: 100, cut: () => {}, move: () => {}, stand: () => {} };
+      breakables.push(post);
+      truck.put(TRIALS - 9, LANE, 0, 8);
+      const seen: { ahead: number; angle: number; way: number }[] = [];
+      go(5, 8, () => {
+        const lean = known(post)?.lean as { angle: number; dirX: number; dirZ: number } | null | undefined;
+        const { tx, tz } = truck.road.at(TRIALS);
+        seen.push({ ahead: fromPin(post).ahead, angle: lean?.angle ?? 0, way: lean ? lean.dirX * tx + lean.dirZ * tz : 1 });
+      });
+      const between = (a: number, b: number) => seen.filter((q) => q.ahead < a && q.ahead > b).map((q) => q.angle);
+      expect(Math.min(...between(4.5, 2.5)), 'down under the cab').toBeGreaterThan(1.1);
+      const middle = between(-5, -wheelbase + 2);
+      expect(middle.length).toBeGreaterThan(20);
+      expect(Math.max(...middle), 'up again under the trailer').toBeLessThan(0.45);
+      expect(1.2 * Math.cos(Math.min(...middle)), 'but not through its floor').toBeLessThan(floor + 0.03);
+      const last = -wheelbase - tandem / 2;
+      const under = between(last + radius / 2, last - radius / 2);
+      expect(Math.min(...under), 'down under its last axle').toBeGreaterThan(1.35);
+      if (side) expect(Math.max(...under), 'flat under its wheels').toBeGreaterThan(1.48);
+      expect(Math.min(...seen.map((q) => q.way)), 'leans the way the truck goes').toBeGreaterThan(0.6);
+      expect(seen.at(-1)!.angle, 'stands again').toBe(0);
       breakables.length = real;
     }
   });

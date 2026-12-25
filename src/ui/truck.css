@@ -1,0 +1,67 @@
+/* The truck's gauges: a plate above the speed, as wide as the two plates below it. Five rows: name, picture, reading. */
+
+.truck {
+  --bad: #ff5f4c;
+  --good: #6fe0ac;
+  /* As with the speed, nothing on it can change its size. */
+  contain: strict; grid-area: truck; width: 17.25rem; height: 7.2rem; margin-bottom: 0.45rem;
+  display: none; grid-template-columns: 5.5rem 1fr 2.65rem 1.02rem; grid-auto-rows: 1fr; column-gap: 0.3rem; padding: 0.5rem 0.65rem 0.5rem 0.7rem;
+  border-radius: 0.6rem; background: #20282bf0; color: var(--white); box-shadow: var(--lift);
+  font-size: 0.92rem; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+[data-vehicle='truck'] .truck { display: grid; }
+.truck p { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; }
+.truck b { font-size: 1.05rem; font-weight: 800; text-align: right; }
+.truck small { font-size: 0.82rem; }
+.truck .word { grid-column: 3 / -1; }
+
+/* Thin lines under the bars mark the zones to stay out of, like the coloured rim of a round gauge. */
+.truck .bar { height: 0.6rem; }
+.truck .air .bar { height: 0.3rem; }
+.truck .scale { position: relative; display: grid; gap: 0.12rem; }
+.truck .scale::after { content: ''; position: absolute; inset: calc(100% + 0.1rem) 0 auto; height: 0.13rem; }
+.air .scale::after { background: linear-gradient(90deg, var(--bad) var(--low), #0000 0); }
+.heat .scale::after { background: linear-gradient(90deg, #0000 var(--fades), var(--yellow) 0 var(--half), var(--bad) 0); }
+/* A bar in such a zone takes its colour, and so does the reading. */
+.truck b { color: var(--lit); }
+.low-air .air, .faded .heat { --lit: var(--bad); }
+.fading:not(.faded) .heat { --lit: var(--yellow); }
+
+.steps { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0.14rem; }
+.steps i { height: 0.6rem; background: #ffffff38; }
+.steps .on { background: var(--lit, var(--white)); }
+.holding .engine { --lit: var(--good); }
+
+/* Coupled, the legs of the trailer are up. Without it the tractor stands ahead of a faint trailer. */
+.rig { width: 100%; height: 1.05rem; overflow: visible; fill: currentColor; }
+[data-trailer='on'] .down, .truck:not([data-trailer='on']) .up { display: none; }
+[data-trailer='busy'] .coupling { --lit: var(--yellow); }
+[data-trailer='busy'] .down { fill: var(--lit); }
+[data-trailer='off'] .tractor { transform: translateX(24px); }
+[data-trailer='off'] .trailer { opacity: 0.45; }
+
+/*
+ * What gives way to the plate while it is there. The hint stays in the middle of the view as long as it can, then goes to the middle
+ * of what is left beside the plate, and in a narrow window above it.
+ */
+[data-vehicle='truck']:not([data-view='fly']) .hint { --most: calc(100% - 37rem); }
+@media (max-width: 67.5em) {
+  [data-vehicle='truck']:not([data-view='fly']) .hint { left: calc(50% + 9.25rem); bottom: 7.2rem; --most: calc(100% - 18.5rem); }
+}
+@media (max-width: 42.5em) {
+  [data-vehicle='truck']:not([data-view='fly']) .hint { left: 50%; bottom: 17.8rem; --most: 90%; }
+  [data-vehicle='truck']:not([data-view='fly']) .spot { max-width: calc(100vw - 19.1rem); }
+}
+/* Too low for that, for example at 200 percent page zoom, but wide enough: beside the plate again. */
+@media (min-width: 27.5625em) and (max-width: 42.5em) and (max-height: 32.5em) {
+  [data-vehicle='truck']:not([data-view='fly']) .hint { left: calc(50% + 9.25rem); bottom: 9.6rem; --most: calc(100% - 18.5rem); }
+}
+/* Too narrow for the name of the place beside it: that goes above it as well, next to two rows of lamps. */
+@media (max-width: 27.5em) {
+  [data-vehicle='truck']:not([data-view='fly']) .hint { bottom: 20.4rem; }
+  [data-vehicle='truck']:not([data-view='fly']) .spot { max-width: calc(100vw - 9.2rem); margin-bottom: 7.65rem; }
+  [data-vehicle='truck'] .lamps { grid-template-rows: repeat(2, 2.25rem); }
+}
+@media (max-width: 21.875em) {
+  .truck { width: 14.95rem; }
+}

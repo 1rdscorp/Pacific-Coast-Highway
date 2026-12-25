@@ -27,6 +27,9 @@ None of them stops a car dead, just as on the real highway:
 - **Postmile paddles** do the same and are hardly felt.
 - **White marker posts** are flexible. They lie down under the car and swing back up.
 
+A truck hardly notices any of them. In a tight bend its trailer runs nearly 5 ft further in than the tractor, so it can take down a
+sign that the tractor has already passed. What counts as the outline of a truck is in `src/vehicles/truckShape.ts`.
+
 Everything stands again when the car is put somewhere else (R, N, B, the map), and once you have driven so far that you could not
 see it happen. The orange ROAD CLOSED AHEAD signs near both ends of the map break off too; the barricades do not.
 

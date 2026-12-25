@@ -36,6 +36,15 @@ const FIRM_BRAKE = 200;
 /** Between these amounts of slip the force turns to point straight against the sliding. */
 const TURNS_FROM = 1.5;
 const TURNS_FULLY = 5;
+/** Two axles closer together than this belong to one tandem, metres. */
+const TANDEM = 2;
+/** What a trailer or tractor can do to this body at most, m/s^2 and rad/s^2. Anything beyond that is a crash and over at once. */
+const MOST_PULL = 40;
+/**
+ * Share of the difference by which the idea of that pull is put right in every tick. The pull depends on what the wheels do, and the
+ * wheels on the pull: taken over at once, the two would drive each other up. Above 0.6 a tractor with heavy axles starts to shake.
+ */
+const LEARNS = 0.35;
 
 export class Chassis {
   readonly wheels: Wheel[];
@@ -47,7 +56,16 @@ export class Chassis {
   accelerating = 0;
   cornering = 0;
 
+  /**
+   * How hard anything else pulled at this body in the last tick, as acceleration and as change of its turning: a trailer on the hitch,
+   * or legs that it stands on. It goes on doing so in the next one, which the wheels have to know. Only worked out while `held`.
+   */
+  held = false;
+  private readonly pulled = new Vector3();
+  private readonly twisted = new Vector3();
+
   private readonly mass: number;
+  private readonly aired: Wheel[];
   /** How the body without its wheels gains speed upwards, nose down and over to the right, for each newton and newton metre: 3 x 3. */
   private readonly answer: number[][];
   private readonly at = new Vector3();
@@ -72,7 +90,12 @@ export class Chassis {
   ) {
     this.mass = body.mass();
     this.wheels = specs.map((s) => new Wheel(s));
-    for (const w of this.wheels) w.twin = this.wheels.find((q) => q.spec.z === w.spec.z && q.spec.x === -w.spec.x) ?? w;
+    for (const w of this.wheels) {
+      const { x, z } = w.spec;
+      w.twin = this.wheels.find((q) => q.spec.z === z && q.spec.x === -x) ?? w;
+      w.mate = this.wheels.find((q) => q !== w && q.spec.air && q.spec.x === x && Math.abs(q.spec.z - z) < TANDEM) ?? w;
+    }
+    this.aired = this.wheels.filter((w) => w.spec.air);
     const m = [[this.mass, 0, 0], [0, inertia.pitch, 0], [0, 0, inertia.roll]];
     for (const { mass, x, z } of specs) [1, -z, x].forEach((a, i) => [1, -z, x].forEach((b, k) => { m[i]![k]! -= mass * a * b; }));
     this.answer = inverse(m);
@@ -91,11 +114,36 @@ export class Chassis {
 
   /** Puts the wheels under a body that has just been put down on the ground, rolling at `speed`. */
   reset(speed: number, surface: Surface): void {
+    this.pulled.set(0, 0, 0);
+    this.twisted.set(0, 0, 0);
     this.look();
     for (const w of this.wheels) {
       w.reset(speed);
       w.surface = surface;
     }
+  }
+
+  /** From the next tick on something pulls at the body with this force, newtons, at a point given from the centre of mass. World directions. */
+  expect(pull: Vector3, at: Vector3): void {
+    this.held = true;
+    this.pulled.copy(pull).divideScalar(this.mass);
+    cross.crossVectors(at, pull);
+    const { left, up, ahead, inertia } = this;
+    this.twisted.copy(left).multiplyScalar(cross.dot(left) / inertia.pitch).addScaledVector(up, cross.dot(up) / inertia.yaw).addScaledVector(ahead, cross.dot(ahead) / inertia.roll);
+  }
+
+  /** Compares how the body moves with what road and air should have made of it: the rest was somebody else's pull. */
+  private feelPull(): void {
+    if (!this.held) {
+      this.pulled.set(0, 0, 0);
+      this.twisted.set(0, 0, 0);
+      return;
+    }
+    const { dt } = this.physics;
+    f.copy(this.body.linvel()).sub(this.velocity);
+    this.pulled.addScaledVector(f, LEARNS / dt).clampLength(0, MOST_PULL);
+    f.copy(this.body.angvel()).sub(this.turning);
+    this.twisted.addScaledVector(f, LEARNS / dt).clampLength(0, MOST_PULL);
   }
 
   /** Reads where the body is and how it moves. */
@@ -121,6 +169,7 @@ export class Chassis {
 
   /** Finds the ground under every wheel. Call it once per tick, before anything that wants to know speeds and loads. */
   feel(ground: Ground): void {
+    this.feelPull();
     this.look();
     const { at, up, ray, physics } = this;
     ray.dir = down.copy(up).negate();
@@ -174,13 +223,28 @@ export class Chassis {
       velocity.y -= gravity * h;
       const [pitch, yaw, roll] = [torque.dot(left) / inertia.pitch, torque.dot(up) / inertia.yaw, torque.dot(ahead) / inertia.roll];
       turning.addScaledVector(left, pitch * h).addScaledVector(up, yaw * h).addScaledVector(ahead, roll * h);
+      if (!this.held) continue;
+      velocity.addScaledVector(this.pulled, h);
+      turning.addScaledVector(this.twisted, h);
     }
+    if (this.aired.length) this.fillSprings(this.physics.dt);
     body.resetForces(false);
     body.resetTorques(false);
     body.addForce(meanForce, true);
     body.addTorque(meanTorque, true);
+    // what a passenger feels, from road, air and trailer together
+    if (this.held) meanForce.addScaledVector(this.pulled, this.mass);
     this.accelerating = meanForce.dot(ahead) / this.mass;
     this.cornering = meanForce.dot(left) / this.mass;
+  }
+
+  /** Air springs: the two axles of a tandem even out their push, and the body comes back to its height after its weight has changed. */
+  private fillSprings(dt: number): void {
+    let low = 0;
+    for (const w of this.aired) low += w.lift / this.aired.length;
+    const push = (w: Wheel) => w.set + w.spring * w.lift;
+    const wanted = this.aired.map((w) => w.set + ((push(w.mate) - push(w)) / 2) * Math.min(1, dt / w.spec.air!.share) + w.spring * low * (dt / w.spec.air!.level));
+    this.aired.forEach((w, i) => w.carry(wanted[i]!));
   }
 
   /** Tyre as a spring, and suspension. */
@@ -194,8 +258,14 @@ export class Chassis {
     if (w.touching) {
       const opening = this.speedAt(w.contact).dot(w.normal) / facing;
       w.gap += opening * h;
-      const squash = spec.radius - (w.gap + w.lift) * facing;
-      if (squash > 0) w.load = clamp(squash * spec.tyreSpring - (opening + rate) * facing * spec.tyreDamping, 0, MOST_LOAD * spec.weight);
+      w.squash = spec.radius - (w.gap + w.lift) * facing;
+      if (w.squash > 0) w.load = clamp(w.squash * spec.tyreSpring - (opening + rate) * facing * spec.tyreDamping, 0, MOST_LOAD * spec.weight);
+    } else w.squash = 0;
+    if (spec.dual) {
+      // when the axle tips over to this side, the outer tyre of the pair carries more than the inner one
+      const tipped = (w.squash - w.twin.squash) / (spec.x - w.twin.spec.x);
+      const uneven = w.load > 0 ? clamp((spec.tyreSpring / 2) * spec.dual * tipped / w.load, -1, 1) : 0;
+      w.shift = (uneven * spec.dual) / 2;
     }
     const { bump, rebound, knee, above } = spec.damping;
     const { up: high, down: low, stop, rubber, metal } = spec.travel;
@@ -205,7 +275,9 @@ export class Chassis {
     const stops = stop * (pressed + (metal - 1) * Math.max(0, pressed - rubber) + Math.min(0, w.lift + low));
     // the links carry a part of the sideways and braking force straight into the body, past the springs
     const links = spec.jack * w.fy - spec.antiDive * w.fx * Math.min(1, w.brake / FIRM_BRAKE);
-    w.strut = spec.weight - spec.mass * gravity + spec.spring * w.lift + damping + spec.antiRollBar * w.tilt + stops + links;
+    let bar = spec.antiRollBar * w.tilt + (spec.rollDamping ?? 0) * (w.climb - w.twin.climb);
+    if (spec.stiffens) bar += Math.sign(w.tilt) * spec.stiffens.more * Math.max(0, Math.abs(w.tilt) - spec.stiffens.from);
+    w.strut = w.set - spec.mass * gravity + w.spring * w.lift + damping + bar + stops + links;
   }
 
   /**
@@ -213,9 +285,14 @@ export class Chassis {
    * need not follow it up and down, so what it would take to carry them along is given back to the body here.
    */
   private bounce(h: number): void {
-    const { force, torque, up, answer } = this;
+    const { force, torque, up, answer, inertia } = this;
     const { gravity } = PHYSICS.world;
     const push = [force.dot(up) - this.mass * gravity * up.y, torque.dot(this.left), torque.dot(this.ahead)];
+    if (this.held) {
+      push[0]! += this.mass * this.pulled.dot(up);
+      push[1]! += inertia.pitch * this.twisted.dot(this.left);
+      push[2]! += inertia.roll * this.twisted.dot(this.ahead);
+    }
     const [rise, pitch, roll] = answer.map((row) => row[0]! * push[0]! + row[1]! * push[1]! + row[2]! * push[2]!) as [number, number, number];
     for (const w of this.wheels) {
       const { mass, x, z } = w.spec;
@@ -292,7 +369,7 @@ export class Chassis {
 
   /** Torque with which brake and ground hold a turning wheel back, N m. */
   drag(w: Wheel): number {
-    return w.brake + PHYSICS.surfaces[w.surface].rolling * w.load * w.rolling;
+    return w.brake + (PHYSICS.surfaces[w.surface].rolling - (w.spec.easier ?? 0)) * w.load * w.rolling;
   }
 
   /** Changes the spin of one wheel by a torque (N m), against its tyre, its brake and the drag of the ground. */
@@ -322,7 +399,7 @@ export class Chassis {
     f.copy(w.normal).addScaledVector(up, -w.normal.dot(up)).multiplyScalar(w.load);
     f.addScaledVector(w.ahead, w.fx).addScaledVector(w.left, w.fy);
     force.add(f);
-    torque.add(cross.crossVectors(w.contact, f));
+    torque.add(cross.crossVectors(spec.dual ? from.copy(w.contact).addScaledVector(this.left, w.shift) : w.contact, f));
     const trail = spec.trail * Math.max(0, 1 - w.slip / 3) * clamp(w.vx, -1, 1);
     torque.addScaledVector(w.normal, -trail * w.fy);
   }

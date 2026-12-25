@@ -357,12 +357,373 @@ export const PHYSICS = {
     reverseTopSpeed: 9,
   },
 
+  /**
+   * The semi truck: a tractor with a sleeper and three axles. After changing something, `npm run measure -- truck` puts it through
+   * its tests and compares it with real trucks. docs/TRUCK.md says which number to turn for which effect. What has no comment here
+   * means the same as under `sedan`.
+   */
+  truck: {
+    /** Without a trailer, with driver and fuel. 9,300 kg is 20,500 lb. */
+    mass: 9300,
+    /** Share of that on the front axle. */
+    weightOnFront: 0.54,
+    centerOfMassHeight: 0.87,
+    inertia: { pitch: 49800, yaw: 50600, roll: 9100 },
+    /** Newtons of air drag at 1 m/s, without a trailer. The trailer has its own. */
+    airDrag: 2.7,
+
+    // these have to fit the model in public/models/vehicles/tractor.glb
+    size: { width: 2.44, height: 3.98, length: 8.65 },
+    /** From the front axle to the middle between the two rear axles, and from one of those to the other. */
+    wheelbase: 5.89,
+    tandem: 1.32,
+    /** Between the middles of the front tires, and between the middles of the pairs of rear tires. */
+    track: { front: 2.04, rear: 1.86 },
+    /** The plate that carries the trailer: ahead of the middle between the rear axles, and its height. */
+    fifthWheel: { ahead: 0.28, height: 1.19 },
+    /**
+     * Front of the bumper ahead of the front axle; behind that axle the windshield, the back of the sleeper and the end of the frame.
+     * The panels under the doors stand out a little: how wide the truck is there, and how high they reach.
+     */
+    bodywork: { nose: 1.28, windshield: 0.35, cabBack: 3.55, end: 7.37, hood: 1.9, frameTop: 1.02, clearance: 0.3, panels: { width: 2.58, top: 0.6 } },
+    bodyFriction: 0.5,
+    /** Where the cameras are: meters to the left, up from the road, and ahead of the kingpin. */
+    views: {
+      /** Low over the hood, just ahead of the windshield, and how far it looks down from there, radians. */
+      hood: [0, 2.28, 5.36],
+      hoodDown: 0.095,
+      driver: [0.6, 2.4, 4.3],
+      /** On the start screen: where the camera stands, and what it looks at. */
+      portrait: { from: [4.4, 1.7, 15], aim: [-0.75, 2, 4] },
+      /** The camera behind the tractor alone, as for the car. */
+      chase: { aim: [0, 3, 2.5], behind: 12.3, above: 2.8 },
+      /**
+       * With the trailer on, that camera hangs this far behind the end of the trailer and above the road there, and looks down this
+       * steeply (radians). Backing up, `backing` is added to all three, with a trailer or without, so that you see where the tail goes.
+       */
+      chaseTrailer: { behind: 11, above: 9.2, down: 0.3, backing: { behind: 3.5, above: 3, down: 0.2 } },
+      /**
+       * What the mirrors on the doors show, on their glass and on the screen: a tall flat one, and a wide-angle one below it. This is the
+       * left side; the right one is the same the other way round. `out` is how far they look away from the trailer, `down` how far down to
+       * the road, and `across` how much they show from one side to the other, all in radians. `shape` is the width of the picture compared
+       * with its height. It is taken from the middle of the glass in the model, or from `at` if the model has no such glass.
+       */
+      mirrors: {
+        flat: { at: [1.42, 2.23, 5.05], shape: 0.45, out: 0.09, down: 0.09, across: 0.31 },
+        wide: { at: [1.42, 1.99, 5.05], shape: 1, out: 0.42, down: 0.3, across: 1.05 },
+      },
+    },
+
+    wheels: {
+      radius: 0.508, // tire size 295/75 R22.5
+      width: 0.28,
+      /** Distance between the middles of the two tires of a pair. */
+      dual: 0.34,
+      /** What bounces at one end of an axle, kg, and how hard it is to spin up, kg m^2. */
+      mass: { front: 270, rear: 520 },
+      inertia: { front: 14.6, rear: 28.4 },
+      /** One tire as a spring, N/m, and N s/m. */
+      spring: { front: 928000, rear: 788000 },
+      damping: 800,
+    },
+
+    tires: {
+      grip: { across: 0.82, along: 0.83 },
+      nominalLoad: 25000,
+      loadSensitivity: { across: 0.22, along: 0.08 },
+      stiffness: { across: 7.2, along: 9 },
+      stiffnessLimit: 2.58,
+      peakAngle: 0.22,
+      /** A truck tire that locks keeps less of its grip than a car's: this share of what `slide` says for the ground. */
+      sliding: 0.9,
+      /** The lugs of the drive tires cost some grip and some stiffness. */
+      drive: { grip: 0.91, stiffness: 0.93 },
+      carcass: { along: 800000, across: 200000 },
+      trail: 0.045,
+      /** Truck tires roll more easily than car tires: this is taken off `rolling` of the ground. */
+      easier: 0.0025,
+    },
+
+    suspension: {
+      front: {
+        /** One spring, N/m, and how hard it is to lean the whole axle's springs over, N m per radian. */
+        spring: 240000,
+        rollStiffness: 52000,
+        /** N m s/rad for the axle: what links and frame swallow when the body rocks from side to side. */
+        rollDamping: 3000,
+        /** N s/m, pushed up and dropping back. */
+        bump: 7000,
+        rebound: 14000,
+        rollCenter: 0.49,
+        antiDive: 0.02,
+        rollSteer: 0.04,
+        up: 0.09,
+        down: 0.13,
+      },
+      rear: { spring: 300000, rollStiffness: 800000, rollDamping: 40000, bump: 8000, rebound: 16000, rollCenter: 0.76, antiDive: 0.03, rollSteer: -0.05, up: 0.085, down: 0.1 },
+      /**
+       * Air springs behind and on the trailer: seconds until the height is right again after the weight has changed (`level`), and until
+       * both axles push alike (`share`). `spring` holds for a wheel that carries `usual` newtons. With less on it the spring is softer,
+       * but not in proportion, because the air outside counts like `outside` newtons.
+       */
+      air: { level: 6, share: 0.6, outside: 12000, usual: 37800 },
+      knee: 0.2,
+      aboveKnee: 0.6,
+      stop: 1500000,
+      rubber: 0.04,
+      metal: 6,
+    },
+
+    /** Everything happens more slowly than in the car: a big wheel, 19 turns of it for one of the front wheels. */
+    steering: {
+      maxAngle: 0.76,
+      ratio: 19.3,
+      ackermann: 0.8,
+      compliance: 8e-7,
+      wheelRate: 0.55,
+      corneringLimit: 0.48,
+      /**
+       * A key that stays down turns the wheel further: once it is `from` of the way over, up to the share `limit` within so many seconds,
+       * for the empty truck and the full one. That can tip the full truck over, so it only fades in between 27 and 38 mph (m/s here). With
+       * 0.95 the empty one would tip over too.
+       */
+      insists: { from: 0.6, limit: { empty: 0.8, full: 0.95 }, seconds: 0.6, between: [12, 17] as [number, number] },
+      reversingLimit: 0.3,
+      slipLimit: 1.05,
+      slipLimitBetween: [3, 8] as [number, number],
+      turnTime: { slow: 1.1, fast: 1.5 },
+      returnTime: { slow: 0.7, fast: 0.7 },
+    },
+
+    /** 15 liters, six cylinders in line, rated at 450 hp; its best is 470 hp at 1,600 rpm. */
+    engine: {
+      /** Torque with the pedal on the floor and the turbocharger at work: [rpm, N m]. */
+      torque: [
+        [600, 1408], [700, 1450], [800, 1588], [900, 1637], [966, 1736], [1050, 2009], [1100, 2119], [1200, 2130], [1400, 2164], [1500, 2150],
+        [1600, 2090], [1700, 1965], [1800, 1845], [1900, 1679], [2000, 1430], [2100, 1257], [2300, 1000],
+      ] as [number, number][],
+      /** Torque it takes to turn it without fuel. */
+      drag: [[600, 149], [800, 181], [1000, 187], [1200, 204], [1400, 248], [1600, 307], [1800, 365], [2000, 404], [2300, 450]] as [number, number][],
+      /** What the engine brake adds to that on its highest step, and what the lower steps are of it. */
+      brake: [[1000, 560], [1100, 777], [1300, 1467], [1500, 1731], [1700, 1734], [1900, 1674], [2100, 1584], [2300, 1482]] as [number, number][],
+      steps: [0.33, 0.67, 1],
+      /** Seconds until it holds back in full, and the engine speed below which it lets go. */
+      brakeLag: 0.35,
+      brakeFrom: 1000,
+      /** On loose ground it lets go while a driven wheel turns slower than it rolls by this share, and for so many seconds after that. */
+      brakeSlides: { share: 0.1, seconds: 0.5 },
+      /** Flywheel effect, kg m^2. */
+      inertia: 4.17,
+      idleRpm: 650,
+      /** Here the red zone starts and the governor takes the fuel away; at `limitRpm` there is none left. */
+      redline: 2100,
+      limitRpm: 2170,
+      /** Half-life of its answer to the pedal, seconds. */
+      response: 0.08,
+      /**
+       * Turbo lag: without the turbocharger it gives this share of its torque. The rest builds up by so much per second,
+       * depending on the engine speed: [rpm, 1/s], and is lost again as fast as `falls` when the foot comes off.
+       */
+      boost: { atOnce: 0.38, builds: [[900, 0.1], [1000, 0.14], [1200, 0.25], [1400, 0.37], [1600, 0.55], [1800, 0.7]] as [number, number][], falls: 0.5 },
+    },
+
+    /** Ten forward gears without a torque converter. */
+    gearbox: {
+      /** Turns of the engine for one turn of the wheels, before the final drive. */
+      ratios: [12.69, 9.29, 6.75, 4.9, 3.62, 2.59, 1.9, 1.38, 1, 0.74],
+      reverse: 13.75,
+      finalDrive: 3.55,
+      /** Share of the engine's torque that reaches the wheels. */
+      efficiency: 0.945,
+      inertia: 1,
+      /**
+       * The clutch holds `most` N m. Pulling away it slips so that the engine stays at `bites` rpm, with the foot off and with the pedal
+       * down. With the foot off it pulls gently, with `creep` N m. Below `opens` rpm it opens, so that the engine does not stall.
+       */
+      clutch: { most: 2700, perRadian: 600, bites: [600, 1000] as [number, number], creep: 700, opens: 560 },
+      /** Seconds for taking the pull off, at least without a gear, and for bringing the pull back. */
+      change: { off: 0.3, out: 0.4, on: 0.4 },
+      /**
+       * It pulls away in the highest gear, up to `highest`, that does not heat the clutch by more than `heat` joules and in which
+       * `share` of the torque still speeds the truck up by `gain` m/s^2. Full on a hill that is 1st, empty 3rd.
+       */
+      start: { highest: 4, heat: 55000, share: 0.5, gain: 0.3 },
+      /**
+       * The automatic changes up above the engine speed in `up` and down below the one in `down`: [pedal, rpm]. Going down it takes the
+       * lowest gear in which the engine stays below the speed in `downTo`.
+       */
+      up: [[0, 1300], [0.3, 1400], [0.6, 1500], [1, 1700]] as [number, number][],
+      /** While a hill pushes the truck it holds on to its gear up to this speed, rpm, because it will have to hold the truck back next. */
+      upDownhill: 2050,
+      down: [[0, 950], [0.5, 1050], [1, 1200]] as [number, number][],
+      downTo: [[0, 1350], [0.5, 1500], [1, 1700]] as [number, number][],
+      /**
+       * With the engine brake at work, and if the driver brakes as well, it goes down a gear below `brakingFrom` rpm, to the lowest one
+       * that stays below `brakingTo`. Without a foot on the pedals it keeps about the speed at which the driver let go of them: it takes
+       * the highest gear in which the engine brake holds the truck on the hill at no more than `brakingOver` times that speed.
+       */
+      brakingTo: 2000,
+      brakingFrom: 1450,
+      brakingOver: 1.1,
+      /** It only goes up if the engine then turns at least this fast, rpm, and can hold the speed with this share of its torque. */
+      least: 1150,
+      spare: 0.92,
+      /** It keeps a gear for so many seconds, and in a bend with more sideways pull than this, m/s^2. */
+      keep: 1.2,
+      bend: 2.2,
+      /** By hand: below and above these engine speeds it changes down or up by itself, so that the engine neither stalls nor breaks. */
+      lowestRpm: 750,
+      highestRpm: 2300,
+    },
+
+    /** Pressures in psi, as on the gauges. */
+    brakes: {
+      /** What the pedal asks for: [how far it is down, 0 to 1, psi]. Most of its way is for gentle braking, and the last bit is everything. */
+      pedal: [[0, 0], [0.03, 4], [0.47, 17], [0.77, 29], [0.89, 35], [0.96, 48], [1, 125]] as [number, number][],
+      /** Half-lives with which the valve under the pedal opens and closes, seconds. */
+      valve: { opens: 0.076, closes: 0.042 },
+      /** How hard the shoes press: [psi in the chamber, psi that count]. The first few only bring them to the drum. */
+      press: [[6.5, 0], [12, 9.6], [130, 127.6]] as [number, number][],
+      /** At 60 mph a drum brake holds less than at walking pace, by this share. */
+      speedLoss: 0.33,
+      /**
+       * The brakes of the front axle, of the drive axles and of the trailer. `torque`: N m that one brake holds for every psi. `wait`:
+       * seconds until the air arrives at all; `fill` and `empty`: half-lives with which the chamber fills and empties. `heat`: joules that
+       * warm a drum by one degree Celsius; `cooling`: watts it gives off for every degree, standing, and more for every m/s. `shares`: no
+       * two brakes pull alike. `springs`: which of them have parking springs.
+       */
+      lines: {
+        front: { torque: 182, wait: 0.02, fill: 0.104, empty: 0.118, heat: 24000, cooling: { still: 9, moving: 0.55 }, shares: [1, 1], springs: [false, false] },
+        drive: { torque: 245, wait: 0.06, fill: 0.139, empty: 0.139, heat: 42000, cooling: { still: 13, moving: 0.7 }, shares: [0.96, 0.92, 1.05, 1], springs: [true, true, false, false] },
+        trailer: { torque: 211, wait: 0.2, fill: 0.139, empty: 0.194, heat: 42000, cooling: { still: 15.5, moving: 0.65 }, shares: [0.95, 0.9, 1.25, 1.1], springs: [true, true, true, true] },
+      },
+      /**
+       * Liters: the tanks, and what one brake chamber and one parking spring take. `trailerFills`: the trailer's tank fills up from the
+       * tractor's with this half-life, seconds.
+       */
+      tanks: { front: 38, drive: 58, trailer: 47, chamber: 0.9, spring: 1.67, trailerFills: 2.5 },
+      /** Liters of air for each turn of the engine. It pumps from `on` psi up to `off`. */
+      compressor: { liters: 0.27, on: 100, off: 125 },
+      /** The warning lamp comes on below this, psi. */
+      warning: 60,
+      /**
+       * The parking springs press like `press` psi of the pedal, and are off from `off` psi on. When the tanks fall below `pops` they come
+       * on by themselves. They stay on until the warning has gone out and a pedal is pressed anew.
+       */
+      parking: { press: 47.6, off: 64, empty: 0.12, fill: 0.3, pops: 35 },
+      /** How far down the pedal is held when the truck stands, 0 to 1. */
+      hold: 0.5,
+      /**
+       * Anti-lock control lets pressure go when a wheel turns this much slower than it rolls, and builds it up again below the other: quickly
+       * to this share of what it was, then slowly. In psi per second. Below `offBelow` m/s the wheels may lock.
+       */
+      abs: { release: 0.18, apply: 0.1, letGo: 700, quick: 500, upTo: 0.85, slow: 40, offBelow: 2, empty: 0.04 },
+      heat: {
+        /** Air temperature, degrees Celsius: 18 is 64 Fahrenheit. */
+        air: 18,
+        /** The brakes at the start of a drive. The US method for rating long grades begins with 66, 150 Fahrenheit: the truck has been on the road. */
+        start: 66,
+        /** Fade, first way: friction of the lining, [degrees Celsius, share of what it is when warm]. */
+        friction: [[20, 0.94], [38, 0.95], [93, 1], [149, 1.03], [204, 1.02], [260, 0.96], [316, 0.87], [371, 0.72], [427, 0.54], [482, 0.38], [538, 0.27], [600, 0.2]] as [number, number][],
+        /** Second way: most pressure that still reaches the shoes, psi, with a cold drum, and less for every degree Celsius, because it grows. */
+        travel: { cold: 111, perDegree: 0.21 },
+      },
+    },
+
+    /** Traction control: from this slip or this many m/s on it brakes a spinning wheel, with so much per m/s and at most, and cuts the engine. */
+    traction: { slip: 0.08, speed: 0.4, brake: 9000, hardest: 9000, cut: 3, most: 4, giveBack: 1.2 },
+
+    pedals: {
+      pullAway: [[0, 0], [0.3, 0.3], [1.2, 1]] as [number, number][],
+      /** The rest half way down keeps the speed without a change of gear. */
+      cruise: [[0, 0], [0.4, 0.5], [2.5, 0.55], [3.3, 1]] as [number, number][],
+      cruising: 13,
+      reverse: 0.35,
+      /**
+       * Air needs time, so the pedal rests at 29 psi before it goes to the floor, and comes up slowly. Then short presses add up. When W is
+       * pressed it comes up within `change` seconds.
+       */
+      brake: [[0, 0.2], [0.15, 0.45], [0.5, 0.77], [1.2, 0.77], [1.7, 1]] as [number, number][],
+      release: { throttle: 0.15, brake: 0.8, change: 0.15 },
+    },
+    reversePedal: 0.3,
+    reverseKey: 0.33,
+    /**
+     * Electronic limits, m/s: 31.3 is 70 mph; backwards 1.6 is 3.6 mph, because the trailer folds before a key can catch it if it goes any
+     * faster. Without a trailer it may go backwards at 2.4, 5.4 mph, which is all that reverse gear gives, but not when the kingpin is as
+     * `near` as this, meters.
+     */
+    topSpeed: 31.3,
+    reverseTopSpeed: { slow: 1.6, alone: 2.4, near: 12 },
+
+    /** Auto-drive takes it easier with the truck than with the car. What is not here is as under `autopilot`. */
+    autopilot: {
+      cornering: 1.15, withBank: 1.7, braking: 0.6, coasting: 1, brake: 0.12, retarder: 0.8, lookAhead: 1.5, steerResponse: 1, steerAhead: 0.35, returnAngle: 0.15, returnSpeed: 6,
+      pedal: { steady: 0.25, uphill: 9, catchUp: 0.25, most: 1 },
+      /** Air brakes need a firmer foot. */
+      alone: 0.6,
+      /** It keeps to the outside of a bend by no more than this, meters. */
+      widest: 0.75,
+    },
+  },
+
+  /** The 53 ft van trailer. */
+  trailer: {
+    size: { width: 2.6, height: 4.11, length: 16.15 },
+    /** From the kingpin to the middle between its axles, between those, and between the middles of the tire pairs. */
+    wheelbase: 11.57,
+    tandem: 1.245,
+    track: 1.96,
+    /** The kingpin is this far behind the front wall. */
+    kingpin: 0.914,
+    /** Height of the underside, and of the bars and wheels below it. */
+    floor: 1.19,
+    clearance: 0.33,
+    /**
+     * The legs on which it stands without a tractor: behind the kingpin, and to either side; how far they reach below the floor when
+     * they are up, and at most; and the seconds they take to go all the way down or up.
+     */
+    legs: { behind: 2.6, aside: 1.0, raised: 0.8, longest: 1.6, seconds: 3 },
+    airDrag: 0.9,
+    bodyFriction: 0.4,
+    // the tires are the tractor's
+    wheels: { mass: 350, inertia: 28.4 },
+    suspension: {
+      spring: 350000, rollStiffness: 1150000, rollDamping: 60000, bump: 10000, rebound: 20000, rollCenter: 0.48, antiDive: 0.02, rollSteer: -0.06, up: 0.066, down: 0.102,
+      /** The arms that carry the axle twist it when the trailer leans. Beyond this lean, in radians, that takes much more torque. */
+      stiffens: { beyond: 0.0175, rollStiffness: 2460000 },
+    },
+    /** Empty, and loaded until the whole rig weighs 80,000 lb. `onKingpin` is the share of the weight that the tractor carries. */
+    loads: {
+      empty: { mass: 6577, onKingpin: 0.328, centerOfMassHeight: 1.41, inertia: { pitch: 178000, yaw: 186000, roll: 11400 } },
+      full: { mass: 26989, onKingpin: 0.429, centerOfMassHeight: 2.04, inertia: { pitch: 604000, yaw: 612000, roll: 28000 } },
+    },
+    hitch: {
+      /** The plate and the frames twist by a radian for this torque, N m, until one edge of the trailer lifts off it: then there is this much play. */
+      twist: 2900000, damping: 80000, halfPlate: 0.45, play: 0.038,
+      /** Grease between the plates: turning takes this many newton meters for every newton that rests on them. */
+      friction: 0.03,
+      /** How far the trailer can tip forwards and backwards on the plate, and turn to either side until it hits the cab, radians. */
+      pitch: 0.24,
+      jackknife: 2.0,
+      /**
+       * The jaws lock when the kingpin is this near its place, meters: ahead of it at most, and to either side; and when the tractor backs
+       * up no faster than `speed`, m/s. It has to have been out by `clear` meters first, unless the tractor backs up again at once. The
+       * mouth of a real plate catches a kingpin that is up to 0.19 m off to the side; this forgives more, because nobody can get out and
+       * look.
+       */
+      jaws: { ahead: 0.05, aside: 0.3, speed: 1.6, clear: 0.5 },
+    },
+  },
+
   /** How auto-drive behaves. */
   autopilot: {
     /** Meters from the centerline to the middle of the lane. */
     laneCenter: 1.8,
     /** Sideways pull it accepts in bends, m/s^2 (2.9 = 0.3 g). It slows down to stay below this. */
     cornering: 2.9,
+    /** The same together with what the slope of the lane adds where it falls to the outside of the bend, m/s^2. */
+    withBank: 4,
     /** Gentle braking it plans ahead with, m/s^2. */
     braking: 1.5,
     /**
@@ -373,6 +734,8 @@ export const PHYSICS = {
     /** It lets the car roll while it is this much too fast, m/s, and beyond that brakes with this share of the pedal per m/s. */
     coasting: 0.3,
     brake: 0.35,
+    /** Share of the engine brake that it uses for every m/s too fast. Only the truck has one. */
+    retarder: 0,
     /** It brakes for what the road does within so many seconds. */
     lookAhead: 0.6,
     /** How firmly it steers back to the middle of the lane. Higher is quicker but more nervous. */
@@ -385,5 +748,7 @@ export const PHYSICS = {
     returnSpeed: 9,
     /** It stops this far before the end of the map. */
     stopBeforeEnd: 20,
+    /** While the player flies the camera around it steers the vehicle until that stands, with the brake pedal this far down, 0 to 1. */
+    alone: 0.25,
   },
 };

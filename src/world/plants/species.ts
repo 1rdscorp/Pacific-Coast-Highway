@@ -117,6 +117,8 @@ export const DRAWING = {
   refreshDegrees: 4,
   /** Plants just outside the picture that are drawn anyway, so quick turns never show a gap. */
   marginDegrees: 14,
+  /** In the truck's mirrors bushes reach this share of the usual distance, and on High the simplest models of bushes and trees start at it. */
+  mirrorShare: 0.6,
   /** Close plants: brightness of the leaves against the ground photo, and strength of colour. */
   brightness: 1.02,
   richness: 0.85,

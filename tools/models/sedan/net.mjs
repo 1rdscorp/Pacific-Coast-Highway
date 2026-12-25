@@ -1,7 +1,7 @@
 // The net of points from which the skin of the car starts: one half of the body, following its creases and edges.
-import { evenly, lerp, root } from './curves.mjs';
+import { evenly, lerp, root } from '../shared/curves.mjs';
 import { belt, crest, hem, inBowl, outside } from './shape.mjs';
-import { Skin, slope, vec } from './skin.mjs';
+import { Skin, slope, vec } from '../shared/skin.mjs';
 
 /** Where the net stops running straight across and fans out round the corners, seen from above: [x, z]. */
 export const CORNER = { front: [0.5, 1.86], rear: [0.52, -2.12] };

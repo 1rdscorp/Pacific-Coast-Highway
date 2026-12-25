@@ -6,6 +6,7 @@
  */
 import * as THREE from 'three';
 import { PHYSICS } from '../config/physics';
+import { clamp } from '../core/math';
 import type { FloatingOrigin } from '../core/origin';
 import type { TyreContact } from '../vehicles/Vehicle';
 import type { WorldContext } from '../world/context';
@@ -13,8 +14,11 @@ import { makeMarkMaterial } from './markShader';
 import { RecordRing } from './RecordRing';
 import { isLoose, markStrength } from './tyreRules';
 
-/** Pieces there is room for: about 1,300 m of marks. After that the oldest make way. A multiple of STRETCHES. */
-const PIECES = 4096;
+/**
+ * Pieces there is room for: about 2,800 m of marks, or two emergency stops of a truck on 18 locked wheels. After that the oldest make
+ * way. A multiple of STRETCHES.
+ */
+const PIECES = 8192;
 /** The ring is divided into this many stretches. Marks are only drawn when one of them is in view. */
 const STRETCHES = 16;
 /** Length of a finished piece, metres. A fast car makes longer ones, one in every frame. */
@@ -31,6 +35,10 @@ const LIFT = { hard: 0.004, loose: 0.012 };
 const PRINT = 0.94;
 /** A mark that turns more sharply than this from one piece to the next (cosine of the angle) starts afresh. */
 const SHARPEST = 0.5;
+/** Where so many tyres have slid over the same ground one after the other it is as dark as it gets. A truck has up to five in line. */
+const LAYERS = 2;
+/** A tyre slides over the mark of another one if that is at least this far ahead of it, metres. */
+const AHEAD = 0.5;
 
 /** For so many frames after the scenery has been built, a piece without any size is drawn, so that the first real mark does not make the picture stutter. */
 const WARM_UP = 3;
@@ -38,7 +46,7 @@ const WARM_UP = 3;
 /** Where the four parts of a piece start; markShader.ts says what is in them. */
 const [FROM, TO, SIDE_FROM, SIDE_TO, STRIDE] = [0, 4, 8, 12, 16];
 
-/** What one tyre is drawing. */
+/** What one tyre is drawing. Two side by side have a pen each. */
 interface Pen {
   down: boolean;
   /** The piece that grows with the tyre, and the one before it: -1 if it is the first of this mark. */
@@ -58,7 +66,7 @@ const NEW_PEN: Pen = { down: false, piece: -1, before: -1, loose: false, x: 0, y
 export class SkidMarks {
   readonly ring: RecordRing;
   readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
-  private readonly pens: Pen[] = [];
+  private pens: Pen[][] = [];
   /** Box around the middle line of the marks in each stretch of the ring, local coordinates. */
   private readonly boxes = Array.from({ length: STRETCHES }, () => new THREE.Box3());
   private readonly origin: FloatingOrigin;
@@ -95,17 +103,22 @@ export class SkidMarks {
     for (let i = 0; i < tyres.length; i++) {
       const t = tyres[i]!;
       const wanted = markStrength(t);
-      const pen = (this.pens[i] ??= { ...NEW_PEN });
-      if (!pen.down && wanted < INVISIBLE) continue;
-      this.draw(pen, t, wanted);
-      busy = true;
+      const pens = (this.pens[i] ??= Array.from({ length: t.dual && t.left ? 2 : 1 }, () => ({ ...NEW_PEN })));
+      for (let k = 0; k < pens.length; k++) {
+        const pen = pens[k]!;
+        if (!pen.down && wanted < INVISIBLE) continue;
+        const one = pens.length > 1 ? oneOf(t, k ? -1 : 1) : t;
+        this.draw(pen, one, wanted * this.room(pen, one));
+        busy = true;
+      }
     }
     if (busy) this.show();
   }
 
-  /** The vehicle has been put somewhere else: ends all marks where they are. */
+  /** The vehicle has been put somewhere else, or it is another one: ends all marks where they are. */
   lift(): void {
-    for (const pen of this.pens) this.end(pen);
+    for (const pen of this.pens.flat()) this.end(pen);
+    this.pens = [];
     this.show();
   }
 
@@ -114,6 +127,24 @@ export class SkidMarks {
     ring.send();
     mesh.geometry.instanceCount = Math.max(1, ring.count); // an unused piece has no size
     if (ring.made) (mesh.material.uniforms.ring!.value as THREE.Vector2).x = (ring.made - 1) % ring.capacity;
+  }
+
+  /** Share of its rubber for which there is still room on the ground: none where the marks of others under it are dark enough. */
+  private room(pen: Pen, t: TyreContact): number {
+    const [dx, dz] = [t.x - pen.x, t.z - pen.z];
+    const moved = Math.hypot(dx, dz);
+    if (!pen.down || moved < LEAST) return 1;
+    let covered = 0;
+    for (const pens of this.pens) {
+      for (const other of pens) {
+        if (other === pen || !other.down) continue;
+        const [x, z] = [other.x - t.x, other.z - t.z];
+        const ahead = (x * dx + z * dz) / moved;
+        if (ahead < AHEAD || ahead > other.along + PIECE) continue; // or it had not begun to slide yet when it was here
+        covered += other.strength * Math.max(0, 1 - Math.abs(x * dz - z * dx) / moved / t.width);
+      }
+    }
+    return clamp(LAYERS - covered, 0, 1);
   }
 
   private draw(pen: Pen, t: TyreContact, wanted: number): void {
@@ -226,6 +257,16 @@ export class SkidMarks {
   }
 }
 
+/** The left (1) or the right (-1) tyre of a pair. The answer is only good until the next call. */
+function oneOf(pair: TyreContact, side: 1 | -1): TyreContact {
+  Object.assign(single, pair);
+  const [aside, { x, y, z }] = [(side * pair.dual!) / 2, pair.left!];
+  single.x += x * aside;
+  single.y += y * aside;
+  single.z += z * aside;
+  return single;
+}
+
 function remember(pen: Pen, t: TyreContact): void {
   pen.x = t.x;
   pen.y = t.y;
@@ -233,5 +274,6 @@ function remember(pen: Pen, t: TyreContact): void {
   pen.speed = t.speed;
 }
 
+const single = {} as TyreContact;
 const point = new THREE.Vector3();
 const around = new THREE.Box3();

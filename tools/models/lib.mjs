@@ -88,6 +88,7 @@ export class Model {
       .setAttribute('POSITION', acc('VEC3', new Float32Array(g.attributes.position.array)))
       .setAttribute('NORMAL', acc('VEC3', new Float32Array(g.attributes.normal.array)));
     if (g.attributes.uv?.array.some((v) => v !== 0)) p.setAttribute('TEXCOORD_0', acc('VEC2', new Float32Array(g.attributes.uv.array)));
+    if (g.attributes.uv1) p.setAttribute('TEXCOORD_1', acc('VEC2', new Float32Array(g.attributes.uv1.array))); // where a second picture goes
     // colours may carry a fourth number: how opaque the surface is there, for materials that let light through
     if (g.attributes.color) {
       const { array, itemSize } = g.attributes.color;
@@ -111,7 +112,7 @@ function joined(list, keepColor) {
   const clean = list.map((g) => {
     let q = g.index ? g : indexed(g);
     q = q.clone();
-    for (const k of Object.keys(q.attributes)) if (!['position', 'normal', 'uv', ...(keepColor ? ['color'] : [])].includes(k)) q.deleteAttribute(k);
+    for (const k of Object.keys(q.attributes)) if (!['position', 'normal', 'uv', 'uv1', ...(keepColor ? ['color'] : [])].includes(k)) q.deleteAttribute(k);
     if (!q.attributes.normal) q.computeVertexNormals();
     if (!q.attributes.uv) q.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(q.attributes.position.count * 2), 2));
     q.morphAttributes = {};

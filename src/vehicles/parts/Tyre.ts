@@ -25,6 +25,8 @@ export interface TyreNumbers {
   stiffnessLimit: number;
   /** Slip angle at the peak, radians. */
   peakAngle: number;
+  /** How well it still holds when it slides, against a car's tyre: that is 1. */
+  sliding?: number;
 }
 
 /** The curve on one kind of ground. */
@@ -39,7 +41,7 @@ export class Tyre {
     this.atNominal = saturation(1 / n.stiffnessLimit);
     this.curves = Object.fromEntries(Object.entries(PHYSICS.surfaces).map(([name, s]) => {
       const [grip, stiffness] = [Math.max(s.grip, 0.01), Math.max(s.stiffness, 0.01)]; // nothing is without friction
-      return [name, { ...shape(s.slide, peak, (n.stiffness.along * stiffness) / (n.grip.along * grip)), grip, stiffness }];
+      return [name, { ...shape(s.slide > 0.995 ? 1 : s.slide * (n.sliding ?? 1), peak, (n.stiffness.along * stiffness) / (n.grip.along * grip)), grip, stiffness }];
     })) as Record<Surface, Curve>;
   }
 

@@ -1,17 +1,19 @@
-/** What you see while driving: the car's instruments; where you are; what comes next. Each sits on its own small sign. */
+/** What you see while driving: the vehicle's instruments; where you are; what comes next. Each sits on its own small sign. */
+import type { Dash } from '../vehicles/Vehicle';
 import type { HudState } from './Ui';
 import { el, Live } from './dom';
+import { HintLine } from './HintLine';
 import { Instruments } from './Instruments';
 import { shortcut } from './keyList';
 import { bound, distance, feet, postmile } from './words';
 
-const FLYING_HINT = 'Flying. Drag to look, use the driving keys to move, press F to go back to the car.';
+const FLYING_HINT = 'Flying. Drag to look, use the driving keys to move, press F to drive again.';
 
 export interface DisplayActions { map(): void; help(): void; menu(): void }
 
 export class DrivingDisplay {
   readonly root: HTMLElement;
-  readonly instruments = new Instruments();
+  private readonly instruments = new Instruments();
   private readonly nextName = new Live(el('span'));
   private readonly nextMiles = new Live(el('b'));
   private readonly nextSign = new Live(el('p', { class: 'sign next' }, this.nextName.node, this.nextMiles.node));
@@ -20,8 +22,9 @@ export class DrivingDisplay {
   private readonly postmile = new Live(el('b'));
   private readonly place = new Live(el('b'));
   private readonly course = new Live(el('span'));
-  private readonly hint = new Live(el('p', { class: 'hint', role: 'status' }));
+  private readonly hint = new HintLine();
   private view: HudState['view'] | null = null;
+  vehicle: 'car' | 'truck' | null = null;
 
   constructor(actions: DisplayActions) {
     const tool = (name: string, action: () => void, key: HTMLElement) => el('button', { type: 'button', onclick: action }, name, key);
@@ -29,12 +32,13 @@ export class DrivingDisplay {
       this.nextSign.node,
       el('nav', { class: 'tools', 'aria-label': 'Game' },
         tool('Map', actions.map, shortcut('map')),
-        tool('Controls', actions.help, shortcut('help')),
+        tool('Help', actions.help, shortcut('help')),
         tool('Menu', actions.menu, shortcut('pause')),
       ),
       this.hint.node,
       el('div', { class: 'car' },
         this.auto.node,
+        this.instruments.truck.plate,
         this.instruments.plate,
         el('p', { class: 'plate limit' }, el('span', {}, 'SPEED LIMIT'), this.limit.node),
         this.instruments.lamps,
@@ -44,6 +48,13 @@ export class DrivingDisplay {
         el('p', { class: 'spot' }, this.place.node, this.course.node),
       ),
     );
+  }
+
+  /** What moves fast: called at every frame. */
+  gauges(dt: number, speedMph: number, dash: Dash): void {
+    const vehicle = dash.truck ? 'truck' : 'car';
+    if (vehicle !== this.vehicle) this.root.dataset.vehicle = this.vehicle = vehicle; // a truck's gauges need more room
+    this.instruments.update(dt, speedMph, dash);
   }
 
   /** `warning` takes the place of the game's own hint. */
@@ -62,9 +73,7 @@ export class DrivingDisplay {
       this.nextMiles.text(distance(state.next.miles));
     }
 
-    const hint = warning ?? state.hint ?? (flying ? FLYING_HINT : '');
-    this.hint.hide(!hint);
-    this.hint.text(hint);
+    this.hint.show(warning ?? state.hint ?? (flying ? FLYING_HINT : ''));
 
     if (state.view !== this.view) this.root.dataset.view = this.view = state.view;
   }

@@ -1,5 +1,6 @@
 /** One wheel with its tyre, spring, damper and brake: what it is, and what it is doing right now. */
 import { Vector3 } from 'three';
+import { clamp } from '../../core/math';
 import type { Surface } from '../../map/types';
 import type { Tyre } from './Tyre';
 
@@ -8,9 +9,9 @@ export interface WheelSpec {
   x: number; y: number; z: number;
   steered: boolean;
   driven: boolean;
-  /** Its share of the braking of the whole vehicle, and whether the parking brake holds it. */
-  brakeShare: number;
-  parkingBrake: boolean;
+  /** Only for Brakes.ts, the car's: its share of the braking of the whole vehicle, and whether the parking brake holds it. */
+  brakeShare?: number;
+  parkingBrake?: boolean;
   tyre: Tyre;
   radius: number;
   width: number;
@@ -24,9 +25,19 @@ export interface WheelSpec {
   carcass: { along: number; across: number };
   /** While the tyre grips, its sideways force acts this far behind the middle of the contact patch. */
   trail: number;
+  /** Taken off the drag of the ground, as a share of the load: truck tyres roll more easily than car tyres. */
+  easier?: number;
   /** What it carries at rest, newtons on the road. */
   weight: number;
   spring: number;
+  /**
+   * Air springs: `level` is how many seconds they take to bring the body back to its height after its weight has changed, `share` how
+   * many until the axle in front of or behind this one pushes just as hard. The more they carry, the stiffer they are, but the air
+   * outside counts as well, like so many newtons on the road: `outside`. Steel springs have none of this.
+   */
+  air?: { level: number; share: number; outside: number };
+  /** Two tyres side by side, their middles this far apart, metres. Everything else here is then for the pair. */
+  dual?: number;
   /** N s/m while the wheel moves up and down, and the share of that above a speed of `knee` m/s. */
   damping: { bump: number; rebound: number; knee: number; above: number };
   /**
@@ -34,8 +45,11 @@ export interface WheelSpec {
    * gives `rubber` metres; then metal meets metal, `metal` times stiffer.
    */
   travel: { up: number; down: number; stop: number; rubber: number; metal: number };
-  /** Newtons per metre of difference to the wheel on the other side. */
+  /** Newtons per metre of difference to the wheel on the other side, and N s/m for one that moves faster than the other. */
   antiRollBar: number;
+  rollDamping?: number;
+  /** An axle that is held by stiff arms gets harder to lean over: so many more N/m for what the difference is beyond `from` metres. */
+  stiffens?: { from: number; more: number };
   /** Upward push of the suspension links on the body for every newton of sideways force and of braking. */
   jack: number;
   antiDive: number;
@@ -48,8 +62,13 @@ const SLIDES_FROM = 0.9;
 const SLIDES_FULLY = 3;
 
 export class Wheel {
-  /** The wheel at the other end of the same axle. */
+  /** The wheel at the other end of the same axle, and, on air springs, the one next to it on the axle in front or behind. */
   twin: Wheel = this;
+  mate: Wheel = this;
+
+  /** Newtons on the road that its spring is set to carry without giving way, and how stiff it is then, N/m. Steel springs never change. */
+  set: number;
+  spring: number;
 
   /** Asked of it: the angle it is turned to the left, radians, and the most its brake can hold against, N m. */
   steer = 0;
@@ -74,6 +93,9 @@ export class Wheel {
   climb = 0;
   /** Metres it has moved to the left under a leaning body. */
   aside = 0;
+  /** Metres its tyre is squashed, less than 0 in the air; and how far to the left of its middle a dual pair carries its load. */
+  squash = 0;
+  shift = 0;
   /** Turning speed, rad/s, and the angle it has turned through. */
   spin = 0;
   angle = 0;
@@ -102,16 +124,28 @@ export class Wheel {
   /** Metres it is higher than its twin, at the start of a small step. */
   tilt = 0;
 
-  constructor(readonly spec: WheelSpec) {}
+  constructor(readonly spec: WheelSpec) {
+    this.set = spec.weight;
+    this.spring = spec.spring;
+  }
+
+  /** Lets air in or out of its spring until it carries so much, newtons on the road. */
+  carry(set: number): void {
+    const { weight, spring, air } = this.spec;
+    this.set = clamp(set, 0.05 * weight, 2 * weight);
+    if (air) this.spring = (spring * (this.set + air.outside)) / (weight + air.outside);
+  }
 
   /** Standing on the ground, or rolling at `speed`. */
   reset(speed: number): void {
-    const { weight, tyreSpring, radius } = this.spec;
-    this.load = weight;
-    this.gap = radius - weight / tyreSpring;
+    const { set } = this;
+    const { tyreSpring, radius } = this.spec;
+    this.load = set;
+    this.squash = set / tyreSpring;
+    this.gap = radius - this.squash;
     this.spin = speed / this.rolling;
     this.vx = speed;
-    this.vy = this.lift = this.climb = this.aside = this.along = this.across = this.slip = 0;
+    this.vy = this.lift = this.climb = this.aside = this.shift = this.along = this.across = this.slip = 0;
     this.missed = this.fx = this.fy = this.steer = this.brake = this.angle = 0;
   }
 

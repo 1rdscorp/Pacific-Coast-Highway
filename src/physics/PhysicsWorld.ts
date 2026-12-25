@@ -81,8 +81,9 @@ export class PhysicsWorld {
       scratch.x += dx;
       scratch.z += dz;
       b.setTranslation(scratch, false);
-      if (b.isDynamic()) {
-        // Rapier remembers where bodies touched; without this it would push from the old place
+      if (b.isDynamic() && b.isEnabled()) {
+        // Rapier remembers where bodies touched; without this it would push from the old place. What is switched off, like a trailer
+        // that was left far behind, stays so: there is no ground under it.
         b.setEnabled(false);
         b.setEnabled(true);
       }

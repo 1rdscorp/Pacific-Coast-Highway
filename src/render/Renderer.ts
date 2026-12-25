@@ -4,13 +4,15 @@
  * Everything is painted in high dynamic range (real light amounts, not screen colours) with a floating-point,
  * reversed depth buffer, so a dashboard at 0.3 m and a mountain at 30 km can share one picture without
  * flicker: solid things first, then the sky in the gaps, then the sea, which looks at the land behind it, then
- * glass and other see-through things. FinalPass turns the result into screen colours.
+ * glass and other see-through things. After that come the pictures in the truck's mirrors. FinalPass turns the result into screen
+ * colours.
  */
 import * as THREE from 'three';
 import type { GraphicsPreset } from '../config/graphics';
 import type { World } from '../world/World';
 import { FinalPass } from './FinalPass';
 import { LandView } from './LandView';
+import { Mirrors } from './Mirrors';
 
 export class Renderer {
   readonly gl: THREE.WebGLRenderer;
@@ -22,6 +24,8 @@ export class Renderer {
   exposure = 1;
   /** Share of the full width and height that is drawn; see FramePacer. */
   share = 1;
+  /** What the mirrors of the truck show. */
+  readonly mirrors: Mirrors;
   private target: THREE.WebGLRenderTarget | null = null;
   private world: World | null = null;
   private newWorld = false;
@@ -41,6 +45,7 @@ export class Renderer {
     this.gl.toneMapping = THREE.NoToneMapping; // FinalPass does it
     this.gl.shadowMap.type = THREE.PCFShadowMap;
     this.gl.info.autoReset = false;
+    this.mirrors = new Mirrors(preset);
     this.setPreset(preset);
   }
 
@@ -55,6 +60,7 @@ export class Renderer {
     this.preset = preset;
     this.gl.shadowMap.enabled = !!preset.shadows;
     this.finalPass.smoothEdges = preset.msaa === 0;
+    this.mirrors.setPreset(preset);
     this.resize(true);
   }
 
@@ -96,7 +102,16 @@ export class Renderer {
       this.newWorld = false;
     }
     gl.render(scene, camera);
+    if (world) this.paintMirrors(scene, world);
     gl.setRenderTarget(null);
     this.finalPass.draw(gl, target!, this.exposure);
+    this.mirrors.show(gl, this.finalPass, this.exposure);
+  }
+
+  private paintMirrors(scene: THREE.Scene, world: World): void {
+    // nothing has moved since the main view was painted, and the shadows are borrowed from it
+    this.gl.shadowMap.autoUpdate = scene.matrixWorldAutoUpdate = false;
+    this.mirrors.paint(this.gl, scene, world.ctx.atmosphere.shadows);
+    this.gl.shadowMap.autoUpdate = scene.matrixWorldAutoUpdate = true;
   }
 }

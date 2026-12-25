@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_KEYS } from '../../src/config/controls';
-import { ALL_CONTROLS, FIRST_CONTROLS } from '../../src/ui/keyList';
+import { Departure } from '../../src/ui/Departure';
+import { ALL_CONTROLS, firstControls } from '../../src/ui/keyList';
 import { Afterglow, latch, steady } from '../../src/ui/steady';
 
 /** What is on display after each of the readings. */
@@ -42,12 +43,90 @@ describe('readings on the display', () => {
 });
 
 describe('lists of controls', () => {
+  const actions = (rows: { actions?: string[] }[]) => rows.flatMap((row) => row.actions ?? []);
+
   it('names every key in the controls panel', () => {
-    const listed = ALL_CONTROLS.flatMap((group) => group.rows.flatMap((row) => row.actions ?? []));
-    expect([...listed].sort()).toEqual(Object.keys(DEFAULT_KEYS).sort()); // each of them once
+    const listed = ALL_CONTROLS.flatMap((group) => actions(group.rows));
+    const twice = listed.filter((action, i) => listed.indexOf(action) !== i);
+    expect(new Set(listed)).toEqual(new Set(Object.keys(DEFAULT_KEYS)));
+    expect(twice).toEqual(['stability']); // it does one thing in the car and another in the truck
+    for (const group of ALL_CONTROLS) expect(new Set(actions(group.rows)).size, group.title).toBe(actions(group.rows).length);
   });
 
-  it('keeps the list on the start screen short', () => {
-    expect(FIRST_CONTROLS.length).toBeLessThanOrEqual(10);
+  it('shows on the start screen what matters for the chosen vehicle', () => {
+    const [car, empty, full] = (['car', 'truck-empty', 'truck-full'] as const).map((vehicle) => actions(firstControls(vehicle)));
+    const onlyTruck = ['engineBrake', 'trailer', 'mirrors'];
+    expect(car).toContain('stability');
+    expect(car!.filter((a) => onlyTruck.includes(a))).toEqual([]);
+    expect(full).toEqual(expect.arrayContaining(onlyTruck));
+    expect(full).not.toContain('stability');
+    expect(empty).toEqual(full);
+    for (const both of ['throttle', 'brake', 'left', 'right', 'handbrake', 'shiftUp', 'help']) {
+      expect(car, both).toContain(both);
+      expect(full, both).toContain(both);
+    }
+  });
+
+  it('keeps the lists on the start screen short', () => {
+    expect(firstControls('car').length).toBeLessThanOrEqual(11);
+    expect(firstControls('truck-full').length).toBeLessThanOrEqual(13);
+  });
+});
+
+describe('driving off after choosing a vehicle', () => {
+  /** A vehicle that arrives when the test says so. */
+  const order = (name: string) => {
+    let arrive = () => {};
+    const coming = new Promise<string>((done) => { arrive = () => done(name); });
+    return { coming, arrive: async () => { arrive(); await coming; await Promise.resolve(); } };
+  };
+  const setUp = () => {
+    const log: string[] = [];
+    const departure = new Departure<string>();
+    const expect = (vehicle: { coming: Promise<string> }, good = true) => departure.expect(vehicle.coming, (name) => { log.push(name); return good; });
+    return { log, departure, expect, drive: (to = 'drive') => departure.go(() => log.push(to)) };
+  };
+
+  it('goes at once when nothing is on its way', () => {
+    const { log, drive } = setUp();
+    expect(drive()).toBe(true);
+    expect(log).toEqual(['drive']);
+  });
+
+  it('waits for the vehicle and then goes by itself, once', async () => {
+    const { log, drive, expect: wait } = setUp();
+    const truck = order('truck');
+    wait(truck);
+    expect([drive('here'), drive('there')]).toEqual([false, false]); // the last press counts
+    expect(log).toEqual([]);
+    await truck.arrive();
+    expect(log).toEqual(['truck', 'there']);
+    expect(drive()).toBe(true);
+  });
+
+  it('waits for the last vehicle that was chosen, whichever arrives first', async () => {
+    const { log, drive, expect: wait } = setUp();
+    const [empty, full] = [order('empty'), order('full')];
+    wait(empty);
+    drive();
+    wait(full);
+    await empty.arrive();
+    expect(log).toEqual([]);
+    await full.arrive();
+    expect(log).toEqual(['full', 'drive']);
+  });
+
+  it('stays when the player has turned to something else, or when the vehicle did not come', async () => {
+    const { log, departure, drive, expect: wait } = setUp();
+    const [first, second] = [order('first'), order('second')];
+    wait(first);
+    drive();
+    departure.stay();
+    await first.arrive();
+    wait(second, false);
+    drive();
+    await second.arrive();
+    expect(log).toEqual(['first', 'second']);
+    expect(drive()).toBe(true);
   });
 });

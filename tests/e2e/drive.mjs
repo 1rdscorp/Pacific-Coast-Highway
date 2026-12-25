@@ -228,7 +228,9 @@ await backInLane();
 const fast = await hold(['KeyW'], 5);
 await page.keyboard.press('KeyF');
 const alone = await play(3);
-expect(alone.speed < fast.speed - 5 && Math.abs(alone.yaw - fast.yaw) < 0.12, `F at ${fast.speed.toFixed(1)} m/s lets the car slow down by itself without spinning (${alone.speed.toFixed(1)} m/s, turned ${((alone.yaw - fast.yaw) * 57.3).toFixed(1)} degrees)`);
+const at = await play(3);
+expect(alone.speed < fast.speed - 5 && Math.abs(at.speed) < 0.1 && Math.abs(at.yaw - fast.yaw) < 0.5 && Math.abs(at.d - 1.8) < Math.max(1, Math.abs(fast.d - 1.8)),
+  `F at ${fast.speed.toFixed(1)} m/s lets the car stop by itself, ${Math.abs(at.d - 1.8).toFixed(1)} m from the middle of its lane (${alone.speed.toFixed(1)} m/s after 3 s, ${at.speed.toFixed(1)} after 6 s)`);
 await page.keyboard.press('KeyF');
 await backInLane();
 await page.keyboard.press('KeyT'); // manual shifting, while still parked

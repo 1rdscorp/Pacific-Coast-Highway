@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import type { BridgeInfo } from '../../map/types';
 import type { ViewInfo, WorldContext, WorldPart } from '../context';
+import { cullByBox } from '../inView';
 import { LateArrival } from '../LateArrival';
 
 /**
@@ -18,6 +19,8 @@ type Use = 'plain' | 'windows' | 'band';
 const FETCH_DISTANCE = 5000;
 /** Closer than this, a missing bridge would be noticed at once. */
 const NEAR = 700;
+/** The truck's mirrors show a bridge so many times further away than a sign or a guardrail. */
+const IN_MIRRORS = 5;
 
 interface Placed { model: THREE.Object3D; windows: THREE.Object3D[]; x: number; z: number; reach: number }
 
@@ -55,6 +58,10 @@ export class Bridges implements WorldPart {
       if (o instanceof THREE.InstancedMesh) {
         o.computeBoundingSphere();
         windows.push(o);
+      } else {
+        const { geometry } = o as THREE.Mesh;
+        geometry.computeBoundingBox();
+        cullByBox(o, geometry.boundingBox!, IN_MIRRORS);
       }
     });
     model.updateMatrixWorld(true);

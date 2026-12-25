@@ -94,6 +94,9 @@ export function rounded(points, { closed = true, step = 0.12 } = {}) {
   });
 }
 
+/** Closes a line [[x, y], ...] that starts and ends in the middle, x = 0, with its mirror image. */
+export const closed = (points) => [...points, ...[...points].reverse().filter(([x]) => x > 1e-6).map(([x, y]) => [-x, y])];
+
 /**
  * How far a point lies from a line on paper. For a closed shape: negative inside. For an open line: negative on its left,
  * seen along the line with v upwards; if `beside` is true, null for places past its ends.

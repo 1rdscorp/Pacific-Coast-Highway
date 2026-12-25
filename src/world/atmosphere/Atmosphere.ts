@@ -26,6 +26,8 @@ export class Atmosphere {
   /** Unit vector towards the sun, local axes (x east, y up, z south). Change it with setSun. */
   readonly sunDirection = new THREE.Vector3(...SUN).normalize();
   readonly sun = new SunLight(0xffffff, 1);
+  /** Null on Low. */
+  readonly shadows: SunShadows | null;
   /** Ambient light on Low. Medium and High use a photo of the sky instead (scene.environment). */
   readonly ambient = new THREE.HemisphereLight(0xffffff, 0xffffff, 1);
   readonly dome: SkyDome;
@@ -39,8 +41,9 @@ export class Atmosphere {
   private readonly useCapture: boolean;
 
   constructor(private readonly scene: THREE.Scene, preset: GraphicsPreset) {
-    if (preset.shadows) {
-      this.sun.shadow = new SunShadows(preset.shadows.mapSize, preset.shadows.distance) as unknown as SunLightShadow;
+    this.shadows = preset.shadows && new SunShadows(preset.shadows.mapSize, preset.shadows.distance);
+    if (this.shadows) {
+      this.sun.shadow = this.shadows as unknown as SunLightShadow;
       this.sun.castShadow = true;
     }
     this.useCapture = preset.name !== 'low';

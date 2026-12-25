@@ -20,6 +20,11 @@ export interface SteeringNumbers {
   wheelRate: number;
   /** Share of the tyres' grip that full steering with the keys asks for, and the same backwards. */
   corneringLimit: number;
+  /**
+   * A key that is held goes on asking for more: once the hands are this far over, 0 to 1, up to the share `limit` within so many seconds.
+   * That fades in between these speeds, m/s.
+   */
+  insists?: { from: number; limit: number; seconds: number; between: [number, number] };
   reversingLimit: number;
   /** With keys: the front tyres never point further than this from where they are going, in multiples of their best slip angle. */
   slipLimit: number;
@@ -35,6 +40,8 @@ export class Steering {
   hands = 0;
   /** Mean angle of the front wheels, radians to the left. */
   angle = 0;
+  /** How far a key that is held has got beyond full steering, 0 to 1. */
+  private more = 0;
 
   /** `understeer` is the extra steering a bend needs, radians per m/s^2 of sideways pull. */
   constructor(
@@ -45,7 +52,9 @@ export class Steering {
   /** Angle of the front wheels with full steering at a speed forwards, radians. Backwards, a car that runs wide turns in instead. */
   full(speed: number): number {
     const { maxAngle } = this.n;
-    const limit = (speed < 0 ? this.n.reversingLimit : this.n.corneringLimit) * this.tyres.grip.across * PHYSICS.world.gravity;
+    const { insists, corneringLimit, reversingLimit } = this.n;
+    const forwards = insists ? lerp(corneringLimit, insists.limit, this.more * smoothstep(...insists.between, speed)) : corneringLimit;
+    const limit = (speed < 0 ? reversingLimit : forwards) * this.tyres.grip.across * PHYSICS.world.gravity;
     return Math.min(maxAngle, Math.atan((this.wheelbase * limit) / Math.max(speed * speed, 1)) + Math.sign(speed) * this.understeer * limit);
   }
 
@@ -60,7 +69,7 @@ export class Steering {
   }
 
   reset(): void {
-    this.hands = this.angle = 0;
+    this.hands = this.angle = this.more = 0;
   }
 
   /** Once per tick. `wanted` is -1 (left) to 1 (right): of what makes sense at this speed, or, with a real wheel, of the full lock. */
@@ -77,6 +86,7 @@ export class Steering {
     const time = returning ? n.returnTime : n.turnTime;
     const step = dt / lerp(time.slow, time.fast, fast);
     this.hands += clamp(wanted - this.hands, -step, step);
+    if (n.insists) this.more = clamp(this.more + (this.hands * wanted >= n.insists.from ? dt / n.insists.seconds : -4 * step), 0, 1);
 
     let angle = -this.hands * this.full(chassis.forward);
     if (chassis.forward > n.slipLimitBetween[0]) {
