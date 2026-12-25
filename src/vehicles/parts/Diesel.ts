@@ -77,6 +77,11 @@ export class Diesel {
     this.retarding += clamp(on - this.retarding, -dt / 0.1, dt / n.brakeLag);
   }
 
+  /** How hard the turbocharger blows, as a share of its best, 0 to 1. While a gear is changed there is no exhaust to drive it. */
+  get blowing(): number {
+    return this.aim === null ? this.boost * this.allowed : 0;
+  }
+
   /** Share of the fuel that the governor lets through: none above the highest speed. */
   private get governor(): number {
     const { limitRpm, redline } = this.n;

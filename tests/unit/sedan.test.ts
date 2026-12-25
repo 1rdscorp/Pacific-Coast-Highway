@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
 import { braking, sineWithDwell, skidpad } from '../../tools/car/measure';
 import { fill, SHEETS } from '../../tools/car/report';
-import { TestTrack } from '../../tools/car/TestTrack';
+import { KEYS, REAL, TestTrack } from '../../tools/car/TestTrack';
 import { MPH, report } from './physicsRig';
 
 const CAR = PHYSICS.sedan;
@@ -37,7 +37,7 @@ describe('weight', () => {
   it('moves to the front under braking by as much as physics demands', async () => {
     const t = await TestTrack.create();
     t.put(30);
-    Object.assign(t.input, { analog: true, brake: 0.35 });
+    Object.assign(t.input, { ...REAL, brake: 0.35 });
     t.run(1.5);
     const { chassis } = t.car;
     const [fl, fr] = chassis.wheels;
@@ -55,7 +55,7 @@ describe('weight', () => {
     for (const speed of [12, 16, 19]) {
       const t = await TestTrack.create();
       t.put(speed);
-      t.input.analog = true;
+      Object.assign(t.input, REAL);
       const drive = () => { // to the right, on a circle of 200 ft
         t.input.steer = t.car.handling.steerFor(1 / 61, speed ** 2 / 61);
         t.input.throttle = Math.max(0, Math.min(1, (speed - t.car.speed) * 0.6 + 0.15));
@@ -114,7 +114,7 @@ describe('grip', () => {
   it('anti-lock brakes keep the wheels turning; the parking brake locks the rear ones', async () => {
     const t = await TestTrack.create();
     t.put(50 * MPH);
-    Object.assign(t.input, { analog: true, brake: 1 });
+    Object.assign(t.input, { ...REAL, brake: 1 });
     let slowest = 1;
     t.until(() => t.mph < 12, 5, () => { if (t.time > 0.1) for (const w of t.car.chassis.wheels) slowest = Math.min(slowest, 1 + w.spinSlip); });
     expect(slowest).toBeGreaterThan(0.6);
@@ -291,7 +291,7 @@ describe('with keys', () => {
     for (const [mph, gear] of [[9, 1], [20, 2], [30, 3], [60, 8]] as const) {
       const t = await TestTrack.create();
       t.put(mph * MPH);
-      t.input.analog = true;
+      Object.assign(t.input, REAL);
       t.car.gearbox.byHand(true);
       t.car.gearbox.gear = gear;
       t.run(0.6);
@@ -376,7 +376,7 @@ describe('stability control', () => {
   it('brakes the inner rear wheel, and no other, when the nose runs wide', async () => {
     const t = await TestTrack.create();
     t.put(50 * MPH);
-    Object.assign(t.input, { analog: true, steer: 0.6 }); // a real steering wheel, turned to the right far too much
+    Object.assign(t.input, { ...REAL, steer: 0.6 }); // a real steering wheel, turned to the right far too much
     const most = [0, 0, 0, 0];
     t.run(2, () => t.car.stability.help.add.forEach((torque, k) => { most[k] = Math.max(most[k]!, t.time > 0.8 ? torque : 0); }));
     const [leftFront, rightFront, leftRear, rightRear] = most;
@@ -389,10 +389,10 @@ describe('auto-drive', () => {
   it('hands over the steering without a jerk in the middle of a bend', async () => {
     const t = await TestTrack.create();
     t.put(45 * MPH);
-    t.input.analog = true;
+    Object.assign(t.input, REAL);
     t.run(3, () => { t.input.steer = t.car.handling.steerFor(1 / 130, (45 * MPH) ** 2 / 130); t.input.throttle = 0.2; });
     const before = t.car.steering.angle;
-    Object.assign(t.input, { analog: false, steer: 1 }); // the player presses the key for the same bend
+    Object.assign(t.input, { ...KEYS, steer: 1 }); // the player presses the key for the same bend
     t.run(0.1);
     expect(Math.abs(before)).toBeGreaterThan(0.02);
     expect(Math.abs(t.car.steering.angle / before)).toBeGreaterThan(0.95);

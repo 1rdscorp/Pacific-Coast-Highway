@@ -3,7 +3,7 @@
  * the housings. The pictures are painted on the canvas underneath (render/Mirrors.ts), wherever the stylesheet has put the glass.
  */
 import type { MirrorPlaces } from '../render/Mirrors';
-import type { MirrorName, MirrorView } from '../vehicles/Vehicle';
+import type { MirrorSet, PanelName } from '../vehicles/Vehicle';
 import { el } from './dom';
 
 /** The page is asked again where the glass is after so many frames, in case something other than the window has moved it. */
@@ -11,7 +11,7 @@ const LOOK_AGAIN = 20;
 /** The pictures reach this far under the rim, CSS pixels, so that no gap opens where the pixels of page and canvas do not line up. */
 const UNDER_RIM = 2;
 
-const forEach = <T>(make: () => T): Record<MirrorName, T> => ({ left: make(), right: make(), left_wide: make(), right_wide: make() });
+const forEach = <T>(make: () => T): Record<PanelName, T> => ({ left: make(), right: make(), left_wide: make(), right_wide: make() });
 
 export class MirrorFrames {
   readonly housings: HTMLElement[];
@@ -28,8 +28,8 @@ export class MirrorFrames {
   }
 
   /** Gives the glass the shape of the pictures on this vehicle. */
-  fit(mirrors: Record<MirrorName, MirrorView>): void {
-    for (const [name, { shape }] of Object.entries(mirrors) as [MirrorName, MirrorView][]) this.glass[name].style.aspectRatio = String(shape);
+  fit(mirrors: MirrorSet): void {
+    for (const [name, glass] of Object.entries(this.glass)) glass.style.aspectRatio = String(mirrors[name as PanelName]?.shape ?? 1);
     this.measuredFor = '';
   }
 
@@ -50,7 +50,7 @@ export class MirrorFrames {
 
   private measure(width: number, height: number): void {
     for (const [name, place] of Object.entries(this.places)) {
-      const box = this.glass[name as MirrorName].getBoundingClientRect();
+      const box = this.glass[name as PanelName].getBoundingClientRect();
       // across the canvas from -1 to 1, and upwards
       place.x = (box.left + box.right) / width - 1;
       place.y = 1 - (box.top + box.bottom) / height;

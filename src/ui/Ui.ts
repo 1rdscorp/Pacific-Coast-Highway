@@ -2,14 +2,17 @@
  * Everything drawn as HTML over the picture.
  *
  * This file decides what is on screen and where the keyboard goes. What each screen looks like is in
- * its own file: LoadingScreen, StartScreen, DrivingDisplay, map/RouteMap, HelpPanel, ErrorScreen.
+ * its own file: LoadingScreen, StartScreen, DrivingDisplay, map/RouteMap, HelpPanel, controls/ControlsPanel, ErrorScreen.
  */
-import { DEFAULT_KEYS, type Action } from '../config/controls';
+import type { CameraMode } from '../cameras/CameraRig';
+import type { Action } from '../config/controls';
 import type { QualityName } from '../config/graphics';
+import type { Input } from '../input/Input';
 import type { MapSection } from '../map/MapSection';
 import type { Catalog, Compass, Landmark } from '../map/types';
 import type { VehicleId } from '../vehicles/catalog';
 import type { Dash } from '../vehicles/Vehicle';
+import { ControlsPanel } from './controls/ControlsPanel';
 import { Departure } from './Departure';
 import { DrivingDisplay } from './DrivingDisplay';
 import { el } from './dom';
@@ -17,6 +20,8 @@ import { Fog } from './Fog';
 import { HelpPanel } from './HelpPanel';
 import { LoadingScreen } from './LoadingScreen';
 import { MirrorFrames } from './MirrorFrames';
+import { PadMenu } from './PadMenu';
+import { codesOf } from './prompts';
 import { RouteMap } from './map/RouteMap';
 import { StartScreen, type WayOut } from './StartScreen';
 import { Toasts } from './Toasts';
@@ -30,6 +35,8 @@ export interface UiCallbacks {
   setQuality(quality: QualityName): void;
   /** Brings another vehicle. Tells which one is there when that is done: the old one if the new one could not be loaded. */
   setVehicle(vehicle: VehicleId): Promise<VehicleId>;
+  /** Shows the view from the driver's seat behind the controls screen, or what was there before. */
+  seat(on: boolean): void;
 }
 
 /** What the signs of the driving display say. The car's instruments get their readings through Ui.gauges(), and more often. */
@@ -40,7 +47,9 @@ export interface HudState {
   postmile: number;
   next: { name: string; miles: number } | null;
   autodrive: boolean;
-  view: 'chase' | 'hood' | 'fly';
+  view: CameraMode;
+  /** Whether speed, gears, gauges and warning lamps are on the screen. */
+  instruments: boolean;
   /** Distance along the route in metres, and direction of travel: +1 along it, -1 back. */
   s: number;
   direction: 1 | -1;
@@ -65,10 +74,14 @@ const VEHICLE_KEY = 'pch.vehicle';
 
 export class Ui {
   private screen: 'loading' | 'start' | 'driving' | 'paused' = 'loading';
-  private panel: 'map' | 'help' | null = null;
+  private panel: 'map' | 'help' | 'controls' | null = null;
+  /** The controls screen was opened from the help panel, and goes back there. */
+  private overHelp = false;
+  /** The controls screen shows the view from the driver's seat. */
+  private seated = false;
   /** The help panel has been opened at the page about the truck. */
   private truckExplained = false;
-  private readonly canvas = document.querySelector<HTMLElement>('#view')!;
+  private readonly canvas = document.querySelector<HTMLCanvasElement>('#view')!;
   private readonly fog: Fog;
   private readonly loading: LoadingScreen;
   private readonly display: DrivingDisplay;
@@ -76,7 +89,8 @@ export class Ui {
   /** The truck's mirrors. */
   readonly mirrors = new MirrorFrames();
   private readonly statsBox = el('pre', { class: 'stats', hidden: true });
-  private built: { section: MapSection; start: StartScreen; map: RouteMap; help: HelpPanel } | null = null;
+  private built: { section: MapSection; start: StartScreen; map: RouteMap; help: HelpPanel; controls: ControlsPanel } | null = null;
+  private readonly padMenu: PadMenu;
   private last: HudState | null = null;
   /** Had the keyboard before a panel opened, and gets it back afterwards. */
   private focusBefore: HTMLElement | null = null;
@@ -84,13 +98,16 @@ export class Ui {
   private qualityTimer = 0;
   private downloadWarning: string | null = null;
   private downloadCheckAt = 0;
+  /** When a download was last found to have failed, by performance.now(). */
+  private downloadFailedAt = 0;
 
-  constructor(readonly host: HTMLElement, readonly callbacks: UiCallbacks, readonly quality: QualityName, readonly vehicle: VehicleId) {
+  constructor(readonly host: HTMLElement, readonly callbacks: UiCallbacks, readonly quality: QualityName, readonly vehicle: VehicleId, private readonly input: Input) {
     this.fog = new Fog(host.querySelector('.fog')!);
     this.loading = new LoadingScreen(host.querySelector('.loading')!);
     this.display = new DrivingDisplay({ map: () => this.toggleMap(), help: () => this.toggleHelp(), menu: () => this.showMenu() });
     this.display.root.append(...this.mirrors.housings);
     host.append(this.statsBox, this.display.root, this.toasts.root); // the statistics lie behind the menus
+    this.padMenu = new PadMenu(this, host, input.devices);
     window.addEventListener('keydown', (e) => this.menuKey(e), { capture: true });
     // Space or Enter on a focused button presses that button; it must not pull the handbrake as well
     host.addEventListener('keydown', (e) => {
@@ -114,6 +131,8 @@ export class Ui {
       drive: () => this.leave('drive', () => this.callbacks.start({ landmark: start.landmark.id, direction: start.direction })),
       resume: () => this.resume(),
       map: () => this.toggleMap(),
+      controls: () => this.toggleControls(),
+      help: () => this.toggleHelp(),
       quality: (name) => this.changeQuality(name),
       vehicle: (id) => this.changeVehicle(id),
     });
@@ -123,9 +142,16 @@ export class Ui {
       approach: (s0, s1) => this.jumpTo(this.direction > 0 ? s0 : s1),
       close: () => this.toggleMap(),
     });
-    const help = new HelpPanel(section.manifest.attribution, () => this.toggleHelp());
-    this.built = { section, start, map, help };
-    this.toasts.root.before(start.root, map.root, help.root);
+    const help = new HelpPanel(section.manifest.attribution, { close: () => this.toggleHelp(), controls: () => this.toggleControls() });
+    const controls = new ControlsPanel(this.input, this.canvas, {
+      close: () => this.toggleControls(),
+      seat: (on) => {
+        this.seated = on;
+        this.callbacks.seat(on);
+      },
+    });
+    this.built = { section, start, map, help, controls };
+    this.toasts.root.before(start.root, map.root, help.root, controls.root);
     this.loading.remove();
     this.show('start', null);
   }
@@ -155,14 +181,22 @@ export class Ui {
     map.update(state);
   }
 
-  /** Called at every frame with what moves fast: the car's speed and the rest of its dashboard. */
-  gauges(dt: number, speedMph: number, dash: Dash): void {
-    if (!this.blocking) this.display.gauges(dt, speedMph, dash);
+  /** Called at every frame, right after what is plugged in has been read: gamepads work the menus, too. */
+  update(dt: number): void {
+    this.padMenu.update(dt);
+    if (this.panel === 'controls') this.built!.controls.update(dt);
   }
 
-  /** The pause key: opens the menu, or closes it again. */
+  /** Called at every frame, right after it has been drawn, with what moves fast: the car's speed and the rest of its dashboard. */
+  gauges(dt: number, speedMph: number, dash: Dash): void {
+    if (!this.blocking) this.display.gauges(dt, speedMph, dash);
+    this.built?.controls.paint();
+  }
+
+  /** The pause key or button: opens the menu, or closes it again. From a panel it goes back to what is under it. */
   showMenu(): void {
-    if (this.screen === 'driving') {
+    if (this.panel) this.back();
+    else if (this.screen === 'driving') {
       this.toasts.hide(); // it may lie where the menu comes up
       this.show('paused', null);
     } else if (this.screen === 'paused') this.resume();
@@ -176,14 +210,40 @@ export class Ui {
     if (this.built) this.show(this.screen, this.panel === 'help' ? null : 'help');
   }
 
+  private toggleControls(): void {
+    if (this.panel === 'controls') this.show(this.screen, this.overHelp ? 'help' : null);
+    else this.show(this.screen, 'controls');
+  }
+
+  /** A menu, the map, help or the controls screen is open. */
+  get menu(): boolean {
+    return this.screen !== 'driving' || this.panel !== null;
+  }
+
   /** A menu, the map, help or fog covers the game, so driving keys should be ignored. */
   get blocking(): boolean {
-    return this.screen !== 'driving' || this.panel !== null || this.fog.up;
+    return this.menu || this.fog.up;
+  }
+
+  /** The controls screen waits for a new key or button, so nothing else may react to one. */
+  get listening(): boolean {
+    return this.panel === 'controls' && this.built!.controls.listening;
+  }
+
+  /** The menu or panel that lies on top, for whoever walks over it with a gamepad. */
+  get top(): HTMLElement | null {
+    if (!this.built || !this.menu) return null;
+    return this.built[this.panel ?? 'start'].root;
+  }
+
+  /** To the next or the previous page of the panel that is open. */
+  turn(way: 1 | -1): void {
+    if (this.panel === 'help' || this.panel === 'controls') this.built![this.panel].turn(way);
   }
 
   /** The player has not driven off yet and may be choosing a vehicle. */
   get choosing(): boolean {
-    return this.screen === 'start';
+    return this.screen === 'start' && !this.seated;
   }
 
   toast(text: string): void {
@@ -253,32 +313,47 @@ export class Ui {
     const now = performance.now();
     if (now > this.downloadCheckAt) {
       this.downloadCheckAt = now + DOWNLOAD_CHECK_MS;
-      this.downloadWarning = section.stats.failed ? 'The map is not downloading. Check your internet connection.' : null;
+      const { failed, loading } = section.stats;
+      if (failed) this.downloadFailedAt = now;
+      // what has failed counts as loading while it is tried again: the trouble is only over when something has arrived
+      const again = loading > 0 && section.lastNews < this.downloadFailedAt;
+      this.downloadWarning = failed || again ? 'The map is not downloading. Check your internet connection.' : null;
     }
     return this.downloadWarning;
   }
 
-  /** Escape, M and H while a menu is open, wherever the focus is. Runs before the game hears the key. */
+  /** Keys while a menu is open, wherever the focus is: a new key for the controls screen, or Escape, M and H. Runs before the game hears them. */
   private menuKey(e: KeyboardEvent): void {
-    if (this.screen === 'loading' || (this.screen === 'driving' && !this.panel) || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-    const is = (action: Action) => DEFAULT_KEYS[action].includes(e.code);
-    if (is('map')) this.toggleMap();
-    else if (is('help')) this.toggleHelp();
-    else if (is('pause')) this.goBack();
-    else return;
+    if (this.screen === 'loading' || !this.menu || !e.isTrusted) return; // PadMenu makes up keys as well
+    if (!this.takes(e)) return;
     e.preventDefault();
     e.stopPropagation();
   }
 
-  private goBack(): void {
-    if (this.panel) this.show(this.screen, null);
+  private takes(e: KeyboardEvent): boolean {
+    if (this.panel === 'controls' && this.built!.controls.takes(e)) return true;
+    this.input.use('keys');
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return false;
+    const is = (action: Action) => codesOf(action).includes(e.code);
+    if (is('map')) this.toggleMap();
+    else if (is('help')) this.toggleHelp();
+    else if (is('pause')) this.back();
+    else return false;
+    return true;
+  }
+
+  /** One step back: out of a panel, or from the menu to the road. */
+  back(): void {
+    if (this.panel === 'controls') {
+      if (!this.built!.controls.back()) this.toggleControls();
+    } else if (this.panel) this.show(this.screen, null);
     else if (this.screen === 'paused') this.resume();
   }
 
   /** The one place that changes what is on screen. */
   private show(screen: Ui['screen'], panel: Ui['panel']): void {
     if (!this.built) return;
-    const { start, map, help } = this.built;
+    const { start, map, help, controls } = this.built;
     const screenBefore = this.screen;
     const panelBefore = this.panel;
     if (panel && !panelBefore) {
@@ -289,8 +364,10 @@ export class Ui {
     }
     this.screen = screen;
     this.panel = panel;
+    if (panel === 'controls' && panelBefore !== 'controls') this.overHelp = panelBefore === 'help';
     if (panel !== 'map') map.close();
     if (panel !== 'help') help.close();
+    if (panel !== 'controls') controls.close();
     this.refresh();
 
     if (screen !== screenBefore) {
@@ -302,8 +379,8 @@ export class Ui {
       // whoever drives the truck for the first time should first read what is different
       const first = screen === 'driving' && this.display.vehicle === 'truck' && !this.truckExplained;
       this.truckExplained ||= first;
-      help.open(first ? 'Truck' : undefined);
-    }
+      help.open(first ? 'Truck' : undefined, panelBefore === 'controls');
+    } else if (panel === 'controls' && panelBefore !== 'controls') controls.open();
     else if (!panel && screen === 'driving') this.canvas.focus({ preventScroll: true });
     else if (!panel && panelBefore) this.focusBefore?.focus({ preventScroll: true });
   }

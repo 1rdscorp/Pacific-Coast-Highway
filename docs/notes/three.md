@@ -1,9 +1,9 @@
 # Three.js 0.188 notes
 
-Measured while building Stage 1, kept for the stages that still need them. Everything here was tested in headless Chromium
+Measured while building Stages 1 to 4, kept for the stages that still need them. Everything here was tested in headless Chromium
 without a real graphics card.
 
-## Second views, such as the truck's mirrors
+## Second views, such as the mirrors
 
 How the mirrors work is told in `src/render/Mirrors.ts`. What to know before adding another view of the world, for example a screen in the
 driver's seat:
@@ -27,15 +27,36 @@ driver's seat:
   and dropped: it finds only one or two of about fifteen, because the far tiles are large and tall.
 - `renderer.resetState()` switches reversed depth off. Call `renderer.state.buffers.depth.setReversed(true)` afterward.
 
+## Light in a cabin
+
+How it works is told in `src/vehicles/cabinLight.ts`, `src/render/CabinSun.ts` and `tools/models/shared/bake.mjs`. What was found on the way:
+
+- The shadow pictures of the main view have pixels of 1.8 to 2.3 cm near the camera. On the door beside the driver the edge between sun and
+  shade then jumped back and forth by up to 4 pixels of a 960 pixel wide page from frame to frame, because the car moves through the grid of the picture. In a
+  picture of its own that is fixed to the car (1024 pixels for 3.6 m) it moves by about 1 pixel per frame in a bend, always the same way, and not at all on
+  a straight road.
+- The world's shadows are looked up a few meters towards the sun, outside the vehicle. So they still tell whether a hill hides the sun, and the coarse shadow of
+  the car's own roof is not in the way of the fine one.
+- With daylight cut down to what really gets in, a cabin is black in the picture. Half of the surfaces in the sedan get less than 12% of the daylight
+  outside, in the truck less than 6%, and the film curve deepens that. So the light in the shade counts 4.5 times as much for whoever sits
+  inside, as if the eyes had got used to it.
+- A reflection of the dashboard on the windshield was tried and left out. Done right it adds so little light that one sees no dashboard in it, only a
+  paler world, and it would cost a second look at every pixel of the window.
+
 ## Night driving (Stage 5)
 
 - `MeshPhysicalMaterial.retroreflectivity` works. With roughness 0.3 and metalness 0.3 a sign in the headlights was about ten
   times brighter than a plain one at 20, 60 and 120 m. By day it was a quarter darker.
+- Dials and screens on the dashboards do not depend on the light around them. One number dims all of them: `dashLight` in
+  `src/vehicles/cockpit/glow.ts`, 1 by day. With 0.1 a white figure drops from 240 to about 110 of 255. If `Renderer.exposure` goes up at night,
+  they get brighter with everything else.
 - Moving the sun a little every frame should make shadow edges crawl, because the grid of shadow texels turns with it. Move
   it in small steps. (Reasoned from the source, not measured.)
 - Very bright edges lose their smoothing, because MSAA averages before the film curve. At 100 times white there was none left.
 - Dust and tire smoke (`src/effects/dustShader.ts`) know only the sun and the sky. In headlights they need the lamps added in
   the same place in the vertex shader. The sun's shadow maps can be read there too, which costs next to nothing.
+- In the mirrors the lamps of a trailer are left out while it is on the truck, because dark ones are smaller than a pixel there (`NOT_BEHIND_US` in
+  `src/render/Mirrors.ts`). When the marker and tail lamps glow, take them off that list: at night they show where the trailer ends.
 
 ## Left for the graphics stage (Stage 5)
 
@@ -45,6 +66,13 @@ driver's seat:
   Two samples per pixel close most of them; what that costs on a laptop has to be measured on one.
 - On Low the ground is drawn with every other height only. Off the road, a tire can stand up to 14 cm deep in what is drawn.
 
+## Lettering in the scene
+
+- `FinalPass` turns light into colors with a film curve, and pure white in a texture does not come out white. `src/render/film.ts` has the curve
+  and its reverse, `unfilm()`: a shader that paints `unfilm(color)` shows exactly that color (off by 1 of 255 at most).
+- On Low, `FinalPass` softens jagged edges, which makes small lettering illegible. It leaves pixels alone whose alpha is 0. Nothing else uses the alpha of what is solid.
+- Letters made of triangles fall apart below 10 pixels, letters in a texture with mipmaps stay readable down to 7.
+
 ## Traps
 
 - Headless tests cannot reveal flicker from a 24-bit depth buffer: the software renderer stores it as floating point. Keep the
@@ -53,3 +81,9 @@ driver's seat:
 - A see-through patch on the ground that bends in a few places only drowns in every bump between them, and `polygonOffset` does not
   save it. `src/vehicles/SoftShadow.ts` counts as a little nearer to the eye than it is.
 - Compile shaders with the scene's render target bound. With the canvas bound they are all compiled a second time.
+- Two surfaces that meet along a line need exactly the same corners there. In the cabin of the sedan they were 0.05 to 0.9 mm apart in places, and the sky showed
+  through as a row of bright pixels.
+- A triangle that is seen edge on can show through a surface a few millimeters in front of it, because its depth changes by meters from one pixel to the next. Light
+  parts right behind a black edge, such as the lining behind the frame of the windshield, need about a centimeter.
+- One texture coordinate for a whole triangle does not arrive as one number at every pixel. With a coarse normal map that makes smooth parts sparkle. Exactly 0 is
+  safe (`unfolded()` in `tools/models/shared/surfaces.mjs`).

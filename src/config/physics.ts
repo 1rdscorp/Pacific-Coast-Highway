@@ -112,10 +112,29 @@ export const PHYSICS = {
     views: {
       /** Raise it if the hood of your own car hides the road. */
       hood: [0, 1.27, 1.13],
-      /** The driver's eyes, for Stage 4. */
+      /** The driver's eyes. The steering wheel belongs straight ahead of them. */
       driver: [0.37, 1.18, -0.02],
+      /**
+       * Looking back over the shoulder, the driver leans over: where the eyes are then, how far the view turns (radians, to the left; to
+       * the right is negative) and how far down it looks. Between the seats, so that no headrest is in the way.
+       */
+      back: { at: [0.07, 1.2, 0.04], turn: -3.1, down: 0.07 },
       /** What the camera behind the car looks at, and how far behind and above that it hangs. */
       chase: { aim: [0, 1.15, 0.13], behind: 6.8, above: 1.6 },
+      /**
+       * What the three mirrors show to the driver, whose eyes are at `driver`. `out` is how far a mirror looks away from the car, `down` how far
+       * down to the road, and `across` how much it shows from one side to the other, all in radians. `shape` is the width of its picture compared
+       * with the height, and `at` the middle of the glass if the model has none.
+       *
+       * `curve` is the radius of the glass in meters, Infinity if it is flat. In the USA the mirror on the driver's door has to be flat. The other
+       * one is curved, 0.9 to 1.65 m: it shows more, and things in it are closer than they appear. `detail` 2 makes a picture twice as wide in
+       * pixels as that of a door mirror; how wide that is stands in graphics.ts.
+       */
+      mirrors: {
+        inside: { at: [0, 1.26, 0.37], shape: 3.5, out: 0, down: 0.025, across: 0.43, curve: Infinity, detail: 2 },
+        left: { at: [0.94, 1.04, 0.37], shape: 1.3, out: 0.09, down: 0.03, across: 0.235, curve: Infinity },
+        right: { at: [-0.93, 1.04, 0.33], shape: 1.2, out: 0.13, down: 0.05, across: 0.34, curve: 1.4 },
+      },
     },
     /** Friction of the bodywork against anything it touches. Against rails and walls the lower of this and guardrailFriction counts. */
     bodyFriction: 0.6,
@@ -200,6 +219,10 @@ export const PHYSICS = {
       /** Seconds from straight ahead to full steering while a key is held, and back after letting go: parking, and at 30 m/s. */
       turnTime: { slow: 0.5, fast: 0.85 },
       returnTime: { slow: 0.35, fast: 0.45 },
+      /** The same with the stick of a gamepad. The thumb turns the wheel as far as it wants, so the hands need not take their time. */
+      stick: { turnTime: { slow: 0.5, fast: 0.4 }, returnTime: { slow: 0.35, fast: 0.25 } },
+      /** Players can ask for quicker hands on the controls screen, up to twice as quick. The hands go along with this share of that, 0 to 1. */
+      hurries: 1,
     },
 
     brakes: {
@@ -355,6 +378,36 @@ export const PHYSICS = {
     /** Electronic limits, m/s: 58 is 130 mph, 9 is 20 mph. */
     topSpeed: 58,
     reverseTopSpeed: 9,
+
+    /** What the gauges for fuel, water and miles show. None of it changes how the car drives. Temperatures in degrees Fahrenheit. */
+    vitals: {
+      /** Gallons in a full tank, and how full it is when you get the car, 0 to 1. */
+      tank: 15.8,
+      fuel: 0.8,
+      /** There is no gas station on this road. So the tank never gets emptier than this, and the engine never stops. */
+      reserve: 0.05,
+      /** Joules in a gallon of its fuel (gasoline with 10% ethanol), and the share that the pistons turn into work, friction included. */
+      heat: 118e6,
+      efficiency: 0.34,
+      /** Watts for the alternator, pumps and air conditioning, all the time. */
+      accessories: 1300,
+      /** Miles on the odometer when you get the car. */
+      odometer: 11204,
+      cooling: {
+        start: 192,
+        air: 64,
+        /** Share of the fuel's heat that goes into the water, and the joules that make engine and water one degree hotter. */
+        share: 0.27,
+        mass: 60000,
+        /** The thermostat begins to open at the first of these and is wide open at the second. */
+        thermostat: [188, 212] as [number, number],
+        /** Watts that the radiator then gives off for every degree hotter than the air: standing, for every m/s, and with the fan running. */
+        radiator: { still: 14, moving: 25, fan: 100 },
+        /** The fan starts and stops at these temperatures. The water never gets hotter than `most`: engines do not break down in this game. */
+        fan: { on: 208, off: 198 },
+        most: 230,
+      },
+    },
   },
 
   /**
@@ -392,7 +445,9 @@ export const PHYSICS = {
       /** Low over the hood, just ahead of the windshield, and how far it looks down from there, radians. */
       hood: [0, 2.28, 5.36],
       hoodDown: 0.095,
-      driver: [0.6, 2.4, 4.3],
+      driver: [0.6, 2.45, 4.35],
+      /** There is no rear window, so the driver looks back out of the side window, along the trailer. */
+      back: { at: [1.55, 2.38, 4.42], turn: 3.02, down: 0.12 },
       /** On the start screen: where the camera stands, and what it looks at. */
       portrait: { from: [4.4, 1.7, 15], aim: [-0.75, 2, 4] },
       /** The camera behind the tractor alone, as for the car. */
@@ -409,7 +464,7 @@ export const PHYSICS = {
        * with its height. It is taken from the middle of the glass in the model, or from `at` if the model has no such glass.
        */
       mirrors: {
-        flat: { at: [1.42, 2.23, 5.05], shape: 0.45, out: 0.09, down: 0.09, across: 0.31 },
+        flat: { at: [1.42, 2.23, 5.05], shape: 0.45, out: 0.09, down: 0.115, across: 0.31 },
         wide: { at: [1.42, 1.99, 5.05], shape: 1, out: 0.42, down: 0.3, across: 1.05 },
       },
     },
@@ -485,14 +540,18 @@ export const PHYSICS = {
       /**
        * A key that stays down turns the wheel further: once it is `from` of the way over, up to the share `limit` within so many seconds,
        * for the empty truck and the full one. That can tip the full truck over, so it only fades in between 27 and 38 mph (m/s here). With
-       * 0.95 the empty one would tip over too.
+       * 0.95 the empty one would tip over too. A stick has to be held almost at its end for that, `fromStick`: a thumb that rests at 80% does
+       * not ask for more.
        */
-      insists: { from: 0.6, limit: { empty: 0.8, full: 0.95 }, seconds: 0.6, between: [12, 17] as [number, number] },
+      insists: { from: 0.6, fromStick: 0.9, limit: { empty: 0.8, full: 0.95 }, seconds: 0.6, between: [12, 17] as [number, number] },
       reversingLimit: 0.3,
       slipLimit: 1.05,
       slipLimitBetween: [3, 8] as [number, number],
       turnTime: { slow: 1.1, fast: 1.5 },
       returnTime: { slow: 0.7, fast: 0.7 },
+      stick: { turnTime: { slow: 1.1, fast: 0.8 }, returnTime: { slow: 0.7, fast: 0.45 } },
+      /** Quicker than one and a half times makes the truck hard to keep in its lane. */
+      hurries: 0.5,
     },
 
     /** 15 liters, six cylinders in line, rated at 450 hp; its best is 470 hp at 1,600 rpm. */
@@ -655,6 +714,38 @@ export const PHYSICS = {
      */
     topSpeed: 31.3,
     reverseTopSpeed: { slow: 1.6, alone: 2.4, near: 12 },
+
+    /** What the gauges show besides speed and air, as under `sedan`. */
+    vitals: {
+      /** Two tanks of 120 gallons. Diesel has more heat in it, and this engine makes more of that. */
+      tank: 240,
+      fuel: 0.7,
+      reserve: 0.05,
+      heat: 135.5e6,
+      efficiency: 0.5,
+      accessories: 5000,
+      odometer: 184310,
+      cooling: {
+        start: 188,
+        air: 64,
+        share: 0.22,
+        mass: 500000,
+        thermostat: [180, 200] as [number, number],
+        radiator: { still: 110, moving: 50, fan: 900 },
+        fan: { on: 210, off: 199 },
+        most: 218,
+      },
+      oil: {
+        /** Pressure of the oil by engine speed, [rpm, psi], in an engine that is as hot as `at`. */
+        pressure: [[600, 17], [1000, 32], [1400, 42], [1800, 48], [2200, 51]] as [number, number][],
+        at: 190,
+        /** Colder oil is thicker: this share more for every degree less. A valve keeps the pressure from going over `most`, psi. */
+        thicker: 0.006,
+        most: 75,
+      },
+      /** What the turbocharger gives with the pedal down, once it has caught up: [rpm, psi]. */
+      boost: [[600, 2], [900, 11], [1100, 25], [1300, 31], [1600, 33], [1900, 31], [2200, 26]] as [number, number][],
+    },
 
     /** Auto-drive takes it easier with the truck than with the car. What is not here is as under `autopilot`. */
     autopilot: {

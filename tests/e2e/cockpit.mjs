@@ -1,0 +1,324 @@
+// Looks at the dashboards of the car and the truck in a real browser: whether the needles point where they should on their dials, whether
+// display and navigation screen show what was drawn for them, the right way round and in the right colours, when they are drawn, what that
+// costs, and whether they survive a change of picture quality and the loss of the graphics card. Takes pictures from the driver's seat.
+//   node tests/e2e/cockpit.mjs out-dir
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { open, serve } from './harness.mjs';
+
+const [out] = process.argv.slice(2);
+if (!out) throw new Error('Usage: node tests/e2e/cockpit.mjs out-dir');
+mkdirSync(out, { recursive: true });
+/** Folders with models to try instead of those in public/models/vehicles, separated by colons. */
+const MODELS = (process.env.MODELS ?? '').split(':').filter(Boolean);
+/** Where the sea is well in view on the map: on the right going south. */
+const PLACE = 16250;
+const server = await serve();
+let failed = 0;
+const check = (what, ok, detail = '') => {
+  if (!ok) failed++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok || detail === '' ? '' : `: ${JSON.stringify(detail)}`}`);
+};
+
+/**
+ * Opens the game with a vehicle on the road and the player in its seat. `poor` takes away what some computers and browsers lack: the precise depth
+ * buffer, and painting several needles at once.
+ */
+async function drive(vehicle, { poor = false } = {}) {
+  const game = await open(server.url, {
+    width: 1280, height: 720, query: `manual&quality=low&vehicle=${vehicle}`,
+    before: async (page) => {
+      for (const file of ['sedan.glb', 'tractor.glb']) {
+        const other = MODELS.map((folder) => `${folder}/${file}`).find(existsSync);
+        if (other) await page.route(`**/models/vehicles/${file}`, (route) => route.fulfill({ contentType: 'model/gltf-binary', body: readFileSync(other) }));
+      }
+      if (poor) await page.addInitScript(() => {
+        const { getExtension } = WebGL2RenderingContext.prototype;
+        WebGL2RenderingContext.prototype.getExtension = function (name) {
+          return /^(EXT_clip_control|WEBGL_multi_draw)$/.test(name) ? null : getExtension.call(this, name);
+        };
+      });
+    },
+  });
+  const { page } = game;
+  page.setDefaultTimeout(60000);
+  await page.evaluate(async (place) => {
+    const g = window.pch;
+    const { gl } = g.renderer;
+    const THREE = await import(performance.getEntriesByType('resource').find((r) => /\/deps\/three\.js/.test(r.name)).name);
+    const V = THREE.Vector3;
+    const { GAUGES } = await import('/src/config/gauges.ts');
+    const { dashLight } = await import('/src/vehicles/cockpit/glow.ts');
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const t = (window.trial = { dashLight });
+
+    /** Runs frames without painting them until the land is there and nothing covers the view, then paints a few. */
+    t.settle = async (paint = 3) => {
+      g.renderer.render = () => {}; // painting is slow here
+      for (let k = 0, since = performance.now(); k < 25 || g.state !== 'driving' || g.ui.blocking || !g.world.built; k++) {
+        if (performance.now() - since > 180000) throw new Error('The land has not arrived after three minutes');
+        g.frame(1 / 60);
+        await wait(4);
+      }
+      delete g.renderer.render;
+      for (let k = 0; k < paint; k++) g.frame(1 / 60);
+    };
+    t.go = async (s, way) => {
+      g.ui.playing();
+      g.goTo(s, way);
+      g.cameras.mode = 'seat';
+      await t.settle();
+      await document.fonts.ready;
+    };
+    /** Drives for so many seconds and paints only the last frames. */
+    t.play = (seconds, each = () => {}) => {
+      g.renderer.render = () => {};
+      for (let k = 0; k < seconds * 60; k++) { each(k); g.frame(1 / 60); }
+      delete g.renderer.render;
+      for (let k = 0; k < 3; k++) g.frame(1 / 60);
+    };
+    /** Gives the needles time to reach their readings. */
+    t.rest = () => { for (let k = 0; k < 40; k++) g.vehicle.cockpit.update(0.1, Math.abs(g.vehicle.speed) * 2.23694, g.vehicle.dash, g.camera.position); };
+    const model = () => g.vehicle.object.getObjectByName('steering_wheel').parent;
+    /** The meshes that the game draws on. Their materials have lost the names that they had in the model. */
+    t.sheets = () => {
+      const { display, map } = g.vehicle.cockpit;
+      return { display: display && { mesh: display.piece.meshes[0], sheet: display.sheet }, screen: map && { mesh: map.piece.meshes[0], sheet: map.sheet } };
+    };
+    /** From the driver's eyes at one spot of the dashboard, with a long lens. Gives the pixels and where a place in the scene is among them. */
+    t.zoom = (at, degrees) => {
+      const c = g.camera;
+      const was = c.fov;
+      g.scene.updateMatrixWorld(true);
+      c.lookAt(at);
+      c.fov = degrees;
+      c.updateProjectionMatrix();
+      c.updateMatrixWorld(true);
+      g.renderer.render(g.scene, c);
+      const context = gl.getContext();
+      const [w, h] = [context.drawingBufferWidth, context.drawingBufferHeight];
+      const px = new Uint8Array(w * h * 4);
+      context.readPixels(0, 0, w, h, context.RGBA, context.UNSIGNED_BYTE, px);
+      const view = c.clone();
+      c.fov = was;
+      c.updateProjectionMatrix();
+      const place = (p) => { const q = p.clone().project(view); return [((q.x + 1) / 2) * w, ((q.y + 1) / 2) * h]; }; // y is up
+      const colour = (x, y) => { const k = (Math.floor(y) * w + Math.floor(x)) * 4; return [px[k], px[k + 1], px[k + 2]]; };
+      return { w, h, place, colour };
+    };
+    const middle = (mesh) => {
+      mesh.geometry.computeBoundingBox();
+      return mesh.localToWorld(mesh.geometry.boundingBox.getCenter(new V()));
+    };
+    /** Gives a function that tells where a place in the picture, 0 to 1 from the left and from below, is on the mesh that shows it. */
+    const where = (mesh) => {
+      const { attributes: { position, uv }, index } = mesh.geometry;
+      const corners = Array.from({ length: index?.count ?? position.count }, (_, k) => (index ? index.getX(k) : k));
+      return (u, v) => {
+        for (let k = 0; k < corners.length; k += 3) {
+          const [a, b, c] = corners.slice(k, k + 3).map((i) => ({ u: uv.getX(i), v: uv.getY(i), p: new V().fromBufferAttribute(position, i) }));
+          const area = (b.u - a.u) * (c.v - a.v) - (c.u - a.u) * (b.v - a.v);
+          const [i, j] = [((u - a.u) * (c.v - a.v) - (c.u - a.u) * (v - a.v)) / area, ((b.u - a.u) * (v - a.v) - (u - a.u) * (b.v - a.v)) / area];
+          if (area && i >= 0 && j >= 0 && i + j <= 1) return mesh.localToWorld(a.p.clone().multiplyScalar(1 - i - j).addScaledVector(b.p, i).addScaledVector(c.p, j));
+        }
+        return null;
+      };
+    };
+    /**
+     * Compares what is seen on the display with what was drawn for it, at many places where the picture is plain for some millimetres around:
+     * the differences in colour, 0 to 255. If it were upside down, mirrored or shifted, hardly any place would agree.
+     */
+    t.compare = () => {
+      const { mesh, sheet } = t.sheets().display;
+      const { place, colour } = t.zoom(middle(mesh), 9);
+      const { canvas } = sheet;
+      const copy = new OffscreenCanvas(canvas.width, canvas.height).getContext('2d', { willReadFrequently: true });
+      copy.drawImage(canvas, 0, 0);
+      const picture = copy.getImageData(0, 0, canvas.width, canvas.height).data;
+      const drawn = (x, y) => { const k = (y * canvas.width + x) * 4; return [picture[k], picture[k + 1], picture[k + 2]]; };
+      const spots = where(mesh);
+      const reach = Math.round(canvas.width / 80);
+      const differences = [];
+      const kinds = new Set();
+      for (let k = 0; k < 4000; k++) {
+        const [u, v] = [(k * 0.754877666) % 1, (k * 0.569840296) % 1]; // spread evenly
+        const [x, y] = [Math.floor(u * canvas.width), Math.floor((1 - v) * canvas.height)];
+        const want = drawn(x, y);
+        const plain = [-reach, 0, reach].every((dx) => [-reach, 0, reach].every((dy) => {
+          const [nx, ny] = [x + dx, y + dy];
+          return nx >= 0 && ny >= 0 && nx < canvas.width && ny < canvas.height && drawn(nx, ny).every((c, q) => Math.abs(c - want[q]) < 3);
+        }));
+        const spot = plain && spots(u, v);
+        if (!spot) continue;
+        const seen = colour(...place(spot));
+        differences.push(Math.max(...seen.map((v, q) => Math.abs(v - want[q]))));
+        kinds.add(want.map((v) => Math.round(v / 16)).join());
+      }
+      differences.sort((p, q) => p - q);
+      return { places: differences.length, colours: kinds.size, typical: differences[differences.length >> 1], nearlyAll: differences[Math.floor(differences.length * 0.97)] };
+    };
+    /** The angle at which a needle is seen, degrees clockwise from straight up on its dial, from the pixels in its colour; and where its reading should be. */
+    t.needle = (name, reading) => {
+      const kind = g.vehicle.dash.truck ? 'truck' : 'car';
+      const { from, to, turns } = GAUGES[kind][name];
+      const node = model().getObjectByName(name);
+      const at = node.getWorldPosition(new V());
+      const { w, h, place, colour } = t.zoom(at, 7);
+      // up and to the right on the face of the dial, as the driver sees it
+      const zero = node.parent.getWorldQuaternion(node.quaternion.clone()).multiply(g.vehicle.cockpit.needles.hands.find((q) => q.name === name).zero);
+      const start = new V(0, 1, 0).applyQuaternion(zero);
+      const away = new V(0, 0, 1).applyQuaternion(zero);
+      const top = start.clone().applyAxisAngle(away, ((turns / 2) * Math.PI) / 180);
+      const [x0, y0] = place(at);
+      let [best, angle] = [0, null];
+      for (let k = -200; k <= 200; k++) { // looks along every ray from the middle for the longest line in the colour of needles
+        const ray = top.clone().applyAxisAngle(away, (k * Math.PI) / 180);
+        let hits = 0;
+        for (let r = 0.012; r < 0.05; r += 0.001) {
+          const [x, y] = place(at.clone().addScaledVector(ray, r));
+          if (x < 0 || y < 0 || x >= w || y >= h) continue;
+          const [red, green, blue] = colour(x, y);
+          if (red > 170 && green > 40 && green < 0.55 * red && blue < 0.4 * red) hits++;
+        }
+        if (hits > best) [best, angle] = [hits, k];
+        else if (hits === best && hits && k - angle < 4) angle += 0.5; // the middle of its width
+      }
+      return { seen: angle, wanted: ((reading - from) / (to - from) - 0.5) * turns, long: best, off: Math.hypot(x0 - w / 2, y0 - h / 2) };
+    };
+    /** How bright the brightest things on the dashboard look, 0 to 255: figures on display and map, and a needle. */
+    t.brightest = () => {
+      const { display, screen } = t.sheets();
+      const most = (at, degrees, share) => {
+        const { colour, w, h } = t.zoom(at, degrees);
+        const found = Array.from({ length: 4000 }, (_, k) => Math.max(...colour((k * 7919) % w, (k * 104729) % h)));
+        return found.sort((p, q) => q - p)[Math.round(4000 * share)];
+      };
+      return { display: most(middle(display.mesh), 4, 0.01), map: most(middle(screen.mesh), 8, 0.01), needle: most(tip('needle_speed'), 0.3, 0.05) };
+    };
+    /** A place on a needle, two thirds of the way to its tip. */
+    const tip = (name) => {
+      const node = model().getObjectByName(name);
+      return node.localToWorld(new V(0, new THREE.Box3().setFromObject(node).getSize(new V()).length() * 0.5, 0));
+    };
+    /** Colours on the navigation screen: far to the left and to the right of the vehicle, half way up. */
+    t.map = () => {
+      const { mesh } = t.sheets().screen;
+      const { place, colour } = t.zoom(middle(mesh), 14);
+      const spots = where(mesh);
+      const spot = (u, v) => colour(...place(spots(u, v)));
+      return { left: spot(0.06, 0.55), right: spot(0.94, 0.55), vehicle: spot(0.5, 0.3), strip: spot(0.6, 0.98) };
+    };
+    /** How often each picture is drawn while the vehicle drives for so many seconds. */
+    t.draws = (seconds) => {
+      const { display, screen } = t.sheets();
+      const before = [display.sheet.texture.version, screen.sheet.texture.version];
+      const { render } = Object.getPrototypeOf(g.renderer);
+      // only what makes the pictures: three.js tells a mesh that it is about to be painted
+      g.renderer.render = function (scene, camera) {
+        camera.updateMatrixWorld();
+        if (g.cameras.mode === 'seat') for (const { mesh } of [display, screen]) mesh.onBeforeRender(gl, scene, camera);
+      };
+      let ms = 0;
+      const { cockpit } = g.vehicle;
+      const timed = (object, name) => {
+        const own = object[name];
+        object[name] = function (...args) { const t0 = performance.now(); own.apply(this, args); ms += performance.now() - t0; };
+        return () => { object[name] = own; };
+      };
+      const undo = [timed(cockpit, 'update'), timed(cockpit, 'guide'), timed(display.sheet, 'refresh'), timed(screen.sheet, 'refresh')];
+      for (let k = 0; k < seconds * 60; k++) g.frame(1 / 60);
+      for (const back of undo) back();
+      g.renderer.render = render;
+      return { display: display.sheet.texture.version - before[0], screen: screen.sheet.texture.version - before[1], ms: ms / (seconds * 60) };
+    };
+    await t.go(place, 1);
+  }, PLACE);
+  const trial = (code, arg) => page.evaluate(([code, arg]) => new Function('g', 't', 'arg', `return (async () => { ${code} })()`)(window.pch, window.trial, arg), [code, arg]);
+  return { ...game, trial };
+}
+const sea = ([r, , b]) => b > r + 15;
+const land = ([r, green, b]) => green > b && green > r - 3;
+const good = (r) => r.places > 500 && r.colours > 1 && r.typical <= 3 && r.nearlyAll <= 10;
+
+for (const vehicle of ['car', 'truck-full']) {
+  const what = vehicle === 'car' ? 'car' : 'truck';
+  const { browser, page, problems, trial } = await drive(vehicle);
+  const picture = (name) => page.screenshot({ path: `${out}/${what}-${name}.png` });
+  const has = await trial('const { display, screen } = t.sheets(); return { needles: g.vehicle.cockpit.needles.count, display: !!display, screen: !!screen };');
+  check(`${what}: its model has needles, a display and a navigation screen`, has.needles >= (what === 'car' ? 4 : 9) && has.display && has.screen, has);
+
+  // ---- standing, then on the road
+  await picture('1-parked');
+  let r = await trial('return t.compare();');
+  check(`${what}: standing, the display shows its picture in the right place and colours (off by ${r.typical}, at most ${r.nearlyAll} of 255)`, good(r), r);
+  r = await trial('return t.draws(5);');
+  check(`${what}: and it is drawn once at most while nothing happens`, r.display <= 1 && r.screen <= 1, r);
+  await trial('g.setAutodrive(true); t.play(14);');
+  await picture('2-road');
+  r = await trial('return t.compare();');
+  check(`${what}: driving, the display still does (off by ${r.typical}, at most ${r.nearlyAll} of 255)`, good(r), r);
+  for (const [needle, reading] of [['needle_speed', 'Math.abs(g.vehicle.speed) * 2.23694'], ['needle_revs', 'g.vehicle.dash.rpm']]) {
+    r = await trial(`t.rest(); return t.needle(arg, ${reading});`, needle);
+    check(`${what}: ${needle} is seen at ${r.seen?.toFixed(0)} degrees and belongs at ${r.wanted.toFixed(0)}`, r.long > 12 && Math.abs(r.seen - r.wanted) < 5, r);
+  }
+  r = await trial('return t.map();');
+  check(`${what}: going south the sea is on the right of the map, land on the left`, sea(r.right) && land(r.left) && r.vehicle[0] > 200, r);
+  const busy = await trial('g.goTo(arg, 1); await t.settle(1); g.setAutodrive(true); const all = t.draws(20); const v = g.vehicle.speed * 2.23694; return { ...all, v };', PLACE);
+  check(`${what}: pulling away to ${busy.v.toFixed(0)} mph in 20 s the display is drawn ${busy.display} times, the lettering of the map ${busy.screen} times, for ${busy.ms.toFixed(3)} ms of script a frame`,
+    busy.display > 3 && busy.display < 200 && busy.screen > 0 && busy.screen < 20 && busy.ms < 0.5, busy);
+  r = await trial("g.cameras.mode = 'chase'; for (let k = 0; k < 3; k++) g.frame(1 / 60); const seen = t.draws(5); const batch = g.vehicle.object.getObjectByName('needles'); return { ...seen, needles: batch.visible };");
+  check(`${what}: from outside nothing of it is drawn`, r.display === 0 && r.screen === 0 && !r.needles, r);
+  await trial('await t.go(arg, -1);', PLACE);
+  r = await trial('return t.map();');
+  check(`${what}: going north the sea is on the left`, sea(r.left) && land(r.right), r);
+
+  // ---- one number for the night
+  r = await trial(`
+    const day = t.brightest();
+    t.dashLight.value = 0.1;
+    const night = t.brightest();
+    t.dashLight.value = 1;
+    return { day, night };
+  `);
+  check(`${what}: one number dims all of it for the night (${Object.keys(r.day).map((name) => `${name} from ${r.day[name]} to ${r.night[name]}`).join(', ')} of 255)`,
+    Object.keys(r.day).every((name) => r.day[name] > 180 && r.night[name] < 140), r);
+
+  // ---- everything that can change under way
+  await trial("g.setQuality('medium'); await t.settle(3);");
+  r = await trial('return t.compare();');
+  check(`${what}: on Medium the display goes on (off by ${r.typical}, at most ${r.nearlyAll})`, good(r), r);
+  await trial("g.setQuality('low'); await t.settle(3); t.stopper = g.renderer.gl.getContext().getExtension('WEBGL_lose_context'); t.stopper.loseContext();");
+  await page.waitForTimeout(300);
+  await trial('for (let k = 0; k < 8; k++) g.frame(1 / 30); t.stopper.restoreContext();');
+  await page.waitForTimeout(300);
+  await trial('await t.settle(3);');
+  r = await trial('return t.compare();');
+  check(`${what}: also after the graphics card stopped (off by ${r.typical}, at most ${r.nearlyAll})`, good(r), r);
+  r = await trial('return t.map();');
+  check(`${what}: and so does the map`, sea(r.left) && land(r.right), r);
+  const bad = [...new Set(problems)].filter((p) => !/GPU stall|GL Driver|context.lost|context.restored|belong to this context|too many errors/i.test(p));
+  check(`${what}: nothing in the console`, bad.length === 0, bad.slice(0, 3));
+  await browser.close();
+}
+
+// ---- without the precise depth buffer, with the display lying in the very plane of the dashboard
+{
+  const { browser, trial } = await drive('car', { poor: true });
+  let r = await trial(`
+    const { mesh } = t.sheets().display;
+    const sheet = mesh.clone();
+    sheet.material = new mesh.material.constructor({ color: 0x00ff00 });
+    sheet.onBeforeRender = () => {};
+    mesh.parent.add(sheet);
+    const list = [];
+    for (let k = 0; k < 6; k++) { g.frame(1 / 60); list.push(t.compare().nearlyAll); }
+    return { precise: g.renderer.preciseDepth, list };
+  `);
+  check(`without the precise depth buffer nothing shows through the display (off by at most ${Math.max(...r.list)})`, !r.precise && Math.max(...r.list) <= 10, r);
+  r = await trial("t.rest(); return t.needle('needle_revs', g.vehicle.dash.rpm);");
+  check(`painted one by one the needles are in their places too (${r.seen?.toFixed(0)} degrees, wanted ${r.wanted.toFixed(0)})`, r.long > 12 && Math.abs(r.seen - r.wanted) < 5, r);
+  await browser.close();
+}
+
+server.stop();
+console.log(failed ? `${failed} failed` : 'All good');
+process.exit(failed ? 1 : 0);

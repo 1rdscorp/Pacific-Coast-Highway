@@ -59,7 +59,7 @@ export class World {
     this.view = { camera: null as unknown as THREE.PerspectiveCamera, x: 0, y: 0, z: 0, behind: null, dt: 0, time: 0 };
   }
 
-  /** `behind` is a camera that sees everything that the truck's mirrors show, if they show anything now. */
+  /** `behind` is a camera that sees everything that the mirrors show, if they show anything now. */
   update(camera: THREE.PerspectiveCamera, dt: number, behind: THREE.PerspectiveCamera | null = null): void {
     const v = this.view;
     v.camera = camera;

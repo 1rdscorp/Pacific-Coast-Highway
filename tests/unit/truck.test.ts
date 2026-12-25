@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
 import type { Truck } from '../../src/vehicles/Truck';
 import { fill } from '../../tools/car/report';
-import { TestTrack } from '../../tools/car/TestTrack';
+import { KEYS, REAL, TestTrack } from '../../tools/car/TestTrack';
 import { brakeInBend, leaveTrailer } from '../../tools/truck/measure';
 import { SHEETS } from '../../tools/truck/report';
 import { MPH, report } from './physicsRig';
@@ -69,7 +69,7 @@ describe('the trailer', () => {
   it('hangs on a pivot that does not give: under braking, on hills and in bends the kingpin stays within a millimetre', async () => {
     const t = await TestTrack.truck('full');
     t.put(20);
-    t.input.analog = true;
+    Object.assign(t.input, REAL);
     let most = 0;
     t.run(14, () => {
       t.input.steer = 0.06 * Math.sin(t.time * 1.5);
@@ -109,7 +109,7 @@ describe('the trailer', () => {
       expect(pounds(t) / all).toBeCloseTo(1, 2);
       expect(car.hitch.apart(apart).length()).toBeLessThan(0.002);
       // and it comes along
-      Object.assign(t.input, { throttle: 0.5, analog: true });
+      Object.assign(t.input, { throttle: 0.5, ...REAL });
       t.run(12);
       expect(Math.abs(car.hitch.angle)).toBeLessThan(0.02);
       expect(car.speed).toBeGreaterThan(2);
@@ -172,7 +172,7 @@ describe('the trailer', () => {
       expect(car.hint).not.toContain('Slower');
       expect(rush(4)).toMatch(/ Slower!$/);
       if (aside === 0) continue;
-      t.input.analog = false;
+      Object.assign(t.input, KEYS);
       t.input.brake = 1;
       t.run(2);
       t.input.brake = 0;
@@ -194,7 +194,7 @@ describe('the trailer', () => {
   });
 
   function leaveTrailerFrom(t: Track, far: number): void {
-    t.input.analog = true;
+    Object.assign(t.input, REAL);
     const z = t.z;
     t.until(() => t.z - z > far, 40, () => { t.input.throttle = t.car.speed < 1.6 ? 0.4 : 0; });
     Object.assign(t.input, { throttle: 0, brake: 0.5 });
@@ -376,7 +376,7 @@ describe('the gauges', () => {
     t.run(1);
     expect(air.applied).toBeLessThan(0.5);
     t.put(20);
-    Object.assign(t.input, { analog: true, brake: 0.89 });
+    Object.assign(t.input, { ...REAL, brake: 0.89 });
     t.run(1);
     expect(air.applied).toBeCloseTo(35, 0);
   });
@@ -412,13 +412,13 @@ describe('advice for the driver', () => {
   it('points out the engine brake on a long hill, and warns of a bend before the trailer tips over', async () => {
     const hill = await TestTrack.truck('full', { grade: -0.055 });
     hill.put(12);
-    hill.input.analog = true;
+    Object.assign(hill.input, REAL);
     hill.run(9, () => { hill.input.brake = hill.car.speed > 12 ? 0.5 : 0.2; });
-    expect(hill.said).toEqual(['Long downhill: V switches on the engine brake and saves your brakes.']);
+    expect(hill.said).toEqual(['Long downhill: {engineBrake} switches on the engine brake and saves your brakes.']);
 
     const bend = await TestTrack.truck('full');
     bend.put(48 * MPH);
-    bend.input.analog = true;
+    Object.assign(bend.input, REAL);
     let warned = Infinity;
     const over = bend.until(() => bend.car.upset, 40, () => {
       Object.assign(bend.input, { throttle: bend.mph < 48 ? 1 : 0.2, steer: Math.min(0.5, bend.time * 0.012) }); // tighter and tighter
@@ -437,7 +437,7 @@ describe('hot brakes', () => {
   it('are told to the driver once, when they begin to fade, and again only after they have cooled', async () => {
     const t = await TestTrack.truck('full', { grade: -0.06 });
     t.put(15);
-    t.input.analog = true;
+    Object.assign(t.input, REAL);
     const told = () => t.said.filter((s) => s.includes('hot')).length;
     const { truck: dash } = t.car.dash;
     expect(dash.fades).toBeGreaterThan(340);
@@ -474,7 +474,7 @@ describe('running out of air', () => {
     expect(dash.lamps.lowAir).toBe(false);
     brakes.vent(55);
     t.input.brake = 0.2; // the pedal costs air as well
-    t.input.analog = true;
+    Object.assign(t.input, REAL);
     t.run(0.3);
     expect(dash.lamps.lowAir).toBe(true);
     expect(brakes.popped).toBe(false);
@@ -489,7 +489,7 @@ describe('running out of air', () => {
       brakes.vent(TRUCK.brakes.parking.pops - 1);
       Object.assign(t.input, { brake: 0, throttle });
       t.run(0.5);
-      expect(t.car.hint).toMatch(/^Out of air: \d\d psi\. Hold W until it is 60\.$/);
+      expect(t.car.hint).toMatch(/^Out of air: \d\d psi\. Hold \{throttle\} until it is 60\.$/);
       return t.until(() => !brakes.low, 180);
     };
     const [idling, revving] = [refill(0), refill(1)];
@@ -498,10 +498,10 @@ describe('running out of air', () => {
     expect(revving).toBeLessThan(35);
     // it does not drive off by itself: the pedal has to be let go and pressed again
     t.run(3);
-    expect(t.car.hint).toContain('Let go of W');
+    expect(t.car.hint).toContain('Let go of {throttle}');
     t.input.throttle = 0;
     t.run(3);
-    expect(t.car.hint).toBe('The air is back. Press W to drive on.');
+    expect(t.car.hint).toBe('The air is back. Press {throttle} to drive on.');
     expect(brakes.popped).toBe(true);
     expect(Math.abs(t.z - z)).toBeLessThan(0.05);
     t.input.throttle = 1;
@@ -546,7 +546,7 @@ describe('without a trailer', () => {
   it('drives like a big car: quicker, and it stops short', async () => {
     const t = await TestTrack.truck('full');
     leaveTrailer(t);
-    Object.assign(t.input, { throttle: 1, analog: true });
+    Object.assign(t.input, { throttle: 1, ...REAL });
     const start = t.time;
     t.until(() => t.mph >= 40, 40);
     expect(t.time - start).toBeLessThan(16);

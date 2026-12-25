@@ -1,12 +1,22 @@
-/** Default keys. The controls screen that lets players change them arrives in Stage 4. */
+/**
+ * What the keys and buttons do before the player changes anything. The controls screen shows these lists and saves what is different
+ * from them (src/input/Controls.ts).
+ */
+
+/** Everything that a key or a button can do. */
 export type Action =
   | 'throttle' | 'brake' | 'left' | 'right' | 'handbrake' | 'shiftUp' | 'shiftDown' | 'gearbox' | 'stability'
-  | 'engineBrake' | 'trailer' | 'mirrors'
-  | 'camera' | 'fly' | 'autodrive' | 'reset' | 'map' | 'help' | 'pause' | 'nextLandmark' | 'previousLandmark' | 'stats'
-  | 'flyUp' | 'flyDown' | 'flyFast';
+  | 'engineBrake' | 'trailer' | 'mirrors' | 'autodrive' | 'reset'
+  | 'camera' | 'viewSeat' | 'viewHood' | 'viewChase' | 'viewOrbit' | 'instruments'
+  | 'lookLeft' | 'lookRight' | 'lookUp' | 'lookDown' | 'lookBack' | 'zoomIn' | 'zoomOut'
+  | 'fly' | 'flyUp' | 'flyDown' | 'flyFast'
+  | 'map' | 'help' | 'pause' | 'nextLandmark' | 'previousLandmark' | 'stats';
+
+/** What each action is worked with: keys, or the parts of a gamepad or wheel. The first one is shown on buttons and in messages. */
+export type Bindings = Record<Action, string[]>;
 
 /** KeyboardEvent.code values, so the layout of the keyboard does not matter. */
-export const DEFAULT_KEYS: Record<Action, string[]> = {
+export const DEFAULT_KEYS: Bindings = {
   throttle: ['KeyW', 'ArrowUp'],
   brake: ['KeyS', 'ArrowDown'],
   left: ['KeyA', 'ArrowLeft'],
@@ -19,17 +29,152 @@ export const DEFAULT_KEYS: Record<Action, string[]> = {
   engineBrake: ['KeyV'],
   trailer: ['KeyG'],
   mirrors: ['KeyZ'],
-  camera: ['KeyC'],
-  fly: ['KeyF'],
   autodrive: ['KeyP'],
   reset: ['KeyR'],
+  camera: ['KeyC'],
+  viewSeat: ['Digit1'],
+  viewHood: ['Digit2'],
+  viewChase: ['Digit3'],
+  viewOrbit: ['Digit4'],
+  instruments: ['KeyU'],
+  lookLeft: ['KeyJ'],
+  lookRight: ['KeyL'],
+  lookUp: ['KeyI'],
+  lookDown: ['KeyK'],
+  lookBack: ['KeyO'],
+  zoomIn: ['Equal', 'NumpadAdd'],
+  zoomOut: ['Minus', 'NumpadSubtract'],
+  fly: ['KeyF'],
+  flyUp: ['KeyE'],
+  flyDown: ['KeyQ'],
+  flyFast: ['ShiftLeft', 'ShiftRight'],
   map: ['KeyM'],
   help: ['KeyH'],
   pause: ['Escape'],
   nextLandmark: ['KeyN'],
   previousLandmark: ['KeyB'],
   stats: ['F3', 'Backquote'],
-  flyUp: ['KeyE'],
-  flyDown: ['KeyQ'],
-  flyFast: ['ShiftLeft', 'ShiftRight'],
+};
+
+/**
+ * An Xbox-style gamepad. Browsers give the buttons and sticks of all such gamepads the same numbers. "b7" is button 7, "a0-" and "a0+" are
+ * the two ways of axis 0; src/input/parts.ts knows them all.
+ */
+export const DEFAULT_PAD: Bindings = {
+  throttle: ['b7'], // right trigger
+  brake: ['b6'], // left trigger
+  left: ['a0-'], // left stick
+  right: ['a0+'],
+  handbrake: ['b0'], // A
+  shiftUp: ['b1'], // B
+  shiftDown: ['b2'], // X
+  gearbox: ['b15'], // right on the direction pad
+  stability: ['b13'], // down on the direction pad, in the car. Not the left stick, b10: whoever steers hard presses that by accident
+  engineBrake: ['b4'], // left bumper
+  trailer: ['b14'], // left on the direction pad
+  mirrors: ['b13'], // down on the direction pad, in the truck
+  autodrive: ['b12'], // up on the direction pad
+  reset: ['b3'], // Y
+  camera: ['b5'], // right bumper
+  viewSeat: [],
+  viewHood: [],
+  viewChase: [],
+  viewOrbit: [],
+  instruments: [],
+  lookLeft: ['a2-'], // right stick
+  lookRight: ['a2+'],
+  lookUp: ['a3-'],
+  lookDown: ['a3+'],
+  lookBack: ['b11'], // right stick pressed
+  zoomIn: [],
+  zoomOut: [],
+  fly: [],
+  flyUp: ['b1'], // while flying, the buttons for shifting go up and down, as on the keyboard
+  flyDown: ['b2'],
+  flyFast: ['b0'],
+  map: ['b8'], // the small button on the left
+  help: [],
+  pause: ['b9'], // the small button on the right
+  nextLandmark: [],
+  previousLandmark: [],
+  stats: [],
+};
+
+/**
+ * Some actions matter only while driving, or only in one of the vehicles, or only while flying. Two of them may share a key if they never meet.
+ * In the truck, stability is the switch for its anti-lock brakes. Nobody misses that there if something for the truck is on the same button.
+ */
+const ONLY: Partial<Record<Action, 'driving' | 'car' | 'truck' | 'flying'>> = {
+  handbrake: 'driving', shiftUp: 'driving', shiftDown: 'driving', gearbox: 'driving', stability: 'car', engineBrake: 'truck', trailer: 'truck',
+  mirrors: 'truck', autodrive: 'driving', instruments: 'driving', lookBack: 'driving', flyUp: 'flying', flyDown: 'flying', flyFast: 'flying',
+};
+export const canShare = (a: Action, b: Action): boolean => {
+  const [one, other] = [ONLY[a], ONLY[b]];
+  if (!one || !other || one === other) return false;
+  return one === 'flying' || other === 'flying' || (one !== 'driving' && other !== 'driving');
+};
+/** Whether an action is for this vehicle. */
+export const suits = (a: Action, vehicle: 'car' | 'truck'): boolean => ONLY[a] !== (vehicle === 'car' ? 'truck' : 'car');
+
+/** Sliders and switches of the controls screen: the least and the most that can be set, and what they are at first. A switch is 0 or 1. */
+export interface Dial { least: number; most: number; step: number; start: number }
+const dial = (least: number, most: number, step: number, start: number): Dial => ({ least, most, step, start });
+const onOff = (start: 0 | 1): Dial => dial(0, 1, 1, start);
+
+export const DIALS = {
+  /** Keys: how quickly the steering wheel turns and the pedals go down. 1 is as the numbers in physics.ts say. */
+  keySteering: dial(0.5, 2, 0.05, 1),
+  keyPedals: dial(0.5, 2, 0.05, 1),
+  /** Gamepad: how strongly the wheels answer near the middle of the stick, what is taken for the middle, and how strongly it shakes. */
+  stickSteering: dial(0.4, 1.6, 0.05, 1),
+  stickDeadZone: dial(0, 0.3, 0.01, 0.1),
+  vibration: dial(0, 1, 0.05, 0.6),
+  /** Steering wheel: how strongly the vehicle's wheel follows it near the middle, 1 for one to one; and the pressure that the brake pedal wants. */
+  wheelSteering: dial(0.4, 2.5, 0.05, 1),
+  brakePressure: dial(0.5, 2, 0.05, 1),
+  /** With real pedals: whether pressing the brake once more after stopping selects reverse. */
+  brakeReverses: onOff(0),
+  /** Looking around: with the mouse, and with the stick or the keys. */
+  mouseLook: dial(0.25, 3, 0.05, 1),
+  stickLook: dial(0.25, 3, 0.05, 1),
+  /** Pulling the mouse or a stick back looks up, as in an airplane. */
+  invertLook: onOff(0),
+  /** From the driver's seat: how much one sees, degrees from bottom to top, and how much the head moves with the vehicle. */
+  seatView: dial(35, 80, 1, 55),
+  headMovement: dial(0, 1, 0.05, 0.5),
+};
+export type DialName = keyof typeof DIALS;
+
+/**
+ * What sticks, triggers and pedals are like in the hand, besides what the player sets with the dials above. All of it as shares of their way,
+ * 0 to 1.
+ */
+export const FEEL = {
+  /**
+   * Steering with a stick. The last bit of its way, `end`, counts as all the way, because worn sticks do not get there. Near the middle the steering
+   * follows with this share, `straight`, of what it would do in a straight line, and more and more towards the end: half of the time a thumb has to
+   * hold less than a tenth of the way, and there it has to be calm. Between 0.4 and 0.75 it is equally easy to stay in the lane
+   * (tests/unit/steeringByHand.test.ts has a pretended driver for that).
+   */
+  stick: { end: 0.05, straight: 0.55 },
+  /** Looking around with a stick, likewise. Its dead zone is round, because both ways count. */
+  look: { rest: 0.15, end: 0.05, straight: 0.3 },
+  /** What is taken for let go, and for all the way down: triggers of a gamepad, and pedals. */
+  trigger: { rest: 0.04, end: 0.04 },
+  pedal: { rest: 0.03, end: 0.03 },
+  /**
+   * Braking with a trigger or a pedal: the brakes get its way to this power. In the car nearly all braking happens in the first third of the
+   * pedal's way, so it needs a finer beginning. The valve under the pedal of the truck has that already.
+   */
+  brake: { car: 1.6, truck: 1.1 },
+  /**
+   * What counts as a movement, and not as trembling: of a stick or a trigger, of a pedal, and of a steering wheel, there in degrees, but at least
+   * `wheelLeast` of its way from the middle to the end.
+   */
+  moved: { stick: 0.1, pedal: 0.06, wheel: 5, wheelLeast: 0.01 },
+  /**
+   * What takes over from auto-drive, from where it was when that was switched on: the stick, a pedal, and the steering wheel in degrees. More than
+   * what counts as a movement, because hands may rest on the wheel.
+   */
+  takesOver: { stick: 0.3, pedal: 0.15, wheel: 12 },
 };

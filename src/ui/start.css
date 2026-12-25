@@ -4,6 +4,7 @@
   position: absolute; inset: 0; overflow: auto; display: grid; gap: 0.8rem 1.5rem;
   grid-template: 1fr auto / minmax(0, 29rem) 1fr minmax(0, 20.5rem); padding: 0.8rem 2rem 0;
 }
+.start { scroll-padding-bottom: 6rem; } /* the way to drive stays at the lower edge and must not cover what has the focus */
 .start.paused { background: #0f1b2066; }
 .start[inert] { visibility: hidden; } /* the map or controls are open on top */
 .start > * { pointer-events: auto; }
@@ -63,8 +64,8 @@
 .place:hover { background: #ffffff1a; }
 .place:has(input:checked) { background: #ffffff2b; }
 .place:has(input:checked) .place-blurb { color: var(--white); }
-.place:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: -1px; }
-.place input:focus-visible { outline: none; }
+.place:has(:focus-visible), .by-pad .place:has(:focus) { outline: 3px solid var(--focus); outline-offset: -1px; }
+.place input:focus-visible, .by-pad .place input:focus { outline: none; }
 
 .headings { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin: 0.75rem 0 0; }
 .headings label { align-content: center; padding: 0.42rem 0.9rem 0.38rem; }
@@ -91,8 +92,11 @@
 .keys { font-size: 0.97rem; }
 .keys div { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.2rem 0; }
 .keys div + div { border-top: 1px solid var(--hairline); }
-.keys dd { display: flex; align-items: center; gap: 0.3rem; font-size: 0.9rem; white-space: nowrap; }
-.setup .keys { margin: 0.35rem 0 0.95rem; }
+.keys dd { flex: none; display: flex; align-items: center; gap: 0.3rem; font-size: 0.9rem; white-space: nowrap; }
+.setup .keys { margin: 0.35rem 0 0.7rem; }
+.more { display: flex; gap: 0.4rem; margin-bottom: 0.95rem; }
+.more .button { min-height: 2.4rem; }
+.more .button:first-child { flex: 1; }
 .quality { display: grid; grid-template-columns: repeat(3, auto); gap: 0.4rem; }
 .quality legend { margin-bottom: 0.4rem; }
 .quality label {

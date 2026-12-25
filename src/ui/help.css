@@ -1,24 +1,10 @@
-/* Panels that cover the game (help and the route map), and the help panel itself. */
+/* The pages of the help panel. They lie on top of each other, so the plate has the size of the largest and stays as it is. */
 
-.cover { position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); padding: 1.4rem; background: #0f1b2099; pointer-events: auto; }
-
-/* The pages scroll inside the line of the plate, if they have to. They lie on top of each other, so the tabs never move. */
-.help { place-self: center; display: grid; grid-template-rows: minmax(0, 1fr); width: min(100%, 68rem); max-height: 100%; padding: 0.41rem; }
-.pages { display: grid; grid-template-rows: auto 1fr; overflow: auto; padding: 0 1.6rem 1.2rem; border-radius: 0.3rem; }
-.help header {
-  position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap-reverse; align-items: center; justify-content: space-between; gap: 0.3rem 1rem;
-  margin-bottom: 0.7rem; padding: 1.3rem 0 0.6rem; background: var(--white);
-}
-.help header > .button { margin-left: auto; }
-.tabs { display: flex; gap: 0.3rem; margin-left: -0.9rem; }
-.tabs button { min-height: 2.75rem; padding: 0.4rem 0.9rem; border: 0; border-radius: 0.5rem; background: none; font-size: 1.25rem; font-weight: 800; line-height: 1; }
-.tabs button:hover { background: #14191b14; }
-.tabs button[aria-selected='true'] { background: var(--ink); color: var(--white); }
-.page { grid-area: 2 / 1; columns: 3; column-gap: 2.2rem; }
-.page[inert] { visibility: hidden; }
-.page section { break-inside: avoid; margin-bottom: 1.3rem; }
-.help h3 { margin-bottom: 0.4rem; font-size: 1.05rem; font-weight: 800; }
+.help .page { columns: 3; column-gap: 2.2rem; }
+.help .page[inert] { visibility: hidden; }
+.help section { break-inside: avoid; margin-bottom: 1.3rem; }
 .help .keys div { min-height: 1.95rem; }
+.help .keys + .button { margin-top: 0.7rem; }
 .help :is(p, li, dd) { font-size: 0.92rem; text-wrap: pretty; }
 [data-page='Truck'] :is(p, li) { font-size: 1rem; }
 .help ul { display: grid; gap: 0.18rem; }
@@ -49,17 +35,8 @@
 .help li kbd { height: 1.4em; min-width: 1.4em; margin: -0.2em 0; }
 
 @media (min-width: 60.0625em) { [data-page='Truck'] section:is(:nth-child(3), :nth-child(5)) { break-before: column; } } /* what belongs together */
-@media (max-width: 60em) { .page { columns: 2; } }
+@media (max-width: 60em) { .help .page { columns: 2; } }
 @media (max-width: 42.5em) {
-  .cover { padding: 0; }
-  .help { align-self: stretch; width: 100%; border-radius: 0; }
-  .pages { padding: 0 0.8rem 0.8rem; }
-  .help header { padding-top: 0.8rem; }
-  .tabs { gap: 0; margin-left: -0.3rem; }
-  .tabs button { padding: 0.4rem 0.6rem; font-size: 1.1rem; }
-  .page { columns: 1; }
-  .page[inert] { display: none; }
-}
-@media (forced-colors: active) {
-  .tabs button[aria-selected='true'] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .help .page { columns: 1; }
+  .help .page[inert] { display: none; }
 }

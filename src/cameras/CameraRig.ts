@@ -1,8 +1,6 @@
-/**
- * Decides where the player looks from: behind the car or truck, on its hood, or flying freely.
- * The full set of views comes in Stage 4.
- */
+/** Decides where the player looks from: the driver's seat, the hood, behind the vehicle, all round it, or flying freely. */
 import * as THREE from 'three';
+import { clamp } from '../core/math';
 import type { FloatingOrigin } from '../core/origin';
 import type { Input } from '../input/Input';
 import type { Ground } from '../map/Ground';
@@ -10,19 +8,39 @@ import type { Vehicle } from '../vehicles/Vehicle';
 import { ChaseCamera } from './ChaseCamera';
 import { FlyCamera } from './FlyCamera';
 import { HoodCamera } from './HoodCamera';
+import { OrbitCamera } from './OrbitCamera';
 import { PortraitCamera } from './PortraitCamera';
+import { SeatCamera } from './SeatCamera';
 import { TruckCamera } from './TruckCamera';
+import { Wish } from './Wish';
 
-export type CameraMode = 'chase' | 'hood' | 'fly';
+export type CameraMode = 'seat' | 'hood' | 'chase' | 'orbit' | 'fly';
+/** The camera key goes through these. */
+export const VIEWS: readonly CameraMode[] = ['chase', 'seat', 'hood', 'orbit'];
 
-/** Vertical field of view in degrees. */
-const FOV: Record<CameraMode, number> = { chase: 55, hood: 60, fly: 60 };
+/** Field of view from bottom to top, degrees. That from the driver's seat is set by the player. */
+const FOV: Record<Exclude<CameraMode, 'seat'>, number> = { hood: 60, chase: 55, orbit: 45, fly: 60 };
+/**
+ * In a window of unusual shape that has to give way, degrees from side to side: at least so much, or the dashboard would not fit in, and
+ * at most so much, or everything at the sides would be stretched.
+ */
+const ACROSS = { least: 64, most: 126 };
+/**
+ * In a cabin things are closer to the eyes than anywhere else, so there the camera sees from this share of the usual distance on. With
+ * precise depth that is 3 cm and costs nothing. In a browser without it, it is 13 cm: just enough for headrest, pillars and roof with the usual
+ * field of view. Depth has steps there, and they grow by the same factor, to half a metre at a distance of 1 km: far shorelines can flicker.
+ */
+const SEAT_NEAR = 0.32;
 
 export class CameraRig {
   private current: CameraMode = 'chase';
+  /** The last view that belongs to the vehicle. The one to come back to from the air. */
+  private driving: CameraMode = 'chase';
   private readonly chase: ChaseCamera;
   private readonly truck: TruckCamera;
+  private readonly seat: SeatCamera;
   private readonly hood: HoodCamera;
+  private readonly orbit: OrbitCamera;
   private readonly fly: FlyCamera;
   private readonly portrait: PortraitCamera;
   /** The player is choosing a vehicle: show it from its best side. */
@@ -32,14 +50,20 @@ export class CameraRig {
   /** Where this class last left the camera. If it is somewhere else, somebody moved it on purpose. */
   private readonly left = new THREE.Vector3();
   private borrowed = false;
+  private readonly wish = new Wish();
+  /** The nearest that the renderer lets a camera see, metres. */
+  private readonly near: number;
 
   constructor(readonly camera: THREE.PerspectiveCamera, readonly input: Input, readonly origin: FloatingOrigin, readonly ground: Ground) {
     this.chase = new ChaseCamera(origin, ground);
     this.truck = new TruckCamera(origin, ground);
+    this.seat = new SeatCamera();
     this.hood = new HoodCamera();
+    this.orbit = new OrbitCamera(origin, ground);
     this.fly = new FlyCamera(origin, ground);
     this.portrait = new PortraitCamera(origin, ground);
     this.left.copy(camera.position);
+    this.near = camera.near;
   }
 
   get mode(): CameraMode {
@@ -47,10 +71,12 @@ export class CameraRig {
   }
 
   set mode(mode: CameraMode) {
+    const inside = this.current === 'seat';
     if (mode === 'fly' && this.current !== 'fly') this.fly.startFrom(this.camera);
     this.current = mode;
+    if (mode !== 'fly') this.driving = mode;
     this.input.flying = mode === 'fly'; // the movement keys now belong to the camera, not the car
-    this.takeBack(mode !== 'fly');
+    this.takeBack(mode !== 'fly' || inside); // nobody flies through the roof: from the seat it starts behind the vehicle
   }
 
   set choosing(on: boolean) {
@@ -58,9 +84,19 @@ export class CameraRig {
     this.posing = on;
   }
 
-  /** Chase -> hood -> chase. */
+  /** The next one of the views that belong to the vehicle. From the air it goes back to the last one. */
   next(): void {
-    this.mode = this.mode === 'chase' ? 'hood' : 'chase';
+    this.mode = this.current === 'fly' ? this.driving : VIEWS[(VIEWS.indexOf(this.current) + 1) % VIEWS.length]!;
+  }
+
+  /** Takes off, or goes back to the vehicle. */
+  toggleFlying(): void {
+    this.mode = this.current === 'fly' ? this.driving : 'fly';
+  }
+
+  /** The driver has his head out of the window. */
+  get leaning(): boolean {
+    return this.current === 'seat' && this.seat.leaning;
   }
 
   /** Jump straight to the right place instead of gliding (after a teleport). */
@@ -85,23 +121,39 @@ export class CameraRig {
     // Game.look() places the camera for screenshots; it stays there until the next snap() or view change
     this.borrowed ||= !camera.position.equals(this.left);
     if (this.borrowed) return;
-    if (camera.fov !== FOV[this.current]) {
-      camera.fov = FOV[this.current];
-      camera.updateProjectionMatrix();
-    }
-    if (this.current === 'fly') {
+    const view = this.posing ? 'chase' : this.current; // while a vehicle is being chosen it is seen from outside, whatever the last view was
+    this.focus(view);
+    const wish = this.wish.read(input);
+    if (view === 'fly') {
       if (this.jump && vehicle) { // the car was moved to another place: go and look at it there
-        this.behind(vehicle).update(camera, dt, vehicle, input.look, true);
+        this.behind(vehicle).update(camera, dt, vehicle, wish, true);
         this.fly.startFrom(camera);
       }
-      this.fly.update(camera, dt, input);
-    } else if (vehicle?.views.portrait && this.posing) this.portrait.update(camera, vehicle);
-    else if (vehicle) {
-      const view = this.current === 'hood' ? this.hood : this.behind(vehicle);
-      view.update(camera, dt, vehicle, input.look, this.jump);
-    } else return;
+      this.fly.update(camera, dt, input, wish);
+    } else if (!vehicle) return;
+    else if (this.posing && vehicle.views.portrait) this.portrait.update(camera, vehicle);
+    else if (view === 'seat') this.seat.update(camera, dt, vehicle, wish, input.controls.dial('headMovement'), this.jump);
+    else (view === 'hood' ? this.hood : view === 'orbit' ? this.orbit : this.behind(vehicle)).update(camera, dt, vehicle, wish, this.jump);
     this.jump = false;
     camera.updateMatrixWorld(true);
     this.left.copy(camera.position);
   }
+
+  /** How much the camera takes in, and from how near on it sees. */
+  private focus(view: CameraMode): void {
+    const { camera } = this;
+    const seat = view === 'seat';
+    const fov = seat ? fitting(this.input.controls.dial('seatView'), camera.aspect) : FOV[view];
+    const near = seat ? this.near * SEAT_NEAR : this.near;
+    if (camera.fov === fov && camera.near === near) return;
+    camera.fov = fov;
+    camera.near = near;
+    camera.updateProjectionMatrix();
+  }
+}
+
+/** The field of view from bottom to top, degrees, that keeps to the limits from side to side in a window that is `aspect` times as wide as high. */
+function fitting(fov: number, aspect: number): number {
+  const upwards = (across: number) => (Math.atan(Math.tan((across * Math.PI) / 360) / aspect) * 360) / Math.PI;
+  return clamp(fov, upwards(ACROSS.least), upwards(ACROSS.most));
 }

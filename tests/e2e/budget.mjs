@@ -1,33 +1,41 @@
-// Counts what the graphics card is asked to draw while driving, on one quality setting: from behind and from the hood, of the car and
-// of the truck, whose mirrors show the world a second time.
+// Counts what the graphics card is asked to draw while driving, on one quality setting: in every view of the car and of the truck, whose
+// mirrors show the world a second time.
 // These counts do not depend on the computer, so they show at once when a change makes the game heavier.
-//   node tests/e2e/budget.mjs [low|medium|high]
+//   node tests/e2e/budget.mjs [low|medium|high] [car|truck-full]
 import { open, serve } from './harness.mjs';
 
 /**
  * Most draw calls and millions of triangles per frame, shadows included, and how much more a frame may take that also paints a mirror
  * (on High two of the four). The player's car alone has 0.06 million triangles, the truck with its trailer 0.14, and from Medium on both
- * are drawn again for the shadows.
+ * are drawn again for the shadows. `seat` is how many draw calls the mirrors may add to a frame on average for the driver, who has them in
+ * sight all the time.
  */
 const LIMITS = {
-  low: { frame: [170, 0.7], mirrors: [90, 0.5] },
-  medium: { frame: [360, 3.2], mirrors: [105, 0.8] },
-  high: { frame: [450, 4.5], mirrors: [230, 1.8] },
+  low: { frame: [170, 0.7], mirrors: [90, 0.5], seat: 60 },
+  medium: { frame: [360, 3.2], mirrors: [105, 0.8], seat: 80 },
+  high: { frame: [450, 4.5], mirrors: [230, 1.8], seat: 180 },
 };
 /** Distance along the route, and which way the vehicle faces. 8,793 m, southbound, is the heaviest place that was found for the car. */
 const PLACES = [[1500, 1], [5250, 1], [7450, 1], [8793, 1], [8800, -1], [10500, 1], [12100, 1], [13000, 1], [13550, -1], [15300, 1], [17500, 1], [18500, 1], [21500, -1]];
 
+/** What the views are called here. All round the vehicle is counted from the place where that view begins. */
+const VIEWS = { hood: 'from the hood', chase: 'from behind', seat: 'from the seat', seatLeft: 'to the left', seatRight: 'to the right', orbit: 'all round' };
+/** From the seat the driver also looks at the mirrors on the doors: so far to the left, radians. */
+const GLANCES = { seatLeft: 0.8, seatRight: -1 };
+
 const quality = process.argv[2] ?? 'high';
 const limits = LIMITS[quality];
 const server = await serve();
+const only = process.argv[3];
 const { browser, page, problems } = await open(server.url, { width: 960, height: 540, query: `manual&quality=${quality}&vehicle=car` });
 await page.evaluate(() => window.pch.resume());
 const rows = [];
 /** Goes to a place and counts there, for each view. */
 const visit = async (vehicle, views) => {
+  if (only && only !== vehicle) return;
   await page.evaluate((id) => window.pch.setVehicle(id), vehicle);
   for (const place of PLACES) {
-    const row = await page.evaluate(async ([[s, way], views]) => {
+    const row = await page.evaluate(async ([[s, way], views, glances]) => {
       const g = window.pch;
       const { mirrors, gl } = g.renderer;
       const draw = g.renderer.render.bind(g.renderer);
@@ -41,44 +49,47 @@ const visit = async (vehicle, views) => {
         if (k % 3 === 0) await new Promise((r) => setTimeout(r, 4));
       }
       let slowest = 0;
-      const count = (mode) => {
+      const count = (name) => {
+        const mode = name in glances ? 'seat' : name;
         g.cameras.mode = mode;
-        // the page is hidden here, and with it the mirrors: so tell the renderer that they are there
-        const panels = g.vehicle.views.mirrors ? g.ui.mirrors.places : null;
+        // The page is hidden here, and with it its mirrors: so tell the renderer that they are there. In the seat one looks at those of the model.
+        const panels = g.vehicle.views.panels && mode !== 'seat' ? g.ui.mirrors.places : null;
         for (let k = 0; k < 10; k++) g.frame(1 / 60);
+        if (name in glances) g.camera.rotateOnWorldAxis(g.camera.up, glances[name]);
         mirrors.panels = panels;
         for (let k = 0; k < 60; k++) {
           const t = performance.now();
           g.world.update(g.camera, 0.016, mirrors.behind);
           slowest = Math.max(slowest, performance.now() - t);
         }
-        const one = (shown) => {
-          mirrors.panels = shown;
-          if (!shown) mirrors.paint = () => {}; // or the small mirrors on the hood would now and then ask for a picture
+        const one = (paint) => {
+          mirrors.panels = panels;
+          if (!paint) mirrors.paint = () => {};
           draw(g.scene, g.camera);
           delete mirrors.paint;
           return { calls: gl.info.render.calls, triangles: gl.info.render.triangles / 1e6 };
         };
-        const plain = one(null);
-        if (!panels) return { mode, ...plain };
-        one(panels); // when they appear all four are painted at once
-        const frames = [1, 2, 3, 4].map(() => one(panels)); // each mirror has its turn
+        for (let k = 0; k < 8; k++) one(true); // the first pictures, and those that appear all at once
+        const plain = one(false);
+        const seen = one(true).calls !== plain.calls || one(true).calls !== plain.calls;
+        if (!seen) return { mode: name, ...plain };
+        const frames = Array.from({ length: 12 }, () => one(true)); // each mirror has its turn
         const more = (what) => frames.map((f) => f[what] - plain[what]);
-        const average = more('calls').reduce((sum, n) => sum + n) / 4;
-        return { mode, ...plain, more: { calls: Math.max(...more('calls')), triangles: Math.max(...more('triangles')), average } };
+        const average = more('calls').reduce((sum, n) => sum + n) / frames.length;
+        return { mode: name, ...plain, more: { calls: Math.max(...more('calls')), triangles: Math.max(...more('triangles')), average } };
       };
       const counted = views.map(count);
       delete g.renderer.render;
       return { s, slowest, counted };
-    }, [place, views]);
+    }, [place, views, GLANCES]);
     rows.push(...row.counted);
-    const say = ({ mode, calls, triangles, more }) => `   ${mode === 'hood' ? 'from the hood' : 'from behind'} ${String(calls).padStart(3)} draws ${triangles.toFixed(2)} M triangles`
-      + (more ? `, with a mirror up to ${more.calls} (${Math.round((100 * more.calls) / calls)}%) and ${more.triangles.toFixed(2)} M more` : '');
-    console.log(`${vehicle.padEnd(10)} s ${String(row.s).padStart(5)}${row.counted.map(say).join('')}   slowest update ${row.slowest.toFixed(1)} ms`);
+    const say = ({ mode, calls, triangles, more }) => `\n             ${VIEWS[mode].padEnd(13)} ${String(calls).padStart(3)} draws ${triangles.toFixed(2)} M triangles`
+      + (more ? `, with a mirror up to ${more.calls} and ${more.triangles.toFixed(2)} M more, ${more.average.toFixed(0)} draws on average` : '');
+    console.log(`${vehicle.padEnd(10)} s ${String(row.s).padStart(5)}   slowest update ${row.slowest.toFixed(1)} ms${row.counted.map(say).join('')}`);
   }
 };
-await visit('car', ['hood', 'chase']);
-await visit('truck-full', ['hood', 'chase']);
+await visit('car', Object.keys(VIEWS));
+await visit('truck-full', Object.keys(VIEWS));
 const { geometries, textures, programs } = await page.evaluate(() => {
   const { memory, programs } = window.pch.renderer.gl.info;
   return { geometries: memory.geometries, textures: memory.textures, programs: programs.length };
@@ -92,9 +103,13 @@ const compare = (what, views, [mostCalls, mostTriangles]) => {
   ok &&= fits;
   console.log(`${fits ? 'ok  ' : 'FAIL'} ${quality}: ${what} at most ${calls} draws (limit ${mostCalls}) and ${triangles.toFixed(2)} M triangles (limit ${mostTriangles})`);
 };
-compare('a frame takes', rows, limits.frame);
+for (const [mode, name] of Object.entries(VIEWS)) compare(`${name} a frame takes`, rows.filter((r) => r.mode === mode), limits.frame);
 const withMirrors = rows.filter((r) => r.more);
 compare('a mirror adds', withMirrors.map((r) => r.more), limits.mirrors);
+const seated = Math.max(...rows.map((r) => (r.mode.startsWith('seat') && r.more?.average) || 0));
+ok &&= seated <= limits.seat;
+const verdict = seated <= limits.seat ? 'ok  ' : 'FAIL';
+console.log(`${verdict} ${quality}: from the seat all mirrors together add ${seated.toFixed(0)} draws to a frame on average (limit ${limits.seat})`);
 const share = withMirrors.reduce((sum, r) => sum + r.more.average / r.calls, 0) / withMirrors.length;
 console.log(`On average a frame with a mirror has ${Math.round(100 * share)}% more draws than one without`);
 const errors = [...new Set(problems)].filter((p) => !/ReadPixels|GL Driver/.test(p));

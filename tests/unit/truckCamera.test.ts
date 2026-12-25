@@ -7,10 +7,13 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { CameraRig } from '../../src/cameras/CameraRig';
 import { ChaseCamera } from '../../src/cameras/ChaseCamera';
 import { Spring } from '../../src/cameras/Spring';
+import { Wish } from '../../src/cameras/Wish';
 import { PHYSICS } from '../../src/config/physics';
 import { random, smoothstep, wrapAngle } from '../../src/core/math';
+import { Controls } from '../../src/input/Controls';
 import type { DriveInput, Input } from '../../src/input/Input';
 import { createTruck, type Truck } from '../../src/vehicles/Truck';
+import { PLATE } from '../../src/vehicles/truckSpec';
 import type { Vehicle, VehicleBody } from '../../src/vehicles/Vehicle';
 import { idle, LANE, LONG_MS, Rig, SETUP_MS, TestSection } from './physicsRig';
 
@@ -30,7 +33,7 @@ beforeAll(async () => {
 /** Films the truck, and measures how the camera moves. */
 class Film {
   readonly camera = new THREE.PerspectiveCamera(55, 16 / 9, 0.1, 1000);
-  readonly look = { dx: 0, dy: 0, wheel: 0, held: false };
+  readonly look = { dx: 0, dy: 0, wheel: 0, held: false, x: 0, y: 0, back: false, zoom: 0 };
   readonly cameras: CameraRig;
   /** The fastest the view has turned, degrees per second, and the hardest the camera was pushed, apart from jolts of the truck itself, m/s^2. */
   turned = 0;
@@ -41,7 +44,7 @@ class Film {
   private readonly way = new V();
 
   constructor(private readonly vehicle: Vehicle = truck) {
-    const input = { look: this.look, driving: true, flying: false, isHeld: () => false } as unknown as Input;
+    const input = { look: this.look, controls: new Controls(null), driving: true, flying: false, isHeld: () => false } as unknown as Input;
     this.cameras = new CameraRig(this.camera, input, rig.origin, rig.ctx.ground);
     this.shoot();
   }
@@ -300,6 +303,45 @@ describe('camera behind the truck', () => {
   });
 });
 
+describe('looking back in the truck', () => {
+  it('from behind, goes ahead of the truck at once and shows all of it, and the road behind over its roof', () => {
+    const film = start(2300);
+    const before = film.camera.position.clone();
+    film.look.back = true;
+    film.shoot();
+    expect(truck.object.worldToLocal(film.camera.position.clone()).z).toBeGreaterThan(10);
+    expect(furthestCorner(film)).toBeLessThan(0.9);
+    for (const behind of [40, 80, 150]) {
+      const p = roadBehind(behind);
+      expect(film.shows(p.x, p.y, p.z), `the road ${behind} m behind the trailer`).toBe(true);
+    }
+    expect(film.over()).toBeGreaterThan(2);
+    film.look.back = false;
+    film.shoot();
+    expect(film.camera.position.distanceTo(before)).toBeLessThan(0.1);
+  });
+
+  it('from the hood, shows the road right behind the trailer, and without the trailer the plate and the kingpin that belongs in it', () => {
+    const film = start(2300);
+    film.cameras.mode = 'hood';
+    film.look.back = true;
+    film.shoot();
+    for (const behind of [4, 20, 80]) {
+      const p = roadBehind(behind);
+      expect(film.shows(p.x, p.y, p.z), `the road ${behind} m behind the trailer`).toBe(true);
+    }
+    truck.command('trailer');
+    drive(film, 9, () => {});
+    drive(film, 9, (t, i) => { i.throttle = t < 4 ? 0.35 : 0; i.brake = t > 5 ? 1 : 0; });
+    const at = truck.object.localToWorld(PLATE.clone()).project(film.camera);
+    expect(Math.max(Math.abs(at.x), Math.abs(at.y)), 'the plate').toBeLessThan(1);
+    const pin = truck.trailer.object.localToWorld(truck.trailer.pin.clone()).project(film.camera);
+    expect(Math.max(Math.abs(pin.x), Math.abs(pin.y)), 'the kingpin').toBeLessThan(1);
+    const way = film.camera.getWorldDirection(new V());
+    expect(way.dot(new V(0, 0, -1).applyQuaternion(truck.object.quaternion))).toBeGreaterThan(0.8);
+  }, LONG_MS);
+});
+
 describe('camera of the start screen', () => {
   it('shows the truck from the front while a vehicle is being chosen, and then goes behind it', () => {
     rig.put(16250, LANE);
@@ -314,6 +356,14 @@ describe('camera of the start screen', () => {
     expect(ahead()).toBeGreaterThan(8);
     cameras.choosing = false;
     expect(ahead()).toBeLessThan(-15);
+    // whatever the last view was
+    cameras.mode = 'seat';
+    cameras.choosing = true;
+    expect(ahead()).toBeGreaterThan(8);
+    expect(camera.near).toBe(0.1);
+    cameras.choosing = false;
+    expect(ahead()).toBeCloseTo(truck.views.driver.z, 1);
+    expect(camera.near).toBeLessThan(0.05);
   });
 });
 
@@ -321,13 +371,14 @@ describe('camera behind the car', () => {
   it('is still the one made for the car', async () => {
     const car = await Rig.create(rig.section);
     car.put(16250, LANE, 0, 12);
-    const input = { look: { dx: 0, dy: 0, wheel: 0, held: false }, driving: true, flying: false, isHeld: () => false } as unknown as Input;
+    const look = { dx: 0, dy: 0, wheel: 0, held: false, x: 0, y: 0, back: false, zoom: 0 };
+    const input = { look, controls: new Controls(null), driving: true, flying: false, isHeld: () => false } as unknown as Input;
     const [one, other] = [new THREE.PerspectiveCamera(55, 16 / 9), new THREE.PerspectiveCamera(55, 16 / 9)];
     const [cameras, chaseCamera] = [new CameraRig(one, input, car.origin, car.ctx.ground), new ChaseCamera(car.origin, car.ctx.ground)];
     for (let k = 0; k < 120; k++) {
       car.autodrive(1 / 60, idle());
       cameras.update(1 / 60, car.car);
-      chaseCamera.update(other, 1 / 60, car.car, input.look, k === 0);
+      chaseCamera.update(other, 1 / 60, car.car, new Wish(), k === 0);
       expect(one.position.distanceTo(other.position)).toBe(0);
     }
   });

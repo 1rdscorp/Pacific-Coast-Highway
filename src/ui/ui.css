@@ -6,5 +6,7 @@
 @import './mirrors.css';
 @import './instruments.css';
 @import './truck.css';
+@import './panel.css';
 @import './help.css';
+@import './controls/controls.css';
 @import './map/map.css';

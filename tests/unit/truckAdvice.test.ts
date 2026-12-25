@@ -64,7 +64,7 @@ describe('what the truck tells its driver', () => {
     const { said, drive } = driver();
     drive(6, hill);
     drive(60, hill);
-    expect(said).toEqual(['Long downhill: V switches on the engine brake and saves your brakes.']);
+    expect(said).toEqual(['Long downhill: {engineBrake} switches on the engine brake and saves your brakes.']);
     const knows = driver();
     knows.advice.knowsEngineBrake();
     knows.drive(60, hill);
@@ -109,8 +109,8 @@ describe('what the truck tells its driver', () => {
       expect(said).toHaveLength(1);
       return said[0]!;
     };
-    expect(says({})).toBe('The brakes are hot and hold less. Slow down and use the engine brake: V.');
-    expect(says({ engineBrake: 2 })).toBe('The brakes are hot and hold less. Slow down. V makes the engine brake stronger.');
+    expect(says({})).toBe('The brakes are hot and hold less. Slow down and use the engine brake: {engineBrake}.');
+    expect(says({ engineBrake: 2 })).toBe('The brakes are hot and hold less. Slow down. {engineBrake} makes the engine brake stronger.');
     for (const now of [{ engineBrake: 3 }, { byHand: false }]) expect(says(now)).toBe('The brakes are hot and hold less. Slow down, or stop and let them cool.');
   });
 

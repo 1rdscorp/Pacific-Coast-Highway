@@ -7,7 +7,7 @@ type Vec = [x: number, y: number, z: number];
 
 /** What this test reads of a glTF file. */
 interface Gltf {
-  nodes: { name: string; mesh?: number; translation?: Vec; rotation?: number[]; scale?: Vec }[];
+  nodes: { name: string; mesh?: number; children?: number[]; translation?: Vec; rotation?: number[]; scale?: Vec }[];
   meshes: { primitives: { material: number; indices: number; attributes: { POSITION: number } }[] }[];
   materials: { name: string; alphaMode?: string; doubleSided?: boolean }[];
   accessors: { count: number; min: Vec; max: Vec; bufferView: number; byteOffset?: number }[];
@@ -109,15 +109,18 @@ describe.runIf(placeholder)('the placeholder sedan', () => {
 
   it('is cheap to load and to draw', () => {
     const drawn = car.nodes.filter((n) => n.mesh !== undefined).map((n) => n.name);
-    const triangles = drawn.flatMap(partsOf).reduce((sum, p) => sum + car.accessors[p.indices]!.count / 3, 0);
-    expect(triangles).toBeLessThanOrEqual(60_000);
+    const triangles = (names: string[]) => names.flatMap(partsOf).reduce((sum, p) => sum + car.accessors[p.indices]!.count / 3, 0);
+    const cabin = node('cabin').children!.map((k) => car.nodes[k]!.name); // only drawn from near by
+    expect(triangles(drawn.filter((name) => !cabin.includes(name)))).toBeLessThanOrEqual(60_000);
+    expect(triangles(cabin)).toBeLessThanOrEqual(70_000);
     expect(partsOf('body').length).toBeLessThanOrEqual(14);
+    expect(partsOf('cabin_far').length).toBe(1);
     for (const [id] of WHEELS) expect(partsOf(`wheel_${id}`).length, id).toBeLessThanOrEqual(3);
     for (const name of drawn) expect(new Set(materialsOf(name)).size, name).toBe(partsOf(name).length); // one draw per material
-    expect(file.length).toBeLessThanOrEqual(1_500_000);
+    expect(file.length).toBeLessThanOrEqual(3_500_000);
     for (const { bufferView } of car.images) { // PNG: width and height stand at byte 16 of the picture
       const at = binary + (car.bufferViews[bufferView]!.byteOffset ?? 0) + 16;
-      expect(Math.max(file.readUInt32BE(at), file.readUInt32BE(at + 4))).toBeLessThanOrEqual(512);
+      expect(Math.max(file.readUInt32BE(at), file.readUInt32BE(at + 4))).toBeLessThanOrEqual(1024);
     }
   });
 });

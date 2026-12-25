@@ -50,7 +50,7 @@
 }
 /* A line that counts down keeps its words in place: there is room for two figures at every number. */
 .hint.counts { text-align: left; font-variant-numeric: tabular-nums; }
-.hint span { display: inline-block; min-width: 2ch; text-align: right; }
+.hint .figure { display: inline-block; min-width: 2ch; text-align: right; }
 /* While flying the car's own readings mean nothing. */
 .display[data-view='fly'] :is(.car, .paddle) { display: none; }
 .display[data-view='fly'] .hint { bottom: 0.9rem; background: #20282be0; color: var(--white); font-size: 1rem; font-weight: 600; }
@@ -61,14 +61,53 @@
   opacity: 0; visibility: hidden; transition: opacity 0.25s, translate 0.25s, visibility 0s 0.25s;
 }
 .toast.shown { opacity: 1; visibility: visible; translate: -50% 0; transition: opacity 0.18s, translate 0.18s; }
+/* While a menu is open: between its two signs, or in a small window above them. Over a panel, at the lower edge. */
+.start:not([hidden]) ~ .toast { left: calc((100% + 8.5rem) / 2); top: 1.1rem; max-width: calc(100% - 56rem); text-wrap: balance; }
+@media (max-width: 66em) { .start:not([hidden]) ~ .toast { left: 50%; top: 0.5rem; max-width: 88%; } }
+.cover:not([hidden]) ~ .toast { left: 50%; top: auto; bottom: 0.5rem; max-width: 88%; }
 
 .stats {
   position: absolute; left: 1.3rem; top: 4.4rem; margin: 0; padding: 0.5rem 0.75rem; border-radius: 0.4rem; background: #20282be0; color: var(--white);
   font: 0.82rem/1.5 ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace; white-space: pre-wrap;
 }
 
+/* The dashboard itself can be read, or the player has put the instruments away: the speed limit stands alone. */
+.display.bare :is(.dials, .truck, .lamps) { display: none; }
+.display.bare .car { grid-template: 'tag' 'limit'; justify-items: start; }
+
+/*
+ * From the driver's seat the lower middle belongs to the gauges and the middle of the wheel, which are never further from the middle of the view
+ * than 42 percent of its height, and the lower right to the screen on the dashboard. So the signs move together in the corner on the left:
+ * speed limit, postmile and auto-drive side by side, the name of the place above them. The hint goes to the top, clear of the road, and
+ * messages below it.
+ */
+.display[data-view='seat'] { --beside: calc(50vw - 42vh - 1.3rem); }
+.display[data-view='seat'] .hint { --most: calc(100% - 4rem); top: 3.5rem; bottom: auto; text-wrap: balance; }
+.display[data-view='seat']:has(.mirror:not([hidden])) .hint { --most: calc(100% - 2 * var(--mirror) - 3.5rem); }
+:where(.display[data-view='seat']:has(.hint:not([hidden]))) ~ .toast { top: 8.2rem; } /* the places beside open menus come first */
+.display[data-view='seat'] .where { flex-direction: column-reverse; align-items: end; }
+.display[data-view='seat'] .spot { max-width: max(10rem, var(--beside)); min-height: 0; padding: 0.45rem 0.8rem 0.4rem; text-align: right; }
+.display[data-view='seat'].bare .car { grid-template: 'limit . tag' / auto 4.3rem auto; align-items: end; }
+.display[data-view='seat'].bare .auto { margin: 0; }
+.display[data-view='seat'].bare .where { left: 0; right: auto; align-items: start; }
+.display[data-view='seat'].bare .paddle { margin-left: 4.35rem; } /* beside the speed limit */
+.display[data-view='seat'].bare .spot { text-align: left; }
+
+@media (max-aspect-ratio: 8/5) {
+  /* no room for three side by side: auto-drive goes between the signs and the name */
+  .display[data-view='seat'].bare .car { grid-template: 'tag' 'limit'; }
+  .display[data-view='seat'].bare .auto { margin-bottom: 0.45rem; }
+  .display[data-view='seat'].bare:has(.auto:not([hidden])) .where { gap: 2.5rem; }
+}
+@media (max-aspect-ratio: 1/1) {
+  .display[data-view='seat'].bare .spot { display: none; } /* here the gauges reach from one side to the other */
+}
+
 @media (forced-colors: active) {
   .limit :is(span, b) { forced-color-adjust: none; color: CanvasText; } /* or the system's blocks behind the words cover the line above */
+}
+@media (max-width: 50em) {
+  :where(.display[data-view='seat']:has(.hint:not([hidden]))) ~ .toast { top: 9.5rem; } /* the hint can take two lines here */
 }
 @media (max-width: 67.5em) {
   .display[data-view='fly'] .hint { bottom: 5.6rem; }

@@ -7,9 +7,10 @@ import { FloatingOrigin } from '../../src/core/origin';
 import type { DriveInput } from '../../src/input/Input';
 import type { Ground } from '../../src/map/Ground';
 import { COLLIDES, PhysicsWorld } from '../../src/physics/PhysicsWorld';
-import { plainCar } from '../../src/vehicles/CarModel';
+import { CarModel, plainCar } from '../../src/vehicles/CarModel';
 import { whatIsWrong } from '../../src/vehicles/checkModel';
 import { createSedan, sedanPlan } from '../../src/vehicles/Sedan';
+import { REAL } from '../../tools/car/TestTrack';
 
 const { wheelbase, track, wheels: { radius: wheelRadius }, weightOnFront, centerOfMassHeight } = PHYSICS.sedan;
 /** Name and place in the model, whose origin is half way between the axles. */
@@ -138,7 +139,7 @@ describe('a car model', () => {
     let changes = 0;
     let lit = false;
     for (let k = 0; k < 40; k++) {
-      run(0.1, { analog: true, brake: k % 2 ? 0.08 : 0 });
+      run(0.1, { ...REAL, brake: k % 2 ? 0.08 : 0 });
       if (brakes.emissiveIntensity > 2 !== lit) changes++;
       lit = brakes.emissiveIntensity > 2;
     }
@@ -225,5 +226,49 @@ describe('a mistake in a car model', () => {
     expect(said).toEqual([expect.stringMatching(/no object called body or wheel_fl or wheel_fr or wheel_rl or wheel_rr/)]);
     car.place(0, 0, 0, 0);
     car.present(1);
+  });
+});
+
+describe('the cabin of a model', () => {
+  /** A car with a fine cabin whose middle is 1 m above the road and 0.5 m behind the middle of the car, and a plain one. */
+  const build = (...names: string[]) => {
+    const model = new THREE.Group();
+    const parts = Object.fromEntries(names.map((name) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1, 2), new THREE.MeshStandardMaterial());
+      mesh.position.set(0, 1, -0.5);
+      mesh.name = name;
+      return [name, model.add(mesh) && mesh];
+    }));
+    model.position.set(100, 20, -300);
+    model.rotation.y = 1;
+    model.updateMatrixWorld(true);
+    return { model, parts, car: new CarModel(model, [], 0) };
+  };
+  /** A place in the scene, so far behind the middle of the cabin. */
+  const behind = (model: THREE.Object3D, far: number) => model.localToWorld(new THREE.Vector3(0, 1, -0.5 - far));
+
+  it('is drawn finely only for an eye near by; from further away the plain one takes its place', () => {
+    const { model, parts: { cabin, cabin_far: plain }, car } = build('body', 'cabin', 'cabin_far');
+    const shown = () => [cabin!.visible, plain!.visible];
+    expect(shown(), 'before anybody has looked').toEqual([false, true]);
+    // between the two distances it stays as it was, or it would flicker
+    for (const [far, near] of [[8, false], [4.8, false], [4.2, true], [4.8, true], [5.2, false], [4.8, false], [0.5, true]] as const) {
+      car.seenFrom(behind(model, far), false);
+      expect(shown(), `from ${far} m`).toEqual([near, !near]);
+    }
+    car.seenFrom(behind(model, 8), false);
+    car.seenFrom(behind(model, 8), true);
+    expect(shown(), 'from the seat and over the hood it always counts as near').toEqual([true, false]);
+  });
+
+  it('casts no shadow of its own on the road, and nothing is wrong when one of the two is missing', () => {
+    const { parts } = build('body', 'cabin', 'cabin_far');
+    expect([parts.body!.castShadow, parts.cabin!.castShadow, parts.cabin_far!.castShadow]).toEqual([true, false, true]);
+    const fine = build('body', 'cabin');
+    fine.car.seenFrom(behind(fine.model, 2), false);
+    expect(fine.parts.cabin!.visible).toBe(true);
+    const plain = build('body', 'cabin_far');
+    plain.car.seenFrom(behind(plain.model, 2), true);
+    expect(plain.parts.cabin_far!.visible).toBe(true);
   });
 });

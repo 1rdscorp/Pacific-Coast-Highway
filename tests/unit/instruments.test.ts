@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_KEYS } from '../../src/config/controls';
+import { DEFAULT_KEYS, type Action } from '../../src/config/controls';
 import { Departure } from '../../src/ui/Departure';
-import { ALL_CONTROLS, firstControls } from '../../src/ui/keyList';
+import { allControls, firstControls, groupsOfActions } from '../../src/ui/keyList';
 import { Afterglow, latch, steady } from '../../src/ui/steady';
 
 /** What is on display after each of the readings. */
@@ -43,33 +43,40 @@ describe('readings on the display', () => {
 });
 
 describe('lists of controls', () => {
-  const actions = (rows: { actions?: string[] }[]) => rows.flatMap((row) => row.actions ?? []);
+  const actions = (rows: { actions?: Action[] }[]) => rows.flatMap((row) => row.actions ?? []);
 
-  it('names every key in the controls panel', () => {
-    const listed = ALL_CONTROLS.flatMap((group) => actions(group.rows));
+  it('names every key in the help panel', () => {
+    const groups = allControls();
+    const listed = groups.flatMap((group) => actions(group.rows));
     const twice = listed.filter((action, i) => listed.indexOf(action) !== i);
     expect(new Set(listed)).toEqual(new Set(Object.keys(DEFAULT_KEYS)));
     expect(twice).toEqual(['stability']); // it does one thing in the car and another in the truck
-    for (const group of ALL_CONTROLS) expect(new Set(actions(group.rows)).size, group.title).toBe(actions(group.rows).length);
+    for (const group of groups) expect(new Set(actions(group.rows)).size, group.title).toBe(actions(group.rows).length);
+  });
+
+  it('has every action once on the controls screen, in the same groups', () => {
+    const groups = groupsOfActions();
+    expect(groups.map(({ title }) => title)).toEqual(allControls().map(({ title }) => title));
+    expect(groups.flatMap((group) => group.actions).sort()).toEqual(Object.keys(DEFAULT_KEYS).sort());
   });
 
   it('shows on the start screen what matters for the chosen vehicle', () => {
     const [car, empty, full] = (['car', 'truck-empty', 'truck-full'] as const).map((vehicle) => actions(firstControls(vehicle)));
-    const onlyTruck = ['engineBrake', 'trailer', 'mirrors'];
+    const onlyTruck: Action[] = ['engineBrake', 'trailer', 'mirrors'];
     expect(car).toContain('stability');
     expect(car!.filter((a) => onlyTruck.includes(a))).toEqual([]);
     expect(full).toEqual(expect.arrayContaining(onlyTruck));
     expect(full).not.toContain('stability');
     expect(empty).toEqual(full);
-    for (const both of ['throttle', 'brake', 'left', 'right', 'handbrake', 'shiftUp', 'help']) {
+    for (const both of ['throttle', 'brake', 'left', 'right', 'handbrake', 'shiftUp', 'camera', 'reset'] as const) {
       expect(car, both).toContain(both);
       expect(full, both).toContain(both);
     }
   });
 
-  it('keeps the lists on the start screen short', () => {
-    expect(firstControls('car').length).toBeLessThanOrEqual(11);
-    expect(firstControls('truck-full').length).toBeLessThanOrEqual(13);
+  it('keeps the lists on the start screen short: the map, help and the menu have buttons', () => {
+    expect(firstControls('car').length).toBeLessThanOrEqual(10);
+    expect(firstControls('truck-full').length).toBeLessThanOrEqual(12);
   });
 });
 

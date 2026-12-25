@@ -50,7 +50,7 @@ describe('the sedan in public/models', () => {
   });
 
   it.skipIf(replaced)('fills the solid body: nothing sticks out of it but the mirrors', () => {
-    const mirror = (p: THREE.Vector3): boolean => Math.abs(p.x) > 0.8 && p.y > 0.9 && p.z > 0.4 && p.z < 1;
+    const mirror = (p: THREE.Vector3): boolean => Math.abs(p.x) > 0.8 && p.y > 0.9 && p.z > 0.2 && p.z < 0.6;
     const s = shell();
     const hull = new ConvexHull().setFromPoints(Array.from({ length: s.length / 3 }, (_, k) => new THREE.Vector3(s[3 * k], s[3 * k + 1], s[3 * k + 2]! + CAR.bodyAhead)));
     const sticksOut = (p: THREE.Vector3): number => Math.max(...hull.faces.map((f) => f.normal.dot(p) - f.constant));

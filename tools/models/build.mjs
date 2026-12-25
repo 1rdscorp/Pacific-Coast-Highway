@@ -2,8 +2,9 @@
 //   npm run models              all of them
 //   npm run models -- guardrail only ids that contain "guardrail"
 //
-// Each file in tools/models/parts exports an array of { id, file, about, nodes?, build(model) },
-// or a function that returns one, given a map section (bridges are built to fit their canyons).
+// Each file in tools/models/parts exports an array of { id, file, about, nodes?, light?, build(model) },
+// or a function that returns one, given a map section (bridges are built to fit their canyons). `light` are
+// settings for shadeCabin(), if a cabin needs others than the usual ones.
 // Your own models are safe: a file that is not the one this script wrote last time, which it knows by the fingerprint in
 // models.json, is left alone, and so are entries marked "custom": true. Delete a file to get the placeholder back.
 import { createHash } from 'node:crypto';
@@ -12,6 +13,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runnerImport } from 'vite';
 import { Model } from './lib.mjs';
+import { shadeCabin } from './shared/bake.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
@@ -55,6 +57,7 @@ for (const f of readdirSync(resolve(here, 'parts')).filter((n) => n.endsWith('.m
     if (only && !e.id.includes(only)) continue;
     const m = new Model(e.id);
     await e.build(m);
+    m.triangles += shadeCabin(m.doc, e.light);
     // Finished files only, each with its fingerprint at once: if this script is stopped halfway, the next run must not
     // take what it left behind for your work.
     mkdirSync(dirname(path), { recursive: true });

@@ -5,7 +5,8 @@ import type { Catalog, Landmark } from '../map/types';
 import type { VehicleId } from '../vehicles/catalog';
 import { creditLine } from './credit';
 import { el } from './dom';
-import { controlsList, firstControls, shortcut } from './keyList';
+import { ControlsList, firstControls } from './keyList';
+import { shortcut } from './prompts';
 import shieldUrl from './shield.svg';
 import { VehiclePicker } from './VehiclePicker';
 import { approach, bound, course, METRES_PER_MILE, vehicleWord } from './words';
@@ -19,6 +20,8 @@ export interface StartActions {
   drive(): void;
   resume(): void;
   map(): void;
+  controls(): void;
+  help(): void;
   quality(name: QualityName): void;
   vehicle(id: VehicleId): void;
 }
@@ -32,15 +35,15 @@ export class StartScreen {
   /** The button that has been pressed while the vehicle is still on its way. */
   private pressed: WayOut | null = null;
   private readonly listTitle = el('legend');
-  private readonly controls = el('div');
+  private readonly controls: ControlsList;
 
   constructor(private readonly section: MapSection, catalog: Catalog, quality: QualityName, vehicle: VehicleId, private readonly actions: StartActions) {
     this.landmarks = section.features.landmarks;
     this.vehicles = new VehiclePicker(vehicle, (id) => {
-      this.showControls(id);
+      this.controls.write();
       actions.vehicle(id);
     });
-    this.showControls(vehicle);
+    this.controls = new ControlsList(() => firstControls(this.vehicles.chosen));
     const button = (way: WayOut, go: () => void) =>
       el('button', { class: 'button primary', type: 'button', onclick: go }, el('span', {}, WAYS_OUT[way]), el('i', { class: 'road' }));
     this.buttons = { resume: button('resume', () => actions.resume()), drive: button('drive', () => actions.drive()) };
@@ -76,7 +79,11 @@ export class StartScreen {
       ),
     );
     const setup = el('aside', { class: 'plate setup', 'aria-label': 'Controls and picture quality' },
-      el('h2', {}, 'Controls'), this.controls,
+      el('h2', {}, 'Controls'), this.controls.node,
+      el('div', { class: 'more' },
+        el('button', { class: 'button outline small', type: 'button', onclick: () => actions.controls() }, 'Change controls'),
+        el('button', { class: 'button outline small', type: 'button', onclick: () => actions.help() }, 'Help', shortcut('help')),
+      ),
       el('fieldset', { class: 'quality' }, el('legend', {}, 'Picture quality'),
         ...Object.values(GRAPHICS).map((g) => el('label', {},
           el('input', { type: 'radio', name: 'quality', value: g.name, checked: g.name === quality, onchange: () => actions.quality(g.name) }),
@@ -126,7 +133,7 @@ export class StartScreen {
   /** `vehicle` is what stands on the road now: the old one if the new one could not be loaded. */
   arrived(vehicle: VehicleId): void {
     this.vehicles.arrived(vehicle);
-    this.showControls(vehicle);
+    this.controls.write();
     this.wait(null);
   }
 
@@ -151,10 +158,6 @@ export class StartScreen {
 
   private chosen(group: string): string {
     return this.root.querySelector<HTMLInputElement>(`input[name="${group}"]:checked`)!.value;
-  }
-
-  private showControls(vehicle: VehicleId): void {
-    this.controls.replaceChildren(controlsList(firstControls(vehicle)));
   }
 
   /** Length of road between each start and the end of the map in the chosen direction. */

@@ -28,7 +28,9 @@ export class Autopilot {
   drive(x: number, z: number, heading: number, speed: number, out: DriveInput): void {
     out.throttle = out.brake = out.steer = 0;
     out.handbrake = false;
-    out.analog = true;
+    out.steering = 'auto';
+    out.pedals = 'real';
+    out.reverse = 'brake';
     out.retarder = 0;
     const at = this.road.locate(x, z, REACH);
     if (!at) {

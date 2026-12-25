@@ -52,33 +52,89 @@ function wipers() {
   return [blade(0.6, 0.0, 0.052), arm(0.6, 0.3, 0.052), blade(0.03, -0.5, 0.036), arm(-0.02, -0.26, 0.036)];
 }
 
-/** Outside mirror on the left door: a smooth shell, the glass, the foot, and the indicator along its leading edge. */
-function mirror() {
-  const [cx, cy, back] = [0.945, 1.018, 0.625];
-  const shape = (a) => { // seen from behind: a rounded wedge, lower on the outside
-    const [c, s] = [Math.cos(a), Math.sin(a)];
-    const r = (Math.abs(c) ** 3.2 + Math.abs(s) ** 3.2) ** (-1 / 3.2);
-    const u = 0.0945 * c * r;
-    return [u, (0.064 - 0.12 * u * (s > 0 ? 1 : -0.25)) * s * r];
+/**
+ * Middle of the outside mirror on the left door, where its opening faces back: 1.06 m behind the front axle. Any further ahead the driver would see the pillar
+ * beside the windscreen instead of the glass.
+ */
+const MIRROR = [0.953, 1.038, 0.358];
+/** The head turns about an upright axis through its middle, so many metres ahead of its opening. */
+const PIVOT = 0.05;
+const headed = (g, turn) => put(g.translate(-MIRROR[0], 0, -MIRROR[2] - PIVOT).rotateY(turn), MIRROR[0], 0, MIRROR[2] + PIVOT);
+/** A place in the frame of the head before it was turned. */
+function fromHead([x, y, z], turn) {
+  const [dx, dz] = [x - MIRROR[0], z - MIRROR[2] - PIVOT];
+  const [c, s] = [Math.cos(turn), Math.sin(turn)];
+  return [MIRROR[0] + dx * c - dz * s, y, MIRROR[2] + PIVOT + dx * s + dz * c];
+}
+/** Its outline seen from behind: a rounded wedge, lower on the outside. */
+function wedge(a) {
+  const [c, s] = [Math.cos(a), Math.sin(a)];
+  const r = (Math.abs(c) ** 3.2 + Math.abs(s) ** 3.2) ** (-1 / 3.2);
+  const u = 0.0945 * c * r;
+  return [u, (0.064 - 0.12 * u * (s > 0 ? 1 : -0.25)) * s * r];
+}
+const lean = (u) => 0.03 * (0.03 - u); // the opening faces the driver a little
+
+/**
+ * The flat glass of an outside mirror, and the dark sides of its housing round it. It is turned half way between the eyes and the lane behind the car, as
+ * far as the housing has room for that beyond its own `turn`.
+ */
+function mirrorGlass(eye, headTurn) {
+  const MOST = 0.24; // radians
+  const [SHARE, CLEAR] = [0.905, 0.004]; // of the outline, and how far its outer edge lies inside the opening, metres
+  const toEye = unit(minus(fromHead(eye, headTurn), MIRROR));
+  const back = unit(minus(fromHead([MIRROR[0] + 0.45, MIRROR[1] - 0.15, MIRROR[2] - 5], headTurn), MIRROR)); // the lane beside the car
+  const half = unit(toEye.map((v, k) => v + back[k]));
+  const turn = Math.max(0, Math.min(MOST, Math.atan2(-half[0], -half[2])));
+  const tip = Math.asin(half[1]);
+  const deep = CLEAR + 0.0945 * SHARE * Math.sin(turn);
+  const points = loop(28).map((a) => {
+    const [u, v] = wedge(a);
+    return [MIRROR[0] + u * SHARE * Math.cos(turn), MIRROR[1] + v * SHARE, MIRROR[2] + deep - u * SHARE * Math.sin(turn) + v * SHARE * Math.sin(tip)];
+  });
+  const middle = [MIRROR[0], MIRROR[1], MIRROR[2] + deep];
+  const rim = loop(28).map((a) => {
+    const [u, v] = wedge(a);
+    return [MIRROR[0] + u * 0.912, MIRROR[1] + v * 0.912, MIRROR[2] + lean(u) + 0.005];
+  });
+  return {
+    glass: sheet(points.map((p) => [p, middle]), towards(0, 0, -1)),
+    sides: sheet(rim.map((p, k) => [p, points[k]]), (p, n) => n[0] * (MIRROR[0] - p[0]) + n[1] * (MIRROR[1] - p[1]), 1),
   };
-  const lean = (u) => 0.03 * (0.03 - u); // the glass faces the driver a little
+}
+
+/** The housing of the mirror on the left door: a smooth shell, the foot, and the indicator along its leading edge. */
+function housing() {
+  const [cx, cy, back] = MIRROR;
   const ring = (t) => loop(22).map((a) => {
-    const [u, v] = shape(a);
+    const [u, v] = wedge(a);
     const shrink = Math.cos((t * Math.PI) / 2) ** 0.55;
     return [cx + u * shrink - 0.012 * t, cy + v * shrink, back + 0.125 * Math.sin((t * Math.PI) / 2) + lean(t < 1 ? u : 0)];
   });
   const away = (p, n) => n[0] * (p[0] - cx) + n[1] * (p[1] - cy) + n[2] * (p[2] - back + 0.02);
   const shell = sheet([0, 0.12, 0.28, 0.45, 0.62, 0.78, 0.9, 1].map(ring), away, 1.2);
-  const edge = loop(22).map((a) => shape(a));
+  const edge = loop(22).map((a) => wedge(a));
   const at = (k, s, z) => [cx + edge[k][0] * s, cy + edge[k][1] * s, back + lean(edge[k][0]) + z];
   const rim = sheet(edge.map((_, k) => [at(k, 1, 0), at(k, 0.93, -0.002), at(k, 0.91, 0.006)]), towards(0, 0, -1), 0.3);
-  const glass = sheet(edge.map((_, k) => [at(k, 0.915, 0.006), at(k, 0, 0.006)]), towards(0, 0, -1));
-  const foot = put(cushion(0.14, 0.045, 0.08, 5, [4, 3, 3]), 0.892, 0.957, 0.675, 0, 0, 0.12);
+  const foot = put(cushion(0.14, 0.045, 0.08, 5, [4, 3, 3]), cx - 0.053, cy - 0.080, back + 0.06, 0, 0, 0.12);
   const lamp = sheet(evenly(0.15, 1.25, 7).map((t) => [-0.0055, 0.0055].map((dy) => { // follows the shell a little below its middle
     const u = 0.093 * Math.sin(t);
     return [cx + u + 0.0035, cy - 0.012 + dy, back + 0.118 * Math.cos(t) ** 0.9 + 0.01];
   })), towards(0.6, 0, 1));
-  return { shell, rim, glass, foot, lamp };
+  return { shell, rim, foot, lamp };
+}
+
+/**
+ * The mirror on the left door by material, for a driver with his eyes at `eye`. Its head is turned towards him by `turn` radians. For the right door everything
+ * is drawn as in a looking glass, and the mirror stands `back` metres further back than the left one: on that side the pillar hides more from the driver. `out`
+ * metres further out it reaches as far as the other one, although it is turned more.
+ */
+export function outsideMirror([x, y, z], { turn, back, out }) {
+  const { shell, rim, foot, lamp } = housing();
+  const { glass, sides } = mirrorGlass([x - out, y, z + back], turn);
+  const place = (g) => g.translate(out, 0, -back);
+  const head = (g) => place(headed(g, turn));
+  return { paint: paint(0xffffff, head(shell)), gloss: [place(foot), head(rim), head(sides)], indicator: [head(lamp)], mirror: [head(glass)] };
 }
 
 /** A door handle over its bowl: a bow of 21 cm that stands clear of the door. */
@@ -120,15 +176,11 @@ function exhaustTip() {
   return { tube, throat: round([[0.92, 0.028], [0, 0.028]]) };
 }
 
-/** Everything by material: `both` for parts that the right side has too, `one` for the rest, and `lamp` for the indicators. */
+/** Everything else by material: `both` for parts that the right side has too, `one` for the rest. */
 export function fittings() {
-  const m = mirror();
   const tip = exhaustTip();
   return {
-    both: {
-      paint: paint(0xffffff, m.shell, ...BOWLS.map(handle)), gloss: [m.foot, m.rim], chrome: [m.glass, tip.tube], trim: [tip.throat],
-    },
+    both: { paint: paint(0xffffff, ...BOWLS.map(handle)), chrome: [tip.tube], trim: [tip.throat] },
     one: { trim: wipers(), gloss: [fin()] },
-    lamp: m.lamp,
   };
 }

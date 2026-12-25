@@ -5,13 +5,14 @@ import { both } from '../shared/bars.mjs';
 import { mirrored } from '../shared/skin.mjs';
 import { axles } from '../tractor/axles.mjs';
 import { bumperNet, bumperPanels } from '../tractor/bumperPanels.mjs';
-import { cabLining, cabNet, cabPanels, fairingLining } from '../tractor/cabPanels.mjs';
+import { cabin } from '../tractor/cabin/cabin.mjs';
+import { farCabin } from '../tractor/cabin/far.mjs';
+import { cabNet, cabPanels, fairingLining } from '../tractor/cabPanels.mjs';
 import { fairingNet, fairingPanels } from '../tractor/fairingPanels.mjs';
 import { fifthWheel, fifthWheelMount, PIVOT } from '../tractor/fifthWheel.mjs';
 import { fittings, NAMES } from '../tractor/fittings.mjs';
 import { frame } from '../tractor/frame.mjs';
 import { hoodNet, hoodPanels, lampCovers } from '../tractor/hoodPanels.mjs';
-import { interior, STEERING, steeringWheel } from '../tractor/interior.mjs';
 import { lamps } from '../tractor/lamps.mjs';
 import { mirrors } from '../tractor/mirrors.mjs';
 import { AXLES, KINGPIN, TRACK, WHEEL } from '../tractor/plan.mjs';
@@ -30,7 +31,7 @@ const MATERIALS = {
   paint: [0x1b484d, { metallic: 0.3, roughness: 0.55, lacquer: { strength: 0.7, roughness: 0.06 }, vertexColors: 'small', doubleSided: true }],
   glass: [0x0c1012, { roughness: 0.05, opacity: 0.6, vertexColors: 'small' }],
   gloss: [0x0b0c0d, { roughness: 0.14 }],
-  dull: [0xffffff, { roughness: 0.82, vertexColors: 'small', doubleSided: true }],
+  dull: [0xffffff, { roughness: 0.82, vertexColors: 'small', compact: true, doubleSided: true }],
   metal: [0xc3c7ca, { metallic: 0.55, roughness: 0.3, vertexColors: 'small' }],
   headlight: [0xdfe6ea, { roughness: 0.12 }],
   taillight: [0x8a0d0c, { roughness: 0.12 }],
@@ -46,7 +47,8 @@ const MATERIALS = {
   mirror_right_wide: [0x2b3238, { roughness: 0.05 }],
   mirror_left_hood: [0x2b3238, { roughness: 0.05 }],
   mirror_right_hood: [0x2b3238, { roughness: 0.05 }],
-  tyre: [0x1a1a1b, { roughness: 0.92, vertexColors: 'small' }],
+  tyre: [0x1a1a1b, { roughness: 0.92, vertexColors: 'small', compact: true }],
+  interior_far: [0xffffff, { roughness: 0.85, vertexColors: 'fine', compact: true }],
 };
 
 /** Materials that carry a picture. */
@@ -60,11 +62,11 @@ const ahead = -KINGPIN.z;
 function shells() {
   const nets = { cab: cabNet(), hood: hoodNet(), bumper: bumperNet(), fairing: fairingNet() };
   const cut = [cabPanels(nets.cab), hoodPanels(nets.hood), bumperPanels(nets.bumper), fairingPanels(nets.fairing)];
-  const same = [...fairingLining(nets.cab), ...cabLining(), ...lampCovers(nets.hood)];
+  const same = [...fairingLining(nets.cab), ...lampCovers(nets.hood)];
   return { left: [...cut.flatMap(([l]) => l), ...same], right: [...cut.flatMap(([, r]) => r), ...same].map(([g, name]) => [mirrored(g), name]) };
 }
 
-function assemble(m, { left, right }) {
+async function assemble(m, { left, right }) {
   const material = Object.fromEntries(Object.entries(MATERIALS).map(([name, look]) => [name, m.material(name, ...look)]));
   picture(m, material.reflector, 'license plate and tape', ...reflectorPicture(NAMES.plate, NAMES.slogan));
   const parts = [...left, ...right];
@@ -78,13 +80,14 @@ function assemble(m, { left, right }) {
     add(one ?? {});
     for (const [name, geometries] of Object.entries(sided ?? {})) add({ [`${name}_left`]: geometries, [`${name}_right`]: geometries.map(mirrored) });
   }
-  for (const set of [wallParts(), interior(), frame(), axles(), fifthWheelMount()]) add(set);
+  for (const set of [wallParts(), frame(), axles(), fifthWheelMount()]) add(set);
   m.mesh('body', parts.map(([g, name]) => [g.translate(0, 0, ahead), material[name]]));
+  await cabin(m, ahead);
+  m.mesh('cabin_far', [[farCabin().map((g) => g.translate(0, 0, ahead)), material.interior_far]]);
   const place = ([x, y, z]) => ({ position: [x, y, z + ahead] });
   /** What a node is made of, from { material name: [geometry, ...] }. */
   const looks = (list) => Object.entries(list).map(([name, geometries]) => [welded(geometries), material[name]]);
   m.mesh('fifth_wheel', looks(fifthWheel()), place(PIVOT));
-  m.mesh('steering_wheel', looks({ dull: steeringWheel() }), { ...place(STEERING.at), rotation: [STEERING.tilt, 0, 0] });
   for (const [name, at] of Object.entries(LINES)) m.node(`lines_${name}`, place(at));
   // each kind of wheel is stored once; on the right it stands turned round
   const drives = [['m', AXLES.drive[0]], ['r', AXLES.drive[1]]];
@@ -100,11 +103,18 @@ function assemble(m, { left, right }) {
   }
 }
 
+/** The needles on the dashboard; what they show is in src/config/gauges.ts. */
+const NEEDLES = ['speed', 'revs', 'fuel', 'coolant', 'oil', 'boost', 'air_front', 'air_rear', 'braking'].map((name) => `needle_${name}`);
+
 export default [{
   id: 'tractor',
   file: 'vehicles/tractor.glb',
   about: 'The truck: Harraven Homeward, a sleeper-cab tractor 8.65 m long. Front faces +Z, ground at y = 0, origin under the kingpin of the '
     + 'trailer, 5.61 m behind the front axle. See [The truck](#the-truck).',
-  nodes: ['body', 'steering_wheel', 'fifth_wheel', 'lines_cab', 'lines_hook', 'wheel_fl', 'wheel_fr', 'wheel_ml', 'wheel_mr', 'wheel_rl', 'wheel_rr'],
+  nodes: [
+    'body', 'cabin', 'cabin_far', 'steering_wheel', ...NEEDLES, 'display', 'screen', 'fifth_wheel', 'lines_cab', 'lines_hook',
+    'wheel_fl', 'wheel_fr', 'wheel_ml', 'wheel_mr', 'wheel_rl', 'wheel_rr',
+  ],
+  light: { step: 0.055, shortest: 0.045 }, // a little coarser than usual, so that the cabin stays below 70,000 triangles
   build: (m) => assemble(m, shells()),
 }];

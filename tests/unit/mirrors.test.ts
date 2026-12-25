@@ -9,6 +9,7 @@ import { FloatingOrigin } from '../../src/core/origin';
 import { MirrorSwitch } from '../../src/game/MirrorSwitch';
 import type { Ground } from '../../src/map/Ground';
 import { COLLIDES, PhysicsWorld } from '../../src/physics/PhysicsWorld';
+import { inPicture } from '../../src/render/couldSee';
 import { Mirrors, type MirrorPlaces } from '../../src/render/Mirrors';
 import { createTruck, type Truck } from '../../src/vehicles/Truck';
 import type { MirrorName, Vehicle } from '../../src/vehicles/Vehicle';
@@ -17,11 +18,10 @@ const NAMES: MirrorName[] = ['left', 'right', 'left_wide', 'right_wide'];
 const SOMEWHERE = Object.fromEntries(NAMES.map((n) => [n, { x: 0, y: 0, width: 0.1, height: 0.1 }])) as MirrorPlaces;
 
 /** Stands in for the graphics card and remembers which camera painted which picture. */
-function fakeCard(pageHeight = 900) {
+function fakeCard() {
   const painted: { camera: THREE.PerspectiveCamera; picture: THREE.WebGLRenderTarget }[] = [];
   let target: THREE.WebGLRenderTarget | null = null;
   const gl = {
-    domElement: { clientHeight: pageHeight },
     setRenderTarget: (t: THREE.WebGLRenderTarget | null) => { target = t; },
     render: (_scene: THREE.Scene, camera: THREE.PerspectiveCamera) => {
       camera.updateMatrixWorld();
@@ -125,6 +125,19 @@ describe("the truck's mirrors", () => {
     }
   });
 
+  it('have the horizon in the upper third, so that most of the glass shows the road', () => {
+    fold(0);
+    const where = look();
+    for (const [side, sign] of SIDES) {
+      for (const [name, least, most] of [[side, 0.2, 0.34], [`${side}_wide`, 0.1, 0.34]] as [MirrorName, number, number][]) {
+        const { y, seen } = where(name, onTractor(sign * 400, 2.2, -4000));
+        expect(seen, name).toBe(true);
+        expect((1 - y) / 2, `${name}, from the top`).toBeGreaterThan(least);
+        expect((1 - y) / 2, `${name}, from the top`).toBeLessThan(most);
+      }
+    }
+  });
+
   it('keep the rear wheels in view when the trailer folds: in the flat one at first, in the wide one until it is far round', () => {
     for (const [side, sign] of SIDES) {
       const wheel = side === 'left' ? 2 : 3;
@@ -144,7 +157,7 @@ describe("the truck's mirrors", () => {
     }
   });
 
-  it('leave out parts of the tractor that they cannot see, and none that they can', () => {
+  it('leave out parts of the tractor that they cannot see or that hardly show, and none that do', () => {
     fold(0);
     const { gl, painted } = fakeCard();
     const mirrors = new Mirrors(GRAPHICS.low);
@@ -162,8 +175,9 @@ describe("the truck's mirrors", () => {
       const corner = (k: number) => (index ? index.getX(k) : k);
       for (const { camera } of painted) {
         const drawn = part.layers.test(camera.layers);
-        if (!drawn) leftOut++;
-        for (let k = 0; k < 400; k++) {
+        /** The part of the picture where some of it shows. */
+        const shows = new THREE.Box2();
+        for (let k = 0; k < 4000; k++) {
           const t = 3 * Math.floor((rnd() * (index ?? at).count) / 3);
           triangle.setFromAttributeAndIndices(at, corner(t), corner(t + 1), corner(t + 2));
           const [a, b] = [rnd(), rnd()];
@@ -172,14 +186,50 @@ describe("the truck's mirrors", () => {
           if (normal.dot(seen.subVectors(camera.position, spot)) <= 0) continue; // it turns its back
           const deep = -seen.copy(spot).applyMatrix4(camera.matrixWorldInverse).z;
           seen.copy(spot).project(camera);
-          if (deep < camera.near || Math.abs(seen.x) > 1 || Math.abs(seen.y) > 1) continue;
+          if (deep >= camera.near && Math.abs(seen.x) <= 1 && Math.abs(seen.y) <= 1) shows.expandByPoint(new THREE.Vector2(seen.x, seen.y));
+        }
+        const size = shows.isEmpty() ? null : ((shows.max.x - shows.min.x) * (shows.max.y - shows.min.y)) / 4;
+        if (size !== null && size > 0.02) {
           there++;
           expect(drawn, part.name || part.parent!.name).toBe(true);
+        } else if (size === null) {
+          leftOut++;
+          expect(drawn, part.name || part.parent!.name).toBe(false);
         }
       }
     });
-    expect(there).toBeGreaterThan(500);
-    expect(leftOut).toBeGreaterThan(30);
+    expect(there).toBeGreaterThanOrEqual(8);
+    expect(leftOut).toBeGreaterThan(20);
+  });
+
+  it('do without what hardly shows on a trailer behind the truck, but not on one that stands by itself', () => {
+    const [object, trailer] = [new THREE.Group(), new THREE.Group()];
+    const add = (name: string, material: string) => {
+      const part = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ name: material }));
+      part.name = name;
+      part.position.set(0, 0, -12);
+      trailer.add(part);
+    };
+    for (const [name, material] of [['box', 'wall'], ['wheel_fl_1', 'tyre'], ['wheel_fl_2', 'rim'], ['landing_gear', 'metal'], ['lamps', 'taillight']] as const) add(name, material);
+    trailer.updateMatrixWorld(true);
+    const dash = { truck: { trailer: 'on' } };
+    const vehicle = { object, bodies: [{ object }, { object: trailer }], views: { mirrors: truck.views.mirrors, driver: truck.views.driver }, dash } as unknown as Vehicle;
+    const everywhere = { intersectsObject: () => true } as unknown as THREE.Frustum;
+    const inView = () => trailer.children.filter((part) => (part as THREE.Mesh).intersectsFrustum(everywhere)).map((part) => part.name);
+    const seen: string[][] = [];
+    const gl = { setRenderTarget: () => {}, render: () => { seen.push(inView()); } } as unknown as THREE.WebGLRenderer;
+    const mirrors = new Mirrors(GRAPHICS.low);
+    mirrors.carry(vehicle);
+    mirrors.panels = SOMEWHERE;
+    const painted = () => {
+      seen.length = 0;
+      mirrors.paint(gl, new THREE.Scene(), null);
+      return seen[0];
+    };
+    expect(painted()).toEqual(['box', 'wheel_fl_1']);
+    expect(inView().length, 'the main view shows all of it').toBe(5);
+    dash.truck.trailer = 'off';
+    expect(painted()!.length).toBe(5);
   });
 
   it('are painted in turns, only while somebody can see them, and all at once when they appear', () => {
@@ -334,9 +384,11 @@ describe("the glass in a truck's model", () => {
     const screen = new THREE.WebGLRenderTarget(640, 360);
     const eye = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 100);
     const scene = new THREE.Scene();
-    /** Pictures that are painted in 40 frames while the main camera is there, in the frame of the truck. */
-    const count = (x: number, y: number, z: number) => {
-      eye.position.copy(vehicle.object.localToWorld(new THREE.Vector3(x, y, z)));
+    /** Pictures that are painted in 40 frames while the main camera is there and looks that way, in the frame of the truck. */
+    const count = (x: number, y: number, z: number, way = new THREE.Vector3(0, 0, 1)) => {
+      const place = new THREE.Vector3(x, y, z);
+      eye.position.copy(vehicle.object.localToWorld(place.clone()));
+      eye.lookAt(vehicle.object.localToWorld(place.add(way)));
       eye.updateMatrixWorld();
       painted.length = 0;
       for (let k = 0; k < 40; k++) {
@@ -348,16 +400,33 @@ describe("the glass in a truck's model", () => {
     };
     count(0, 2, -1); // the first pictures are painted in any case
     expect(count(0, 2, 0), 'a metre behind it').toBe(40);
-    expect(count(0, 2, -5), 'six metres behind it').toBe(40);
+    expect(count(0, 2, -5), 'six metres behind it, where it is small').toBe(20);
     expect(count(0, 2, -30), 'thirty metres behind it').toBe(0);
-    expect(count(0, 2, 3), 'in front, where only its back can be seen').toBe(0);
+    expect(count(0, 2, 3, new THREE.Vector3(0, 0, -1)), 'in front, where only its back can be seen').toBe(0);
+    expect(count(0, 2, 0, new THREE.Vector3(-1, 0, 0.5)), 'looking past it, with some of the ball around it still in the picture').toBe(0);
+  });
+});
+
+describe('how much of the width of a box is in a picture', () => {
+  it('goes from nothing beside it to all of it, however far away the box is', () => {
+    const camera = new THREE.PerspectiveCamera(90, 1, 0.1, 100); // shows as much to each side as it is far away
+    camera.updateMatrixWorld();
+    /** A box two metres wide around a place that is `ahead` metres away. */
+    const share = (right: number, up: number, ahead: number) => inPicture(
+      new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(right, up, -ahead), new THREE.Vector3(2, 1, 0.01)), camera.projectionMatrix);
+    expect(share(0, 0, 10)).toBe(1);
+    expect(share(10, 0, 10)).toBeCloseTo(0.5, 2);
+    expect(share(-10.8, 0, 10), 'only its rim').toBeCloseTo(0.1, 1);
+    expect(share(12, 0, 10), 'beside it').toBe(0);
+    expect(share(0, 12, 10), 'above it').toBe(0);
+    expect(share(0, 0, -10), 'behind the camera').toBe(0);
   });
 });
 
 describe('the key for the mirrors', () => {
   /** A truck or car as the switch sees it. */
-  const vehicle = (selector: string, trailer: 'on' | 'off' = 'on', apart = 8, mirrors = true) => ({
-    views: mirrors ? { mirrors: {} } : {}, dash: { selector, truck: { trailer } },
+  const vehicle = (selector: string, trailer: 'on' | 'off' = 'on', apart = 8, panels = true) => ({
+    views: { panels }, dash: { selector, truck: { trailer } },
     bodies: [0, apart].map((z) => ({ object: { position: new THREE.Vector3(0, 0, z) } })),
   }) as unknown as Vehicle;
   /** What it says after some seconds. */

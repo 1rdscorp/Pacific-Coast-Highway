@@ -1,7 +1,7 @@
 // Small toolkit for generating placeholder GLB models in Node (no browser, no Blender).
 // Conventions, the same as a Blender export with "+Y Up": metres, +Y up, front faces +Z, the model's left is +X.
 import { Document, NodeIO } from '@gltf-transform/core';
-import { EXTMeshGPUInstancing, KHRMaterialsClearcoat, KHRMaterialsSpecular } from '@gltf-transform/extensions';
+import { EXTMeshGPUInstancing, KHRMaterialsClearcoat, KHRMaterialsSpecular, KHRMeshQuantization, KHRTextureTransform } from '@gltf-transform/extensions';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -18,9 +18,13 @@ export class Model {
 
   /**
    * Creates (once) a PBR material. `hex` is an ordinary sRGB colour such as 0x8a8f94. `lacquer` adds a clear coat, as on cars:
-   * { strength, roughness }. `vertexColors: 'small'` stores the colours of the points as bytes.
+   * { strength, roughness }. `vertexColors: 'small'` stores the colours of the points as bytes, 'fine' in 16 bits: dark ones need that.
+   * `compact` stores the way the points face in bytes and the places on pictures in 16 bits, if they are between 0 and 1. That saves a
+   * third of the file and shows only where something is reflected as in a mirror.
    */
-  material(name, hex, { metallic = 0, roughness = 0.8, emissive = null, emissiveStrength = 1, opacity = 1, doubleSided = false, vertexColors = false, lacquer = null } = {}) {
+  material(name, hex, {
+    metallic = 0, roughness = 0.8, emissive = null, emissiveStrength = 1, opacity = 1, doubleSided = false, vertexColors = false, compact = false, lacquer = null,
+  } = {}) {
     if (this.materials.has(name)) return this.materials.get(name);
     const c = new THREE.Color(hex);
     const m = this.doc.createMaterial(name).setBaseColorFactor([c.r, c.g, c.b, opacity]).setMetallicFactor(metallic).setRoughnessFactor(roughness).setDoubleSided(doubleSided);
@@ -36,6 +40,7 @@ export class Model {
       m.setExtension('KHR_materials_specular', this.doc.createExtension(KHRMaterialsSpecular).createSpecular().setSpecularFactor(0));
     }
     m.userVertexColors = vertexColors;
+    m.userCompact = compact;
     this.materials.set(name, m);
     return m;
   }
@@ -50,18 +55,22 @@ export class Model {
 
   /**
    * A node with a mesh. `parts` is [[geometry or geometries, material], ...]; everything with the same
-   * material becomes one draw call.
+   * material becomes one draw call. `packed` stores the points in 16 bits and lets the node stretch them back to their size, which saves a
+   * third of the room that they take. Nothing may hang on such a node.
    */
-  mesh(name, parts, options = {}) {
-    const n = this.node(name, options);
+  mesh(name, parts, { packed = false, ...options } = {}) {
     const byMaterial = new Map();
     for (const [geometry, material] of parts) {
       const list = byMaterial.get(material) ?? [];
       list.push(...(Array.isArray(geometry) ? geometry : [geometry]));
       byMaterial.set(material, list);
     }
+    const solids = [...byMaterial].map(([material, list]) => [joined(list, material.userVertexColors), material]);
+    const box = packed ? new THREE.Box3() : null;
+    if (box) for (const [g] of solids) box.union(new THREE.Box3().setFromBufferAttribute(g.attributes.position));
+    const n = this.node(name, box ? { ...options, ...stretched(box, options) } : options);
     const mesh = this.doc.createMesh(name);
-    for (const [material, list] of byMaterial) mesh.addPrimitive(this.primitive(joined(list, material.userVertexColors), material));
+    for (const [g, material] of solids) mesh.addPrimitive(this.primitive(g, material, box));
     n.setMesh(mesh);
     return n;
   }
@@ -82,19 +91,28 @@ export class Model {
     return n;
   }
 
-  primitive(g, material) {
+  /** `box` is what the points of the whole mesh fit into, if they are to be packed. */
+  primitive(g, material, box = null) {
     const acc = (type, array) => this.doc.createAccessor().setType(type).setArray(array).setBuffer(this.buffer);
+    const compact = material.userCompact;
+    if (compact || box) this.doc.createExtension(KHRMeshQuantization).setRequired(true);
+    const bytes = () => Int8Array.from(g.attributes.normal.array, (v) => Math.round(v * 127));
+    const { middle, half } = box ? measured(box) : {};
+    const shorts = () => Int16Array.from(g.attributes.position.array, (v, k) => Math.round(((v - middle[k % 3]) / half) * 32767));
     const p = this.doc.createPrimitive().setMaterial(material)
-      .setAttribute('POSITION', acc('VEC3', new Float32Array(g.attributes.position.array)))
-      .setAttribute('NORMAL', acc('VEC3', new Float32Array(g.attributes.normal.array)));
-    if (g.attributes.uv?.array.some((v) => v !== 0)) p.setAttribute('TEXCOORD_0', acc('VEC2', new Float32Array(g.attributes.uv.array)));
-    if (g.attributes.uv1) p.setAttribute('TEXCOORD_1', acc('VEC2', new Float32Array(g.attributes.uv1.array))); // where a second picture goes
+      .setAttribute('POSITION', box ? acc('VEC3', shorts()).setNormalized(true) : acc('VEC3', new Float32Array(g.attributes.position.array)))
+      .setAttribute('NORMAL', compact ? acc('VEC3', bytes()).setNormalized(true) : acc('VEC3', new Float32Array(g.attributes.normal.array)));
+    const onPicture = ({ array }) => (compact && array.every((v) => v >= 0 && v <= 1)
+      ? acc('VEC2', Uint16Array.from(array, (v) => Math.round(v * 65535))).setNormalized(true) : acc('VEC2', new Float32Array(array)));
+    if (g.attributes.uv?.array.some((v) => v !== 0)) p.setAttribute('TEXCOORD_0', onPicture(g.attributes.uv));
+    if (g.attributes.uv1) p.setAttribute('TEXCOORD_1', onPicture(g.attributes.uv1)); // where a second picture goes
     // colours may carry a fourth number: how opaque the surface is there, for materials that let light through
     if (g.attributes.color) {
       const { array, itemSize } = g.attributes.color;
-      const small = material.userVertexColors === 'small';
-      const colors = small ? Uint8Array.from(array, (v) => Math.round(v * 255)) : new Float32Array(array);
-      p.setAttribute('COLOR_0', acc(itemSize === 4 ? 'VEC4' : 'VEC3', colors).setNormalized(small));
+      const steps = { small: 255, fine: 65535 }[material.userVertexColors];
+      const kind = { small: Uint8Array, fine: Uint16Array }[material.userVertexColors];
+      const colors = kind ? kind.from(array, (v) => Math.round(v * steps)) : new Float32Array(array);
+      p.setAttribute('COLOR_0', acc(itemSize === 4 ? 'VEC4' : 'VEC3', colors).setNormalized(!!kind));
     }
     const count = g.attributes.position.count;
     const index = g.index ? g.index.array : Uint32Array.from({ length: count }, (_, i) => i);
@@ -104,8 +122,18 @@ export class Model {
   }
 
   async write(path) {
-    await new NodeIO().registerExtensions([EXTMeshGPUInstancing, KHRMaterialsClearcoat, KHRMaterialsSpecular]).write(path, this.doc);
+    await new NodeIO().registerExtensions([EXTMeshGPUInstancing, KHRMaterialsClearcoat, KHRMaterialsSpecular, KHRMeshQuantization, KHRTextureTransform]).write(path, this.doc);
   }
+}
+
+/** The middle of a box, and half its longest side. */
+const measured = (box) => ({ middle: box.getCenter(new THREE.Vector3()).toArray(), half: Math.max(...box.getSize(new THREE.Vector3()).toArray()) / 2 });
+
+/** Where a node has to stand, and how large it is, so that points packed into -1 to 1 come out where they belong. */
+function stretched(box, { position = [0, 0, 0], rotation = [0, 0, 0] }) {
+  const { middle, half } = measured(box);
+  const at = new THREE.Vector3(...middle).applyEuler(new THREE.Euler(...rotation)).add(new THREE.Vector3(...position));
+  return { position: at.toArray(), scale: [half, half, half] };
 }
 
 function joined(list, keepColor) {

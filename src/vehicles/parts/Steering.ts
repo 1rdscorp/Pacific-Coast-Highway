@@ -3,12 +3,17 @@
  *
  * A key is either down or up, so the game has to play the hands: they turn the wheel at a human pace, and full steering
  * means "as sharply as this car can corner at this speed", not the end stop. When the car slides, that range moves along
- * with the way the front wheels travel, so that steering into the slide works as it does in life.
+ * with the way the front wheels travel, so that steering into the slide works as it does in life. The stick of a gamepad is the same, only
+ * that it can ask for any part of that, and the hands are quicker. A real steering wheel simply is where it is.
  */
 import { PHYSICS } from '../../config/physics';
 import { clamp, lerp, smoothstep } from '../../core/math';
+import type { DriveInput } from '../../input/Input';
 import type { Chassis } from './Chassis';
 import type { TyreNumbers } from './Tyre';
+
+/** Seconds, for parking and at 30 m/s. */
+interface Pace { slow: number; fast: number }
 
 export interface SteeringNumbers {
   /** Largest angle of the front wheels, radians, and how much more the inner one turns: 1 is geometrically perfect. */
@@ -22,18 +27,25 @@ export interface SteeringNumbers {
   corneringLimit: number;
   /**
    * A key that is held goes on asking for more: once the hands are this far over, 0 to 1, up to the share `limit` within so many seconds.
-   * That fades in between these speeds, m/s.
+   * That fades in between these speeds, m/s. A stick has to be held nearer to its end for that: `fromStick`.
    */
-  insists?: { from: number; limit: number; seconds: number; between: [number, number] };
+  insists?: { from: number; fromStick: number; limit: number; seconds: number; between: [number, number] };
   reversingLimit: number;
-  /** With keys: the front tyres never point further than this from where they are going, in multiples of their best slip angle. */
+  /** With keys or a stick: the front tyres never point further than this from where they are going, in multiples of their best slip angle. */
   slipLimit: number;
   /** That fades in between these speeds, m/s. */
   slipLimitBetween: [number, number];
-  /** Seconds from straight ahead to full steering while a key is held, and back after letting go: parking, and at 30 m/s. */
-  turnTime: { slow: number; fast: number };
-  returnTime: { slow: number; fast: number };
+  /** From straight ahead to full steering while a key is held, and back after letting go. */
+  turnTime: Pace;
+  returnTime: Pace;
+  /** The same with a stick. */
+  stick: { turnTime: Pace; returnTime: Pace };
+  /** How much of it the hands go along with when the player wants them quicker than that with keys, 0 to 1. */
+  hurries: number;
 }
+
+/** When somebody takes over with a real steering wheel, the vehicle's goes over to where that one is within so many seconds. */
+const HAND_OVER = 0.5;
 
 export class Steering {
   /** -1 full left to 1 full right: where the hands are. */
@@ -42,6 +54,10 @@ export class Steering {
   angle = 0;
   /** How far a key that is held has got beyond full steering, 0 to 1. */
   private more = 0;
+  /** What has steered last, how far the vehicle's steering wheel was from the real one when that took over, radians, and how much of that is left. */
+  private last: DriveInput['steering'] | null = null;
+  private gap = 0;
+  private left = 0;
 
   /** `understeer` is the extra steering a bend needs, radians per m/s^2 of sideways pull. */
   constructor(
@@ -69,24 +85,34 @@ export class Steering {
   }
 
   reset(): void {
-    this.hands = this.angle = this.more = 0;
+    this.hands = this.angle = this.more = this.gap = this.left = 0;
+    this.last = null;
   }
 
-  /** Once per tick. `wanted` is -1 (left) to 1 (right): of what makes sense at this speed, or, with a real wheel, of the full lock. */
-  move(dt: number, wanted: number, chassis: Chassis, real: boolean): void {
+  /** Once per tick. `steer` is -1 (left) to 1 (right): of what makes sense at this speed, or, with a real wheel, of the full lock. */
+  move(dt: number, { steer: wanted, steering = 'keys', quick }: Pick<DriveInput, 'steer' | 'steering' | 'quick'>, chassis: Chassis): void {
     const { n } = this;
-    if (real) {
+    if (steering === 'wheel' || steering === 'auto') {
       this.hands = clamp(-this.angle / this.full(chassis.forward), -1, 1); // where hands on the keys would take over
-      this.turn(dt, -wanted * n.maxAngle, chassis);
+      const angle = -wanted * n.maxAngle;
+      if (steering === 'wheel' && this.last && this.last !== 'wheel') { // it lies where it lies: without this the vehicle would jerk
+        this.gap = this.angle - angle;
+        this.left = 1;
+      }
+      this.left = steering === 'wheel' ? Math.max(0, this.left - dt / HAND_OVER) : 0;
+      this.last = steering;
+      this.turn(dt, angle + this.gap * this.left, chassis);
       return;
     }
+    this.last = steering;
     const speed = Math.abs(chassis.forward);
     const fast = clamp(speed / 30, 0, 1);
     const returning = Math.abs(wanted) < Math.abs(this.hands) || wanted * this.hands < 0;
-    const time = returning ? n.returnTime : n.turnTime;
-    const step = dt / lerp(time.slow, time.fast, fast);
+    const pace = steering === 'stick' ? n.stick : n;
+    const time = returning ? pace.returnTime : pace.turnTime;
+    const step = (dt * (steering === 'keys' && quick ? hurry(quick.hands, n.hurries) : 1)) / lerp(time.slow, time.fast, fast);
     this.hands += clamp(wanted - this.hands, -step, step);
-    if (n.insists) this.more = clamp(this.more + (this.hands * wanted >= n.insists.from ? dt / n.insists.seconds : -4 * step), 0, 1);
+    if (n.insists) this.more = clamp(this.more + (this.hands * wanted >= n.insists[steering === 'stick' ? 'fromStick' : 'from'] ? dt / n.insists.seconds : -4 * step), 0, 1);
 
     let angle = -this.hands * this.full(chassis.forward);
     if (chassis.forward > n.slipLimitBetween[0]) {
@@ -110,3 +136,6 @@ export class Steering {
     right!.steer = turned(-1);
   }
 }
+
+/** How quick hands are that have been asked to be `quick` times as quick as usual, if they go along with only so much of it. */
+const hurry = (quick: number, along: number): number => (quick > 1 ? 1 + (quick - 1) * along : quick);

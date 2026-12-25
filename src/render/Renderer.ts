@@ -4,12 +4,14 @@
  * Everything is painted in high dynamic range (real light amounts, not screen colours) with a floating-point,
  * reversed depth buffer, so a dashboard at 0.3 m and a mountain at 30 km can share one picture without
  * flicker: solid things first, then the sky in the gaps, then the sea, which looks at the land behind it, then
- * glass and other see-through things. After that come the pictures in the truck's mirrors. FinalPass turns the result into screen
+ * glass and other see-through things. After that come the pictures in the mirrors. FinalPass turns the result into screen
  * colours.
  */
 import * as THREE from 'three';
 import type { GraphicsPreset } from '../config/graphics';
+import type { Vehicle } from '../vehicles/Vehicle';
 import type { World } from '../world/World';
+import { CabinSun } from './CabinSun';
 import { FinalPass } from './FinalPass';
 import { LandView } from './LandView';
 import { Mirrors } from './Mirrors';
@@ -24,8 +26,9 @@ export class Renderer {
   exposure = 1;
   /** Share of the full width and height that is drawn; see FramePacer. */
   share = 1;
-  /** What the mirrors of the truck show. */
+  /** What the mirrors of the vehicle show. */
   readonly mirrors: Mirrors;
+  private readonly cabinSun = new CabinSun();
   private target: THREE.WebGLRenderTarget | null = null;
   private world: World | null = null;
   private newWorld = false;
@@ -56,11 +59,18 @@ export class Renderer {
     world.ocean.lookAtLand(this.land);
   }
 
+  /** The player has got this vehicle. */
+  carry(vehicle: Vehicle): void {
+    this.mirrors.carry(vehicle);
+    this.cabinSun.carry(vehicle);
+  }
+
   setPreset(preset: GraphicsPreset): void {
     this.preset = preset;
     this.gl.shadowMap.enabled = !!preset.shadows;
     this.finalPass.smoothEdges = preset.msaa === 0;
     this.mirrors.setPreset(preset);
+    this.cabinSun.forget();
     this.resize(true);
   }
 
@@ -94,6 +104,8 @@ export class Renderer {
     if (world) {
       world.ctx.atmosphere.prepare(gl);
       world.ocean.prepare(gl);
+      const { sunDirection, shadows } = world.ctx.atmosphere;
+      this.cabinSun.prepare(gl, camera, sunDirection, shadows?.distance);
     }
     gl.setRenderTarget(target);
     if (this.newWorld) {

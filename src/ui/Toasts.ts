@@ -1,5 +1,6 @@
 /** Short messages that come and go. Screen readers announce them. */
 import { el } from './dom';
+import { withKeys } from './prompts';
 
 /** Shown for at least this long, and longer when there is more to read. */
 const LEAST_SECONDS = 3.5;
@@ -10,7 +11,7 @@ export class Toasts {
   private timer = 0;
 
   show(text: string): void {
-    this.root.textContent = text;
+    this.root.replaceChildren(...withKeys(text));
     this.root.classList.add('shown');
     clearTimeout(this.timer);
     this.timer = window.setTimeout(() => this.hide(), Math.max(LEAST_SECONDS, text.length / LETTERS_PER_SECOND) * 1000);

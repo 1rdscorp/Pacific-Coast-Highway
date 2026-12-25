@@ -2,11 +2,11 @@
 import type { Dash } from '../vehicles/Vehicle';
 import { drawing, el } from './dom';
 import { Instruments } from './Instruments';
-import { ALL_CONTROLS, controlsList, shortcut } from './keyList';
+import { allControls, ControlsList } from './keyList';
 import { LAMP_NAMES, LAMPS, lampPlate } from './lamps';
+import { withKeys } from './prompts';
 import { LEGS, TRACTOR, van } from './silhouettes';
-
-export interface HelpPage { name: string; content: HTMLElement[] }
+import type { Page } from './TabbedPanel';
 
 /** The full truck on a long grade: hot brakes, and an engine brake that is at work. */
 const EXAMPLE: Dash = {
@@ -14,8 +14,9 @@ const EXAMPLE: Dash = {
   lamps: { parkingBrake: false, abs: false, stability: false, stabilityOff: false, antiLockOff: false, lowAir: false, hotBrakes: false },
   truck: {
     air: { front: 112, rear: 104, applied: 22 }, lowAir: 60, mostAir: 150, drum: 460, fades: 374, half: 558,
-    engineBrake: 2, engineBrakeSteps: 3, retarding: true, trailer: 'on',
+    engineBrake: 2, engineBrakeSteps: 3, retarding: true, trailer: 'on', oil: 60, boost: 0,
   },
+  fuel: 0.7, coolant: 195, odometer: 0,
 };
 const SELECTOR: [letter: string, means: string][] = [
   ['P', 'Parked'], ['R', 'Reverse'], ['D', 'Drive, with the gear it is in'], ['M', 'You shift by hand'],
@@ -42,13 +43,14 @@ const SCENES = {
   coupling: scene(`${HILLS}<g transform="translate(6 30)">${APART}${arrow(-1)}<circle class="here" cx="152.4" cy="31.6" r="5.4"/></g>`),
 };
 
-type Text = (Node | string)[];
 const section = (title: string, ...content: Node[]): HTMLElement => el('section', {}, el('h3', {}, title), ...content);
-const steps = (...texts: Text[]): HTMLElement => el('ol', {}, ...texts.map((text) => el('li', {}, ...text)));
+/** They may name {actions}. */
+const steps = (...texts: string[]): HTMLElement => el('ol', {}, ...texts.map((text) => el('li', {}, ...withKeys(text))));
 const terms = (list: [string, string][], kind: string): HTMLElement =>
   el('dl', { class: kind }, ...list.map(([term, says]) => el('div', {}, el('dt', {}, term), el('dd', {}, says))));
 
-export function helpPages(attribution: string[]): HelpPage[] {
+/** `change` opens the controls screen. */
+export function helpPages(attribution: string[], change: () => void): Page[] {
   const sample = new Instruments();
   sample.update(9, 34, EXAMPLE); // so long that every needle has settled
   for (const { plate } of [sample, sample.truck]) plate.setAttribute('aria-hidden', 'true');
@@ -56,7 +58,8 @@ export function helpPages(attribution: string[]): HelpPage[] {
     {
       name: 'Controls',
       content: [
-        ...ALL_CONTROLS.map(({ title, rows }) => section(title, controlsList(rows))),
+        ...allControls().map(({ title }, i, all) => section(title, new ControlsList(() => allControls()[i]!.rows).node,
+          ...(i === all.length - 1 ? [el('button', { class: 'button outline small', type: 'button', onclick: change }, 'Change controls')] : []))),
         section('Sources', el('ul', {}, ...attribution.map((line) => el('li', {}, line.replace('(c)', '©'))))),
       ],
     },
@@ -74,24 +77,26 @@ export function helpPages(attribution: string[]): HelpPage[] {
       name: 'Truck',
       content: [
         section('Taking bends',
-          el('p', {}, 'The speed limit is for cars. A full trailer tips over well below it: take bends at 30 mph, and tight ones at 25. Keep to the outside, because the trailer cuts the corner.')),
+          el('p', {}, 'The speed limit is for cars. A full trailer tips over well below it: take bends at 30 mph, and tight ones at 25. '
+            + 'Keep to the outside, because the trailer cuts the corner.')),
         section('Going downhill', SCENES.downhill,
           el('p', {}, 'On a long grade the brakes get so hot that they hold less and less.'),
-          steps(['Slow down before the grade begins.'],
-            ['Press ', shortcut('engineBrake'), ' for the engine brake: step 1, 2, 3, then off again.'],
-            ['If that is not enough, brake firmly, then let go again. Brakes that are always on cannot cool.'])),
+          steps('Slow down before the grade begins.',
+            'Press {engineBrake} for the engine brake: step 1, 2, 3, then off again.',
+            'If that is not enough, brake firmly, then let go again. Brakes that are always on cannot cool.')),
         section('Uncoupling the trailer', SCENES.uncoupling,
-          steps(['Stop on level ground.'],
-            ['Press ', shortcut('trailer'), '. The trailer sets its own brakes and lowers its legs.'],
-            ['Wait until the gauge says Off.'],
-            ['Pull ahead slowly.'])),
+          steps('Stop on level ground.',
+            'Press {trailer}. The trailer sets its own brakes and lowers its legs.',
+            'Wait until the gauge says Off.',
+            'Pull ahead slowly.')),
         section('Backing up',
-          el('p', {}, 'The trailer goes the other way: to send its tail to the left, steer to the right. Correct early and gently. If it folds, pull ahead to straighten it.')),
+          el('p', {}, 'The trailer goes the other way: to send its tail to the left, steer to the right. Correct early and gently. '
+            + 'If it folds, pull ahead to straighten it.')),
         section('Coupling the trailer', SCENES.coupling,
-          steps(['Line up straight ahead of it.'],
-            ['Back up slowly. The yellow box on the screen says where the kingpin is, the steel pin under the front of the trailer.'],
-            ['Within 12 inches of the middle it locks by itself. Wait until the legs are up.'],
-            ['Missed it? Pull ahead and try again, or press ', shortcut('reset'), ' to get the whole truck back.'])),
+          steps('Line up straight ahead of it.',
+            'Back up slowly. The yellow box on the screen says where the kingpin is, the steel pin under the front of the trailer.',
+            'Within 12 inches of the middle it locks by itself. Wait until the legs are up.',
+            'Missed it? Pull ahead and try again, or press {reset} to get the whole truck back.')),
       ],
     },
   ];

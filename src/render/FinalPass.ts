@@ -1,20 +1,9 @@
 /**
- * The last step of a frame: turns measured light into a picture, the way film and a camera would.
- * Bright things roll off gently to white instead of clipping, and a touch of contrast and colour is added.
+ * The last step of a frame: turns measured light into a picture, the way film and a camera would (film.ts).
  * Where the scene was drawn without smooth edges (MSAA), as on Low, jagged edges are softened here too.
  */
 import * as THREE from 'three';
-
-/** Brings white paint in full sun to just below pure white. */
-const EXPOSURE = 2;
-/** Above 1 deepens the shadows. */
-const CONTRAST = 1.4;
-/** Lifts bright things towards white. */
-const HIGHLIGHTS = 1.165;
-/** 1 leaves colours as they are, 0 is black and white. */
-const SATURATION = 1.26;
-/** Cancels the slight orange of sun plus sky, so grey asphalt looks grey. Raise red or lower blue for a warmer picture. */
-const WHITE_BALANCE: [red: number, green: number, blue: number] = [0.95, 1, 1.06];
+import { EXPOSURE, FILM } from './film';
 
 /** A part of the canvas: its middle, and half its width and height. The canvas runs from -1 to 1 both ways, and up is positive. */
 export interface Place { x: number; y: number; width: number; height: number }
@@ -24,22 +13,7 @@ uniform sampler2D image;
 uniform float exposure;
 varying vec2 vUv;
 
-/** "AgX" film curve by Troy Sobotka, in the short form by Benjamin Wrensch (MIT), with contrast and saturation added. */
-vec3 film(vec3 light) {
-  const mat3 inset = mat3(0.842479062253094, 0.0423282422610123, 0.0423756549057051,
-                          0.0784335999999992, 0.878468636469772, 0.0784336,
-                          0.0792237451477643, 0.0791661274605434, 0.879142973793104);
-  const mat3 outset = mat3(1.19687900512017, -0.0528968517574562, -0.0529716355144438,
-                          -0.0980208811401368, 1.15190312990417, -0.0980434501171241,
-                          -0.0990297440797205, -0.0989611768448433, 1.15107367264116);
-  vec3 v = clamp((log2(max(inset * light, 1e-10)) + 12.47393) / 16.5, 0.0, 1.0);
-  vec3 v2 = v * v, v4 = v2 * v2;
-  v = 15.5 * v4 * v2 - 40.14 * v4 * v + 31.96 * v4 - 6.868 * v2 * v + 0.4298 * v2 + 0.1191 * v - 0.00232;
-  v = ${HIGHLIGHTS.toFixed(3)} * pow(max(v, 0.0), vec3(${CONTRAST.toFixed(3)}));
-  v = mix(vec3(dot(v, vec3(0.2126, 0.7152, 0.0722))), v, ${SATURATION.toFixed(3)});
-  return pow(clamp(outset * v, 0.0, 1.0), vec3(2.2));
-}
-
+${FILM}
 #ifdef SMOOTH_EDGES
 uniform vec2 pixel;
 /** How bright a colour looks, roughly: enough to find edges by. */
@@ -49,7 +23,9 @@ float lightness(vec3 c) {
 }
 /** Averages along edges, after "FXAA" by Timothy Lottes. Bright colours count for less, or they would swallow the dark side. */
 vec3 smoothed(vec2 at) {
-  vec3 centre = texture2D(image, at).rgb;
+  vec4 found = texture2D(image, at);
+  vec3 centre = found.rgb;
+  if (found.a < 0.5) return centre; // lettering on a dashboard (cockpit/glow.ts) has smooth edges of its own and would only get blurred
   float nw = lightness(texture2D(image, at + pixel * vec2(-1.0, 1.0)).rgb);
   float ne = lightness(texture2D(image, at + pixel).rgb);
   float sw = lightness(texture2D(image, at - pixel).rgb);
@@ -79,7 +55,7 @@ vec3 smoothed(vec2 at) { return texture2D(image, at).rgb; }
 float grain(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))) - 0.5; }
 
 void main() {
-  gl_FragColor = vec4(film(smoothed(vUv) * exposure * vec3(${WHITE_BALANCE.map((v) => v.toFixed(3)).join(', ')})), 1.0);
+  gl_FragColor = vec4(film(smoothed(vUv) * exposure), 1.0);
   #include <colorspace_fragment>
   gl_FragColor.rgb += grain(gl_FragCoord.xy) / 255.0; // half a shade of noise hides bands in the sky
 }`;

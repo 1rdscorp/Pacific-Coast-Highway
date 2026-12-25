@@ -1,55 +1,88 @@
 /**
- * The glass of one mirror in the model of a truck: every mesh whose material is called `mirror_left`, `mirror_right`,
- * `mirror_left_wide`, `mirror_right_wide`, `mirror_left_hood` or `mirror_right_hood`. It shows a live picture instead of the material
- * that it came with.
+ * The glass of one mirror in the model of a vehicle: every mesh whose material is called `mirror_left`, `mirror_right`, `mirror_inside`
+ * and so on. It shows a live picture instead of the material that it came with.
  */
 import * as THREE from 'three';
+import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
+import type { MirrorView } from '../vehicles/Vehicle';
+import { inPicture } from './couldSee';
 import { ONLY_MAIN_VIEW } from './layers';
 
 /** Share of the light that the glass gives back. */
 const TINT = 0.92;
+/**
+ * A real mirror is seen at an angle, so the picture on it is not evenly spread: it is worked out for corners that are no further apart than this, metres.
+ * And how often a triangle may be divided for that.
+ */
+const CORNERS = 0.025;
+const DIVIDED = 12;
+
+/** As soon as this share of the width of the glass is on the page it counts fully, and less if there is only its rim. */
+const ENOUGH = 0.3;
+
+/** How far behind its glass one sees one's own eyes in a mirror, metres: as far as they are in front of a flat one, nearer in a curved one. */
+export function behindGlass({ curve }: MirrorView, middle: THREE.Vector3, eyes: THREE.Vector3): number {
+  return curve === undefined ? 0 : 1 / (1 / eyes.distanceTo(middle) + 2 / curve);
+}
 
 export class MirrorGlass {
   /** Its middle, in the vehicle's own frame. */
   readonly middle = new THREE.Vector3();
-  /** How high it is on the page, pixels. Set at every painting of the main view that shows the glass and not only its back. */
-  pixels = 0;
+  /** How high it looks, as a share of the page, and less if only its rim is there. Set at every painting of the main view that shows the glass from behind. */
+  height = 0;
   private readonly material: THREE.MeshBasicMaterial;
+  /** Around the glass, in the vehicle's own frame. */
+  private readonly box = new THREE.Box3();
 
-  /** Null if the vehicle has no glass of that name. `shape` is the width of the picture compared with its height. */
-  static find(vehicle: THREE.Object3D, mirror: string, shape: number): MirrorGlass | null {
+  /**
+   * Null if the vehicle has no glass of that name. `eyes` are those of the driver, and `turned` is how the camera that paints the picture is turned, both
+   * in the vehicle's own frame.
+   */
+  static find(vehicle: THREE.Object3D, mirror: string, view: MirrorView, eyes: THREE.Vector3, turned: THREE.Quaternion): MirrorGlass | null {
     const name = `mirror_${mirror}`;
     const meshes: THREE.Mesh[] = [];
     vehicle.traverse((o) => {
       if (o instanceof THREE.Mesh && (o.material as THREE.Material).name === name) meshes.push(o);
     });
-    return meshes.length ? new MirrorGlass(vehicle, name, meshes, shape) : null;
+    return meshes.length ? new MirrorGlass(vehicle, name, meshes, view, eyes, turned) : null;
   }
 
-  private constructor(private readonly vehicle: THREE.Object3D, name: string, private readonly meshes: THREE.Mesh[], shape: number) {
+  private constructor(
+    private readonly vehicle: THREE.Object3D, name: string, private readonly meshes: THREE.Mesh[],
+    view: MirrorView, eyes: THREE.Vector3, turned: THREE.Quaternion,
+  ) {
     this.material = new THREE.MeshBasicMaterial({ name, color: new THREE.Color(TINT, TINT, TINT), fog: false });
     vehicle.updateWorldMatrix(true, true);
-    const box = new THREE.Box3();
+    const { box } = this;
     const corners = meshes.map((mesh) => {
-      mesh.geometry = (mesh.geometry as THREE.BufferGeometry).clone(); // other copies of the model share it
+      const flat = shapeOf(mesh.geometry); // a new one in any case, because other copies of the model share it
+      mesh.geometry = view.curve ? new TessellateModifier(CORNERS, DIVIDED).modify(flat) : flat;
       const into = new THREE.Matrix4().copy(vehicle.matrixWorld).invert().multiply(mesh.matrixWorld);
       const at = mesh.geometry.getAttribute('position');
       return Array.from({ length: at.count }, (_, k) => new THREE.Vector3().fromBufferAttribute(at, k).applyMatrix4(into));
     });
     for (const list of corners) for (const p of list) box.expandByPoint(p);
     box.getCenter(this.middle);
-    const size = box.getSize(new THREE.Vector3());
-    // the picture fills the glass without being stretched, so some of it may be cut off
-    const wide = Math.max(size.x, size.y * shape);
-    const high = wide / shape;
+    // Where each corner is as the camera sees it, from the middle of the glass. This does not depend on the texture coordinates of the model.
+    // What is on the camera's right is on the vehicle's left, because it looks back. So on the glass left stays left, as in any mirror.
+    const back = turned.clone().invert();
+    const behind = behindGlass(view, this.middle, eyes);
+    const seen = corners.map((list) => list.map((p) => {
+      const at = p.clone().sub(this.middle);
+      if (!behind) return at; // it stands in the glass itself
+      at.applyQuaternion(back);
+      return at.multiplyScalar(behind / (behind - at.z)); // the edge that is nearer to it looks larger
+    }));
+    // The picture is as large as it would be in real glass, or larger if it could not fill this one otherwise. It is not stretched, so some of it may be
+    // cut off.
+    const fill = Math.max(...seen.flat().map(({ x, y }) => Math.max(Math.abs(x), Math.abs(y) * view.shape)));
+    const wide = 2 * Math.max(fill, behind * Math.tan(view.across / 2));
+    const high = wide / view.shape;
     meshes.forEach((mesh, i) => {
-      // This does not depend on the texture coordinates of the model. The right edge of the picture is what the camera sees on its right:
-      // looking back, that is the truck's left. So on the glass left stays left, as in any mirror.
-      const uv = corners[i]!.flatMap((p) => [0.5 + (p.x - this.middle.x) / wide, 0.5 + (p.y - this.middle.y) / high]);
-      mesh.geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      mesh.geometry.setAttribute('uv', new THREE.Float32BufferAttribute(seen[i]!.flatMap((p) => [0.5 + p.x / wide, 0.5 + p.y / high]), 2));
       mesh.material = this.material;
       mesh.layers.set(ONLY_MAIN_VIEW); // a mirror cannot paint a picture while it shows it
-      mesh.onBeforeRender = (gl, _scene, camera) => this.look(gl, camera, size.y);
+      mesh.onBeforeRender = (_gl, _scene, camera) => this.look(camera);
     });
   }
 
@@ -58,10 +91,14 @@ export class MirrorGlass {
   }
 
   /** The main view is about to paint it. */
-  private look(gl: THREE.WebGLRenderer, camera: THREE.Camera, height: number): void {
-    const eye = this.vehicle.worldToLocal(from.setFromMatrixPosition(camera.matrixWorld));
-    if (eye.z > this.middle.z) return; // from in front there is only the back of the mirror
-    this.pixels = (height / eye.distanceTo(this.middle)) * camera.projectionMatrix.elements[5]! * 0.5 * gl.domElement.clientHeight;
+  private look(camera: THREE.Camera): void {
+    const { vehicle, box, middle } = this;
+    const eye = vehicle.worldToLocal(from.setFromMatrixPosition(camera.matrixWorld));
+    if (eye.z > middle.z) return; // from in front there is only the back of the mirror
+    const high = ((box.max.y - box.min.y) / eye.distanceTo(middle)) * camera.projectionMatrix.elements[5]! * 0.5;
+    // three.js paints it as soon as a ball around it touches the picture, so there may be nothing of the glass itself
+    toPicture.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(vehicle.matrixWorld);
+    this.height = high * Math.min(1, inPicture(box, toPicture) / ENOUGH);
   }
 
   dispose(): void {
@@ -70,4 +107,13 @@ export class MirrorGlass {
   }
 }
 
+/** The triangles of a geometry and nothing else, as plain numbers, however the file has stored them. */
+function shapeOf(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+  const at = geometry.getAttribute('position');
+  const index = geometry.getIndex();
+  const corners = Array.from({ length: (index ?? at).count }, (_, k) => new THREE.Vector3().fromBufferAttribute(at, index ? index.getX(k) : k).toArray());
+  return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(corners.flat(), 3));
+}
+
 const from = new THREE.Vector3();
+const toPicture = new THREE.Matrix4();

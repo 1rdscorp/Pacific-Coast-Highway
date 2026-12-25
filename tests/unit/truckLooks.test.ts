@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
 import { plainTractor, plainTrailer } from '../../src/vehicles/plainTruck';
-import { TestTrack } from '../../tools/car/TestTrack';
+import { REAL, TestTrack } from '../../tools/car/TestTrack';
 
 const { legs } = PHYSICS.trailer;
 
@@ -79,7 +79,7 @@ describe('the truck you see', () => {
     t.run(1);
     t.car.command('trailer');
     t.run(legs.seconds + 1);
-    t.input.analog = true;
+    Object.assign(t.input, REAL);
     t.until(() => t.mph > 3, 20, () => { t.input.throttle = 0.5; });
     Object.assign(t.input, { throttle: 0, brake: 0.5 });
     t.run(0.3);

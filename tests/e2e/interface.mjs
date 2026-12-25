@@ -312,18 +312,18 @@ const gauges = (mph, selector, gear, rpm, { lit, seconds = 1, truck } = {}) => p
   };
 }, [mph, readings(selector, gear, rpm, lit, truck), seconds]);
 
+await page.keyboard.down('KeyW');
 let g = await page.evaluate(async () => {
   const g = window.pch;
   g.renderer.render = () => {}; // drawing is slow without a graphics card, and not needed here
-  g.input.isHeld = (a) => a === 'throttle';
   const seen = new Set();
   for (let k = 0; k < 150; k++) { g.frame(1 / 60); seen.add(document.querySelector('.revs i').style.transform); }
-  delete g.input.isHeld;
   delete g.renderer.render;
   const { speed, dash } = g.vehicle;
   const shown = document.querySelector('.dials').textContent;
   return { seen: seen.size, mph: speed * 2.23694, shown, expected: `mph${dash.selector}${dash.gear || ''}` };
 });
+await page.keyboard.up('KeyW');
 check('the rev counter follows the engine more often than ten times a second', g.seen > 35, g);
 check('speed, selector and gear are those of the car', g.mph > 5 && Math.abs(parseInt(g.shown, 10) - g.mph) <= 0.61 && g.shown.endsWith(g.expected), g);
 

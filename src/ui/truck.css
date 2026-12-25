@@ -42,24 +42,24 @@
 
 /*
  * What gives way to the plate while it is there. The hint stays in the middle of the view as long as it can, then goes to the middle
- * of what is left beside the plate, and in a narrow window above it.
+ * of what is left beside the plate, and in a narrow window above it. From the driver's seat it is at the top.
  */
-[data-vehicle='truck']:not([data-view='fly']) .hint { --most: calc(100% - 37rem); }
+[data-vehicle='truck']:not([data-view='fly'], [data-view='seat'], .bare) .hint { --most: calc(100% - 37rem); }
 @media (max-width: 67.5em) {
-  [data-vehicle='truck']:not([data-view='fly']) .hint { left: calc(50% + 9.25rem); bottom: 7.2rem; --most: calc(100% - 18.5rem); }
+  [data-vehicle='truck']:not([data-view='fly'], [data-view='seat'], .bare) .hint { left: calc(50% + 9.25rem); bottom: 7.2rem; --most: calc(100% - 18.5rem); }
 }
 @media (max-width: 42.5em) {
-  [data-vehicle='truck']:not([data-view='fly']) .hint { left: 50%; bottom: 17.8rem; --most: 90%; }
-  [data-vehicle='truck']:not([data-view='fly']) .spot { max-width: calc(100vw - 19.1rem); }
+  [data-vehicle='truck']:not([data-view='fly'], [data-view='seat'], .bare) .hint { left: 50%; bottom: 17.8rem; --most: 90%; }
+  [data-vehicle='truck']:not([data-view='fly'], .bare) .spot { max-width: calc(100vw - 19.1rem); }
 }
 /* Too low for that, for example at 200 percent page zoom, but wide enough: beside the plate again. */
 @media (min-width: 27.5625em) and (max-width: 42.5em) and (max-height: 32.5em) {
-  [data-vehicle='truck']:not([data-view='fly']) .hint { left: calc(50% + 9.25rem); bottom: 9.6rem; --most: calc(100% - 18.5rem); }
+  [data-vehicle='truck']:not([data-view='fly'], [data-view='seat'], .bare) .hint { left: calc(50% + 9.25rem); bottom: 9.6rem; --most: calc(100% - 18.5rem); }
 }
 /* Too narrow for the name of the place beside it: that goes above it as well, next to two rows of lamps. */
 @media (max-width: 27.5em) {
-  [data-vehicle='truck']:not([data-view='fly']) .hint { bottom: 20.4rem; }
-  [data-vehicle='truck']:not([data-view='fly']) .spot { max-width: calc(100vw - 9.2rem); margin-bottom: 7.65rem; }
+  [data-vehicle='truck']:not([data-view='fly'], [data-view='seat'], .bare) .hint { bottom: 20.4rem; }
+  [data-vehicle='truck']:not([data-view='fly'], .bare) .spot { max-width: calc(100vw - 9.2rem); margin-bottom: 7.65rem; }
   [data-vehicle='truck'] .lamps { grid-template-rows: repeat(2, 2.25rem); }
 }
 @media (max-width: 21.875em) {

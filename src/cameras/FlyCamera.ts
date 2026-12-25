@@ -1,10 +1,11 @@
-/** A free camera for looking at the scenery: W A S D to move, E and Q up and down, drag to look, wheel for speed. */
+/** A free camera for looking at the scenery: the driving keys move it, the mouse, the stick or the keys turn it, the mouse wheel sets its speed. */
 import * as THREE from 'three';
 import { clamp, damp } from '../core/math';
 import type { FloatingOrigin } from '../core/origin';
 import type { Input } from '../input/Input';
 import type { Ground } from '../map/Ground';
-import { DRAG_SPEED } from './MouseLook';
+import { Glide } from './Glide';
+import type { Wish } from './Wish';
 
 /** Metres per second. The wheel changes the speed by `step` per notch; Shift multiplies it. */
 const SPEED = { start: 25, slowest: 2, fastest: 250, step: 1.25, shift: 5 };
@@ -13,6 +14,8 @@ const GLIDE = 0.08;
 /** Space kept above the ground and the sea, metres. */
 const FLOOR = 1.3;
 const STEEPEST = 1.5;
+/** How fast stick and keys turn it, radians per second: to the side, and up and down. */
+const TURN = { aside: 1.6, up: 1 };
 
 export class FlyCamera {
   /** Map coordinates. */
@@ -21,6 +24,8 @@ export class FlyCamera {
   private yaw = 0;
   private pitch = 0;
   private speed = SPEED.start;
+  private readonly aside = new Glide();
+  private readonly up = new Glide();
 
   constructor(private readonly origin: FloatingOrigin, private readonly ground: Ground) {}
 
@@ -33,11 +38,10 @@ export class FlyCamera {
     this.velocity.set(0, 0, 0);
   }
 
-  update(camera: THREE.PerspectiveCamera, dt: number, input: Input): void {
-    const { look } = input;
-    this.yaw -= look.dx * DRAG_SPEED;
-    this.pitch = clamp(this.pitch - look.dy * DRAG_SPEED, -STEEPEST, STEEPEST);
-    this.speed = clamp(this.speed * SPEED.step ** -look.wheel, SPEED.slowest, SPEED.fastest);
+  update(camera: THREE.PerspectiveCamera, dt: number, input: Input, wish: Wish): void {
+    this.yaw += wish.left - this.aside.move(wish.x * TURN.aside * wish.quick, dt);
+    this.pitch = clamp(this.pitch - wish.down + this.up.move(wish.y * TURN.up * wish.quick, dt), -STEEPEST, STEEPEST);
+    this.speed = clamp(this.speed * SPEED.step ** -wish.wheel, SPEED.slowest, SPEED.fastest);
 
     ahead.set(Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), Math.cos(this.yaw) * Math.cos(this.pitch));
     right.set(-Math.cos(this.yaw), 0, Math.sin(this.yaw));

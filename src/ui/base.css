@@ -51,7 +51,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--fog); 
 :where(#ui) :where(a) { color: inherit; pointer-events: auto; text-underline-offset: 0.18em; }
 :where(#ui) :where(button, input) { font: inherit; color: inherit; pointer-events: auto; }
 :where(#ui) :where(button) { cursor: pointer; }
-:where(#ui) :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+:where(#ui) :focus-visible, :where(#ui.by-pad) :focus { outline: 3px solid var(--focus); outline-offset: 3px; }
 
 .visually-hidden {
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
@@ -78,7 +78,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--fog); 
 .button.primary:hover { background: #ffd95e; }
 .button.outline { box-shadow: inset 0 0 0 0.13rem currentColor; }
 .button.outline:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+.button.small { min-height: 2.1rem; padding: 0.3rem 0.8rem; font-size: 0.92rem; }
 .button:active { translate: 0 1px; }
+.button:disabled { opacity: 0.4; pointer-events: none; }
 
 kbd {
   display: inline-flex; align-items: center; justify-content: center; min-width: 1.65em; height: 1.65em; padding: 0 0.4em;
@@ -88,10 +90,24 @@ kbd i { width: 0.78em; height: 0.78em; background: currentColor; clip-path: poly
 kbd .right { rotate: 90deg; }
 kbd .down { rotate: 180deg; }
 kbd .left { rotate: 270deg; }
+/* The parts of gamepads and wheels, in the shapes that they have there. A drawing brings its own outline. */
+kbd.round { padding: 0; border-radius: 50%; }
+kbd.bumper { border-radius: 0.3em; }
+kbd.trigger { border-radius: 0.8em 0.8em 0.25em 0.25em; }
+kbd.bumper.left { border-top-left-radius: 1em; }
+kbd.bumper.right { border-top-right-radius: 1em; }
+kbd.bare { width: 1.95em; height: 1.95em; margin: -0.15em 0; padding: 0; border: 0; }
+kbd svg { width: 100%; height: 100%; overflow: visible; fill: currentColor; }
+kbd .line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+kbd text { font-weight: 800; text-anchor: middle; }
+.does:empty { display: none; }
+/* An action without any */
+kbd.none { border-style: dashed; font-weight: 400; white-space: normal; }
 
 /* High-contrast mode swaps in the system's own colours. Selected choices and drawn shapes need theirs spelled out. */
 @media (forced-colors: active) {
   .sign, .button { border: 2px solid; }
+  .button:disabled { opacity: 1; }
   #ui i, #ui :checked, #ui label:has(:checked) { forced-color-adjust: none; }
   #ui kbd i { background: CanvasText; }
   #ui label:has(:checked) { background: Highlight; }

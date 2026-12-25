@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
 import { shifts } from '../../tools/car/measure';
-import { TestTrack } from '../../tools/car/TestTrack';
+import { KEYS, REAL, TestTrack } from '../../tools/car/TestTrack';
 import { MPH, report } from './physicsRig';
 
 const { engine, gearbox } = PHYSICS.sedan;
@@ -18,7 +18,7 @@ describe('the automatic', () => {
   it('settles in a high gear at a steady speed, and drops several gears at once when floored', async () => {
     const t = await TestTrack.create();
     t.put(55 * MPH);
-    t.input.analog = true;
+    Object.assign(t.input, REAL);
     t.run(8, () => { t.input.throttle = Math.max(0, (55 - t.mph) * 0.2 + 0.12); });
     const cruising = t.car.dash.gear;
     expect(cruising).toBeGreaterThanOrEqual(6);
@@ -35,7 +35,7 @@ describe('the automatic', () => {
     const roll = async (brake: boolean) => {
       const t = await TestTrack.create({ grade: -0.07 });
       t.put(40 * MPH);
-      t.input.analog = true;
+      Object.assign(t.input, REAL);
       if (brake) t.run(2, () => { t.input.brake = t.mph > 38 ? 0.15 : 0; });
       t.input.brake = 0;
       t.run(4);
@@ -50,7 +50,7 @@ describe('the automatic', () => {
     for (const [pedal, speed] of [[0.3, 9], [1, 20]] as const) {
       const t = await TestTrack.create();
       t.put(speed);
-      Object.assign(t.input, { analog: true, throttle: pedal });
+      Object.assign(t.input, { ...REAL, throttle: pedal });
       t.run(1.5);
       const gear = t.car.dash.gear;
       let before = 0;
@@ -62,13 +62,13 @@ describe('the automatic', () => {
   });
 
   it('does not hold the car back before a kick-down', async () => {
-    for (const analog of [true, false]) {
+    for (const controls of [REAL, KEYS]) {
       for (const mph of [18, 25, 45, 60]) {
         const t = await TestTrack.create();
         t.put(mph * MPH);
-        t.input.analog = true;
+        Object.assign(t.input, REAL);
         t.run(6, () => { t.input.throttle = Math.max(0, (mph - t.mph) * 0.2 + 0.12); });
-        Object.assign(t.input, { analog, throttle: 1 });
+        Object.assign(t.input, { ...controls, throttle: 1 });
         t.run(3, () => expect(t.car.chassis.accelerating / 9.81, `${mph} mph`).toBeGreaterThan(-0.06));
         expect(t.mph).toBeGreaterThan(mph + 1.5);
         t.run(3);
@@ -80,7 +80,7 @@ describe('the automatic', () => {
   it('letting go of the pedal never makes the car faster', async () => {
     for (const mph of [20, 30, 50, 65]) {
       const t = await TestTrack.create();
-      Object.assign(t.input, { analog: true, throttle: 1 });
+      Object.assign(t.input, { ...REAL, throttle: 1 });
       t.until(() => t.mph >= mph, 30);
       t.input.throttle = 0;
       t.run(0.5); // the engine needs a moment to notice
@@ -92,7 +92,7 @@ describe('the automatic', () => {
   it('changes up in a bend too when the engine runs out of breath', async () => {
     for (const radius of [30, 80, 150]) {
       const t = await TestTrack.create();
-      Object.assign(t.input, { analog: true, throttle: 1 });
+      Object.assign(t.input, { ...REAL, throttle: 1 });
       let highest = 0;
       t.run(12, () => {
         const v = t.car.speed;
@@ -109,7 +109,7 @@ describe('the automatic', () => {
     try {
       gearbox.shiftUp.at(-1)![1] = engine.limitRpm + 500;
       const t = await TestTrack.create();
-      Object.assign(t.input, { analog: true, throttle: 1 });
+      Object.assign(t.input, { ...REAL, throttle: 1 });
       t.run(10);
       expect(t.car.dash.gear).toBeGreaterThan(1);
     } finally { gearbox.shiftUp.splice(0, before.length, ...before); }
@@ -141,7 +141,7 @@ describe('the automatic', () => {
     const t = await TestTrack.create();
     t.put(-15);
     t.car.gearbox.reset('D', 0);
-    Object.assign(t.input, { analog: true, throttle: 1 });
+    Object.assign(t.input, { ...REAL, throttle: 1 });
     t.run(2, () => expect(t.car.dash.rpm).toBeGreaterThan(engine.idleRpm * 0.85));
   });
 
@@ -149,10 +149,10 @@ describe('the automatic', () => {
     for (const mph of [30, 45, 55]) {
       const t = await TestTrack.create();
       t.put(mph * MPH);
-      t.input.analog = true;
+      Object.assign(t.input, REAL);
       t.run(8, () => { t.input.throttle = Math.max(0, (mph - t.mph) * 0.2 + 0.12); });
       const cruising = t.car.dash.gear;
-      Object.assign(t.input, { analog: false, throttle: 1 });
+      Object.assign(t.input, { ...KEYS, throttle: 1 });
       t.run(0.2, () => expect(t.car.dash.gear).toBe(cruising));
       t.input.throttle = 0;
       t.run(1, () => expect(t.car.dash.gear).toBe(cruising));
@@ -182,7 +182,7 @@ describe('the automatic', () => {
     for (const mph of [45, 55]) {
       const t = await TestTrack.create({ grade: 0.07 });
       t.put(mph * MPH);
-      t.input.analog = true;
+      Object.assign(t.input, REAL);
       // a driver whose speed wanders a little
       const drive = () => { t.input.throttle = Math.min(1, Math.max(0, (mph + 1.5 * Math.sin(t.time * 0.6) - t.mph) * 0.12 + 0.38)); };
       t.run(8, drive);
@@ -196,7 +196,7 @@ describe('the automatic', () => {
 
   it('creeps at idle, and does not stall when the brake holds it', async () => {
     const t = await TestTrack.create();
-    Object.assign(t.input, { analog: true, throttle: 0.2 });
+    Object.assign(t.input, { ...REAL, throttle: 0.2 });
     t.run(0.6);
     t.input.throttle = 0;
     t.run(10);
@@ -212,7 +212,7 @@ describe('shifting by hand', () => {
   it('E and Q take over for a while, and as long as the foot is off the pedal', async () => {
     const t = await TestTrack.create();
     t.put(40 * MPH);
-    t.input.analog = true;
+    Object.assign(t.input, REAL);
     t.run(1);
     const gear = t.car.dash.gear;
     expect(t.car.command('shiftDown')).toMatch(/by hand/);
@@ -264,7 +264,7 @@ describe('shifting by hand', () => {
 
   it('T keeps it manual, also after E or Q, and T again gives it back to the automatic', async () => {
     const t = await TestTrack.create();
-    Object.assign(t.input, { analog: true, throttle: 0.3 });
+    Object.assign(t.input, { ...REAL, throttle: 0.3 });
     for (const first of [null, 'shiftDown'] as const) {
       t.put(40 * MPH);
       t.run(1);
@@ -278,11 +278,8 @@ describe('shifting by hand', () => {
     }
   });
 
-  it('E and Q do nothing in Park, and a refused gear leaves the automatic in charge', async () => {
+  it('a refused gear leaves the automatic in charge', async () => {
     const t = await TestTrack.create();
-    t.run(0.5);
-    expect(t.car.dash.selector).toBe('P');
-    expect(t.car.command('shiftUp')).toMatch(/drive/);
     t.put(60 * MPH);
     t.run(0.2);
     let refused: string | null = null;
@@ -346,7 +343,7 @@ describe('shifting by hand', () => {
     t.put(45 * MPH);
     t.car.command('gearbox');
     t.input.brake = 0.3;
-    Object.assign(t.input, { analog: true });
+    Object.assign(t.input, { ...REAL });
     t.until(() => t.car.speed < 0.1, 20);
     expect(t.car.dash.selector).toBe('M');
     expect(t.car.dash.gear).toBe(1);

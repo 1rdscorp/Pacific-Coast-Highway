@@ -1,0 +1,45 @@
+/**
+ * Everything that a key or a button can do, in plain words. The controls screen lists these names, and messages use them where an action has no
+ * key. The type sees to it that a new action gets a name.
+ */
+import type { Action } from '../config/controls';
+
+export const ACTION_NAMES: Record<Action, string> = {
+  throttle: 'Accelerate',
+  brake: 'Brake',
+  left: 'Steer left',
+  right: 'Steer right',
+  handbrake: 'Parking brake',
+  shiftUp: 'Shift up',
+  shiftDown: 'Shift down',
+  gearbox: 'Automatic or manual',
+  stability: 'Stability, traction control',
+  engineBrake: 'Engine brake',
+  trailer: 'Uncouple the trailer',
+  mirrors: 'Mirrors',
+  autodrive: 'Auto-drive',
+  reset: 'Back on the road',
+  camera: 'Next view',
+  viewSeat: 'View from the seat',
+  viewHood: 'View from the hood',
+  viewChase: 'View from behind',
+  viewOrbit: 'View from all around',
+  instruments: 'Instruments on the screen',
+  lookLeft: 'Look left',
+  lookRight: 'Look right',
+  lookUp: 'Look up',
+  lookDown: 'Look down',
+  lookBack: 'Look back',
+  zoomIn: 'Zoom in',
+  zoomOut: 'Zoom out',
+  fly: 'Fly, or back to driving',
+  flyUp: 'Fly up',
+  flyDown: 'Fly down',
+  flyFast: 'Fly faster',
+  map: 'Route map',
+  help: 'Help',
+  pause: 'Menu',
+  nextLandmark: 'Next landmark',
+  previousLandmark: 'Previous landmark',
+  stats: 'Frame rate',
+};

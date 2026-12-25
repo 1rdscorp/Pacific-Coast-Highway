@@ -4,7 +4,7 @@ import type { BridgeInfo, Landmark } from '../../map/types';
 import type { HudState } from '../Ui';
 import { creditLine } from '../credit';
 import { el, Live } from '../dom';
-import { shortcut } from '../keyList';
+import { LiveLine, wayBack } from '../prompts';
 import { bound, course, distance, feet, METRES_PER_MILE, nearestLandmark, postmile } from '../words';
 import { ElevationStrip } from './ElevationStrip';
 import { placeLabels, type MapStop, type PlacedLabel } from './labels';
@@ -37,7 +37,7 @@ export class RouteMap {
   private readonly car = el('i', { class: 'map-car' });
   private readonly pin = el('i', { class: 'map-pin', hidden: true });
   private readonly scaleBar = el('i');
-  private readonly title = new Live(el('span'));
+  private readonly title = new LiveLine();
   private readonly postmile = new Live(el('b'));
   private readonly place = new Live(el('b'));
   private readonly detail = new Live(el('span'));
@@ -67,9 +67,9 @@ export class RouteMap {
         this.land,
         el('header', { class: 'map-title' },
           el('h2', { id: 'map-title' }, 'Route map'),
-          el('p', {}, 'Choose a place, or click anywhere on the road, to drive from there.'),
+          el('p', {}, 'Choose a place, or any spot on the road, to drive from there.'),
         ),
-        el('button', { class: 'button', type: 'button', onclick: () => actions.close() }, 'Close', shortcut('map')),
+        el('button', { class: 'button', type: 'button', onclick: () => actions.close() }, 'Close', wayBack('map')),
         el('div', { class: 'map-readout' },
           el('p', { class: 'plate paddle' }, el('span', {}, 'PM'), this.postmile.node),
           el('p', {}, this.title.node, this.place.node, this.detail.node),
@@ -133,7 +133,9 @@ export class RouteMap {
     const labels = placeLabels(this.stops, this.section, view, unit * 1.45, unit * 0.9);
     drawPicture(this.canvas, view, this.route, labels, this.relief, unit);
     this.scaleBar.style.width = `${SCALE_MILES * METRES_PER_MILE * view.scale}px`;
+    const focused = [...this.names.children].indexOf(document.activeElement!);
     this.names.replaceChildren(...labels.map((l) => this.name(l, view)));
+    (this.names.children[focused] as HTMLElement | undefined)?.focus({ preventScroll: true }); // the names are new, and in the same order
     this.strip.draw(unit);
     this.showCar();
     this.readCar();
@@ -148,7 +150,7 @@ export class RouteMap {
         go();
       },
       onpointerenter: () => this.preview(s, 'Click to drive there'),
-      onfocus: () => this.preview(s, 'Press Enter to drive there'),
+      onfocus: () => this.preview(s, 'Press {enter} to drive there'),
       onblur: () => this.preview(null),
     }, name);
     button.style.right = `${view.width - label.right}px`;

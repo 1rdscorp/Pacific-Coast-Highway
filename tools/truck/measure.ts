@@ -3,7 +3,7 @@ import { PHYSICS } from '../../src/config/physics';
 import { table } from '../../src/vehicles/parts/Engine';
 import type { Truck } from '../../src/vehicles/Truck';
 import type { LoadName } from '../../src/vehicles/truckSpec';
-import { TestTrack } from '../car/TestTrack';
+import { REAL, TestTrack } from '../car/TestTrack';
 
 const MPH = 0.44704;
 const FT = 0.3048;
@@ -16,7 +16,7 @@ const FRONT = TRUCK.wheelbase * (1 - TRUCK.weightOnFront);
 type Track = TestTrack<Truck>;
 const fahrenheit = (celsius: number): number => celsius * 1.8 + 32;
 
-/** Keeps a speed on the level or uphill, with an analog pedal. */
+/** Keeps a speed on the level or uphill, with a real pedal. */
 const hold = (t: Track, speed: number, gain = 1.5): void => {
   t.input.throttle = Math.max(0, Math.min(1, (speed - t.car.speed) * gain + 0.2));
 };
@@ -24,7 +24,7 @@ const hold = (t: Track, speed: number, gain = 1.5): void => {
 /** Full throttle from rest: seconds to several speeds. */
 export async function launch(load: LoadName) {
   const t = await TestTrack.truck(load);
-  Object.assign(t.input, { analog: true, throttle: 1 });
+  Object.assign(t.input, { ...REAL, throttle: 1 });
   const at: Record<number, number> = {};
   t.until(() => {
     for (const mph of [30, 60]) if (!at[mph] && t.mph >= mph) at[mph] = t.time;
@@ -37,7 +37,7 @@ export async function launch(load: LoadName) {
 export async function climb(grade: number, load: LoadName = 'full') {
   const t = await TestTrack.truck(load, { grade });
   t.put(55 * MPH);
-  Object.assign(t.input, { analog: true, throttle: 1 });
+  Object.assign(t.input, { ...REAL, throttle: 1 });
   t.run(150);
   let mean = 0;
   t.run(40, () => { mean += (t.mph * t.physics.dt) / 40; });
@@ -54,7 +54,7 @@ export async function braking(mph: number, load: LoadName, { bobtail = false, ps
   const t = await TestTrack.truck(load);
   if (bobtail) leaveTrailer(t);
   if (!bobtail) t.put(mph * MPH);
-  t.input.analog = true;
+  Object.assign(t.input, REAL);
   if (bobtail) t.until(() => t.mph >= mph, 60, () => { t.input.throttle = 1; });
   else t.run(1.5, () => hold(t, mph * MPH));
   if (heat) t.car.brakes.warm(heat);
@@ -76,14 +76,14 @@ export function leaveTrailer(t: Track): void {
   t.run(0.5);
   t.car.command('trailer');
   t.run(3.5);
-  t.input.analog = true;
+  Object.assign(t.input, REAL);
   t.until(() => t.car.dash.truck.trailer === 'off' && t.z > 25, 60, () => hold(t, 4));
 }
 
 /** Seconds from the foot going down until the brakes of each axle group have 60 psi, as the US brake rule FMVSS 121 asks. */
 export async function brakeTiming() {
   const t = await TestTrack.truck('full');
-  Object.assign(t.input, { analog: true });
+  Object.assign(t.input, { ...REAL });
   t.put(0.01);
   t.input.brake = 1;
   const at = { front: NaN, drive: NaN, trailer: NaN };
@@ -102,7 +102,7 @@ export async function ramp(load: LoadName, mph: number, degreesPerSecond = 0.4) 
   const t = await TestTrack.truck(load);
   const { car } = t;
   t.put(mph * MPH);
-  t.input.analog = true;
+  Object.assign(t.input, REAL);
   let angle = 0;
   let g = 0;
   const seen = { most: 0, gentle: NaN, trailerLifts: NaN, atLift: [0, 0] };
@@ -130,7 +130,7 @@ export async function offTracking(radius: number, speed = 2) {
   const t = await TestTrack.truck('full');
   const { car } = t;
   t.put(speed);
-  t.input.analog = true;
+  Object.assign(t.input, REAL);
   /** Radius of the path of a place `z` metres ahead of a centre of mass. */
   const path = (z: number, { forward, leftward, yawRate }: Truck['chassis']) => Math.hypot(forward, leftward + yawRate * z) / Math.max(Math.abs(yawRate), 1e-4);
   let angle = Math.asin(Math.min(0.9, TRUCK.wheelbase / radius));
@@ -174,7 +174,7 @@ export async function descent({ mph, grade, miles, gear, start }: { mph: number;
   const t = await TestTrack.truck('full', { grade: -grade });
   const { car } = t;
   t.put(mph * MPH);
-  t.input.analog = true;
+  Object.assign(t.input, REAL);
   car.gearbox.engage(gear, mph * MPH);
   car.brakes.warm((start - 32) / 1.8);
   const z = t.z;
@@ -195,7 +195,7 @@ export async function engineBrakeHolds(grade: number, gear: number, step = TRUCK
   const { car } = t;
   const v = ((TRUCK.engine.redline * 0.75) / 60) * 2 * Math.PI * TRUCK.wheels.radius * 0.985 / (TRUCK.gearbox.ratios[gear - 1]! * TRUCK.gearbox.finalDrive);
   t.put(v);
-  t.input.analog = true;
+  Object.assign(t.input, REAL);
   car.engineBrake = step;
   car.gearbox.engage(gear, v);
   t.until(() => car.dash.gear !== gear, 90);
@@ -216,7 +216,7 @@ export async function air(rpm: number) {
   }, 200, () => { engine.spin = (rpm / 60) * 2 * Math.PI; });
   t.put();
   const before = brakes.drive;
-  Object.assign(t.input, { analog: true, brake: 1 });
+  Object.assign(t.input, { ...REAL, brake: 1 });
   t.run(1.2);
   return { seconds: to - from, use: before - brakes.drive };
 }
@@ -226,7 +226,7 @@ export async function brakeInBend(load: LoadName, mph: number, radius: number, p
   const t = await TestTrack.truck(load);
   const { car } = t;
   t.put(mph * MPH);
-  t.input.analog = true;
+  Object.assign(t.input, REAL);
   car.aidsOff = !aids;
   let sum = 0;
   const follow = (): void => {
@@ -252,7 +252,7 @@ export async function brakeInBend(load: LoadName, mph: number, radius: number, p
 export async function cruising(mph: number, load: LoadName = 'full') {
   const t = await TestTrack.truck(load);
   t.put(mph * MPH);
-  t.input.analog = true;
+  Object.assign(t.input, REAL);
   t.run(25, () => hold(t, mph * MPH, 0.6));
   return t.car.dash.rpm;
 }
@@ -272,7 +272,7 @@ export async function slowing(step: number) {
   const t = await TestTrack.truck('full');
   const { car } = t;
   t.put(71 * MPH);
-  t.input.analog = true;
+  Object.assign(t.input, REAL);
   car.engineBrake = step;
   if (step === 0) car.gearbox.select('N');
   const at: number[] = [];
@@ -288,7 +288,7 @@ export async function slowing(step: number) {
 /** Full throttle from rest up a hill: speeds after so many metres, km/h. */
 export async function uphillStart(grade: number, load: LoadName, metres: number[]) {
   const t = await TestTrack.truck(load, { grade });
-  Object.assign(t.input, { analog: true, throttle: 1 });
+  Object.assign(t.input, { ...REAL, throttle: 1 });
   const at: number[] = [];
   const z = t.z;
   t.until(() => {

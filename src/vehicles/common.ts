@@ -1,8 +1,9 @@
-/** What car, tractor and trailer do alike: they are put down on the road, tell where their tyres touch it, and answer to E and Q. */
+/** What car, tractor and trailer do alike: they are put down on the road, tell where their tyres touch it, and answer to shifting by hand. */
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import type { Ground, GroundSample } from '../map/Ground';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
+import type { Feet, Selector } from './parts/Feet';
 import type { Wheel } from './parts/Wheel';
 import type { TyreContact } from './Vehicle';
 
@@ -50,12 +51,28 @@ export function touchDown(t: TyreContact, w: Wheel, at: RAPIER.Vector, physics: 
   t.slide = w.slide;
 }
 
-/** Why E (+1) or Q (-1) did not change the gear. */
+/** Slower than this a vehicle nearly stands, and the selector can be moved, m/s: a mile and a half an hour. */
+const NEARLY_STANDS = 0.7;
+
+/**
+ * Shifting up (+1) and down (-1) while the vehicle stands moves the selector: down to reverse, and up to drive. Returns what to tell the player, or
+ * null if that was meant for the gears.
+ */
+export function moveSelector(step: 1 | -1, now: { selector: Selector; gear: number; manual: boolean }, speed: number, feet: Feet): string | null {
+  const { selector, gear, manual } = now;
+  const stands = Math.abs(speed) < NEARLY_STANDS;
+  if (selector === 'D' && (step > 0 || !stands || (manual && gear > 1))) return null;
+  if (step < 0 && feet.reversedByHand) return 'Already in reverse';
+  if (!stands && !(selector === 'R' && step < 0)) return step > 0 ? 'Stop first, then {shiftUp} selects Drive' : 'Stop first, then {shiftDown} selects reverse';
+  feet.select(step > 0 ? 'D' : 'R');
+  return step > 0 ? 'Drive: {throttle} pulls ahead, {brake} brakes' : 'Reverse: {throttle} backs up, {brake} brakes. {shiftUp} goes back to Drive.';
+}
+
+/** Why shifting up (+1) or down (-1) did not change the gear. */
 export function refusal(why: 'no such gear' | 'too fast' | 'too slow', step: 1 | -1): string {
-  if (why === 'no such gear') return step > 0 ? 'Already in the highest gear' : 'Already in the lowest gear';
+  if (why === 'no such gear') return step > 0 ? 'Already in the highest gear' : 'Already in the lowest gear. For reverse, stop first.';
   return why === 'too slow' ? 'Too slow for a higher gear' : 'Too fast for a lower gear';
 }
-export const NOT_FORWARD = 'E and Q change gears while you drive forward';
 
 const up = new Vector3();
 const forward = new Vector3();

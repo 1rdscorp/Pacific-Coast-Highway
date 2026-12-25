@@ -89,7 +89,7 @@ export class TruckAdvice {
     if (downhill && this.wasting > DOWNHILL.braking && this.wasting < Infinity && this.silent > READS) {
       this.wasting = Infinity;
       if (!now.engineBrake) {
-        this.tell('Long downhill: V switches on the engine brake and saves your brakes.');
+        this.tell('Long downhill: {engineBrake} switches on the engine brake and saves your brakes.');
         this.readingDownhill = true;
       }
     }
@@ -108,7 +108,7 @@ export class TruckAdvice {
   }
 
   private remedy({ byHand, engineBrake, steps }: TruckState): string {
-    if (byHand && !engineBrake) return 'Slow down and use the engine brake: V.';
-    return byHand && engineBrake < steps ? 'Slow down. V makes the engine brake stronger.' : 'Slow down, or stop and let them cool.';
+    if (byHand && !engineBrake) return 'Slow down and use the engine brake: {engineBrake}.';
+    return byHand && engineBrake < steps ? 'Slow down. {engineBrake} makes the engine brake stronger.' : 'Slow down, or stop and let them cool.';
   }
 }

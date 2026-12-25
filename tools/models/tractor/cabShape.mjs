@@ -4,7 +4,7 @@
 // The cab is half a metre narrower than the trailer, the sleeper almost as wide; between them the sides swing out. One line
 // rises from the foot of the windshield over the roof to the end of the side fairings. The roof is a cap of its own: it widens
 // from the corners of the windshield to the sleeper and so hangs a little over the doors. To change the design, change the lines.
-import { blend, curve, ease, lerp } from '../shared/curves.mjs';
+import { blend, curve, ease, lerp, root } from '../shared/curves.mjs';
 import { SILL } from './plan.mjs';
 
 // ---------------------------------------------------------------- lines seen from the side: [z, height]
@@ -60,15 +60,23 @@ function above(x, y, z) {
 
 /** The lining of the cab lies this far inside, metres. */
 export const LINED = 0.045;
-/** Distance from that lining: roof, pillars and the doors above the belt, without the overhang of the roof. */
-export function lining(x, y, z) {
+/** Distance from a lining that lies thick(x, y, z) metres inside: roof, pillars and the doors above the belt, without the overhang of the roof. */
+export const linedBy = (thick) => (x, y, z) => {
   x = Math.abs(x);
-  return blend(0.05, (x - door(y, z) + LINED) * 0.95, above(x, y, z) + LINED);
-}
+  const t = thick(x, y, z);
+  return blend(0.05, (x - door(y, z) + t) * 0.95, above(x, y, z) + t);
+};
+export const lining = linedBy(() => LINED);
 
 /** Distance from the outside of cab, sleeper and side fairings. It is open in front, under the hood, and behind. */
 export function cab(x, y, z) {
   x = Math.abs(x);
   const side = (x - flank(y, z)) * 0.95;
   return blend(0.03, blend(edge(z), side, above(x, y, z)), SILL - y);
+}
+
+/** A place inside the cab: the same one, or one further back where it would come nearer to the sheet than `gap` metres. */
+export function within([x, y, z], gap = 0.006) {
+  const off = (q) => cab(x, y, q) + gap;
+  return [x, y, off(z) > 0 ? root(off, z - 0.4, z) : z];
 }

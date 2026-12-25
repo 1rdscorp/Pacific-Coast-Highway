@@ -1,6 +1,6 @@
 {
   "name": "pacific-coast-highway",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "A realistic 3D driving simulator of California's Highway 1, built from real map data.",
@@ -11,8 +11,9 @@
     "preview": "vite preview",
     "check": "tsc --noEmit",
     "test": "vitest run",
-    "test:browser": "node tests/e2e/interface.mjs && node tests/e2e/trouble.mjs && node tests/e2e/drive.mjs tests/output/drive && node tests/e2e/truck.mjs tests/output/truck && node tests/e2e/mirrors.mjs tests/output/mirrors && node tests/e2e/signs.mjs tests/output/signs && node tests/e2e/signs.mjs tests/output/signs-truck 35 truck-full",
+    "test:browser": "node tests/e2e/interface.mjs && node tests/e2e/controls.mjs && node tests/e2e/trouble.mjs && node tests/e2e/drive.mjs tests/output/drive && node tests/e2e/truck.mjs tests/output/truck && node tests/e2e/views.mjs tests/output/views && node tests/e2e/cockpit.mjs tests/output/cockpit && node tests/e2e/devices.mjs tests/output/devices && node tests/e2e/mirrors.mjs tests/output/mirrors && node tests/e2e/signs.mjs tests/output/signs && node tests/e2e/signs.mjs tests/output/signs-truck 35 truck-full",
     "models": "node tools/models/build.mjs",
+    "cabin": "node tools/models/cabin.mjs",
     "measure": "node tools/car/print.mjs"
   },
   "engines": {

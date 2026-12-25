@@ -1,0 +1,31 @@
+/* Panels that cover the game: help, the controls screen, and the route map. The first two are a white plate with tabs. */
+
+.cover { position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); padding: 1.4rem; background: #0f1b2099; pointer-events: auto; }
+
+/* The pages scroll inside the line of the plate, if they have to. The tabs never move. */
+.panel { place-self: center; display: grid; grid-template-rows: minmax(0, 1fr); width: min(100%, 68rem); max-height: 100%; padding: 0.41rem; }
+.pages { display: grid; grid-template-rows: auto 1fr; overflow: auto; padding: 0 1.6rem 1.2rem; border-radius: 0.3rem; }
+.panel header { position: sticky; top: 0; z-index: 1; margin-bottom: 0.7rem; padding: 1.3rem 0 0.6rem; background: var(--white); }
+.top { display: flex; flex-wrap: wrap-reverse; align-items: center; justify-content: space-between; gap: 0.3rem 1rem; }
+.top > .button { margin-left: auto; }
+.tabs { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-left: -0.9rem; }
+.tabs button { min-height: 2.75rem; padding: 0.4rem 0.9rem; border: 0; border-radius: 0.5rem; background: none; font-size: 1.25rem; font-weight: 800; line-height: 1; }
+.tabs button:hover { background: #14191b14; }
+.tabs button[aria-selected='true'] { background: var(--ink); color: var(--white); }
+.page { grid-area: 2 / 1; }
+.panel h3 { margin-bottom: 0.4rem; font-size: 1.05rem; font-weight: 800; }
+
+@media (max-width: 42.5em) {
+  .cover { padding: 0; }
+  .panel { align-self: stretch; width: 100%; border-radius: 0; }
+  .pages { padding: 0 0.8rem 0.8rem; }
+  .panel header { padding-top: 0.8rem; }
+  .tabs { gap: 0; margin-left: -0.3rem; }
+  .tabs button { padding: 0.4rem 0.6rem; font-size: 1.1rem; }
+}
+@media (max-width: 48em) {
+  .tabs .rest { display: none; }
+}
+@media (forced-colors: active) {
+  .tabs button[aria-selected='true'] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+}

@@ -7,6 +7,7 @@ import type { DriveInput } from '../input/Input';
 import type { Ground } from '../map/Ground';
 import type { Surface } from '../map/types';
 import type { Manner } from './Autopilot';
+import type { Cockpit } from './Cockpit';
 
 /** What a vehicle needs from the game. It outlives the scenery, which is rebuilt when the picture quality changes. */
 export interface VehicleContext {
@@ -84,6 +85,9 @@ export interface TruckDash {
   retarding: boolean;
   /** `busy` while the legs of the trailer go up or down. */
   trailer: 'on' | 'busy' | 'off';
+  /** Oil pressure of the engine, and pressure from its turbocharger, psi. */
+  oil: number;
+  boost: number;
 }
 
 /** What the instruments show. */
@@ -98,6 +102,12 @@ export interface Dash {
   maxRpm: number;
   /** Warning lamps that are lit. `abs` and `stability` are lit while they are working. */
   lamps: Record<Lamp, boolean>;
+  /** Fuel in the tank, 0 to 1. */
+  fuel: number;
+  /** Of the water that cools the engine, degrees Fahrenheit. */
+  coolant: number;
+  /** Miles that it has been driven in its life. */
+  odometer: number;
   truck?: TruckDash;
 }
 
@@ -121,12 +131,9 @@ export interface Handling {
 /** Things a driver does besides steering and pedals. */
 export type VehicleCommand = 'shiftUp' | 'shiftDown' | 'gearbox' | 'automatic' | 'stability' | 'engineBrake' | 'trailer';
 
-/** Mirrors beside the doors: on each side a flat one, and a wide-angle one below it. In a model their glass is called `mirror_left` and so on. */
-export type MirrorName = 'left' | 'right' | 'left_wide' | 'right_wide';
-
 /** What one mirror shows. */
 export interface MirrorView {
-  /** Where its picture is taken from if the model has no such glass, in the vehicle's own frame. Otherwise that is the middle of the glass. */
+  /** The middle of its glass if the model has none, in the vehicle's own frame. */
   at: THREE.Vector3;
   /** Width of the picture compared with its height. */
   shape: number;
@@ -135,7 +142,22 @@ export interface MirrorView {
   down: number;
   /** How much it shows from one side to the other, radians. */
   across: number;
+  /**
+   * Radius of the curve of the glass, metres, Infinity if it is flat. Then the picture is what the driver really sees in such glass: it is taken from
+   * behind it, where his eyes seem to be. Without this number it is taken from the glass itself.
+   */
+  curve?: number;
+  /** How many times wider its picture is than the settings for the graphics say, in pixels. 1 if it is not given. */
+  detail?: number;
+  /** Other pieces of glass in the model that show the same picture: `mirror_` and one of these names. */
+  also?: readonly string[];
 }
+
+/** The mirrors of a vehicle. Their glass in the model is called `mirror_left` and so on: one on each side, and whatever it has besides. */
+export type MirrorSet = Readonly<Record<'left' | 'right', MirrorView> & Partial<Record<'inside' | PanelName, MirrorView>>>;
+export type MirrorName = keyof MirrorSet;
+/** Those that the page can show too, in two housings: a flat one on each side, and a wide-angle one below it. */
+export type PanelName = 'left' | 'right' | 'left_wide' | 'right_wide';
 
 /** Metres behind something, metres above the road there, and how steeply a camera looks down from there, radians. */
 export interface Hang { behind: number; above: number; down: number }
@@ -145,15 +167,19 @@ export interface VehicleViews {
   hood: THREE.Vector3;
   /** How far the view over the hood tips down from straight ahead, radians. 0.045 if it is not given. */
   hoodDown?: number;
+  /** The driver's eyes. Looking back they go to `back.at`, and the view turns so far to the left (to the right is negative) and down, radians. */
   driver: THREE.Vector3;
+  back: { at: THREE.Vector3; turn: number; down: number };
   /** Point the chase camera looks at, and how far behind and above it sits. */
   chaseTarget: THREE.Vector3;
   chaseDistance: number;
   chaseHeight: number;
   /** Only for a vehicle that can pull a trailer: where that camera hangs behind the trailer, and what is added while it backs up. */
   chaseTrailer?: Hang & { backing: Hang };
-  /** Mirrors that show what is behind it. The car has none that work. */
-  mirrors?: Record<MirrorName, MirrorView>;
+  /** Mirrors that show what is behind it. */
+  mirrors?: MirrorSet;
+  /** Whether the page has to show them too, because one cannot do without them where its own cannot be seen: true for the truck, which has all four. */
+  panels?: boolean;
   /** Where a camera stands to show it while the player chooses a vehicle, and what it looks at. Without this it hangs behind it, as on the road. */
   portrait?: { from: THREE.Vector3; aim: THREE.Vector3 };
 }
@@ -165,10 +191,14 @@ export interface Vehicle {
   readonly views: VehicleViews;
   /** How it turns, for auto-drive. */
   readonly handling: Handling;
+  /** How far its steering wheel turns from the middle to the end stop, radians. A real steering wheel has to know that. */
+  readonly steeringLock: number;
   readonly bodies: readonly VehicleBody[];
   /** Forward speed in m/s, negative in reverse. */
   readonly speed: number;
   readonly dash: Dash;
+  /** The gauges on the dashboard of its model, or null if that has none. */
+  readonly cockpit: Cockpit | null;
   readonly tyres: readonly TyreContact[];
   /** Number of wheels touching something. */
   readonly wheelsDown: number;
@@ -189,6 +219,8 @@ export interface Vehicle {
   afterStep(): void;
   /** Moves the visible model to `alpha` (0..1) of the way between the last two ticks. */
   present(alpha: number, dt: number): void;
+  /** Where the camera is, a place in the scene, and whether it looks from the seat or over the hood: from near by the cabin shows its details. */
+  seenFrom(eye: THREE.Vector3, inside: boolean): void;
   /**
    * Puts it down at rest (or rolling at `speed`), MAP coordinates. `heading` is clockwise from north. `behind` says where the road was
    * so many metres before that place: a trailer has to stand on it too. Without it the road is straight.

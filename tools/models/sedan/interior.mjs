@@ -1,20 +1,18 @@
-// What one sees through the windows: seats, dashboard, door trims, roof lining, parcel shelf. All of it dark, in one material.
-// The steering wheel is a part of its own, because the game turns it.
+// What one sees of the inside from further away, through dark windows: seats, dashboard, steering wheel, door trims, parcel shelf. Few and simple shapes in one
+// material. From near by the game shows what is in the folder cabin instead. So everything stands where it does there, and the colors are about as bright as
+// those look in the shade of the roof: then nobody notices when the two change places.
 import { put, THREE } from '../lib.mjs';
 import { paint } from '../parts/roadside.mjs';
-import { badge } from './badges.mjs';
 import { ease, evenly } from '../shared/curves.mjs';
+import { SCREEN, SEAT, WHEEL } from './cabin/plan.mjs';
 import { onTop } from './fittings.mjs';
 import { frontFoot, rearFoot } from './lines.mjs';
 import { belt } from './shape.mjs';
 import { cushion, sheet, towards } from '../shared/solids.mjs';
 
 export const COLOUR = {
-  cloth: 0x3b3a39, seam: 0x4a4845, plastic: 0x1f2022, soft: 0x2a2a2b, lining: 0x56544f, floor: 0x121213, badge: 0xa9adb2,
+  cloth: 0x4d4740, seam: 0x4a4845, plastic: 0x222222, soft: 0x2a2a2a, lining: 0x5c5850, floor: 0x141414, gloss: 0x0b0c0d,
 };
-/** Middle of the steering wheel, and how far its axis is tilted from level, radians. */
-export const WHEEL = { at: [0.37, 0.905, 0.55], tilt: 0.42, radius: 0.183 };
-const SEAT = 0.37; // from the middle of the car to the middle of a front seat
 
 /** A seat back leaning by `lean` radians, with its foot at [y, z], and a headrest on two posts. */
 function back(x, [y, z], w, h, d, lean, head) {
@@ -48,17 +46,17 @@ function dashboard() {
   const rows = across.map((x) => {
     const foot = frontFoot(Math.min(0.62, Math.abs(x))) - 0.35 * Math.max(0, Math.abs(x) - 0.62);
     const hood = 0.035 * ease(0.2, 0.09, Math.abs(x - 0.37)); // over the instruments
-    const near = 0.70 - 0.03 * ease(0.2, 0.09, Math.abs(x - 0.37)) + 0.05 * (x / 0.76) ** 2;
+    const near = 0.60 - 0.05 * (Math.abs(x) / 0.76) ** 3;
     const ledge = onTop(Math.abs(x), foot).p[1] - 0.003; // right up to the foot of the windscreen, or one could look out below it
     return [
-      [ledge, foot], [Math.min(ledge, 0.965), foot - 0.07], [0.956 + hood, near + 0.04], [0.946 + hood, near],
-      [0.925 + hood * 0.4, near + 0.012], [0.86, near + 0.035], [0.79, near + 0.02], [0.66, near + 0.045], [0.45, near + 0.14],
+      [ledge, foot], [Math.min(ledge, 0.985), foot - 0.07], [0.982 + hood, near + 0.05], [0.970 + hood, near],
+      [0.945 + hood * 0.4, near + 0.012], [0.86, near + 0.035], [0.79, near + 0.02], [0.66, near + 0.045], [0.45, near + 0.14],
     ].map(([y, z]) => [x, y, z]);
   });
-  const screen = put(new THREE.BoxGeometry(0.27, 0.15, 0.012), 0, 0.965, 0.665, -0.16);
-  const dials = put(new THREE.PlaneGeometry(0.25, 0.068).rotateY(Math.PI), 0.37, 0.900, 0.689, -0.28);
-  const column = put(new THREE.CylinderGeometry(0.04, 0.05, 0.2, 10, 1, true), 0.37, 0.865, 0.64, Math.PI / 2 + WHEEL.tilt);
-  return { soft: paint(COLOUR.plastic, sheet(rows, towards(0, 1, -1), 0.9), column), gloss: [screen, dials] };
+  const screen = put(new THREE.BoxGeometry(SCREEN.wide + 0.02, SCREEN.high + 0.02, 0.012), ...SCREEN.at, -SCREEN.lean);
+  const [x, y, z] = WHEEL.at;
+  const column = put(new THREE.CylinderGeometry(0.04, 0.05, 0.2, 10, 1, true), x, y - 0.045, z + 0.11, Math.PI / 2 + WHEEL.tilt);
+  return [...paint(COLOUR.plastic, sheet(rows, towards(0, 1, -1), 0.9), column), ...paint(COLOUR.gloss, screen)];
 }
 
 /** One door trim: a sheet from the window sill down to the floor, with an armrest. The other side is a mirror image. */
@@ -90,25 +88,20 @@ function floorAndShelf() {
 
 /** Rear-view mirror under the windscreen. */
 const mirror = () => paint(
-  COLOUR.plastic, put(cushion(0.24, 0.065, 0.035, 4, [5, 3, 2]), 0, 1.29, 0.29, 0.1),
-  put(new THREE.CylinderGeometry(0.008, 0.008, 0.05, 5, 1, true), 0, 1.325, 0.30, 0.5),
+  COLOUR.plastic, put(cushion(0.235, 0.066, 0.035, 4, [5, 3, 2]), 0, 1.258, 0.375, 0.1, 0.4),
+  put(cushion(0.074, 0.03, 0.15, 6, [2, 2, 2]), 0, 1.283, 0.47, 0.5),
 );
 
-/** Geometries by material; `sided` is for the left, and needs a mirror image on the right. */
-export function interior() {
-  const dash = dashboard();
-  return { interior: [...seats(), ...dash.soft, ...floorAndShelf(), ...mirror()], sided: doorTrim(), gloss: dash.gloss };
-}
-
-/** The steering wheel, standing upright: its axis is z and the driver looks at it along +z. */
-export function steeringWheel() {
-  const { radius } = WHEEL;
-  const rim = new THREE.TorusGeometry(radius, 0.0155, 8, 36);
-  const pad = put(cushion(0.18, 0.125, 0.055, 3.4, [5, 4, 2]), 0, -0.005, 0.012);
+/** A plain steering wheel, which does not turn. */
+function steeringWheel() {
+  const { radius, at, tilt } = WHEEL;
+  const rim = new THREE.TorusGeometry(radius, 0.0155, 6, 24);
+  const pad = put(cushion(0.18, 0.125, 0.055, 3.4, [4, 3, 2]), 0, -0.005, 0.012);
   const arm = (angle, w) => put(cushion(radius - 0.05, w, 0.018, 8, [2, 2, 1]), (radius + 0.06) / 2, 0, 0.014).rotateZ(angle);
   return [
     ...paint(COLOUR.plastic, rim, pad), ...paint(COLOUR.seam, arm(0, 0.036), arm(Math.PI, 0.036), arm(-Math.PI / 2, 0.03)),
-    ...paint(COLOUR.badge, badge(0.05, 0.002).map((g) => put(g, 0, -0.004, -0.0155, 0, Math.PI))),
-  ];
+  ].map((g) => put(g, ...at, tilt));
 }
 
+/** Geometries: `sided` is for the left, and needs a mirror image on the right. */
+export const interior = () => ({ one: [...seats(), ...dashboard(), ...floorAndShelf(), ...mirror(), ...steeringWheel()], sided: doorTrim() });

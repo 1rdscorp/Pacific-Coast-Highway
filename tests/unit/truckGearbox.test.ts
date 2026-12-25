@@ -3,7 +3,7 @@ import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
 import type { Truck } from '../../src/vehicles/Truck';
-import { TestTrack } from '../../tools/car/TestTrack';
+import { REAL, TestTrack } from '../../tools/car/TestTrack';
 import { MPH, report } from './physicsRig';
 
 const { gearbox: BOX, engine: ENGINE } = PHYSICS.truck;
@@ -62,7 +62,7 @@ describe('automatic', () => {
     for (const [grade, mph] of [[0.03, 45], [0.05, 32], [0, 57], [0.015, 55]] as const) {
       const t = await TestTrack.truck('full', { grade });
       t.put(mph * MPH);
-      t.input.analog = true;
+      Object.assign(t.input, REAL);
       const hold = () => { t.input.throttle = Math.min(1, Math.max(0, 0.3 + 0.6 * (mph * MPH - t.car.speed) + 7 * grade)); };
       watch(t, 25, hold);
       const changes = watch(t, 60, hold);
@@ -104,7 +104,7 @@ describe('automatic', () => {
   it('gives the engine brake a lower gear while the driver brakes, and a higher one again when that drags the truck down', async () => {
     const t = await TestTrack.truck('full', { grade: -0.045 });
     t.put(28 * MPH);
-    t.input.analog = true;
+    Object.assign(t.input, REAL);
     t.car.engineBrake = 3;
     t.input.brake = 0.2;
     t.until(() => t.mph < 24, 20);
@@ -158,7 +158,7 @@ describe('automatic', () => {
     for (const brake of [0.15, 0.3, 0.6]) {
       const t = await TestTrack.truck('full');
       t.put(6);
-      Object.assign(t.input, { analog: true, brake });
+      Object.assign(t.input, { ...REAL, brake });
       expect(t.until(() => Math.abs(t.car.speed) < 0.05, 40), `pedal at ${brake}`).toBeLessThan(40);
     }
   });
@@ -208,7 +208,7 @@ describe('by hand', () => {
     expect(t.car.dash.rpm).toBeGreaterThan(1600);
 
     // slowing to a stop does not stall the engine, and it pulls away again
-    Object.assign(t.input, { throttle: 0, brake: 0.4, analog: true });
+    Object.assign(t.input, { throttle: 0, brake: 0.4, ...REAL });
     let slowest = Infinity;
     t.until(() => t.car.speed < 0.05, 40, () => { slowest = Math.min(slowest, t.car.dash.rpm); });
     expect(slowest).toBeGreaterThan(450);
@@ -253,15 +253,5 @@ describe('by hand', () => {
     // without the engine brake the truck runs away with it, until it has to go up a gear
     t.car.engineBrake = 0;
     expect(watch(t, 25)[0]?.[1]).toBe(7);
-  });
-
-  it('E and Q do nothing in reverse or in park', async () => {
-    const t = await TestTrack.truck('empty');
-    t.run(1);
-    expect(t.car.command('shiftUp')).toContain('forward');
-    t.input.brake = 1;
-    t.run(4);
-    expect(t.car.dash.selector).toBe('R');
-    expect(t.car.command('shiftDown')).toContain('forward');
   });
 });

@@ -16,8 +16,11 @@ import { clamp, damp, lerp, smoothstep, wrapAngle } from '../core/math';
 import type { FloatingOrigin } from '../core/origin';
 import type { Ground } from '../map/Ground';
 import type { Vehicle, VehicleBody } from '../vehicles/Vehicle';
+import { atLeastZero, yawOf } from './common';
+import { Glance } from './Glance';
 import { MouseLook } from './MouseLook';
 import { Spring } from './Spring';
+import type { Wish } from './Wish';
 
 /** Half-lives in seconds: smaller follows more tightly. */
 const EASE = { swing: 0.25, height: 0.1, tilt: 0.5, stretch: 0.6 };
@@ -54,11 +57,15 @@ const CHECKS = [0.12, 0.25, 0.4, 0.55, 0.7, 0.85, 1];
 const HIGHEST = { hill: 1.2, trailer: 0.6 };
 /** Passing beside a trailer that was left behind, it begins to rise when it looks past it by less than this, metres. */
 const BESIDE = 1.5;
-/** A body that points further up or down than this has no useful heading, so the last one is kept: the sine of the angle. */
-const LEVEL = 0.8;
+/** The furthest that the view goes up and down, radians, and the most that stick and keys turn it: to the side, up and down. */
+const LIMIT = { up: -0.3, down: 1.1 };
+const GLANCE = { aside: 1.75, up: 0.2, down: 0.7 };
 
 export class TruckCamera {
-  private readonly look = new MouseLook(Math.PI, -0.3, 1.1);
+  private readonly look = new MouseLook(Math.PI, LIMIT.up, LIMIT.down);
+  private readonly glance = new Glance();
+  /** Looking back, from ahead of the truck and over its roof. */
+  private lookingBack = false;
   /** Which way tractor and trailer point, and the camera. */
   private tractorYaw = 0;
   private trailerYaw = 0;
@@ -79,14 +86,19 @@ export class TruckCamera {
 
   constructor(private readonly origin: FloatingOrigin, private readonly ground: Ground) {}
 
-  update(camera: THREE.PerspectiveCamera, dt: number, vehicle: Vehicle, drag: { dx: number; dy: number; held: boolean }, jump: boolean): void {
+  update(camera: THREE.PerspectiveCamera, dt: number, vehicle: Vehicle, wish: Wish, jump: boolean): void {
     const { views, speed, dash } = vehicle;
     const [tractor, trailer] = vehicle.bodies as [VehicleBody, VehicleBody];
     const hang = views.chaseTrailer!;
     const ease = (halfLife: number) => (jump ? 1 : damp(halfLife, dt));
     const glide = (now: number, to: boolean, seconds: number) => (jump ? Number(to) : clamp(now + (to ? dt : -dt) / seconds, 0, 1));
+    const flip = jump || wish.back !== this.lookingBack; // looking back and ahead again is a cut
+    this.lookingBack = wish.back;
     if (jump) this.look.reset();
-    this.look.update(dt, drag, speed);
+    this.look.update(dt, wish, speed);
+    this.glance.update(dt, wish, jump);
+    const aside = this.look.yaw + this.glance.yaw(GLANCE.aside);
+    const round = aside + (this.lookingBack ? Math.PI : 0);
 
     // while the legs of the trailer still move, nothing changes
     if (dash.truck && dash.truck.trailer !== 'busy') this.on = dash.truck.trailer === 'on';
@@ -130,16 +142,17 @@ export class TruckCamera {
     const down = lerp(Math.atan2(views.chaseHeight - AIM_ABOVE, views.chaseDistance), hang.down, whole) + back * hang.backing.down;
     this.stretch += (clamp(Math.abs(speed) / 30, 0, 1) * STRETCH - this.stretch) * ease(EASE.stretch);
     const length = Math.hypot(far, up) * (1 + this.stretch);
-    const yaw = this.yaw + this.look.yaw;
-    const plain = Math.atan2(up, far) - this.tilt + this.look.pitch;
+    const yaw = this.yaw + round;
+    const nod = clamp(this.look.pitch + this.glance.pitch(GLANCE.down, GLANCE.up), LIMIT.up, LIMIT.down);
+    const plain = Math.atan2(up, far) - this.tilt * Math.cos(round) + nod;
     const reach = Math.cos(plain) * length;
     const parked = this.overTrailer(x, z, yaw, reach, trailer);
     const higher = Math.max(
-      atLeastZero(Math.min(this.overHills(x, z, yaw, reach), HIGHEST.hill) - plain),
-      atLeastZero(Math.min(parked.angle, HIGHEST.trailer) - plain) * parked.share * (1 - whole),
+      atLeastZero(Math.min(this.overHills(x, z, yaw, reach), HIGHEST.hill) - plain, SOFT),
+      atLeastZero(Math.min(parked.angle, HIGHEST.trailer) - plain, SOFT) * parked.share * (1 - whole),
     );
 
-    const angle = plain + this.rise.to(higher, higher > this.rise.value ? PROMPT.up : PROMPT.down, dt, jump);
+    const angle = plain + this.rise.to(higher, higher > this.rise.value ? PROMPT.up : PROMPT.down, dt, flip);
     const cx = x - Math.sin(yaw) * Math.cos(angle) * length;
     const cz = z - Math.cos(yaw) * Math.cos(angle) * length;
     let cy = this.height + Math.sin(angle) * length;
@@ -147,8 +160,8 @@ export class TruckCamera {
     camera.position.set(this.origin.toLocalX(cx), cy, this.origin.toLocalZ(cz));
     // wherever it had to go, the truck stays where it is in the picture
     const tip = Math.atan2(cy - this.height, Math.cos(angle) * length) + down - Math.atan2(up, far);
-    const aside = bend * (1 - Math.min(1, Math.abs(this.look.yaw) * 2));
-    camera.quaternion.setFromEuler(angles.set(-Math.min(tip, 1.5), Math.PI + yaw + aside, 0, 'YXZ'));
+    const into = this.lookingBack ? 0 : bend * (1 - Math.min(1, Math.abs(aside) * 2));
+    camera.quaternion.setFromEuler(angles.set(-Math.min(tip, 1.5), Math.PI + yaw + into, 0, 'YXZ'));
   }
 
   /** Where the origin of a body would be if it were on the road, map coordinates. */
@@ -173,7 +186,8 @@ export class TruckCamera {
   }
 
   /** The same for a trailer that stands around: over its nearest edge, and how much of that counts, 0 to 1. */
-  private overTrailer(x: number, z: number, yaw: number, reach: number, { object, middle, width, height, length }: VehicleBody): { angle: number; share: number } {
+  private overTrailer(x: number, z: number, yaw: number, reach: number, trailer: VehicleBody): { angle: number; share: number } {
+    const { object, middle, width, height, length } = trailer;
     const at = a.copy(middle).applyQuaternion(object.quaternion).add(object.position);
     const top = at.y + height / 2 + CLEARANCE.roof;
     const [sin, cos] = [Math.sin(this.trailerYaw), Math.cos(this.trailerYaw)];
@@ -195,15 +209,6 @@ function within(at: number, way: number, end: number): [number, number] {
   if (Math.abs(way) < 1e-6) return Math.abs(at) < end ? [-Infinity, Infinity] : [Infinity, -Infinity];
   const [p, q] = [(-end - at) / way, (end - at) / way];
   return [Math.min(p, q), Math.max(p, q)];
-}
-
-/** The angle itself where it is clearly above 0, and otherwise 0, without a kink in between. */
-const atLeastZero = (v: number): number => (v > SOFT ? v : v < -SOFT ? 0 : (v + SOFT) ** 2 / (4 * SOFT));
-
-/** Which way a body points, or `last` if it points up or down. */
-function yawOf({ object }: VehicleBody, last: number): number {
-  forward.set(0, 0, 1).applyQuaternion(object.quaternion);
-  return Math.abs(forward.y) < LEVEL ? Math.atan2(forward.x, forward.z) : last;
 }
 
 const forward = new THREE.Vector3();

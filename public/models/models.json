@@ -231,7 +231,13 @@
       "about": "The car: Dovemont Whimbrel, a mid-size sedan 4.90 m long. Front faces +Z, ground at y = 0, origin half way between the axles. See [Cars](#cars).",
       "nodes": [
         "body",
+        "cabin",
+        "cabin_far",
         "steering_wheel",
+        "needle_speed",
+        "needle_revs",
+        "needle_fuel",
+        "needle_coolant",
         "wheel_fl",
         "wheel_fr",
         "wheel_rl",
@@ -241,7 +247,7 @@
         "caliper_rl",
         "caliper_rr"
       ],
-      "made": "8fb4daa05b39052f"
+      "made": "4e7c638f5fc01259"
     },
     "sign-panel": {
       "file": "signs/panel.glb",
@@ -283,7 +289,20 @@
       "about": "The truck: Harraven Homeward, a sleeper-cab tractor 8.65 m long. Front faces +Z, ground at y = 0, origin under the kingpin of the trailer, 5.61 m behind the front axle. See [The truck](#the-truck).",
       "nodes": [
         "body",
+        "cabin",
+        "cabin_far",
         "steering_wheel",
+        "needle_speed",
+        "needle_revs",
+        "needle_fuel",
+        "needle_coolant",
+        "needle_oil",
+        "needle_boost",
+        "needle_air_front",
+        "needle_air_rear",
+        "needle_braking",
+        "display",
+        "screen",
         "fifth_wheel",
         "lines_cab",
         "lines_hook",
@@ -294,7 +313,7 @@
         "wheel_rl",
         "wheel_rr"
       ],
-      "made": "50dca3b3d668aaf0"
+      "made": "edaafe99ff98c2ae"
     },
     "trailer": {
       "file": "vehicles/trailer.glb",

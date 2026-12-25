@@ -4,10 +4,11 @@ import type { HudState } from './Ui';
 import { el, Live } from './dom';
 import { HintLine } from './HintLine';
 import { Instruments } from './Instruments';
-import { shortcut } from './keyList';
+import { placesOf, shortcut } from './prompts';
 import { bound, distance, feet, postmile } from './words';
 
-const FLYING_HINT = 'Flying. Drag to look, use the driving keys to move, press F to drive again.';
+/** The key for the next view comes back to the vehicle as well, and gamepads have a button for that. */
+const flyingHint = (): string => `Flying. Move as if driving, and drag to look. Press ${placesOf('fly', false).length ? '{fly}' : '{camera}'} to drive again.`;
 
 export interface DisplayActions { map(): void; help(): void; menu(): void }
 
@@ -24,6 +25,8 @@ export class DrivingDisplay {
   private readonly course = new Live(el('span'));
   private readonly hint = new HintLine();
   private view: HudState['view'] | null = null;
+  /** The instruments are on the screen. Otherwise the player reads them off the dashboard. */
+  private shown = true;
   vehicle: 'car' | 'truck' | null = null;
 
   constructor(actions: DisplayActions) {
@@ -54,7 +57,7 @@ export class DrivingDisplay {
   gauges(dt: number, speedMph: number, dash: Dash): void {
     const vehicle = dash.truck ? 'truck' : 'car';
     if (vehicle !== this.vehicle) this.root.dataset.vehicle = this.vehicle = vehicle; // a truck's gauges need more room
-    this.instruments.update(dt, speedMph, dash);
+    if (this.shown) this.instruments.update(dt, speedMph, dash);
   }
 
   /** `warning` takes the place of the game's own hint. */
@@ -73,8 +76,12 @@ export class DrivingDisplay {
       this.nextMiles.text(distance(state.next.miles));
     }
 
-    this.hint.show(warning ?? state.hint ?? (flying ? FLYING_HINT : ''));
+    this.hint.show(warning ?? state.hint ?? (flying ? flyingHint() : ''));
 
     if (state.view !== this.view) this.root.dataset.view = this.view = state.view;
+    if (state.instruments !== this.shown) {
+      this.shown = state.instruments;
+      this.root.classList.toggle('bare', !this.shown);
+    }
   }
 }

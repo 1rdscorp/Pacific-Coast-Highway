@@ -1,6 +1,7 @@
 /**
- * Decides when the truck's mirrors are on the screen. They come by themselves where they help: always in the view from the hood, and
- * behind the truck while backing up or fetching the trailer. The player can switch them on or off everywhere.
+ * Decides when the truck's mirrors are on the screen. They come by themselves where they help: always in the view from the hood, and in
+ * the others while backing up or fetching the trailer. The player can switch them on or off everywhere. Only while the driver has his
+ * head out of the window there are none, because then they would cover what he looks at.
  */
 import type { CameraMode } from '../cameras/CameraRig';
 import type { Vehicle } from '../vehicles/Vehicle';
@@ -18,12 +19,12 @@ export class MirrorSwitch {
   /** What the game would do by itself, as of the last update. */
   private useful = false;
 
-  /** Call at every frame. */
-  update(dt: number, vehicle: Vehicle, view: CameraMode): boolean {
-    if (!vehicle.views.mirrors || view === 'fly') return false;
+  /** Call at every frame. `leaning`: the driver looks out of the window. */
+  update(dt: number, vehicle: Vehicle, view: CameraMode, leaning = false): boolean {
+    if (!vehicle.views.panels || view === 'fly') return false;
     const backing = this.backing.update(needsToSeeBack(vehicle), dt);
     this.useful = view === 'hood' || backing;
-    return this.wish ?? this.useful;
+    return !leaning && (this.wish ?? this.useful);
   }
 
   /** The player wants the opposite of what there is now. If that is what the game would do anyway, it decides again. */

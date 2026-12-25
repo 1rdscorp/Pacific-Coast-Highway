@@ -1,29 +1,63 @@
 /**
- * Whether a camera could see anything of a mesh if nothing were in the way. This looks at every triangle, which is far too slow for
- * every frame. It is for finding out once about things that never move for that camera, such as the truck in its own mirrors.
+ * How much of a camera's picture a mesh would fill if nothing were in the way: 0 to 1, or more where it lies behind itself. This looks at every
+ * triangle, which is far too slow for every frame. It is for finding out once about things that never move for that camera, such as a vehicle
+ * in its own mirrors.
  */
 import * as THREE from 'three';
 
-export function couldSee(camera: THREE.PerspectiveCamera, mesh: THREE.Mesh): boolean {
+export function couldSee(camera: THREE.PerspectiveCamera, mesh: THREE.Mesh): number {
   const { geometry, material } = mesh;
   const at = geometry.getAttribute('position');
   const index = geometry.getIndex();
   const solid = (material as THREE.Material).side === THREE.FrontSide;
-  // all in the mesh's own frame
   toView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(mesh.matrixWorld);
-  const { planes } = view.setFromProjectionMatrix(toView, camera.coordinateSystem, camera.reversedDepth);
-  mesh.worldToLocal(eye.setFromMatrixPosition(camera.matrixWorld));
+  let sum = 0;
   for (let k = 0; k < (index ?? at).count; k += 3) {
-    corners.forEach((p, i) => p.fromBufferAttribute(at, index ? index.getX(k + i) : k + i));
-    if (solid && !triangle.isFrontFacing(ray.subVectors(triangle.a, eye))) continue;
-    if (planes.every((plane) => corners.some((p) => plane.distanceToPoint(p) > 0))) return true;
+    corners.forEach((p, i) => {
+      const c = index ? index.getX(k + i) : k + i;
+      p.set(at.getX(c), at.getY(c), at.getZ(c), 1).applyMatrix4(toView); // w is how far ahead of the camera it is
+    });
+    if (SIDES.some((beyond) => corners.every(beyond))) continue;
+    const twice = areaOf(ahead(corners, camera.near));
+    sum += solid ? Math.max(0, twice) : Math.abs(twice);
   }
-  return false;
+  return sum / 8; // that was twice their area, and the picture is 2 x 2
 }
 
-const triangle = new THREE.Triangle();
-const corners = [triangle.a, triangle.b, triangle.c];
+/**
+ * How much of the width of a box is in a picture and not beside it: 0 to 1, and 0 if all of it is above, below or behind. `toPicture` leads from
+ * the frame of the box to the picture.
+ */
+export function inPicture({ min, max }: THREE.Box3, toPicture: THREE.Matrix4): number {
+  box.forEach((p, i) => p.set(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z, 1).applyMatrix4(toPicture));
+  if (SIDES.some((beyond) => box.every(beyond)) || box.some(({ w }) => w <= 0)) return 0;
+  const across = box.map(({ x, w }) => x / w);
+  const [from, to] = [Math.min(...across), Math.max(...across)];
+  return Math.max(0, within(to) - within(from)) / (to - from);
+}
+
+/** What is left of a triangle when everything nearer to the camera than `near` is cut off. */
+function ahead(shape: readonly THREE.Vector4[], near: number): readonly THREE.Vector4[] {
+  if (shape.every(({ w }) => w >= near)) return shape;
+  return shape.flatMap((p, k) => {
+    const q = shape[(k + 1) % shape.length]!;
+    const cut = p.w >= near !== q.w >= near ? [p.clone().lerp(q, (near - p.w) / (q.w - p.w))] : [];
+    return p.w >= near ? [p, ...cut] : cut;
+  });
+}
+
+/** Twice the area that a flat shape covers inside the picture, more or less. Below 0 if it turns its back. */
+function areaOf(shape: readonly THREE.Vector4[]): number {
+  const [x, y] = [shape.map((p) => within(p.x / p.w)), shape.map((p) => within(p.y / p.w))];
+  return shape.reduce((sum, _, k) => {
+    const next = (k + 1) % shape.length;
+    return sum + x[k]! * y[next]! - x[next]! * y[k]!;
+  }, 0);
+}
+
+/** Tell whether a corner is beyond one side of the picture. */
+const SIDES: readonly ((p: THREE.Vector4) => boolean)[] = [(p) => p.x < -p.w, (p) => p.x > p.w, (p) => p.y < -p.w, (p) => p.y > p.w];
+const within = (v: number): number => Math.max(-1, Math.min(1, v));
+const corners = [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()];
+const box = Array.from({ length: 8 }, () => new THREE.Vector4());
 const toView = new THREE.Matrix4();
-const view = new THREE.Frustum();
-const eye = new THREE.Vector3();
-const ray = new THREE.Vector3();

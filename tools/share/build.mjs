@@ -15,6 +15,7 @@ await build({ root, logLevel: 'warn', build: { outDir: out, emptyOutDir: true } 
 // lets people find the hosted page by searching for what it is
 const ABOUT = 'A driving game on California\'s Highway 1 at Big Sur, built from real map data. Drive a mid-size sedan with realistic tires, '
   + 'suspension, brakes and gearbox, or a semi truck: a sleeper-cab tractor with a 53 ft trailer, empty or 80,000 lb, with a 10-speed gearbox, air brakes that fade, an engine brake, mirrors, jackknifing, rollover and coupling. '
+  + 'Sit in the driver\'s seat with working gauges and mirrors, or look from the hood, from behind or from all around. Play with the keyboard, an Xbox-style gamepad, or a steering wheel with pedals; all keys and buttons can be changed. '
   + '14.7 miles of coast road past Garrapata, Rocky Creek Bridge, Bixby Bridge, Hurricane Point, the Little Sur River and Point Sur Lighthouse, or let auto-drive take you along. '
   + 'Realistic 3D hills, cliffs, sea and bridges, with menus styled like road signs and a route map. Also called a Pacific Coast Highway or PCH driving simulator.';
 const page = resolve(out, 'index.html');

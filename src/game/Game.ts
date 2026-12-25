@@ -1,14 +1,18 @@
 /** Ties the pieces together and runs the frame loop. */
 import * as THREE from 'three';
 import { ModelLibrary } from '../assets/ModelLibrary';
-import { CameraRig } from '../cameras/CameraRig';
+import { CameraRig, VIEWS, type CameraMode } from '../cameras/CameraRig';
+import type { Action } from '../config/controls';
 import { GRAPHICS, type QualityName } from '../config/graphics';
 import { PHYSICS } from '../config/physics';
 import { LostDownload } from '../core/files';
 import { clamp, MPS_TO_MPH } from '../core/math';
 import { FloatingOrigin } from '../core/origin';
 import { TyreEffects } from '../effects/TyreEffects';
+import type { Device } from '../input/Devices';
 import { Input, type DriveInput } from '../input/Input';
+import { StayAwake } from '../input/StayAwake';
+import { Vibration } from '../input/Vibration';
 import { Ground } from '../map/Ground';
 import { loadCatalog, MapSection } from '../map/MapSection';
 import type { Catalog, Landmark } from '../map/types';
@@ -19,6 +23,7 @@ import { TreeColliders } from '../physics/TreeColliders';
 import { FramePacer } from '../render/FramePacer';
 import { ONLY_MAIN_VIEW } from '../render/layers';
 import { Renderer } from '../render/Renderer';
+import { followInput } from '../ui/prompts';
 import { Ui } from '../ui/Ui';
 import { approach, course, METRES_PER_MILE, vehicleWord } from '../ui/words';
 import { Autopilot } from '../vehicles/Autopilot';
@@ -26,6 +31,7 @@ import { VEHICLES, type VehicleChoice, type VehicleId } from '../vehicles/catalo
 import { SoftShadow } from '../vehicles/SoftShadow';
 import type { Vehicle, VehicleCommand } from '../vehicles/Vehicle';
 import { World } from '../world/World';
+import { DisplaySwitch } from './DisplaySwitch';
 import { MirrorSwitch } from './MirrorSwitch';
 
 /** When the view moves further than this in one go, it has jumped to another place, metres. */
@@ -38,6 +44,9 @@ const ROAD_ENDS = 45;
 const SUNK = -0.9;
 /** Keys that go to the vehicle. */
 const COMMANDS = new Set<string>(['shiftUp', 'shiftDown', 'gearbox', 'stability', 'engineBrake', 'trailer'] satisfies VehicleCommand[]);
+/** Keys that go straight to a view, and where the last one is kept for the next time; main.ts reads it back. */
+const VIEW_KEYS: Partial<Record<Action, CameraMode>> = { viewSeat: 'seat', viewHood: 'hood', viewChase: 'chase', viewOrbit: 'orbit' };
+const VIEW_PLACE = 'pch.view';
 /** Space that is kept to the ends of the road, metres: behind the vehicle and ahead of it. */
 const SPACE = { behind: 27, ahead: 30 };
 /** A vehicle that reaches further back than this from its centre of mass cannot turn round on the road, metres. */
@@ -90,12 +99,22 @@ export class Game {
   /** Script time per frame, milliseconds: the last one, and smoothed. */
   private scriptMs = 0;
   private frameMs = 16;
+  private readonly vibration: Vibration;
+  private readonly awake = new StayAwake();
   private readonly pacer = new FramePacer();
   private readonly mirrorSwitch = new MirrorSwitch();
+  private readonly displaySwitch = new DisplaySwitch();
+  /** The speed, the gauges and the warning lamps are on the screen. */
+  private instruments = true;
+  /** The view that comes back when the controls screen has shown the one from the driver's seat. */
+  private viewBefore: CameraMode | null = null;
   private hudAt = 0;
   private hint: string | null = null;
 
-  constructor(canvas: HTMLCanvasElement, uiHost: HTMLElement, readonly assets: string, quality: QualityName, vehicle: VehicleId = 'car') {
+  constructor(
+    canvas: HTMLCanvasElement, uiHost: HTMLElement, readonly assets: string, quality: QualityName, vehicle: VehicleId = 'car',
+    private readonly firstView: CameraMode = VIEWS[0]!,
+  ) {
     this.quality = quality;
     this.choice = VEHICLES.find((v) => v.id === vehicle) ?? VEHICLES[0]!;
     this.there = this.choice.id;
@@ -105,31 +124,34 @@ export class Game {
     this.camera = new THREE.PerspectiveCamera(60, this.renderer.aspect, this.renderer.nearPlane, GRAPHICS[quality].viewDistance);
     this.camera.layers.enable(ONLY_MAIN_VIEW);
     this.input = new Input(canvas);
+    followInput(this.input);
+    const { devices, controls } = this.input;
+    this.vibration = new Vibration(controls, devices);
+    for (const leaving of ['blur', 'pagehide']) window.addEventListener(leaving, () => this.vibration.stop());
+    devices.events.on('found', (d) => { if (this.state !== 'loading') this.ui.toast(d.ready ? `${d.name} connected` : `${d.name} connected. Set it up under Change controls.`); });
+    devices.events.on('lost', (d) => this.unplugged(d));
     this.ui = new Ui(uiHost, {
       start: (o) => this.start(o.landmark, o.direction),
       resume: () => this.resume(),
       jump: (s, direction) => this.goTo(s, direction),
       setQuality: (q) => this.setQuality(q),
       setVehicle: (v) => this.setVehicle(v),
-    }, quality, this.choice.id);
+      seat: (on) => this.showSeat(on),
+    }, quality, this.choice.id, this.input);
     this.input.events.on('press', (a) => {
-      if (this.state === 'loading') return;
+      if (this.state === 'loading' || this.ui.listening) return;
       if (a === 'help') this.ui.toggleHelp();
       else if (a === 'map') this.ui.toggleMap();
       else if (a === 'stats') this.showStats = !this.showStats;
       else if (a === 'pause') this.pause();
       if (this.state !== 'driving' || this.ui.blocking) return;
-      if ((a === 'camera' || a === 'fly') && this.cameras?.mode === 'fly') { // back to the car, which may be far away by now
-        const p = this.vehicle!.object.position;
-        this.cover(this.origin.toMapX(p.x), this.origin.toMapZ(p.z));
-      }
-      if (a === 'camera') this.cameras?.next();
-      else if (a === 'fly' && this.cameras) this.cameras.mode = this.cameras.mode === 'fly' ? 'chase' : 'fly';
+      if (a === 'camera' || a === 'fly' || VIEW_KEYS[a]) this.changeView(a);
       else if (a === 'autodrive') this.setAutodrive(!this.autodrive);
       else if (a === 'reset') this.reset();
       else if (a === 'nextLandmark') this.hop(1);
       else if (a === 'previousLandmark') this.hop(-1);
       else if (a === 'mirrors') this.switchMirrors();
+      else if (a === 'instruments') this.switchInstruments();
       else if (COMMANDS.has(a) && this.cameras?.mode !== 'fly') {
         const gears = a === 'shiftUp' || a === 'shiftDown' || a === 'gearbox';
         const say = this.autodrive && gears ? 'Auto-drive changes gears by itself'
@@ -178,9 +200,11 @@ export class Game {
   private bring(vehicle: Vehicle): void {
     this.vehicle?.dispose();
     this.vehicle = vehicle;
+    this.input.fit(vehicle);
+    vehicle.cockpit?.setPreset(GRAPHICS[this.quality]);
     this.autopilot = new Autopilot(this.section!.road, vehicle.handling);
-    this.renderer.mirrors.carry(vehicle);
-    if (vehicle.views.mirrors) this.ui.mirrors.fit(vehicle.views.mirrors);
+    this.renderer.carry(vehicle);
+    if (vehicle.views.panels) this.ui.mirrors.fit(vehicle.views.mirrors!);
   }
 
   /** Swaps the vehicle for another one, at the place where the old one is. Tells which one is there when that is done. */
@@ -228,9 +252,9 @@ export class Game {
     this.breakaway = new Breakaway(this.physics!, this.world);
     this.effects = new TyreEffects(this.world.ctx);
     this.shadeVehicle();
-    const mode = this.cameras?.mode;
+    if (this.cameras) return; // they need nothing from the scenery but the map, and the player has them where he wants them
     this.cameras = new CameraRig(this.camera, this.input, this.origin, this.world.ctx.ground);
-    if (mode) this.cameras.mode = mode;
+    this.cameras.mode = this.firstView;
   }
 
   setQuality(q: QualityName): void {
@@ -258,6 +282,7 @@ export class Game {
     this.pacer.reset();
     this.renderer.share = 1;
     this.renderer.setPreset(preset);
+    this.vehicle?.cockpit?.setPreset(preset);
     this.camera.far = preset.viewDistance;
     this.camera.aspect = this.renderer.aspect; // the window may have changed while nothing could be drawn
     this.camera.updateProjectionMatrix();
@@ -286,22 +311,67 @@ export class Game {
     this.ui.playing();
   }
 
+  private changeView(key: Action): void {
+    const cameras = this.cameras!;
+    if (cameras.mode === 'fly') { // back to the car, which may be far away by now
+      const p = this.vehicle!.object.position;
+      this.cover(this.origin.toMapX(p.x), this.origin.toMapZ(p.z));
+    }
+    if (key === 'camera') cameras.next();
+    else if (key === 'fly') cameras.toggleFlying();
+    else cameras.mode = VIEW_KEYS[key]!;
+    this.hudAt = 0; // the display is arranged for the new view at once
+    if (cameras.mode === 'fly') return;
+    try {
+      localStorage.setItem(VIEW_PLACE, cameras.mode);
+    } catch { /* private window or sandboxed frame: the next time begins with the usual view */ }
+  }
+
+  private switchInstruments(): void {
+    if (this.cameras?.mode === 'fly') return;
+    this.ui.toast(this.displaySwitch.press() ? 'Instruments on' : 'Instruments off');
+    this.hudAt = 0;
+  }
+
   private switchMirrors(): void {
     if (this.cameras?.mode === 'fly') return;
-    if (!this.vehicle!.views.mirrors) this.ui.toast('Only the truck has mirrors');
+    if (!this.vehicle!.views.panels) this.ui.toast('In the car, look at the mirrors from the driver\'s seat');
     else if (!this.mirrorSwitch.press()) this.ui.toast('Mirrors off');
     else this.ui.toast(this.ui.mirrors.show(true) ? 'Mirrors on' : 'This window is too small for the mirrors');
   }
 
+  /** For the controls screen: the view from the driver's seat, or what was there before. */
+  private showSeat(on: boolean): void {
+    const { cameras } = this;
+    if (!cameras) return;
+    if (on && cameras.mode !== 'fly') { // from the air the vehicle may be far away, where nothing has been built
+      this.viewBefore = cameras.mode;
+      cameras.mode = 'seat';
+    } else if (!on && this.viewBefore) {
+      cameras.mode = this.viewBefore;
+      this.viewBefore = null;
+    }
+  }
+
   pause(): void {
-    if (this.state === 'driving' || this.state === 'arriving') this.ui.showMenu();
+    this.ui.showMenu();
+  }
+
+  /** Whoever was driving with it needs a moment. A gamepad that only lies there may fall asleep whenever it likes. */
+  private unplugged(device: Device): void {
+    if (this.state === 'loading') return;
+    if (!this.ui.menu && !this.autodrive && (this.input.has(device.kind) || this.input.using === device.kind)) this.pause();
+    this.ui.toast(`${device.name}: connection lost`);
   }
 
   setAutodrive(on: boolean, message = on ? 'Auto-drive on. Steer or brake to take over.' : 'Auto-drive off'): void {
     this.autodrive = on;
     this.stuckFor = 0;
     if (this.autopilot) this.autopilot.direction = this.where().direction;
-    if (on) this.vehicle?.command('automatic'); // it only knows how to work the pedals
+    if (on) {
+      this.input.letGo();
+      this.vehicle?.command('automatic'); // it only knows how to work the pedals
+    }
     this.ui.toast(message);
   }
 
@@ -318,6 +388,7 @@ export class Game {
     this.cover(x, z);
     this.breakaway?.restore();
     this.effects?.jump();
+    this.vibration.jump();
     this.state = 'arriving';
     this.settle();
     this.cameras?.snap();
@@ -398,7 +469,7 @@ export class Game {
     this.input.update();
     const c = this.commands;
     Object.assign(c, this.input.drive, { retarder: undefined }); // or auto-drive's last wish for the engine brake would stay for ever
-    if (this.autodrive && (c.brake > 0.2 || Math.abs(c.steer) > 0.2 || c.handbrake)) this.setAutodrive(false);
+    if (this.autodrive && this.input.taken) this.setAutodrive(false);
     const left = this.input.flying && !this.autodrive; // nobody is at the wheel, because the camera flies
     if (left && (v.dash.selector === 'R' || v.speed < -STANDS)) c.handbrake = true;
     const alone = left && v.speed > STANDS;
@@ -436,15 +507,29 @@ export class Game {
       this.camera.aspect = this.renderer.aspect;
       this.camera.updateProjectionMatrix();
     }
+    this.input.menu = this.ui.menu;
     this.input.driving = this.state === 'driving' && !this.ui.blocking;
+    this.input.poll(dt);
+    this.ui.update(dt);
+    // a gamepad falls silent with the window that is behind another one, and nobody can steer blind
+    if (this.input.away && this.input.driving && this.input.using !== 'keys' && !this.autodrive) this.pause();
     const running = !this.ui.blocking || this.state === 'arriving';
     if (running) this.simulate(dt);
     this.softShadow?.update();
     if (this.vehicle) this.effects?.update(this.vehicle, running ? dt : 0);
     if (this.cameras) this.cameras.choosing = this.ui.choosing;
-    this.cameras?.update(dt, this.vehicle);
+    this.cameras?.update(running || this.viewBefore ? dt : 0, this.vehicle); // the controls screen shows a view that one can turn
+    const view = this.cameras?.mode;
+    this.vehicle?.seenFrom(this.camera.position, (view === 'seat' || view === 'hood') && !this.ui.choosing);
     this.input.endFrame();
-    const wanted = !!this.vehicle && !!this.cameras && this.mirrorSwitch.update(dt, this.vehicle, this.cameras.mode);
+    const driven = this.state === 'driving' && !this.ui.blocking;
+    this.awake.update(dt, driven);
+    this.vibration.update(dt, driven && this.cameras?.mode !== 'fly' ? this.vehicle : null, this.padInHand);
+    this.vehicle?.cockpit?.update(dt, Math.abs(this.vehicle.speed) * MPS_TO_MPH, this.vehicle.dash, this.camera.position);
+    const wanted = !!this.vehicle && !!this.cameras && this.mirrorSwitch.update(dt, this.vehicle, this.cameras.mode, this.cameras.leaning);
+    if (this.vehicle && this.cameras) {
+      this.instruments = this.displaySwitch.update(this.vehicle, this.cameras.mode, this.camera, this.renderer.canvas.clientHeight);
+    }
     const { mirrors } = this.renderer;
     mirrors.panels = this.ui.mirrors.show(wanted && !this.ui.blocking);
     mirrors.covered = this.ui.covered;
@@ -455,6 +540,12 @@ export class Game {
     this.scriptMs = performance.now() - t0;
     this.frameMs += (this.scriptMs - this.frameMs) * 0.05;
     this.report(dt);
+  }
+
+  private get padInHand(): Device | null {
+    const { using, away, devices } = this.input;
+    if (using !== 'pad' || away) return null;
+    return devices.latest?.kind === 'pad' ? devices.latest : devices.list.find((d) => d.kind === 'pad') ?? null;
   }
 
   /** Only the live loop calls this, with the real milliseconds since the last frame: draws fewer pixels if that is too long. */
@@ -477,17 +568,20 @@ export class Game {
       const still = Math.abs(v.speed) < 0.5;
       if (w.onRoad && v.speed > 4.5) this.course = w.direction;
       const ending = w.direction > 0 ? w.s > road.length - ROAD_ENDS : w.s < ROAD_ENDS;
-      this.hint = v.upset ? `${v.hint ? `${v.hint} ` : ''}Press R to get back on the road` : !w.onRoad && still ? 'Press R to get back on the road'
-        : ending && still ? `The road is closed here. ${v.tail > TURNS_ROUND ? 'Press' : 'Turn around, or press'} M to go somewhere else.` : v.hint;
-      this.ui.hud({
-        limitMph: road.nearestValue('limit', w.s),
+      this.hint = v.upset ? `${v.hint ? `${v.hint} ` : ''}Press {reset} to get back on the road` : !w.onRoad && still ? 'Press {reset} to get back on the road'
+        : ending && still ? `The road is closed here. ${v.tail > TURNS_ROUND ? 'Press' : 'Turn around, or press'} {map} to go somewhere else.` : v.hint;
+      const here = {
+        x: this.origin.toMapX(v.object.position.x), z: this.origin.toMapZ(v.object.position.z), s: w.s, direction: w.direction,
         place: Math.abs(nearest.s - w.s) < AT_PLACE ? nearest.name : `Near ${nearest.name}`, postmile: road.value('postmile', w.s),
         next: ahead ? { name: ahead.name, miles: Math.abs(ahead.s - w.s) / METRES_PER_MILE } : null,
-        autodrive: this.autodrive, view: this.cameras?.mode ?? 'chase', s: w.s, direction: w.direction,
+      };
+      this.ui.hud({
+        ...here, limitMph: road.nearestValue('limit', w.s), autodrive: this.autodrive, view: this.cameras?.mode ?? 'chase', instruments: this.instruments,
         course: course(this.section.manifest.direction, w.direction),
-        x: this.origin.toMapX(v.object.position.x), z: this.origin.toMapZ(v.object.position.z),
         altitude: this.camera.position.y, hint: this.hint, built: this.world!.built && !this.lost,
       });
+      const fwd = forward.set(0, 0, 1).applyQuaternion(v.object.quaternion);
+      v.cockpit?.guide(this.section, { ...here, heading: Math.atan2(fwd.x, -fwd.z) });
     }
     if (this.vehicle) this.ui.gauges(dt, Math.abs(this.vehicle.speed) * MPS_TO_MPH, this.vehicle.dash);
     if (this.statsAt <= 0) {

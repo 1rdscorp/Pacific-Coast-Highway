@@ -4,6 +4,7 @@
  */
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
+import { GAUGES } from '../config/gauges';
 import { PHYSICS } from '../config/physics';
 import { clamp } from '../core/math';
 import type { DriveInput } from '../input/Input';
@@ -16,12 +17,14 @@ import { Gearbox } from './parts/Gearbox';
 import { StabilityControl } from './parts/StabilityControl';
 import { Steering } from './parts/Steering';
 import { Tyre } from './parts/Tyre';
+import { Vitals } from './parts/Vitals';
 import { CarModel, plainCar, WHEEL_NAMES } from './CarModel';
 import { whatIsWrong, type ModelPlan } from './checkModel';
-import { FORESIGHT, NOT_FORWARD, putDown, refusal, touchDown } from './common';
+import { Cockpit } from './Cockpit';
+import { FORESIGHT, moveSelector, putDown, refusal, touchDown } from './common';
 import { FRONT, MIDDLE, REAR, shell, slipAngle, understeer, wheelSpecs } from './sedanSpec';
 import { SmoothPose } from './SmoothPose';
-import type { Dash, Handling, TyreContact, Vehicle, VehicleBody, VehicleCommand, VehicleContext, VehicleViews } from './Vehicle';
+import type { Dash, Handling, MirrorView, TyreContact, Vehicle, VehicleBody, VehicleCommand, VehicleContext, VehicleViews } from './Vehicle';
 
 const CAR = PHYSICS.sedan;
 const G = PHYSICS.world.gravity;
@@ -35,23 +38,27 @@ export class Sedan implements Vehicle {
   readonly name = 'Dovemont Whimbrel';
   readonly object = new THREE.Group();
   readonly views: VehicleViews = {
-    hood: mount(CAR.views.hood), driver: mount(CAR.views.driver),
+    hood: mount(CAR.views.hood), driver: mount(CAR.views.driver), back: { ...CAR.views.back, at: mount(CAR.views.back.at) },
     chaseTarget: mount(CAR.views.chase.aim), chaseDistance: CAR.views.chase.behind, chaseHeight: CAR.views.chase.above,
+    mirrors: { inside: mirror('inside', 1), left: mirror('left', 1), right: mirror('right', -1) },
   };
   readonly handling: Handling;
   readonly bodies: readonly VehicleBody[];
   readonly dash: Dash = {
     selector: 'P', gear: 0, rpm: CAR.engine.idleRpm, redline: CAR.engine.redline, maxRpm: Math.ceil(CAR.engine.limitRpm / 1000 + 0.5) * 1000,
     lamps: { parkingBrake: false, abs: false, stability: false, stabilityOff: false, antiLockOff: false, lowAir: false, hotBrakes: false },
+    fuel: 0, coolant: 0, odometer: 0,
   };
   readonly tyres: TyreContact[];
   readonly tail = CAR.size.length / 2 - CAR.bodyAhead - MIDDLE;
   readonly room = this.tail;
+  readonly steeringLock = CAR.steering.maxAngle * CAR.steering.ratio;
   readonly hint = null;
   speed = 0;
   wheelsDown = 0;
   upset = false;
 
+  readonly cockpit: Cockpit | null;
   readonly chassis: Chassis;
   readonly engine: Engine;
   readonly gearbox: Gearbox;
@@ -59,6 +66,7 @@ export class Sedan implements Vehicle {
   readonly stability: StabilityControl;
   readonly steering: Steering;
   readonly feet: Feet;
+  readonly vitals = new Vitals(CAR.vitals);
   private readonly body: RAPIER.RigidBody;
   private readonly pose = new SmoothPose();
   private readonly looks: CarModel;
@@ -95,6 +103,7 @@ export class Sedan implements Vehicle {
     model.position.set(0, -CAR.centerOfMassHeight - sag, MIDDLE);
     this.object.add(model);
     this.looks = new CarModel(model, this.chassis.wheels, sag);
+    this.cockpit = Cockpit.find(model, GAUGES.car);
     this.tyres = this.chassis.wheels.map(() => ({
       touching: false, x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, surface: 'asphalt', width: CAR.wheels.width, load: 0, speed: 0, slide: 0,
     }));
@@ -114,32 +123,35 @@ export class Sedan implements Vehicle {
   }
 
   command(what: VehicleCommand): string | null {
-    const { gearbox, stability } = this;
+    const { gearbox, stability, feet } = this;
     if (what === 'stability') {
       stability.off = !stability.off;
       return stability.off ? 'Stability and traction control off' : 'Stability and traction control on';
     }
     if (what === 'automatic') {
       gearbox.manual = false;
+      feet.handsOff();
       return null;
     }
     if (what === 'gearbox') {
       if (gearbox.manual && !gearbox.lent) gearbox.manual = false;
       else gearbox.byHand(true);
-      return gearbox.manual ? 'Manual shifting: E up, Q down' : 'Automatic shifting';
+      return gearbox.manual ? 'Manual shifting: {shiftUp} up, {shiftDown} down' : 'Automatic shifting';
     }
     if (what === 'engineBrake' || what === 'trailer') return 'Only the truck has that';
-    if (gearbox.selector !== 'D') return NOT_FORWARD;
     const step = what === 'shiftUp' ? 1 : -1;
+    const moved = moveSelector(step, gearbox, this.speed, feet);
+    if (moved) return moved;
     const refused = gearbox.shift(step, this.speed);
     if (refused) return refusal(refused, step);
     const wasAutomatic = !gearbox.manual;
     if (wasAutomatic || gearbox.lent) gearbox.byHand(false);
-    return wasAutomatic ? 'Shifted by hand for now. T keeps it manual.' : null;
+    return wasAutomatic ? 'Shifted by hand for now. {gearbox} keeps it manual.' : null;
   }
 
   tick(dt: number, input: DriveInput): void {
     const { body, chassis, gearbox, engine, brakes, stability, steering, feet } = this;
+    this.vitals.tick(dt, engine, this.speed);
     const asked = input.throttle > 0.02 || input.brake > 0.02 || input.steer !== 0 || (input.handbrake && gearbox.selector !== 'P');
     if (body.isSleeping()) {
       if (!asked) return; // parked: leave it alone
@@ -151,7 +163,7 @@ export class Sedan implements Vehicle {
     const reverse = gearbox.selector === 'R';
     const lit = feet.holding || feet.brake > (this.lampsLit > 0 ? BRAKE_LAMPS.off : BRAKE_LAMPS.on);
     this.lampsLit = lit ? BRAKE_LAMPS.seconds : Math.max(0, this.lampsLit - dt);
-    steering.move(dt, input.steer, chassis, !!input.analog);
+    steering.move(dt, input, chassis);
 
     const braking = feet.brake > 0.02 || input.handbrake;
     const speed = Math.abs(chassis.forward);
@@ -194,10 +206,13 @@ export class Sedan implements Vehicle {
   }
 
   private showDash(): void {
-    const { dash, gearbox, stability } = this;
+    const { dash, gearbox, stability, vitals } = this;
     dash.selector = gearbox.selector === 'D' && gearbox.manual ? 'M' : gearbox.selector;
     dash.gear = gearbox.selector === 'D' ? gearbox.gear : 0;
     dash.rpm = this.engine.rpm;
+    dash.fuel = vitals.fuel;
+    dash.coolant = vitals.coolant;
+    dash.odometer = vitals.odometer;
     dash.lamps.parkingBrake = this.parking || gearbox.selector === 'P';
     dash.lamps.abs = this.brakes.active;
     dash.lamps.stability = stability.active;
@@ -210,6 +225,10 @@ export class Sedan implements Vehicle {
     this.looks.pose((1 - alpha) * tick, tick, -this.steering.angle * CAR.steering.ratio);
     this.looks.light('brakelight', this.lampsLit > 0);
     this.looks.light('reverselight', this.gearbox.selector === 'R');
+  }
+
+  seenFrom(eye: THREE.Vector3, inside: boolean): void {
+    this.looks.seenFrom(eye, inside);
   }
 
   place(x: number, y: number, z: number, heading: number, speed = 0): void {
@@ -231,6 +250,7 @@ export class Sedan implements Vehicle {
   }
 
   dispose(): void {
+    this.cockpit?.dispose();
     this.ctx.scene.remove(this.object);
     this.physics.world.removeRigidBody(this.body);
   }
@@ -257,6 +277,12 @@ export async function createSedan(physics: PhysicsWorld, ctx: VehicleContext): P
 /** From the way the settings give a place to the way the car needs it, from its centre of mass. */
 function mount([left, up, ahead]: number[]): THREE.Vector3 {
   return new THREE.Vector3(left, up! - CAR.centerOfMassHeight, ahead! + MIDDLE);
+}
+
+/** The settings say how far a mirror looks away from the car. `side` is 1 on the left and -1 on the right. */
+function mirror(name: keyof typeof CAR.views.mirrors, side: 1 | -1): MirrorView {
+  const { at, out, ...rest } = CAR.views.mirrors[name];
+  return { ...rest, at: mount(at), left: side * out };
 }
 
 const forward = new THREE.Vector3();

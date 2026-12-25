@@ -8,7 +8,9 @@ import { clamp, damp, lerp, wrapAngle } from '../core/math';
 import type { FloatingOrigin } from '../core/origin';
 import type { Ground } from '../map/Ground';
 import type { Vehicle } from '../vehicles/Vehicle';
+import { Glance } from './Glance';
 import { MouseLook } from './MouseLook';
+import type { Wish } from './Wish';
 
 /** Half-lives in seconds: smaller follows more tightly. */
 const EASE = { swing: 0.11, height: 0.06, tilt: 0.3, stretch: 0.4, bend: 0.25, shorten: 0.04, lengthen: 0.5 };
@@ -28,9 +30,15 @@ const CHECKS = [0.45, 0.6, 0.75, 0.88, 1];
 const UPRIGHT = 0.5;
 /** It never swings round faster than this, radians per second. */
 const FASTEST = 3.5;
+/** The furthest that the view goes up and down, radians, and the most that stick and keys turn it: to the side, up and down. */
+const LIMIT = { up: -0.3, down: 1.1 };
+const GLANCE = { aside: 1.75, up: 0.25, down: 0.7 };
 
 export class ChaseCamera {
-  private readonly look = new MouseLook(Math.PI, -0.3, 1.1);
+  private readonly look = new MouseLook(Math.PI, LIMIT.up, LIMIT.down);
+  private readonly glance = new Glance();
+  /** Looking back, from ahead of the car. */
+  private back = false;
   private yaw = 0;
   private carYaw = 0;
   private tilt = 0;
@@ -41,16 +49,20 @@ export class ChaseCamera {
 
   constructor(private readonly origin: FloatingOrigin, private readonly ground: Ground) {}
 
-  update(camera: THREE.PerspectiveCamera, dt: number, vehicle: Vehicle, drag: { dx: number; dy: number; held: boolean }, jump: boolean): void {
+  update(camera: THREE.PerspectiveCamera, dt: number, vehicle: Vehicle, wish: Wish, jump: boolean): void {
     const { object, views, speed } = vehicle;
     const ease = (halfLife: number) => (jump ? 1 : damp(halfLife, dt));
+    const flip = jump || wish.back !== this.back; // looking back and ahead again is a cut
+    this.back = wish.back;
     forward.set(0, 0, 1).applyQuaternion(object.quaternion);
     const upright = up.set(0, 1, 0).applyQuaternion(object.quaternion).y > UPRIGHT; // a tumbling car has no useful heading, so keep the last one
     const carYaw = upright ? Math.atan2(forward.x, forward.z) : this.carYaw;
     const turning = jump || dt <= 0 ? 0 : wrapAngle(carYaw - this.carYaw) / dt;
     this.carYaw = carYaw;
     if (jump) this.look.reset();
-    this.look.update(dt, drag, speed);
+    this.look.update(dt, wish, speed);
+    this.glance.update(dt, wish, jump);
+    const aside = this.look.yaw + this.glance.yaw(GLANCE.aside);
     this.yaw = jump ? carYaw : this.yaw + clamp(wrapAngle(carYaw - this.yaw) * ease(EASE.swing), -FASTEST * dt, FASTEST * dt);
     this.tilt += ((upright ? Math.asin(forward.y) : 0) - this.tilt) * ease(EASE.tilt);
     this.stretch += (clamp(Math.abs(speed) / 30, 0, 1) * STRETCH - this.stretch) * ease(EASE.stretch);
@@ -62,13 +74,15 @@ export class ChaseCamera {
     const z = this.origin.toMapZ(object.position.z) + Math.cos(carYaw) * t.z;
     this.height = jump ? object.position.y + t.y : this.height + (object.position.y + t.y - this.height) * ease(EASE.height);
 
-    const yaw = this.yaw + this.look.yaw;
-    const rise = Math.atan2(views.chaseHeight, views.chaseDistance) - this.tilt + this.look.pitch;
+    const round = aside + (this.back ? Math.PI : 0);
+    const yaw = this.yaw + round;
+    const pitch = clamp(this.look.pitch + this.glance.pitch(GLANCE.down, GLANCE.up), LIMIT.up, LIMIT.down);
+    const rise = Math.atan2(views.chaseHeight, views.chaseDistance) - this.tilt * Math.cos(round) + pitch;
     const length = Math.hypot(views.chaseHeight, views.chaseDistance) + this.stretch;
     const back = -Math.cos(rise) * length;
     boom.set(Math.sin(yaw) * back, Math.sin(rise) * length, Math.cos(yaw) * back);
     const free = this.freeReach(x, z);
-    this.reach += (free - this.reach) * ease(free < this.reach ? EASE.shorten : EASE.lengthen);
+    this.reach += (free - this.reach) * (flip ? 1 : ease(free < this.reach ? EASE.shorten : EASE.lengthen));
 
     const cx = x + boom.x * this.reach;
     const cz = z + boom.z * this.reach;
@@ -76,8 +90,8 @@ export class ChaseCamera {
     cy = Math.max(cy, this.ground.height(cx, cz, cy) + CLEARANCE);
     camera.position.set(this.origin.toLocalX(cx), cy, this.origin.toLocalZ(cz));
     const down = Math.atan2(cy - this.height - AIM_ABOVE, Math.hypot(boom.x, boom.z) * this.reach);
-    const aside = this.bend * (1 - Math.min(1, Math.abs(this.look.yaw) * 2));
-    camera.quaternion.setFromEuler(angles.set(-down, Math.PI + yaw + aside, 0, 'YXZ'));
+    const into = this.back ? 0 : this.bend * (1 - Math.min(1, Math.abs(aside) * 2));
+    camera.quaternion.setFromEuler(angles.set(-down, Math.PI + yaw + into, 0, 'YXZ'));
   }
 
   /** How much of the boom (0..1) fits between the car and the first hillside behind it. */

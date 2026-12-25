@@ -45,8 +45,8 @@ const look = () => page.evaluate(() => {
   return {
     name: v.name, load: v.load ?? null, mph: v.speed * 2.23694, gear: dash.selector, number: dash.gear, ...g.where(), upset: v.upset, down: v.wheelsDown,
     pounds: wheels.reduce((sum, w) => sum + w.load, 0) / 4.448, truck: dash.truck ? { ...dash.truck, air: { ...dash.truck.air } } : null,
-    fold: v.hitch ? (v.hitch.angle * 180) / Math.PI : 0, bodies, tractors: shown('tractor'), trailers: shown('trailer'), hint: g.hint, state: g.state,
-    said: [...document.querySelectorAll('.toast')].map((t) => t.textContent).at(-1) ?? '',
+    fold: v.hitch ? (v.hitch.angle * 180) / Math.PI : 0, bodies, tractors: shown('tractor'), trailers: shown('trailer'), state: g.state,
+    hint: document.querySelector('.hint').textContent, said: document.querySelector('.toast').textContent, // as the player reads them
     trailer: v.trailer ? { x: g.origin.toMapX(v.trailer.object.position.x), y: v.trailer.object.position.y, z: g.origin.toMapZ(v.trailer.object.position.z) } : null,
   };
 });
@@ -148,7 +148,7 @@ v = await look();
 expect(Math.hypot(v.trailer.x - before.trailer.x, v.trailer.z - before.trailer.z) < 0.05, 'the trailer stays where it is');
 await photo('7-apart', beside, [12, 3, -2, -7]);
 v = await hold(['KeyS'], 1.5);
-expect(/Kingpin \d+ (ft|in) back/.test(v.hint ?? ''), `backing up, the display helps: "${v.hint}"`);
+expect(/Kingpin \d+ (ft|in) back/.test(v.hint), `backing up, the display helps: "${v.hint}"`);
 v = await hold(['KeyS'], 20, "v.dash.truck.trailer !== 'off'");
 expect(v.truck.trailer === 'busy', `the kingpin locks after ${v.took.toFixed(0)} s: "${v.said}"`);
 v = await play(4);
@@ -288,7 +288,7 @@ v = await play(12, 'v.upset');
 expect(v.upset, `the full truck tips over in a bend at 50 mph (s ${v.s.toFixed(0)})`);
 await press('KeyP');
 v = await play(6);
-expect(/Press R/.test(v.hint ?? ''), `and the display says what to do: "${v.hint}"`);
+expect(/Press R/.test(v.hint), `and the display says what to do: "${v.hint}"`);
 await photo('9-over', beside, [12, 4, 6, -5]);
 await page.keyboard.press('KeyR');
 await arrive();

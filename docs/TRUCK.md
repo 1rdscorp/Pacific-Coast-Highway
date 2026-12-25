@@ -31,9 +31,11 @@ measurements instead.
 | Brakes that fade sooner, or later | `truck.brakes.lines.*.heat` is how much heat a drum takes, `truck.brakes.heat.travel.perDegree` how fast a hot drum grows away from its shoes, and `truck.brakes.heat.friction` what the lining keeps at which temperature |
 | Air that lasts longer | `truck.brakes.tanks` and `truck.brakes.compressor` |
 | Gentler or sharper pedals with the keys | `truck.pedals`: how far a pedal is down after so many seconds |
+| Steering that follows the stick of a gamepad sooner, or later | `truck.steering.stick` |
 | Coupling that forgives more | `trailer.hitch.jaws` |
 | An auto-drive that takes bends faster | `truck.autopilot.cornering` |
 | A camera closer behind the trailer, or higher | `truck.views.chaseTrailer`; `backing` in it is what is added while you back up. `truck.views.chase` is for the tractor alone |
+| Another place for the driver's eyes, or for looking back out of the window | `truck.views.driver` and `truck.views.back` |
 | Brakes that smoke sooner, or later | `BRAKE_SMOKES` at the top of `src/effects/tyreRules.ts`: 600 °F for the first wisps, 900 °F for the most there is |
 
 If you replace the models with your own, set `size`, `wheelbase`, `tandem`, `track`, `fifthWheel`, `bodywork` and `views` to match: see

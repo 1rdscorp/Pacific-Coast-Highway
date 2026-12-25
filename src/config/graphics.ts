@@ -36,11 +36,13 @@ export interface GraphicsPreset {
   /** Most puffs of dust, tire smoke and brake smoke in the air at once. */
   dust: number;
   /**
-   * The truck's mirrors: width of their four pictures in pixels, samples per pixel, how many of the four are painted anew in one frame,
-   * and how far they show the road and what stands beside it, meters (the wide-angle ones half as far). The land itself they show
-   * however far away it is.
+   * The mirrors of the car and of the truck: width of their pictures in pixels (the one inside the car has twice as many), samples per pixel,
+   * how many of them are painted anew in one frame, and how far they show the road and what stands beside it, meters (the wide-angle ones
+   * half as far). The land itself they show however far away it is.
    */
   mirrors: { pixels: number; samples: 0 | 2 | 4; perFrame: 1 | 2 | 4; distance: number };
+  /** The pictures on the screens of the dashboard: pixels for every millimeter. */
+  dashboard: number;
   /** Map download radius, meters. */
   stream: { near: number; mid: number };
 }
@@ -51,20 +53,20 @@ export const GRAPHICS: Record<QualityName, GraphicsPreset> = {
     maxPixelRatio: 1, renderScale: 0.85, msaa: 0, viewDistance: 40000,
     terrain: { detail: 1.4, vertexStep: 2, materials: 'photo', textureSize: 512 },
     anisotropy: 2, roadDistance: 1200, propDistance: 500, shadows: null,
-    plantDensity: 0.3, plantDistance: 120, ocean: 'simple', dust: 200, mirrors: { pixels: 128, samples: 2, perFrame: 1, distance: 250 }, stream: { near: 1200, mid: 4200 },
+    plantDensity: 0.3, plantDistance: 120, ocean: 'simple', dust: 200, mirrors: { pixels: 128, samples: 2, perFrame: 1, distance: 250 }, dashboard: 2.5, stream: { near: 1200, mid: 4200 },
   },
   medium: {
     name: 'medium', label: 'Medium',
     maxPixelRatio: 1.25, renderScale: 0.85, msaa: 2, viewDistance: 60000,
     terrain: { detail: 1.8, vertexStep: 1, materials: 'full', textureSize: 512 },
     anisotropy: 4, roadDistance: 2200, propDistance: 900, shadows: { mapSize: 1024, distance: 160 },
-    plantDensity: 0.65, plantDistance: 220, ocean: 'full', dust: 300, mirrors: { pixels: 192, samples: 4, perFrame: 1, distance: 500 }, stream: { near: 1500, mid: 5000 },
+    plantDensity: 0.65, plantDistance: 220, ocean: 'full', dust: 300, mirrors: { pixels: 192, samples: 4, perFrame: 1, distance: 500 }, dashboard: 3.5, stream: { near: 1500, mid: 5000 },
   },
   high: {
     name: 'high', label: 'High (gaming PCs)',
     maxPixelRatio: 2, renderScale: 1, msaa: 4, viewDistance: 80000,
     terrain: { detail: 2.2, vertexStep: 1, materials: 'full', textureSize: 1024 },
     anisotropy: 16, roadDistance: 3000, propDistance: 1500, shadows: { mapSize: 2048, distance: 240 },
-    plantDensity: 1, plantDistance: 380, ocean: 'full', dust: 400, mirrors: { pixels: 256, samples: 4, perFrame: 2, distance: 1000 }, stream: { near: 1900, mid: 6200 },
+    plantDensity: 1, plantDistance: 380, ocean: 'full', dust: 400, mirrors: { pixels: 256, samples: 4, perFrame: 2, distance: 1000 }, dashboard: 5, stream: { near: 1900, mid: 6200 },
   },
 };

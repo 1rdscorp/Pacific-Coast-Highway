@@ -53,7 +53,7 @@
 .strip canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .strip-plot { position: absolute; inset: 0; cursor: pointer; }
 .strip-slider { position: absolute; inset: 0; width: 100%; margin: 0; opacity: 0; pointer-events: none; }
-.strip:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 0; border-radius: 0.3rem; }
+.strip:has(:focus-visible), .by-pad .strip:has(:focus) { outline: 3px solid var(--focus); outline-offset: 0; border-radius: 0.3rem; }
 .strip-car, .strip-pin { position: absolute; left: 0; top: 0; pointer-events: none; }
 .strip-car::before {
   content: ''; position: absolute; left: -0.6rem; top: -0.6rem; width: 1.2rem; height: 1.2rem; border: 0.22rem solid var(--ink); border-radius: 50%;

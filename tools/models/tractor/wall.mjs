@@ -1,4 +1,4 @@
-// The back of the sleeper between its side fairings: the wall with its window and handles, the holder for the lines to
+// The back of the sleeper between its side fairings, and the floor under it all: the wall with its window and handles, the holder for the lines to
 // the trailer, and the braces that keep the fairings in place.
 import { box, put, THREE } from '../lib.mjs';
 import { paint } from '../parts/roadside.mjs';
@@ -94,6 +94,8 @@ export function wallParts() {
     dull: [
       ...paint(HEX.rubber, ...w.rubber, ...dark), ...paint(0x9c1a16, red), ...paint(0x1a3f86, blue),
       ...paint(HEX.steel, plain, ...both(braces)), ...paint(HEX.plastic, lamp),
+      // closes the shell from below; without the thick part in the middle one could look through between cab and frame
+      ...paint(HEX.frame, box(1.78, 0.01, 3.02, 0, SILL + 0.012, -2.04), box(1.5, 0.10, 3.0, 0, SILL - 0.04, -2.03)),
     ],
     metal: paint(0xb4b8bb, ...handles, ...steel),
     reflector: both(corners),

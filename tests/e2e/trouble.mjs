@@ -1,5 +1,6 @@
 // What happens when things go wrong: downloads that fail, files that are missing, a graphics card that stops.
 //   node tests/e2e/trouble.mjs
+import { setTimeout as sleep } from 'node:timers/promises';
 import { open, serve } from './harness.mjs';
 
 const server = await serve();
@@ -67,7 +68,11 @@ const settle = (page, start) => page.evaluate(async (start) => {
 }
 {
   let refused = false;
-  const { browser, page } = await open(server.url, { query: 'manual&quality=low', before: (p) => p.route('**/packs/**', (r) => (refused ? r.abort('internetdisconnected') : r.continue())) });
+  const { browser, page } = await open(server.url, { query: 'manual&quality=low', before: (p) => p.route('**/packs/**', async (r) => {
+    if (!refused) return r.continue();
+    await sleep(1500); // the browser needs a while to give up, and the game tries again a little later
+    return r.abort('internetdisconnected');
+  }) });
   await settle(page, 'garrapata');
   refused = true;
   const lifted = await page.evaluate(async () => {
@@ -75,14 +80,31 @@ const settle = (page, start) => page.evaluate(async (start) => {
     g.renderer.render = () => {};
     g.start('point-sur', 1);
     const t = performance.now();
-    while (g.ui.fog.up && performance.now() - t < 50000) { g.frame(1 / 10); await new Promise((r) => setTimeout(r, 50)); }
+    const hint = () => document.querySelector('.hint').textContent;
+    let [told, silent] = [false, 0]; // frames without the message after it has come
+    while (g.ui.fog.up && performance.now() - t < 50000) {
+      g.frame(1 / 10);
+      await new Promise((r) => setTimeout(r, 50));
+      told ||= /internet/.test(hint());
+      if (told && !/internet/.test(hint())) silent++;
+    }
     g.frame(1 / 10);
-    return { seconds: Math.round((performance.now() - t) / 1000), up: g.ui.fog.up, hint: document.querySelector('.hint').textContent };
+    return { seconds: Math.round((performance.now() - t) / 1000), up: g.ui.fog.up, hint: hint(), silent };
   });
-  check('without any connection the fog lifts after a while and the player is told', !lifted.up && lifted.seconds > 20 && lifted.seconds < 40 && /internet/.test(lifted.hint), lifted);
+  check('without any connection the fog lifts after a while', !lifted.up && lifted.seconds > 20 && lifted.seconds < 40, lifted);
+  check('and the player is told, without a break', /internet/.test(lifted.hint) && lifted.silent === 0, lifted);
   refused = false;
   const now = await settle(page, null);
   check('and the land arrives once the connection is back', !now.failed && now.state === 'driving', now);
+  const stays = await page.evaluate(async () => {
+    const t = performance.now();
+    while (/internet/.test(document.querySelector('.hint').textContent) && performance.now() - t < 20000) {
+      window.pch.frame(1 / 10);
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    return Math.round((performance.now() - t) / 1000);
+  });
+  check('and the message goes', stays < 10, `it stays for ${stays} s`);
   await browser.close();
 }
 for (const quality of ['low', 'high']) {

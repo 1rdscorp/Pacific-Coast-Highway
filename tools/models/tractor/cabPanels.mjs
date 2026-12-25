@@ -12,7 +12,7 @@ import { GAP, LIMITS, TINT } from './finish.mjs';
 import { SILL, SLEEPER } from './plan.mjs';
 
 /** Each turns a point and its normal into a place on a drawing, or null if it cannot be seen from there. */
-const VIEW = {
+export const VIEW = {
   side: (p, n) => (n[0] > 0.2 ? [p[2], p[1]] : null), // from the left: [z, y]
   front: (p, n) => (n[2] > 0.25 && p[1] > 1.95 && p[2] > -1.3 ? [p[0], p[1]] : null), // [x, y]
   top: (p, n) => (n[1] > 0.3 && p[2] < -1.3 ? [p[2], p[0]] : null), // [z, x]
@@ -25,9 +25,13 @@ const windshield = outline(closed(rounded([
   [0, 2.704], [0.5, 2.700], [0.886, 2.684, 0.085], [0.900, 2.072, 0.06], [0.5, 2.072], [0, 2.072],
 ], { closed: false })));
 const doorWindow = outline(rounded([
-  [-0.612, 1.948, 0.045], [-0.918, 2.602, 0.10], [-1.13, 2.646, 0.14], [-1.612, 2.646, 0.055], [-1.60, 2.038, 0.05],
+  [-0.588, 1.948, 0.045], [-0.890, 2.602, 0.10], [-1.10, 2.646, 0.14], [-1.612, 2.646, 0.055], [-1.60, 2.038, 0.05],
 ]));
 const bunkWindow = outline(rounded([[-2.62, 2.10, 0.06], [-2.62, 2.47, 0.06], [-3.20, 2.47, 0.06], [-3.20, 2.10, 0.06]]));
+/** For the lining inside, which has the same openings. */
+export const FRAMES = { windshield, doorWindow, bunkWindow, SEAL, PRINT };
+/** So far inside the sheet lies the glass, metres. */
+export const GLASS = { windshield: 0.004, door: 0.012 };
 
 // ---------------------------------------------------------------- joints
 /** The door: it is cut back at the lower front corner, over the wheel. */
@@ -100,9 +104,9 @@ const STYLES = {
   lip: { material: 'dull', tint: COLOUR.rubber },
   seal: { material: 'dull', tint: COLOUR.rubber },
   print: { material: 'gloss' },
-  windshield: { material: 'glass', depth: 0.004, wall: 'dull', wallTint: COLOUR.rubber, tint: [1, 1, 1, 0.34] },
-  doorGlass: { material: 'glass', depth: 0.012, wall: 'dull', wallTint: COLOUR.rubber, tint: [1, 1, 1, 0.42] },
-  bunkGlass: { material: 'glass', depth: 0.012, wall: 'dull', wallTint: COLOUR.rubber, tint: [1, 1, 1, 0.8] },
+  windshield: { material: 'glass', depth: GLASS.windshield, wall: 'dull', wallTint: COLOUR.rubber, tint: [1, 1, 1, 0.34] },
+  doorGlass: { material: 'glass', depth: GLASS.door, wall: 'dull', wallTint: COLOUR.rubber, tint: [1, 1, 1, 0.42] },
+  bunkGlass: { material: 'glass', depth: GLASS.door, wall: 'dull', wallTint: COLOUR.rubber, tint: [1, 1, 1, 0.8] },
 };
 
 /** The net: one row across the truck at each of these places, close together where the shell bends. */
@@ -151,7 +155,7 @@ export function fairingLining(net) {
   return skin.parts(zones, { away: {}, lining: { material: 'dull', depth: THICK, inward: true, tint: COLOUR.composite } });
 }
 
-/** The inside of the cab above the belt, with the same windows cut out, back to the curtain. */
+/** For the plain cabin: the inside of the cab above the belt, with the same windows cut out, back to the curtain. The left half. */
 export function cabLining() {
   const [FROM, TO] = [-0.30, -2.02];
   const at = [...evenly(FROM, -1.0, 13), ...evenly(-1.1, TO, 8)].map((z) => ({ at: [0, z], to: [1, 0], eye: 2.0 }));
@@ -161,12 +165,13 @@ export function cabLining() {
   across(skin, VIEW.side, doorWindow, [-SEAL]);
   const sort = (p, n) => {
     const [front, side] = [VIEW.front(p, n), VIEW.side(p, n)];
-    return (front && windshield(...front) < -PRINT) || (side && doorWindow(...side) < -SEAL) ? 'window' : 'lining';
+    if (front && windshield(...front) < -PRINT) return 'windshield';
+    return side && doorWindow(...side) < -SEAL ? 'doorWindow' : 'lining';
   };
   const limits = { off: 0.004, line: 0.002, bend: (name) => (name === 'lining' ? 0.2 : 1), depth: () => 0 };
   const zones = thin(skin, skin.t.map((t) => sort(...skin.middle(t))), limits);
+  const behind = (glass) => ({ depth: glass + 0.001 - LINED }); // from the edge of the hole a wall leads out to the glass
   return skin.parts(zones, {
-    window: { depth: 0.001 - LINED }, // from the edge of the hole a wall leads out to the shell
-    lining: { material: 'dull', inward: true, wall: 'dull', tint: COLOUR.lining },
+    windshield: behind(GLASS.windshield), doorWindow: behind(GLASS.door), lining: { material: 'lining', inward: true, wall: 'lining' },
   });
 }

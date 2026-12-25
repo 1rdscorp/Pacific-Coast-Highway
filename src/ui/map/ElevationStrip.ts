@@ -33,7 +33,7 @@ export class ElevationStrip {
     this.slider = el('input', {
       type: 'range', min: 0, max: Math.floor(route.length / KEY_STEP) * KEY_STEP, step: KEY_STEP, class: 'strip-slider',
       'aria-label': 'Place on the road, north to south. Press Enter to drive from there.',
-      oninput: () => actions.preview(Number(this.slider.value), 'Press Enter to drive from here'),
+      oninput: () => actions.preview(Number(this.slider.value), 'Press {enter} to drive from here'),
       onblur: () => actions.preview(null),
       onkeydown: (e) => {
         if ((e as KeyboardEvent).key === 'Enter') actions.go(Number(this.slider.value));

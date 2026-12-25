@@ -1,6 +1,6 @@
 /** Puts the car through the tests that car magazines and engineers use, and says how real cars of its class do in them. */
 import { PHYSICS } from '../../src/config/physics';
-import { TestTrack } from './TestTrack';
+import { REAL, TestTrack } from './TestTrack';
 
 const MPH = 0.44704;
 const FT = 0.3048;
@@ -32,7 +32,7 @@ export async function launch(track?: TestTrack) {
 
 /** In Drive, held on the brake, the engine idling. */
 function ready(t: TestTrack): void {
-  t.input.analog = true;
+  Object.assign(t.input, REAL);
   t.car.gearbox.reset('D', 0);
   t.input.brake = 0.25;
   t.run(1);
@@ -42,7 +42,7 @@ function ready(t: TestTrack): void {
 export async function passing(from: number, to: number) {
   const t = await TestTrack.create();
   t.put(from * MPH);
-  t.input.analog = true;
+  Object.assign(t.input, REAL);
   t.run(4, () => { t.input.throttle = Math.max(0, Math.min(0.5, (from - t.mph) * 0.3 + 0.12)); });
   const gear = t.car.dash.gear;
   t.input.throttle = 1;
@@ -53,7 +53,7 @@ export async function passing(from: number, to: number) {
 export async function topSpeed() {
   const t = await TestTrack.create();
   t.put(45);
-  Object.assign(t.input, { analog: true, throttle: 1 });
+  Object.assign(t.input, { ...REAL, throttle: 1 });
   t.run(40);
   return { mph: t.mph, gear: t.car.dash.gear, rpm: t.car.dash.rpm };
 }
@@ -70,7 +70,7 @@ export async function straightness(mph: number) {
 export async function braking(mph: number, options: Parameters<typeof TestTrack.create>[0] & { pedal?: number; handbrake?: boolean; turn?: number } = {}) {
   const t = await TestTrack.create(options);
   t.put(mph * MPH, options.turn);
-  t.input.analog = true;
+  Object.assign(t.input, REAL);
   t.run(1.5, () => { t.input.throttle = Math.max(0, (mph - t.mph) * 0.5 + 0.1); });
   const [x, z, v, way] = [t.x, t.z, t.car.speed, t.heading];
   Object.assign(t.input, { throttle: 0, brake: options.handbrake ? 0 : options.pedal ?? 1, handbrake: !!options.handbrake });
@@ -96,7 +96,7 @@ export async function braking(mph: number, options: Parameters<typeof TestTrack.
 export async function skidpad(radius = 61, surface?: Parameters<typeof TestTrack.create>[0]) {
   const t = await TestTrack.create(surface);
   t.put(6);
-  t.input.analog = true;
+  Object.assign(t.input, REAL);
   const seen: { g: number; angle: number; roll: number; inside: number; slipFront: number; slipRear: number; drift: number }[] = [];
   let integral = 0;
   let last = 0;
@@ -137,7 +137,7 @@ export async function steeringEffort() {
   const t = await TestTrack.create();
   const v = 80 / 3.6;
   t.put(v);
-  t.input.analog = true;
+  Object.assign(t.input, REAL);
   const steady = () => { t.input.throttle = Math.max(0, Math.min(1, (v - t.car.speed) * 0.5 + 0.12)); };
   t.run(1.5, steady);
   let wheel = 0;
@@ -154,7 +154,7 @@ export async function stepSteer(kmh = 80, g = 0.4) {
   const t = await TestTrack.create();
   const v = kmh / 3.6;
   t.put(v);
-  t.input.analog = true;
+  Object.assign(t.input, REAL);
   const hold = () => { t.input.throttle = Math.max(0, Math.min(1, (v - t.car.speed) * 0.5 + 0.12)); };
   t.run(2, hold);
   const { steering } = t.car;
@@ -189,7 +189,7 @@ export async function sineWithDwell(stability = true) {
   for (const factor of [1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 270 / DEG / CAR.steering.ratio / unit]) { // the last run always turns the wheel by 270 degrees
     t.put(v + 0.3);
     t.car.stability.off = !stability;
-    t.input.analog = true;
+    Object.assign(t.input, REAL);
     t.run(0.5);
     const start = t.time;
     const x0 = t.x;
@@ -218,7 +218,7 @@ export async function sineWithDwell(stability = true) {
 /** Lets go of everything in Drive on the flat: how fast does it creep? */
 export async function creep() {
   const t = await TestTrack.create();
-  t.input.analog = true;
+  Object.assign(t.input, REAL);
   t.input.throttle = 0.1;
   t.run(0.5);
   t.input.throttle = 0;
@@ -234,7 +234,7 @@ export async function engineBraking() {
     const v = ((3000 / 60) * 2 * Math.PI * CAR.wheels.radius) / (ratio * CAR.gearbox.finalDrive);
     if (v > 45) return;
     t.put(v);
-    t.input.analog = true;
+    Object.assign(t.input, REAL);
     t.car.gearbox.byHand(true);
     t.car.gearbox.gear = k + 1;
     t.car.gearbox.reset('D', v);
@@ -250,7 +250,7 @@ export async function engineBraking() {
 export async function shifts(pedal: number) {
   const t = await TestTrack.create();
   t.put();
-  Object.assign(t.input, { analog: true, throttle: pedal });
+  Object.assign(t.input, { ...REAL, throttle: pedal });
   const out: string[] = [];
   let gear = 1;
   t.until(() => {
@@ -264,7 +264,7 @@ export async function shifts(pedal: number) {
 export async function turningCircle() {
   const t = await TestTrack.create();
   t.put(2);
-  t.input.analog = true;
+  Object.assign(t.input, REAL);
   t.input.steer = -1;
   t.run(4, () => { t.input.throttle = Math.max(0, (2 - t.car.speed) * 0.3); });
   let [x0, x1, z0, z1] = [Infinity, -Infinity, Infinity, -Infinity];
@@ -280,7 +280,7 @@ export async function turningCircle() {
 export async function cruising(mph: number) {
   const t = await TestTrack.create();
   t.put(mph * MPH);
-  t.input.analog = true;
+  Object.assign(t.input, REAL);
   t.run(12, () => { t.input.throttle = Math.max(0, Math.min(0.6, (mph - t.mph) * 0.2 + 0.1)); });
   return { gear: t.car.dash.gear, rpm: t.car.dash.rpm };
 }

@@ -12,6 +12,10 @@ import { Truck } from '../../src/vehicles/Truck';
 import type { LoadName } from '../../src/vehicles/truckSpec';
 import type { VehicleContext } from '../../src/vehicles/Vehicle';
 
+/** What a driver has under hands and feet: a real steering wheel and pedals, which most measurements need, or keys. */
+export const REAL = { steering: 'wheel', pedals: 'real' } as const;
+export const KEYS = { steering: 'keys', pedals: 'keys' } as const;
+
 export interface TrackOptions {
   /** Rise per metre in the way the car faces, and to its left. */
   grade?: number;
@@ -33,8 +37,8 @@ export class TestTrack<V extends Sedan | Truck = Sedan> {
 
   private constructor(readonly physics: PhysicsWorld, readonly car: V, private readonly origin: FloatingOrigin, private readonly slab: RAPIER.RigidBody, private readonly options: TrackOptions) {}
 
-  static create(options: TrackOptions = {}): Promise<TestTrack> {
-    return TestTrack.with(options, (physics, ctx) => new Sedan(physics, ctx, new THREE.Group()));
+  static create(options: TrackOptions = {}, model = new THREE.Group()): Promise<TestTrack> {
+    return TestTrack.with(options, (physics, ctx) => new Sedan(physics, ctx, model));
   }
 
   static truck(load: LoadName, options: TrackOptions = {}, models = { tractor: new THREE.Group(), trailer: new THREE.Group() }): Promise<TestTrack<Truck>> {

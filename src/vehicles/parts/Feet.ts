@@ -3,7 +3,8 @@
  *
  * Real pedals do what they do. A key is only down or up, so for keys the game plays a careful pair of feet: a tap is gentle, and
  * the pedal goes further down the longer the key is held. The selector follows the pedals: throttle to go forward; brake to stop,
- * and once more to go backwards.
+ * and once more to go backwards. Then the brake pedal drives, and the throttle brakes. Whoever moves the selector by hand gets a vehicle like
+ * any other: in reverse the throttle backs it up and the brake stops it.
  */
 import { clamp, lerp } from '../../core/math';
 import type { DriveInput } from '../../input/Input';
@@ -42,36 +43,69 @@ export class Feet {
   /** The brake has been let go since the vehicle stopped. Pressing it again then means: go backwards. For how long it has been, seconds. */
   private released = true;
   private pressed = 0;
+  /** Reverse was selected by hand. */
+  private byHand = false;
 
   constructor(private readonly n: FeetNumbers, private readonly box: { readonly selector: Selector; select(s: Selector): void }, private readonly chassis: Chassis) {}
 
   /** A brake key still held down from before must not mean: go backwards. */
   reset(): void {
     this.throttle = this.brake = this.pressed = 0;
-    this.holding = this.standing = this.released = false;
+    this.holding = this.standing = this.released = this.byHand = false;
+  }
+
+  /**
+   * The driver moves the selector by hand. The brakes then hold the vehicle until the throttle is pressed, but one that is backing up already
+   * goes on.
+   */
+  select(to: 'D' | 'R'): void {
+    this.holding = this.standing || this.box.selector !== to;
+    this.byHand = to === 'R';
+    this.box.select(to);
+    this.released = false;
+  }
+
+  /** In reverse, and the throttle backs it up. */
+  get reversedByHand(): boolean {
+    return this.box.selector === 'R' && this.byHand;
+  }
+
+  /** Auto-drive takes over the pedals, and knows only how they work without a hand on the selector. */
+  handsOff(): void {
+    this.byHand = false;
   }
 
   /** Once per tick, after the wheels have felt the ground. */
   move(dt: number, input: DriveInput): void {
     this.choose(input, dt);
-    // in reverse the brake key drives and the throttle key brakes; a light touch of the brake always brakes
+    // in a reverse that the brake key has selected, it drives and the throttle key brakes; a light touch of the brake always brakes
     const reverse = this.box.selector === 'R';
-    const firm = input.brake > this.n.reversePedal;
-    const go = reverse ? (firm ? input.brake : 0) : input.throttle;
-    const stop = reverse ? Math.max(input.throttle, firm ? 0 : input.brake) : input.brake;
-    if (input.analog) {
+    const crossed = reverse && !this.straight(input);
+    const { reversePedal } = this.n;
+    const firm = input.brake > reversePedal;
+    const drives = input.pedals === 'real' ? (input.brake - reversePedal) / (1 - reversePedal) : input.brake; // from there on a trigger starts from nothing
+    const go = crossed ? (firm ? drives : 0) : input.throttle;
+    const stop = crossed ? Math.max(input.throttle, firm ? 0 : input.brake) : input.brake;
+    if (input.pedals === 'real') {
       this.throttle = go;
       this.brake = stop;
       return;
     }
     const { pullAway, cruise, cruising, brake, release, reverse: most } = this.n.pedals;
-    const goes = lerp(further(pullAway, this.throttle, dt), further(cruise, this.throttle, dt), clamp(Math.abs(this.chassis.forward) / Math.max(cruising, 0.1), 0, 1));
-    this.throttle = press(this.throttle, stop > 0 ? 0 : reverse ? Math.min(go, most) : go, goes, release.throttle, dt);
-    this.brake = press(this.brake, stop, further(brake, this.brake, dt), go > 0 ? release.change ?? release.brake : release.brake, dt);
+    const time = dt * (input.quick?.feet ?? 1); // quicker feet get further in the same time
+    const goes = lerp(further(pullAway, this.throttle, time), further(cruise, this.throttle, time), clamp(Math.abs(this.chassis.forward) / Math.max(cruising, 0.1), 0, 1));
+    this.throttle = press(this.throttle, stop > 0 ? 0 : reverse ? Math.min(go, most) : go, goes, release.throttle, time);
+    this.brake = press(this.brake, stop, further(brake, this.brake, time), go > 0 ? release.change ?? release.brake : release.brake, time);
+  }
+
+  /** In reverse too the pedals do what they do in any vehicle. */
+  private straight(input: DriveInput): boolean {
+    return this.byHand || input.reverse === 'selector';
   }
 
   private choose(input: DriveInput, dt: number): void {
     const { box, chassis } = this;
+    const straight = this.straight(input);
     const go = input.throttle > 0.02;
     if (go) this.holding = false;
     const pace = Math.hypot(chassis.forward, chassis.leftward);
@@ -83,11 +117,13 @@ export class Feet {
     this.released = this.standing && (this.released || !firm);
     this.pressed = firm && this.released ? this.pressed + dt : 0;
     if (!this.standing) return;
-    if (go) box.select('D');
-    else if (input.handbrake) box.select('P');
-    else if (this.pressed > (input.analog || box.selector === 'R' ? 0 : this.n.reverseKey)) box.select('R');
+    if (go) {
+      if (box.selector !== 'R' || !straight) box.select('D');
+    } else if (input.handbrake) box.select('P');
+    else if (!straight && this.pressed > (input.pedals === 'real' || box.selector === 'R' ? 0 : this.n.reverseKey)) box.select('R');
     else if (this.brake > 0.05) this.holding = true;
-    if (box.selector === 'R' || box.selector === 'P') this.holding = false; // parked, it needs no brake
+    if (box.selector !== 'R') this.byHand = false;
+    if (box.selector === 'P' || (box.selector === 'R' && !straight)) this.holding = false; // parked, it needs no brake
   }
 }
 

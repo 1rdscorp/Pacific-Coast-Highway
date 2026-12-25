@@ -66,6 +66,22 @@ Environmental Protection Agency published
 Lamps and reflecting tape are where US law (49 CFR 571.108, 571.223 and 571.224) wants them. No file, drawing or picture from these
 sources is in the game. The paint is invented and carries no name; so is the license plate.
 
+## The cabins
+
+Where the eyes, seats, steering wheels, gauges and mirrors are follows measurements from crash test reports of the US National Highway Traffic
+Safety Administration, from studies by the University of Michigan Transportation Research Institute and the Federal Highway
+Administration, and from US law (49 CFR 571.101, 571.111 and 571.121 on gauges, warning lamps, mirrors and air brakes). What a gauge reads in normal
+driving was looked up in makers' manuals. These are facts; no file, drawing or picture from them is in the game. Dashboards, seats, symbols, grain and
+stitching were drawn for this project by the scripts in `tools/models`, and the lettering is the Overpass font. The warning lamps have the shapes that
+drivers know from any dashboard and were drawn for this project.
+
+## Gamepads and steering wheels
+
+`src/config/wheels.ts` lists which part of a steering wheel does what. These are facts, collected from the source code of drivers and browsers and
+from readings that owners have published; every source is named at the top of that file, and no code from them is in the game. The names of makers and
+models are there only so that the game can recognize what you have plugged in and call it by its name. They belong to their owners, who have nothing to do
+with this game. The drawings of a gamepad, its buttons and a steering wheel were made for this project.
+
 ## Road signs
 
 The faces in `public/signs` follow the California MUTCD 2026 and Caltrans' sign specifications. The manual states: "Traffic

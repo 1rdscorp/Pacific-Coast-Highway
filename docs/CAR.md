@@ -22,7 +22,9 @@ few that are left in the code only keep the calculation stable.
 | A softer ride | lower `rideFrequency` and `bump` |
 | Less nose dive under braking | raise `suspension.front.antiDive` |
 | Steering with the keys that turns in quicker, or calmer | `steering.turnTime` and `returnTime`; `steering.corneringLimit` for how hard it corners |
-| A car that runs less wide | less `steering.compliance` and `rollSteer`, less `antiRollBar` in front, more behind. You feel this with a steering wheel (Stage 4); with the keys it changes little |
+| The same with the stick of a gamepad | `steering.stick`; `FEEL.stick` in `src/config/controls.ts` for how finely it steers near the middle |
+| Gentler or sharper brakes with a trigger or a real pedal | `FEEL.brake` in `src/config/controls.ts` |
+| A car that runs less wide | less `steering.compliance` and `rollSteer`, less `antiRollBar` in front, more behind. You feel this with a steering wheel; with the keys it changes little |
 | Rear-wheel or all-wheel drive | `drive` |
 | A livelier tail | less `weightOnFront`, more `antiRollBar` behind; switch stability control off with X |
 | Longer or shorter stops | `tires.grip.along`; `brakes.strength` only matters below the grip of the tires |
@@ -55,7 +57,9 @@ game, in `src/vehicles/parts/`, and worked out 480 times a second:
 - **`StabilityControl.ts`**: compares how the car turns with what the steering asks for and brakes a single wheel to correct it.
   Traction control brakes spinning wheels and holds the engine back.
 - **`Steering.ts`**: with keys, a held key means "as sharply as the car can corner at this speed", so you cannot simply yank the wheel
-  past the limit. The throttle key goes half way down first, enough to make up for lost speed, and to the floor if you hold it.
+  past the limit. The stick of a gamepad means the same, for as much of its way as it is pushed. A real steering wheel is followed one to
+  one, whatever that does to the tires. The throttle key goes half way down first, enough to make up for lost speed, and to the floor if
+  you hold it.
 
 ## Test sheet
 
