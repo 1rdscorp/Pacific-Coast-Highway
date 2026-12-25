@@ -62,6 +62,9 @@ How it works is told in `src/cameras/OrbitCamera.ts` and `src/cameras/Skyline.ts
   directions, seen from 14 places around the car and 11 around the truck, it never went up or down by more than 17 degrees per second.
 - Places along the road that stay where they are while the vehicle drives past give a smooth curve. Places at fixed distances from the vehicle give stairs.
 - When a hill is in the way it only goes higher, never closer. Every sudden zoom came from doing both.
+- Where the line of sight crosses a box, a house or the trailer, is worked out. When it was only looked for at a few places along the line, the view climbed in
+  jerks while the truck backed up to its trailer: with each of these places that the edge of the trailer reached. Worked out, the trailer can also be looked at
+  from where the vehicle will be in the next seconds, ten times for every second, and that gives no stairs.
 - To this camera the land is a surface with one height at each place, and houses are boxes. A map section with tunnels or overhangs needs more.
 - Plants right in front of it fade away (`clear` in `src/world/plants/species.ts`). In the pass for the shadows they do not, or shadows on the road would come
   and go with the camera.

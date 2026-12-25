@@ -65,7 +65,9 @@ export interface HudState {
   /** Where the car is on the map, which can be far from the road. */
   x: number;
   z: number;
-  /** Height above the sea, metres. */
+  /** Where the camera is on the map, which can be far from the car. */
+  eye: { x: number; z: number };
+  /** Its height above the sea, metres. */
   altitude: number;
   hint: string | null;
   /** The land, road and plants close by have been built, not just downloaded. */
@@ -122,6 +124,8 @@ export class Ui {
     // whoever comes back to the window can go on with the keyboard at once, and a button on the gamepad brings them back as well
     window.addEventListener('focus', () => this.takeFocus());
     input.events.on('back', () => this.takeFocus());
+    // so does a click into the picture, but while a menu is open the keyboard stays with that
+    this.canvas.addEventListener('focus', () => { if (this.blocking) this.takeFocus(); });
     // Space or Enter on a focused button presses that button; it must not pull the handbrake as well
     host.addEventListener('keydown', (e) => {
       if (e.code === 'Space' || e.code === 'Enter') e.stopPropagation();
@@ -210,6 +214,7 @@ export class Ui {
     else if (this.screen === 'driving') {
       this.toasts.hide(); // it may lie where the menu comes up
       this.show('paused', null);
+      if (this.input.stranger) this.built!.start.focusControls(); // that is what the player has just been told to choose
     } else if (this.screen === 'paused') this.resume();
   }
 
@@ -246,6 +251,11 @@ export class Ui {
     return this.panel === 'controls' && this.built!.controls.settingUp;
   }
 
+  /** There is a picture in which one can look around. */
+  get looking(): boolean {
+    return this.panel === 'controls' && this.built!.controls.looking;
+  }
+
   ignores(device: Device, part: string): boolean {
     return this.panel === 'controls' && this.built!.controls.ignores(device, part);
   }
@@ -266,9 +276,15 @@ export class Ui {
     return this.screen === 'start' && !this.seated;
   }
 
-  toast(text: string): void {
-    this.toasts.show(text);
+  /** `aboutView`: that is about the view that the player has at the moment, and goes when he takes another one. */
+  toast(text: string, aboutView = false): void {
+    this.toasts.show(text, aboutView);
     this.arrange();
+  }
+
+  /** The player takes another view. Tells whether a message about the old one was still there. */
+  leaveView(): boolean {
+    return this.toasts.leaveView();
   }
 
   stats(text: string | null): void {

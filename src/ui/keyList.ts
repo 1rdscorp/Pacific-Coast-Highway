@@ -107,20 +107,23 @@ export const groupsOfActions = (): { title: string; actions: Action[] }[] =>
 
 /**
  * "A D or left right": the first key of every action, then the second key of every action. If only some of them have one, the places of the others are
- * marked, so that nobody takes the key for something else than it does.
+ * marked, so that nobody takes the key for something else than it does. While the player has a gamepad or a wheel in hand, "Key" stands before what is on
+ * the keyboard: B and X are on both.
  */
 function capsFor(actions: Action[]): Node[] {
   const out: Node[] = [];
   const seen = new Set<string>();
   const isNew = (name: string) => !seen.has(name) && !seen.has(name.replace(/^Num (?=\D)/, '')) && !!seen.add(name); // plus and minus are on the number pad as well
+  const isApart = (place?: Place): boolean => place?.board === 'keys' && inHand() !== 'keys';
   const places = actions.map((a) => placesOf(a));
   for (let k = 0; k < Math.max(...places.map((list) => list.length)); k++) {
     const now = places.map((list) => list[k]);
     const caps = now.map((place, i) => place && cap(place, actions[i]));
     if (!caps.filter((c) => c && isNew(c.textContent!)).length) continue;
     const whole = bothWays(now, actions.includes('left'));
+    const each = caps.flatMap((c, i) => [!k && isApart(now[i]) && !isApart(now[i - 1]) ? 'Key' : null, c ?? noKey(k ? '' : 'No key')]);
     // what belongs together stays together if there is no room for all of it side by side
-    out.push(el('span', {}, out.length ? 'or' : null, ...(whole ? [partCap(whole)] : caps.map((c) => c ?? noKey(k ? '' : 'No key')))));
+    out.push(el('span', {}, out.length ? 'or' : null, ...(whole ? [partCap(whole)] : each)));
   }
   return out.length ? out : [noKey('No key')];
 }

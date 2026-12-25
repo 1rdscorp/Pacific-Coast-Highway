@@ -6,6 +6,8 @@ import * as THREE from 'three';
 
 /** Glass that lets all light through still hides this share of what is behind it, or it could not be seen at all. */
 const FILM = 0.25;
+/** Where the Alpha of a picture is below this there is nothing. */
+const HOLE = 0.02;
 
 /** A name as the game spells it. Blender calls the second thing of a name `gauge.001`, and some people write `Wheel FL`. */
 export const plainName = (name: string): string => name.trim().replace(/\.\d{3,}$/, '').replace(/[\s.-]+/g, '_').toLowerCase();
@@ -15,6 +17,7 @@ export const nameInBlender = (o: THREE.Object3D): string | undefined => o.userDa
 
 /** `wanted` are the names of the objects that the game looks for in this model. Returns those that it does not have. */
 export function putRight(model: THREE.Object3D, wanted: readonly string[]): string[] {
+  takeOffBones(model);
   const objects: THREE.Object3D[] = [];
   const materials = new Set<THREE.MeshPhysicalMaterial>();
   model.traverse((o) => {
@@ -34,9 +37,45 @@ export function putRight(model: THREE.Object3D, wanted: readonly string[]): stri
 }
 
 /**
+ * Something with an Armature modifier goes where its bones are, and not where the thing is that it hangs on. So the bodywork of a car would stay behind, and a wheel
+ * would not roll. The game moves no bones: such a mesh gets the shape that they give it in the file, and is like any other then.
+ */
+function takeOffBones(model: THREE.Object3D): void {
+  const bound: THREE.SkinnedMesh[] = [];
+  model.traverse((o) => { if (o instanceof THREE.SkinnedMesh) bound.push(o); });
+  if (bound.length) model.updateMatrixWorld(true);
+  for (const old of bound) {
+    const shape = new THREE.BufferGeometry().setIndex(old.geometry.getIndex());
+    for (const [name, list] of Object.entries(old.geometry.attributes) as [string, THREE.BufferAttribute][]) {
+      if (name.startsWith('skin')) continue;
+      shape.setAttribute(name, ['position', 'normal', 'tangent'].includes(name) ? bent(old, name, list) : list);
+    }
+    const mesh = new THREE.Mesh().copy(old as THREE.Mesh, false);
+    mesh.geometry = shape;
+    for (const child of [...old.children]) mesh.add(child);
+    old.parent!.add(mesh);
+    old.removeFromParent();
+  }
+}
+
+/** Places or directions of a mesh as its bones, and its shape keys, change them. */
+function bent(mesh: THREE.SkinnedMesh, name: string, { count, itemSize }: THREE.BufferAttribute): THREE.BufferAttribute {
+  const all = new Float32Array(count * itemSize);
+  const one = itemSize === 4 ? new THREE.Vector4() : new THREE.Vector3();
+  for (let k = 0; k < count; k++) mesh.getVertexAttribute(name, k, one).toArray(all, k * itemSize);
+  return new THREE.BufferAttribute(all, itemSize);
+}
+
+/** One can see through glass everywhere. What is see-through only in places, because its picture says so, counts as solid: a sticker, for example. */
+export const isGlass = ({ transparent, opacity }: THREE.Material): boolean => transparent && opacity < 1;
+
+/**
  * For glass made with Transmission, three.js paints everything solid a second time and then blurs it. Glass that is simply see-through looks much the same:
  * the less light it lets through, the more it hides. (Blender colours light where it enters glass and where it comes out. So one sheet lets through the root
  * of its colour.) An Alpha below 1 always means see-through, also in files of older versions of Blender, which want to be told so in another place too.
+ *
+ * If Alpha comes from a picture, Blender always calls the material see-through, even if nothing in the picture is. So whatever there is of it hides what is
+ * behind it, or one would look through the paint of a car at its wheels.
  */
 function letLightThrough(m: THREE.MeshPhysicalMaterial): void {
   if (m.transmission > 0 && !m.transmissionMap) {
@@ -45,7 +84,12 @@ function letLightThrough(m: THREE.MeshPhysicalMaterial): void {
     m.color.multiplyScalar(1 - m.transmission);
     m.transmission = 0;
   }
-  if (m.opacity === 1 || m.alphaTest) return;
-  m.transparent = true;
-  m.depthWrite = false;
+  if (m.alphaTest) return;
+  if (m.opacity < 1) {
+    m.transparent = true;
+    m.depthWrite = false;
+  } else if (m.transparent) {
+    m.depthWrite = m.forceSinglePass = true;
+    m.alphaTest = HOLE;
+  }
 }

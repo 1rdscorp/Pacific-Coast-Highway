@@ -11,6 +11,10 @@ export function isPlaceholder(id: string): boolean {
   return made === createHash('sha256').update(readFileSync(`${models}/${file}`)).digest('hex').slice(0, 16);
 }
 
+/** Tells which numbers in the settings a model does not fit. Each comes with its size in the model, that in the settings, and how far these may be apart, metres. */
+export const misfits = (numbers: readonly (readonly [name: string, model: number, settings: number, apart: number])[]): string[] => (
+  numbers.filter(([, model, settings, apart]) => Math.abs(model - settings) > apart).map(([name, model, settings]) => `${name}: ${Number(model.toFixed(3))} in the model, ${settings} in the settings`));
+
 /** The object that the game takes for the one of this name, if there is one. */
 export const findObject = (root: Root, name: string): Node | undefined => (
   root.listNodes().find((n) => n.getName() === name) ?? root.listNodes().find((n) => plainName(n.getName()) === name));

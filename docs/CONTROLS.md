@@ -3,7 +3,8 @@
 These are the keys and buttons that the game begins with. You can change every one of them, and how sensitive everything is: choose
 **Change controls** on the start screen, in the menu (Escape) or in the help (H). [Changing keys and buttons](#changing-keys-and-buttons) says how.
 
-The game always shows the keys or buttons of what you used last. Pick up a gamepad, and the messages say A instead of Space.
+The game always shows the keys or buttons of what you used last. Pick up a gamepad, and the messages say A instead of Space. What has no button there
+still shows its key.
 
 ## Keyboard
 
@@ -40,8 +41,8 @@ itself. Only auto-drive goes on. **Resume** takes you back to the road.
 
 Any gamepad that your browser knows works: Xbox pads and most others. Plug it in or connect it, then press any button. Browsers show a
 gamepad only after that. One that the browser does not know does nothing on the road at first: choose **Set it up step by step** on the
-**Gamepad** page, and the game asks for the most important buttons one after the other. The names here are those of an Xbox pad. If yours is from
-PlayStation or Nintendo, the game shows the names on that.
+**Gamepad** page, and the game asks for the most important buttons one after the other. If you drive off with it before that, a yellow line says so,
+and any button on it opens the menu. The names here are those of an Xbox pad. If yours is from PlayStation or Nintendo, the game shows the names on that.
 
 The press that wakes a gamepad up does nothing else, so you can take one up in the middle of a drive.
 
@@ -61,7 +62,8 @@ The press that wakes a gamepad up does nothing else, so you can take one up in t
 While you fly, B and X go up and down, and A makes it faster. What has no button here, such as flying or the next landmark, stays on the keyboard.
 You can give any of it a button.
 
-In the menus the direction pad or the left stick moves around, A chooses, B goes back, the bumpers turn the pages and the right stick scrolls.
+In the menus the direction pad or the left stick moves around, A chooses, B goes back, the bumpers turn the pages and the right stick scrolls. On the page
+**View** of the controls screen the right stick looks around in the picture.
 
 If the vehicle drifts to one side although you do not touch the stick, raise **Dead zone** on the **Gamepad** page. If it feels nervous, lower
 **Steering** there.
@@ -73,12 +75,17 @@ common wheels of Logitech, Thrustmaster, Fanatec and MOZA by name. If something 
 plug it in says so, and so does the page **Wheel and pedals**. That page also shows what every button does.
 
 For any other wheel, and for one that does not work right, choose **Set it up step by step** there. The game asks you to turn the wheel, press the
-pedals and pull the paddles, and finds out by itself what is what, how far your wheel turns and how far your pedals go. You need nothing but the wheel:
+pedals, pull the paddles and choose a button for the menu, and finds out by itself what is what, how far your wheel turns and how far your pedals go. You
+need nothing but the wheel:
 
 - What you do is taken as the answer, however slowly you do it. If it was something else, the game says so and waits.
-- **Back** does the last step once more. On a wheel with B or Circle on it, that button does the same, except while the game asks for a paddle.
-- A pedal or a paddle that your wheel does not have can be left out. You can also just wait: after 30 seconds the game goes on without it.
+- Press each pedal as far as it goes at least once. The furthest that you press it here is full gas or full braking on the road.
+- **Back** does the last step once more. On a wheel with B or Circle on it, that button does the same, except while the game asks for a paddle or a button.
+- A pedal, a paddle or a button that your wheel does not have can be left out. You can also just wait: after 30 seconds the game goes on without it.
 - Nothing changes until you choose **Keep it**. Escape leaves everything as it was.
+- Pedals that have a plug of their own can be set up without a wheel, for example if you steer with a gamepad.
+
+If you drive off with a wheel or pedals that are not set up yet, a yellow line says so as soon as you use them. Any button on the wheel then opens the menu.
 
 About wheels in general:
 
@@ -94,7 +101,7 @@ About wheels in general:
 - **Logitech G29 and G923 for PlayStation:** if nothing moves, start Logitech G HUB and plug the wheel in again. If that does not help, set the switch on
   the wheel to PS3.
 - **A wheel that the game takes for a gamepad:** choose **This is a steering wheel** on the **Gamepad** page. The step-by-step set-up then finds out
-  how far it turns.
+  how far it turns. If you leave that before you choose **Keep it**, it stays a gamepad.
 
 Nobody has tried the game with a real wheel or gamepad yet: there were none where it was made. The numbers for the known wheels come from their
 drivers and from people who have written down what their wheel reports. If yours behaves strangely, the step-by-step set-up is the way out.
@@ -135,6 +142,7 @@ drives backward and the accelerator key brakes, until you go ahead again. The tr
 |---|---|
 | The gamepad does not show up | Press a button on it, not only a stick. Click into the game first |
 | It still does not show up | Close other programs that use it, such as a launcher that turns it into a mouse. Try Chrome or Edge |
+| The steering wheel does not show up | Press a button on it. If nothing happens, start your wheel's own software, such as Logitech G HUB, then plug the wheel in again: without it a browser may not see the wheel at all |
 | "This page may not see what is plugged in" | The page around the game does not allow it. Open the game in a tab of its own, or run it on your computer |
 | A pedal is stuck at half | Press it once all the way down and let go. Some wheels tell nothing until a pedal has moved |
 | Full gas never comes | Some gas pedals stop well before the end of what they can measure. Press yours quickly to the floor a few times: the game then knows where it stops, until you pull the plug. The step-by-step set-up finds that out for good |

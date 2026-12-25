@@ -1,10 +1,13 @@
 /** The dashboard of a model: needles, and the flat pieces that the game draws on. What they look like is for tests/e2e/cockpit.mjs. */
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { Sights } from '../../src/cameras/Sights';
 import { GAUGES, type Needle } from '../../src/config/gauges';
+import { MirrorGlass } from '../../src/render/MirrorGlass';
 import { Cockpit } from '../../src/vehicles/Cockpit';
 import { lieFlat, type Shape } from '../../src/vehicles/cockpit/flat';
-import type { Dash } from '../../src/vehicles/Vehicle';
+import { FlatPiece } from '../../src/vehicles/cockpit/FlatPiece';
+import type { Dash, Vehicle } from '../../src/vehicles/Vehicle';
 
 const DASH: Dash = {
   selector: 'D', gear: 3, rpm: 2000, redline: 6600, maxRpm: 7000,
@@ -182,5 +185,24 @@ describe('a picture on a flat piece of the dashboard', () => {
     const parts = lieFlat([{ corners, triangles: left! }, { corners, triangles: right! }]);
     expect(parts.width).toBeCloseTo(whole.width, 5);
     parts.uv.forEach((list) => list.forEach((v, k) => expect(v).toBeCloseTo(whole.uv[0]![k]!, 5)));
+  });
+
+  it('may have any number of triangles, and so may a needle and the glass of a mirror', () => {
+    /** 80,000 of them, as if somebody had made much more than the glass of this material. */
+    const fine = (name: string) => {
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.1, 200, 200).rotateY(Math.PI).toNonIndexed(), new THREE.MeshBasicMaterial({ name }));
+      mesh.position.set(0, 1, 0.6);
+      return mesh;
+    };
+    const needle = fine('gauge');
+    needle.name = 'needle_speed';
+    needle.scale.setScalar(0.3);
+    const object = new THREE.Group().add(fine('display'), needle, fine('mirror_inside'));
+    const [driver, turned] = [new THREE.Vector3(0.3, 1.1, 0), new THREE.Quaternion()];
+    const { width, height } = FlatPiece.find(object, 'display')!;
+    expect([width, height]).toEqual([expect.closeTo(0.2, 5), expect.closeTo(0.1, 5)]);
+    expect(MirrorGlass.find(object, 'inside', { at: driver, shape: 2, left: 0, down: 0, across: 0.4, curve: Infinity }, driver, turned)!.middle.y).toBeCloseTo(1, 5);
+    const vehicle = { object, views: { driver }, bodies: [{ restHeight: 0, width: 1.8 }] } as unknown as Vehicle;
+    expect(new Sights(vehicle).ahead(new THREE.PerspectiveCamera(60, 2)).map(({ name }) => name)).toEqual(expect.arrayContaining(['display', 'needle_speed', 'mirror_inside']));
   });
 });

@@ -54,10 +54,9 @@ export class MirrorGlass {
     vehicle.updateWorldMatrix(true, true);
     const { box } = this;
     const corners = meshes.map((mesh) => {
-      const flat = shapeOf(mesh.geometry); // a new one in any case, because other copies of the model share it
-      mesh.geometry = view.curve ? new TessellateModifier(CORNERS, DIVIDED).modify(flat) : flat;
+      const flat = shapeOf(mesh.geometry);
       const into = new THREE.Matrix4().copy(vehicle.matrixWorld).invert().multiply(mesh.matrixWorld);
-      turnFaces(mesh.geometry, into, () => TO_DRIVER);
+      mesh.geometry = turnFaces(view.curve ? new TessellateModifier(CORNERS, DIVIDED).modify(flat) : flat, into, () => TO_DRIVER);
       const at = mesh.geometry.getAttribute('position');
       return Array.from({ length: at.count }, (_, k) => new THREE.Vector3().fromBufferAttribute(at, k).applyMatrix4(into));
     });
@@ -75,7 +74,7 @@ export class MirrorGlass {
     }));
     // The picture is as large as it would be in real glass, or larger if it could not fill this one otherwise. It is not stretched, so some of it may be
     // cut off.
-    const fill = Math.max(...seen.flat().map(({ x, y }) => Math.max(Math.abs(x), Math.abs(y) * view.shape)));
+    const fill = seen.flat().reduce((most, { x, y }) => Math.max(most, Math.abs(x), Math.abs(y) * view.shape), 0);
     const wide = 2 * Math.max(fill, behind * Math.tan(view.across / 2));
     const high = wide / view.shape;
     meshes.forEach((mesh, i) => {

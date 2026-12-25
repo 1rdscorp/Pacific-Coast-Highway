@@ -19,9 +19,10 @@ import { Steering } from './parts/Steering';
 import { Tyre } from './parts/Tyre';
 import { Vitals } from './parts/Vitals';
 import { CarModel, plainCar, WHEEL_NAMES } from './CarModel';
-import { whatIsWrong, type ModelPlan } from './checkModel';
+import type { ModelPlan } from './checkModel';
 import { Cockpit } from './Cockpit';
 import { FORESIGHT, moveSelector, putDown, refusal, touchDown } from './common';
+import { putTogether } from './putTogether';
 import { FRONT, MIDDLE, REAR, shell, slipAngle, understeer, wheelSpecs } from './sedanSpec';
 import { SmoothPose } from './SmoothPose';
 import type { Dash, Handling, MirrorView, Outlook, TyreContact, Vehicle, VehicleBody, VehicleCommand, VehicleContext, VehicleViews } from './Vehicle';
@@ -266,12 +267,9 @@ export function sedanPlan(): ModelPlan {
   };
 }
 
-export async function createSedan(physics: PhysicsWorld, ctx: VehicleContext): Promise<Sedan> {
+export function createSedan(physics: PhysicsWorld, ctx: VehicleContext): Promise<Sedan> {
   const plan = sedanPlan();
-  const model = await ctx.models.get('sedan').catch(() => null); // if it cannot be read, ModelLibrary has told the player
-  const wrong = model && whatIsWrong(model, plan);
-  if (wrong) ctx.models.complain(wrong);
-  return new Sedan(physics, ctx, model ?? plainCar(CAR.size, CAR.groundClearance, CAR.bodyAhead, plan.places));
+  return putTogether(physics, ctx, { sedan: plan }, ([model]) => new Sedan(physics, ctx, model ?? plainCar(CAR.size, CAR.groundClearance, CAR.bodyAhead, plan.places)));
 }
 
 /** From the way the settings give a place to the way the car needs it, from its centre of mass. */

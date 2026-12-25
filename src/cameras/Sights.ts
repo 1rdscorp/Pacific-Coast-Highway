@@ -4,6 +4,7 @@
  */
 import * as THREE from 'three';
 import { clamp } from '../core/math';
+import { cornersOf } from '../vehicles/objects';
 import type { Vehicle } from '../vehicles/Vehicle';
 
 /** Which way something lies from the driver's eyes, radians: to the left of straight ahead, and down from level. */
@@ -30,8 +31,8 @@ const OVER_HORIZON = 0.09;
 const BESIDE = 0.05;
 /** Turned to the side by more than this, he no longer looks ahead, radians. By itself the head turns less. */
 const TURNED = 0.3;
-/** The piece of road that he is about to drive on, his own lane: so many metres ahead of him, and so wide. */
-const ROAD = { from: 12, to: 400, wide: 3.6 };
+/** The lane that he is about to drive on: a piece near by and one from there to the horizon, metres ahead of him, and how wide it is. */
+const ROAD = { pieces: [[12, 30], [30, 400]], wide: 3.6 };
 
 export class Sights {
   /** The middle of the mirrors on either door. */
@@ -39,7 +40,10 @@ export class Sights {
   readonly right: Way;
   /** How far down the lowest edge of the dials ahead of him is, radians, or null if the dashboard has none that work. */
   private readonly gauges: number | null;
-  /** Dials by the names of their needles, `road`, the rest by the names of their materials: corners, as seen from the eyes, metres to the left, up and ahead. */
+  /**
+   * Dials by the names of their needles, `road_0` and `road_1`, and the rest by the names of their materials: corners, as seen from the eyes, metres to the
+   * left, up and ahead.
+   */
   private readonly things = new Map<string, THREE.Vector3[]>();
 
   constructor(private readonly vehicle: Vehicle) {
@@ -56,11 +60,12 @@ export class Sights {
         if (Math.abs(edge.left) < AHEAD) lowest.push(edge.down);
       }
       const { name } = part instanceof THREE.Mesh ? (part.material as THREE.Material) : { name: '' };
-      if (PIECE.test(name)) this.things.set(name, [...(this.things.get(name) ?? []), ...corners(part, toEyes)]);
+      if (PIECE.test(name)) this.things.set(name, [...(this.things.get(name) ?? []), ...cornersOf(part, toEyes)]);
     });
     this.gauges = lowest.length ? Math.max(...lowest) : null;
     const { restHeight, width } = bodies[0]!;
-    this.things.set('road', [ROAD.from, ROAD.to].flatMap((far) => [-1, 1].map((side) => new THREE.Vector3((side * ROAD.wide) / 2, -eyes.y - restHeight, far))));
+    ROAD.pieces.forEach((ends, k) => this.things.set(`road_${k}`, ends.flatMap((far) => (
+      [-1, 1].map((side) => new THREE.Vector3((side * ROAD.wide) / 2, -eyes.y - restHeight, far))))));
     const mirror = (side: 'left' | 'right'): Way => {
       const glass = [...this.things].flatMap(([name, points]) => (DOOR.exec(name)?.[1] === side ? points : []));
       if (glass.length) return wayTo(new THREE.Box3().setFromPoints(glass).getCenter(new THREE.Vector3()));
@@ -98,17 +103,25 @@ export class Sights {
     return names.flatMap((name) => {
       const points = this.things.get(name)!.map((p) => p.clone().applyMatrix4(toCamera));
       if (points.some(({ z }) => z > -BESIDE)) return [];
-      const [across, down] = [points.map(({ x, z }) => 0.5 - x / (2 * half * aspect * z)), points.map(({ y, z }) => 0.5 + y / (2 * half * z))];
-      const [left, top, right, bottom] = [Math.min(...across), Math.min(...down), Math.max(...across), Math.max(...down)];
+      const { min: { x: left, y: top }, max: { x: right, y: bottom } } = new THREE.Box2().setFromPoints(
+        points.map(({ x, y, z }) => new THREE.Vector2(0.5 - x / (2 * half * aspect * z), 0.5 + y / (2 * half * z))));
       return left < 1 && right > 0 && top < 1 && bottom > 0 ? [{ name, left, top, right, bottom }] : [];
     });
   }
 }
 
+/** Everybody who asks about a vehicle gets the same: the camera, and the signs on the page. */
+export function sightsOf(vehicle: Vehicle): Sights {
+  const sights = known.get(vehicle) ?? new Sights(vehicle);
+  known.set(vehicle, sights);
+  return sights;
+}
+const known = new WeakMap<Vehicle, Sights>();
+
 /** The dial behind a needle: its rim, and the lowest place on it. It is taken to face the eyes, whatever the axes of the needle are. */
 function dialRound(needle: THREE.Object3D, into: THREE.Matrix4): { rim: THREE.Vector3[]; lowest: THREE.Vector3 } | null {
   const pin = new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().multiplyMatrices(into, needle.matrixWorld));
-  const long = Math.max(0, ...corners(needle, into).map((p) => p.distanceTo(pin)));
+  const long = cornersOf(needle, into).reduce((most, p) => Math.max(most, p.distanceTo(pin)), 0);
   const radius = Math.max(DIAL.least, long * DIAL.larger);
   if (radius > DIAL.most) return null;
   const across = new THREE.Vector3(pin.z, 0, -pin.x).normalize();
@@ -116,17 +129,6 @@ function dialRound(needle: THREE.Object3D, into: THREE.Matrix4): { rim: THREE.Ve
   const rim = Array.from({ length: 24 }, (_, k) => (k * Math.PI) / 12).map((angle) => (
     pin.clone().addScaledVector(across, radius * Math.cos(angle)).addScaledVector(up, radius * Math.sin(angle))));
   return { rim, lowest: pin.setY(pin.y - radius) };
-}
-
-/** Every corner of a part and of what hangs on it, in the frame that `into` leads to. */
-function corners(part: THREE.Object3D, into: THREE.Matrix4): THREE.Vector3[] {
-  const out: THREE.Vector3[] = [];
-  part.traverse((o) => {
-    if (!(o instanceof THREE.Mesh)) return;
-    const at = (o.geometry as THREE.BufferGeometry).getAttribute('position');
-    for (let k = 0; k < at.count; k++) out.push(new THREE.Vector3().fromBufferAttribute(at, k).applyMatrix4(o.matrixWorld).applyMatrix4(into));
-  });
-  return out;
 }
 
 /** The way from the eyes to a place. */

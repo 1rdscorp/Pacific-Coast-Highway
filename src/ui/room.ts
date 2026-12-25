@@ -21,9 +21,13 @@ export const common = (a: Box, b: Box): Box => ({
 export function cost(boxes: readonly Box[], taken: readonly Taken[]): number {
   return taken.reduce((sum, thing) => {
     const covered = boxes.reduce((total, box) => total + area(common(box, thing)), 0) / area(thing);
-    return covered > TOUCH ? sum + thing.worth * covered + (thing.worth >= 1 ? 1 : 0) : sum;
+    return covered > TOUCH ? sum + thing.worth * (covered + Number(thing.worth >= 1)) : sum;
   }, 0);
 }
+
+/** Whether all of these are on the page, give or take a pixel. */
+export const within = (boxes: readonly Box[], page: Box): boolean =>
+  boxes.every(({ left, top, right, bottom }) => left > page.left - 1 && top > page.top - 1 && right < page.right + 1 && bottom < page.bottom + 1);
 
 /** The smallest box around all of these. */
 export const around = (boxes: readonly Box[]): Box => ({

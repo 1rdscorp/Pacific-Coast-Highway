@@ -16,7 +16,7 @@ import { clamp, damp, lerp, smoothstep, wrapAngle } from '../core/math';
 import type { FloatingOrigin } from '../core/origin';
 import type { Ground } from '../map/Ground';
 import type { Vehicle, VehicleBody } from '../vehicles/Vehicle';
-import { atLeastZero, yawOf } from './common';
+import { atLeastZero, within, yawOf } from './common';
 import { Glance } from './Glance';
 import { MouseLook } from './MouseLook';
 import { Spring } from './Spring';
@@ -202,13 +202,6 @@ export class TruckCamera {
     const past = p0 * p1 < 0 ? 0 : Math.min(Math.abs(p0), Math.abs(p1));
     return { angle: Math.atan2(top - this.height, Math.max(from, 0.5)), share: smoothstep(width / 2 + BESIDE, width / 2, past) };
   }
-}
-
-/** The part of a line, from and to, on which `at + way * t` is no further than `end` from 0. */
-function within(at: number, way: number, end: number): [number, number] {
-  if (Math.abs(way) < 1e-6) return Math.abs(at) < end ? [-Infinity, Infinity] : [Infinity, -Infinity];
-  const [p, q] = [(-end - at) / way, (end - at) / way];
-  return [Math.min(p, q), Math.max(p, q)];
 }
 
 const forward = new THREE.Vector3();

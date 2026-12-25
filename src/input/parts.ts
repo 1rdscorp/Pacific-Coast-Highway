@@ -40,11 +40,13 @@ export function wayOf(value: number): number | null {
 export const isIdlePad = (value: number): boolean => Math.abs(value) > 1 + NEAR;
 
 /** How far a part is pressed or moved, 0 to 1. A part that the device does not have is never pressed. */
-export function read(pad: PadReadings, part: string, ends: Ends = {}): number {
+export const read = (pad: PadReadings, part: string, ends: Ends = {}): number => clamp(reach(pad, part, ends), 0, 1) || 0; // never minus nought
+
+/** The same, but more than 1 if the part goes further than is known. */
+export function reach(pad: PadReadings, part: string, ends: Ends = {}): number {
   const number = numberOf(part);
-  if (isButton(part)) return pad.buttons[number]?.value ?? 0;
-  const value = pad.axes[number];
-  if (value === undefined || !Number.isFinite(value)) return 0;
+  const value = (isButton(part) ? pad.buttons[number]?.value : pad.axes[number]) ?? NaN;
+  if (!Number.isFinite(value)) return 0;
   const last = part.at(-1)!;
   if (isWay(part)) {
     const way = wayOf(value);
@@ -53,6 +55,6 @@ export function read(pad: PadReadings, part: string, ends: Ends = {}): number {
     return apart <= 1 ? 1 : 0; // up and to the right is both
   }
   const sign = last === '-' ? -1 : 1;
-  const [rest, full] = ends[part] ?? ends[part.slice(0, -1)] ?? [isWhole(part) ? -sign : 0, sign];
-  return full === rest ? 0 : clamp((value - rest) / (full - rest), 0, 1) || 0; // never minus nought
+  const [rest, full] = ends[part] ?? (isButton(part) ? undefined : ends[part.slice(0, -1)]) ?? [isWhole(part) ? -sign : 0, sign];
+  return full === rest ? 0 : (value - rest) / (full - rest);
 }

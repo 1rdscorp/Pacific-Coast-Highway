@@ -14,8 +14,8 @@ import { isHalf } from './parts';
 export const PRESSED = 0.5;
 export const RELEASED = 0.35;
 const PEDALS: readonly Action[] = ['throttle', 'brake'];
-/** Pressed no further than this, something that was pressed in a menu, or to wake a gamepad up, has been let go. */
-const UP = 0.1;
+/** Pressed no further than this, something has been let go for good. */
+export const UP = 0.1;
 
 export class Pressed {
   /** Keys that are down. */
@@ -27,7 +27,10 @@ export class Pressed {
   /** Parts of a device that were down on the road already. */
   private readonly before = new Set<string>();
 
-  constructor(private readonly controls: Controls, private readonly devices: Devices) {
+  /** `taken` are parts of a device that do something else here: they count for nothing. */
+  constructor(
+    private readonly controls: Controls, private readonly devices: Devices, private readonly taken: (board: Board, part: string) => boolean = () => false,
+  ) {
     devices.events.on('lost', ({ board }) => {
       if (this.boards().some((d) => d.board === board)) return;
       for (const parts of [this.spent, this.before]) for (const name of parts) if (name.startsWith(`${board} `)) parts.delete(name);
@@ -99,7 +102,7 @@ export class Pressed {
   }
 
   private part(board: Board, part: string): number {
-    return this.away || this.spent.has(`${board} ${part}`) ? 0 : this.devices.read(board, part);
+    return this.away || this.spent.has(`${board} ${part}`) || this.taken(board, part) ? 0 : this.devices.read(board, part);
   }
 
   /**

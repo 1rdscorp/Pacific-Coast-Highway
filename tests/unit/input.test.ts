@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { FEEL } from '../../src/config/controls';
 import { Controls } from '../../src/input/Controls';
-import { act, CHROME_LINUX, FakePad, FakeWheel, letGo } from './pretendedPads';
+import { act, CHROME_LINUX, FakePad, FakeWheel, letGo, type WheelHabits } from './pretendedPads';
 import { Page, withDocument } from './pretendedPage';
 
 const g29 = () => new FakeWheel({ id: 'G29 (Vendor: 046d Product: c24f)', hat: [9, 1.2857142686843872], trembles: 0.004, asleep: 0 });
@@ -489,6 +489,148 @@ describe('several things in hand', () => {
     page.frame();
     expect(page.input.using).toBe('pad');
     expect(page.using).toEqual(['wheel', 'keys', 'wheel', 'keys', 'pad']);
+  });
+});
+
+describe('something that has not been set up yet', () => {
+  const WHEEL = 'Speedster Racing Wheel (Vendor: 1111 Product: 2222)';
+  const GAMEPAD = 'USB Gamepad (Vendor: 0079 Product: 0006)';
+  const strange = (more: WheelHabits = {}) => new FakeWheel({ id: WHEEL, buttons: 12, trembles: 0.01, asleep: 0, ...more });
+  /** On the road with it, and some seconds have passed. */
+  const drive = (...things: (FakePad | FakeWheel)[]) => { const page = sit(...things); page.run(2); return page; };
+  const tap = (page: Page, w: FakeWheel, button: number, menu = false) => { w.down.add(button); page.frame(1 / 60, menu); w.down.delete(button); page.frame(1 / 60, menu); };
+
+  it.each<[string, WheelHabits, Partial<Record<'angle' | 'gas' | 'brake', number>>]>([
+    ['the wheel', {}, { angle: -60 }], ['its gas pedal', {}, { gas: 1 }], ['its brake pedal, a little', {}, { brake: 0.2 }], ['a wheel that already tells where it is', { asleep: undefined, offset: 0.3 }, { angle: 60 }],
+    ['the stick of a gamepad', { id: GAMEPAD, rotation: 180 }, { angle: 80 }], ['pedals without any button', { id: 'Sprint Pedals', steers: null, buttons: 0 }, { gas: 0.5 }],
+  ])('is noticed as soon as somebody moves %s in vain, and for long enough to read what to do', (_what, habits, to) => {
+    const w = strange(habits);
+    const page = drive(w);
+    expect(page.input.stranger).toBe(null);
+    act(w, to, 0.3, (dt) => page.frame(dt));
+    expect(page.input.stranger).toMatchObject({ index: 0, ready: false });
+    page.run(6);
+    expect(page.input.stranger).not.toBe(null);
+    page.run(3);
+    expect(page.input.stranger).toBe(null);
+    act(w, { angle: 0, gas: 0, brake: 0 }, 0.3, (dt) => page.frame(dt));
+    expect(page.input.stranger, 'and again').not.toBe(null);
+  });
+
+  it('or presses a button on it. While the player reads that, the next one opens the menu, once', () => {
+    for (const id of [WHEEL, GAMEPAD]) {
+      const w = strange({ id });
+      const page = drive(w);
+      tap(page, w, 7);
+      expect([page.input.stranger?.index, page.pressed]).toEqual([0, []]);
+      w.down.add(3);
+      page.frame();
+      expect(page.pressed).toEqual(['pause']);
+      page.frame(1 / 60, true);
+      expect(page.input.stranger, 'that belongs to the road').toBe(null);
+      w.down.delete(3);
+      tap(page, w, 5, true);
+      page.run(1);
+      expect([page.input.stranger, page.pressed]).toEqual([null, ['pause']]);
+    }
+  });
+
+  it('but the press that makes the browser notice it does not count: a message says so already', () => {
+    const w = strange();
+    w.plugged = false;
+    const page = drive(w);
+    w.down.add(3);
+    w.plugged = true;
+    page.run(0.3);
+    w.down.delete(3);
+    page.run(1);
+    expect(page.input.stranger).toBe(null);
+  });
+
+  it.each<[string, WheelHabits]>([
+    ['at rest', {}], ['a throttle at its end', { id: 'TWCS Throttle (Vendor: 044f Product: b687)', stuck: { 3: 1 } }], ['pressed down to one side', { offset: 0.7 }],
+    ['an axis that never lies still', { restless: 7 }], ['nonsense at first', { asleep: -1 }],
+  ])('is left alone while it only lies there: %s', (_what, habits) => {
+    const w = strange(habits);
+    const page = sit(w);
+    let seen = 0;
+    const count = () => { seen += Number(page.input.stranger !== null); };
+    page.run(5, count);
+    page.frame(1 / 60, true);
+    tap(page, w, 0, true); // it is only used in the menu, and so tells for the first time where everything is
+    page.run(20, count);
+    expect(seen).toBe(0);
+  });
+
+  it.each<[string, (page: Page, wheel: FakeWheel, pad: FakePad) => () => void]>([
+    ['with keys', (page) => { page.key('KeyW', true); return () => page.key('KeyW', false); }],
+    ['with a gamepad', (_page, _wheel, pad) => { pad.buttons[7] = 0.3; return () => { pad.buttons[7] = 0; }; }],
+    ['with a wheel, gently and with a calm foot', (_page, wheel) => { wheel.gas = 0.25; return () => { wheel.gas = 0; }; }],
+  ])('whoever drives %s is not told about what lies beside it, and not at once afterwards', (_what, begin) => {
+    const [w, wheel, pad] = [strange({ index: 2 }), g29(), new FakePad(1)];
+    const page = drive(wheel, pad, w);
+    page.input.rolling = true;
+    const end = begin(page, wheel, pad);
+    page.run(10);
+    const bump = () => { tap(page, w, 3); act(w, { angle: w.angle ? 0 : 200 }, 0.2, (dt) => page.frame(dt)); page.run(1.5); return page.input.stranger?.index; };
+    expect([bump(), bump()]).toEqual([undefined, undefined]);
+    end();
+    page.run(0.1);
+    expect(bump(), 'a moment later').toBe(undefined);
+    page.run(4);
+    expect([bump(), page.pressed.filter((a) => a === 'pause')], 'but when nothing else has been used for a while').toEqual([2, []]);
+  });
+
+  it.each<[string, (page: Page, wheel: FakeWheel, pad: FakePad) => void]>([
+    ['a wheel', (page, wheel) => act(wheel, { angle: wheel.angle ? 0 : 300 }, 0.5, (dt) => page.frame(dt))],
+    ['a gamepad', (page, _wheel, pad) => { pad.x = pad.x ? 0 : 1; page.run(0.5); }],
+  ])('whoever steers with %s that works, and has pedals that do not, is told while the vehicle stands still', (_what, steer) => {
+    const wheel = new FakeWheel({ id: 'Simucube 2 Pro (Vendor: 16d0 Product: 0d60)', gas: null, brake: null, trembles: 0.001 });
+    const [pad, pedals] = [new FakePad(1, { rests: [0.02, 0.01], trembles: 0.002 }), strange({ id: 'Sprint Pedals', index: 2, steers: null, buttons: 0 })];
+    const page = drive(wheel, pad, pedals);
+    const both = () => {
+      steer(page, wheel, pad);
+      act(pedals, { gas: pedals.gas ? 0 : 1 }, 0.2, (dt) => page.frame(dt));
+      page.run(1.2);
+      return page.input.stranger?.name;
+    };
+    expect(both()).toBe('Sprint Pedals');
+    page.input.rolling = true;
+    expect([both(), both()], 'on the move').toEqual([undefined, undefined]);
+  });
+
+  it('on one that the game knows only by name the buttons and the steering work, but not the pedals', () => {
+    const w = strange({ id: 'FANATEC CSL Elite Wheel Base (Vendor: 0eb7 Product: 0e03)', buttons: 20 });
+    const page = drive(w);
+    act(w, { angle: 100 }, 0.3, (dt) => page.frame(dt));
+    expect([page.input.stranger, page.frame().steering]).toEqual([null, 'wheel']);
+    tap(page, w, 4);
+    expect([page.input.stranger, page.pressed]).toEqual([null, ['shiftUp']]);
+    act(w, { gas: 1 }, 0.3, (dt) => page.frame(dt));
+    expect(page.input.stranger?.name).toBe('Fanatec CSL Elite');
+    tap(page, w, 4);
+    expect(page.pressed, 'now every button opens the menu, and does nothing else').toEqual(['shiftUp', 'pause']);
+  });
+
+  it('nobody is told in a menu, in the air, or when it has been set up or pulled out', () => {
+    const w = strange();
+    const page = drive(w);
+    const push = () => { act(w, { gas: w.gas ? 0 : 1 }, 0.2, (dt) => page.frame(dt)); return page.input.stranger !== null; };
+    expect(push()).toBe(true);
+    page.input.flying = true;
+    page.run(2);
+    expect(push()).toBe(false);
+    page.input.flying = false;
+    page.run(2);
+    expect(push()).toBe(true);
+    w.plugged = false;
+    page.frame();
+    expect(page.input.stranger).toBe(null);
+    w.plugged = true;
+    page.run(2);
+    page.controls.setDevice('1111-2222', { found: { left: ['a0-'], right: ['a0+'], throttle: ['A2-'], brake: ['A5-'] } });
+    page.run(2);
+    expect([push(), page.input.devices.list[0]?.ready]).toEqual([false, true]);
   });
 });
 

@@ -1,6 +1,7 @@
 /* Driving display: small signs in the corners, so they read against bright sky and dark road alike. */
 
 .display { position: absolute; inset: 1.1rem 1.3rem; }
+.display, .toast { -webkit-user-select: none; user-select: none; } /* or a drag that begins on a sign marks it like text */
 .display > *, .signs > * { position: absolute; }
 .signs { display: contents; }
 .next, .tools, .hint, .signs, .car, .where { transition: opacity 0.2s; }
@@ -101,7 +102,6 @@
 .display[data-view='seat'].bare .spot { order: 4; flex: none; margin-right: 100%; } /* in a row of its own */
 .display[data-view='seat'].bare [data-side='right'] .spot { margin: 0 0 0 100%; }
 .display[data-without='spot'] .spot, .display[data-without='where'] .where { display: none; }
-.display[data-small] .car { scale: 0.8; }
 /* Auto-drive has its place while it is off too, or the plates would jump. */
 #ui .display[data-view='seat'] .auto[hidden] { display: block; visibility: hidden; }
 

@@ -9,7 +9,7 @@ import { clamp, damp, lerp, smoothstep, wrapAngle } from '../core/math';
 import type { FloatingOrigin } from '../core/origin';
 import { PLATE } from '../vehicles/truckSpec';
 import type { Vehicle, VehicleBody } from '../vehicles/Vehicle';
-import { yawOf } from './common';
+import { atLeastZero, yawOf } from './common';
 
 /**
  * Seconds in which the line grows or shrinks when the trailer comes on or off. After the share `leaves` of that time it begins to leave the trailer.
@@ -18,6 +18,8 @@ import { yawOf } from './common';
 const GLIDE = { seconds: 5, leaves: 0.4, stands: 0.5 };
 /** The bend is drawn out over so many metres to either side: that of the line itself, and that of the way it points. */
 const BEND = { line: 1.5, way: 3 };
+/** The end of the line follows a trailer that the tractor comes out from under, and lets go of it softly: within so many metres before and after. */
+const LETS_GO = 0.6;
 
 /** One place on the line: the middle of the vehicle there, and which way it points. */
 interface Slice { x: number; y: number; z: number; yaw: number }
@@ -92,7 +94,7 @@ export class Outline {
     const { front } = this;
     at.set(0, 0, middle.z + length / 2).applyQuaternion(object.quaternion).add(object.position);
     at.sub(front.object.position).applyQuaternion(back.copy(front.object.quaternion).invert());
-    return clamp(at.z - (front.middle.z - front.length / 2), 0, front.length / 2) * smoothstep(width, width / 2, Math.abs(at.x));
+    return Math.min(atLeastZero(at.z - (front.middle.z - front.length / 2), LETS_GO), front.length / 2) * smoothstep(width, width / 2, Math.abs(at.x));
   }
 
   /** The middle of a body so many metres ahead of its own origin, half way between road and roof. */

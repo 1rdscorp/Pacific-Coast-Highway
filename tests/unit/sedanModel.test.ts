@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { NodeIO, type Node } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import * as THREE from 'three';
@@ -6,17 +5,16 @@ import { ConvexHull } from 'three/addons/math/ConvexHull.js';
 import { describe, expect, it } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
 import { shell } from '../../src/vehicles/sedanSpec';
+import { DELIVERED } from './deliveredCar';
 import { readBytes } from './helpers';
 import { Shapes } from './lookInside';
-import { bodywork, objectCalled } from './ownModel';
+import { bodywork, isPlaceholder, misfits, objectCalled } from './ownModel';
 
 const CAR = PHYSICS.sedan;
-const MODELS = `${__dirname}/../../public/models`;
-const file = readBytes(`${MODELS}/vehicles/sedan.glb`);
+const file = readBytes(`${__dirname}/../../public/models/vehicles/sedan.glb`);
 const root = (await new NodeIO().registerExtensions(ALL_EXTENSIONS).readBinary(file)).getRoot();
 /** You have put your own car there. It only has to fit the physics. */
-const { made } = JSON.parse(new TextDecoder().decode(readBytes(`${MODELS}/models.json`))).models.sedan;
-const replaced = createHash('sha256').update(file).digest('hex').slice(0, 16) !== made;
+const replaced = !isPlaceholder('sedan');
 const node = (name: string): Node => objectCalled(root, name);
 
 /** Every corner of a part, where it is in the car: metres, y = 0 on the road, z = 0 half way between the axles. */
@@ -31,7 +29,22 @@ function own(part: Node): THREE.Vector3[] {
 const corners = (part: Node): THREE.Vector3[] => [...own(part), ...part.listChildren().flatMap(corners)];
 
 describe('the sedan in public/models', () => {
-  // if you have replaced the model, make these numbers in config/physics.ts fit it: track, wheelbase, wheels.radius, size, bodyAhead
+  // if you have replaced the model, make these numbers under `sedan` in config/physics.ts fit it
+  it('fits the numbers in the settings', () => {
+    const box = (points: THREE.Vector3[]) => new THREE.Box3().setFromPoints(points);
+    const at = (wheel: string) => box(corners(node(wheel))).getCenter(new THREE.Vector3());
+    const { min, max } = box(bodywork(root).flatMap(own));
+    expect(misfits([
+      ['wheelbase', (at('wheel_fl').z + at('wheel_fr').z - at('wheel_rl').z - at('wheel_rr').z) / 2, CAR.wheelbase, 0.01],
+      ['track.front', at('wheel_fl').x - at('wheel_fr').x, CAR.track.front, 0.03],
+      ['track.rear', at('wheel_rl').x - at('wheel_rr').x, CAR.track.rear, 0.03],
+      ['wheels.radius', box(corners(node('wheel_fl'))).getSize(new THREE.Vector3()).y / 2, CAR.wheels.radius, 0.005],
+      ['size.length', max.z - min.z, CAR.size.length, 0.05],
+      ['size.height', max.y, CAR.size.height, 0.05],
+      ['bodyAhead', (max.z + min.z) / 2, CAR.bodyAhead, 0.05],
+    ])).toEqual([]);
+  });
+
   it('has the wheels where the physics has them', () => {
     for (const [name, side, end] of [['wheel_fl', 1, 1], ['wheel_fr', -1, 1], ['wheel_rl', 1, -1], ['wheel_rr', -1, -1]] as const) {
       const box = new THREE.Box3().setFromPoints(corners(node(name)));
@@ -44,11 +57,8 @@ describe('the sedan in public/models', () => {
     }
   });
 
-  it('is as big as the solid body', () => {
-    const box = new THREE.Box3().setFromPoints(bodywork(root).flatMap(own));
-    expect(box.max.z - box.min.z).toBeCloseTo(CAR.size.length, 1);
-    expect((box.max.z + box.min.z) / 2).toBeCloseTo(CAR.bodyAhead, 1);
-    expect(box.max.y).toBeCloseTo(CAR.size.height, 1);
+  it.skipIf(replaced)('has the size that the tests know', () => {
+    expect(CAR).toMatchObject(DELIVERED);
   });
 
   it.skipIf(replaced)('fills the solid body: nothing sticks out of it but the mirrors', () => {

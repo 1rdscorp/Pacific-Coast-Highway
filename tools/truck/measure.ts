@@ -67,7 +67,7 @@ export async function braking(mph: number, load: LoadName, { bobtail = false, ps
 /** How far the pedal has to be down for a pressure, 0 to 1. */
 function pedalFor(psi: number): number {
   let pedal = 1;
-  while (table(TRUCK.brakes.pedal, pedal) > psi) pedal -= 0.001;
+  while (pedal > 0 && table(TRUCK.brakes.pedal, pedal) > psi) pedal -= 0.001;
   return pedal;
 }
 

@@ -5,7 +5,7 @@
  */
 import type * as THREE from 'three';
 import type { CameraMode } from '../cameras/CameraRig';
-import { Sights, type Place } from '../cameras/Sights';
+import { sightsOf, type Place } from '../cameras/Sights';
 import { latch } from '../ui/steady';
 import type { Vehicle } from '../vehicles/Vehicle';
 import { Switch } from './Switch';
@@ -22,6 +22,11 @@ const LEGIBLE: Record<'car' | 'truck', Record<string, number>> = { car: { displa
 const SHARP = 0.84;
 /** It is just easy enough to read at 1. Then it may get a little harder before the instruments come back. */
 const EASY = { on: 1, off: 0.92 };
+/**
+ * A computer near its limit draws the picture finer and coarser all the time (FramePacer.ts). When it is too coarse to read the dashboard the instruments
+ * come at once, but they go only when it has been fine enough for so many seconds. Otherwise they would come and go with it, and most signs would move.
+ */
+const STAY = 120;
 /** A dial or display may be cut off by this share of its width or height at the edge of the picture. */
 const CUT = 0.03;
 
@@ -40,7 +45,10 @@ export interface Cabin {
 export class DisplaySwitch extends Switch {
   /** As of the last time that somebody sat in the seat. */
   readonly cabin: Cabin = { places: [], readable: false, again: [], doors: [] };
-  private sights: Sights | null = null;
+  /** The view is large enough on the page to read the dashboard. */
+  private large = false;
+  /** The picture is too coarse for that, or was: the instruments stay for so many more seconds. */
+  private stay = 0;
   /** The vehicle and the lens that this is for. */
   private seen: { vehicle: Vehicle; fov: number; aspect: number } | null = null;
 
@@ -49,12 +57,16 @@ export class DisplaySwitch extends Switch {
   }
 
   /** Call at every frame, once the camera is in its place. */
-  update(vehicle: Vehicle, view: CameraMode, camera: THREE.PerspectiveCamera, lines: Lines): boolean {
+  update(dt: number, vehicle: Vehicle, view: CameraMode, camera: THREE.PerspectiveCamera, { page, drawn }: Lines): boolean {
     if (view === 'seat') {
       const { cabin } = this;
       this.look(vehicle, camera);
-      cabin.readable = latch(ease(vehicle, cabin.places, camera.aspect, lines), cabin.readable, EASY);
-    }
+      const easy = (lines: number): number => ease(vehicle, cabin.places, camera.aspect, lines);
+      this.large = latch(easy(page), this.large, EASY);
+      const fine = latch(easy(drawn / SHARP), !this.stay, EASY);
+      this.stay = this.large && !fine ? STAY : Math.max(0, this.stay - dt);
+      cabin.readable = this.large && !this.stay;
+    } else this.stay = 0; // whoever comes back into the seat finds it as it is then
     this.useful = view !== 'seat' || !this.cabin.readable;
     return this.on;
   }
@@ -63,23 +75,27 @@ export class DisplaySwitch extends Switch {
   private look(vehicle: Vehicle, camera: THREE.PerspectiveCamera): void {
     const { fov, aspect } = camera;
     const { cabin, seen } = this;
-    if (seen?.vehicle !== vehicle) this.sights = new Sights(vehicle);
+    if (seen?.vehicle !== vehicle) this.stay = 0;
+    const sights = sightsOf(vehicle);
     cabin.again = vehicle.cockpit?.says ?? [];
-    if (seen?.vehicle !== vehicle || seen.fov !== fov || seen.aspect !== aspect) cabin.places = this.sights!.ahead(camera);
+    if (seen?.vehicle !== vehicle || seen.fov !== fov || seen.aspect !== aspect) cabin.places = sights.ahead(camera);
     this.seen = { vehicle, fov, aspect };
-    cabin.doors = this.sights!.doors(camera);
+    cabin.doors = sights.doors(camera);
   }
 }
 
-/** How easily the dashboard is read instead of the screen: 1 is just enough, and 0 means that something is missing on it or outside the picture. */
-function ease({ cockpit, dash }: Vehicle, places: readonly Place[], aspect: number, { page, drawn }: Lines): number {
+/**
+ * How easily the dashboard is read instead of the screen if the view is so many lines high: 1 is just enough, and 0 means that something is missing on it or
+ * outside the picture.
+ */
+function ease({ cockpit, dash }: Vehicle, places: readonly Place[], aspect: number, lines: number): number {
   if (!cockpit?.says.length) return 0;
   const least = LEGIBLE[dash.truck ? 'truck' : 'car'];
   return Math.min(...cockpit.says.map((name) => {
     const place = places.find((q) => q.name === name);
     if (!place || cut(place) > CUT) return 0;
     const size = Math.sqrt((place.right - place.left) * aspect * (place.bottom - place.top)); // as a share of the height of the view
-    return name in least ? (size * Math.min(page, drawn / SHARP)) / least[name]! : Infinity; // the others are beside these
+    return name in least ? (size * lines) / least[name]! : Infinity; // the others are beside these
   }));
 }
 

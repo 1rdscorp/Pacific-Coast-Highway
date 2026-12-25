@@ -67,6 +67,7 @@ stays put until you accelerate. With the full truck, go down hills with the engi
 | `src/render/` | Drawing the picture, the mirrors, and the light inside the cabins |
 | `src/effects/` | Tire marks, dust and brake smoke |
 | `src/game/` | Puts it all together: what happens in every frame |
+| `src/assets/`, `src/core/` | Loading models, and putting right what Blender leaves behind; small helpers that everything else uses |
 | `src/ui/` | Menus, gauges on the screen and the route map. The controls screen is in `controls/` |
 | `public/maps/` | Finished map data, one folder per section |
 | `public/models/` | GLB models. Replace any with your own from Blender: [docs/MODELS.md](docs/MODELS.md) |
@@ -78,11 +79,12 @@ stays put until you accelerate. With the full truck, go down hills with the engi
 | Command | Does |
 |---|---|
 | `npm run dev` | Play while editing; saving a file reloads the running game |
-| `npm run build` | Makes a finished copy in `dist/` for any web host |
+| `npm run build` | Makes a finished copy in `dist/` for any web host. `npm run preview` shows it |
+| `npm run build:share` | The same in `dist-share/`, for web hosts that refuse binary files |
 | `npm run measure` | Tests the car (0 to 60, braking, skidpad...) and compares it with real ones: [docs/CAR.md](docs/CAR.md) |
 | `npm run measure -- truck` | The same for the truck (hills, air brakes, hot drums, tipping over...): [docs/TRUCK.md](docs/TRUCK.md) |
 | `npm test` | Checks the map, the models, the car and the truck, crashes into every guardrail and drives the whole route in both directions with both. That takes 3 to 10 minutes, depending on the computer |
-| `npm run test:browser` | Plays the real game in a hidden browser, for half an hour or so. It needs [Playwright](https://playwright.dev/), once: `npm install --no-save playwright`, then `npx playwright install chromium` |
+| `npm run test:browser` | Plays the real game in a hidden browser, for an hour or so. With `-- views truck` it runs only the tests with these names. It needs [Playwright](https://playwright.dev/), once: `npm install --no-save playwright`, then `npx playwright install chromium` |
 | `node tests/e2e/budget.mjs high` | Counts what the graphics card has to draw, on `low`, `medium` or `high`. It needs Playwright too |
 | `npm run models` | Regenerates the placeholder models (keeps ones you replaced) |
 | `npm run cabin -- sedan` | Works out light and shade inside your own car model, or your own truck with `tractor`: [docs/MODELS.md](docs/MODELS.md#inside-a-cabin) |

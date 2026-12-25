@@ -519,13 +519,13 @@ describe('running out of air', () => {
       brakes.vent(TRUCK.brakes.parking.pops - 1);
       Object.assign(t.input, { brake: 0, throttle });
       t.run(0.5);
-      expect(t.car.hint).toMatch(/^Out of air: \d\d psi\. Hold \{throttle\} until it is 60\.$/);
-      return t.until(() => !brakes.low, 180);
+      expect(t.car.hint).toMatch(/^Out of air: \d\d psi\. Hold \{throttle\} until it is 65\.$/);
+      return t.until(() => brakes.ready, 180);
     };
     const [idling, revving] = [refill(0), refill(1)];
     report(`out of air: there is enough again after ${idling.toFixed(0)} s, with the throttle down after ${revving.toFixed(0)}`);
     expect(idling).toBeLessThan(120);
-    expect(revving).toBeLessThan(35);
+    expect(revving).toBeLessThan(40);
     // it does not drive off by itself: the pedal has to be let go and pressed again
     t.run(3);
     expect(t.car.hint).toContain('Let go of {throttle}');
@@ -538,11 +538,14 @@ describe('running out of air', () => {
     t.run(0.1);
     expect(brakes.popped).toBe(false);
     expect(t.car.hint).toBeNull();
-    // and off it goes, with a lurch but not like a shot
-    t.run(1);
+    // and off it goes, with a lurch but not like a shot; the springs take some air, but not so much that the warning comes on again
+    let least = Infinity;
+    const air = () => { least = Math.min(least, brakes.least); };
+    t.run(1, air);
     expect(t.mph).toBeLessThan(4);
-    t.run(11);
+    t.run(11, air);
     expect(t.mph).toBeGreaterThan(8);
+    expect(least).toBeGreaterThan(TRUCK.brakes.warning + 1);
   });
 });
 

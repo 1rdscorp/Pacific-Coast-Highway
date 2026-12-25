@@ -6,5 +6,5 @@ export default defineConfig({
   build: { target: 'es2023', chunkSizeWarningLimit: 6000, assetsInlineLimit: 0 },
   worker: { format: 'es' },
   server: { port: 5173 },
-  test: { include: ['tests/unit/**/*.test.ts'], environment: 'node', testTimeout: 180000 /* on a computer that is busy with something else */ },
+  test: { include: ['tests/unit/**/*.test.ts'], environment: 'node', testTimeout: 180000, hookTimeout: 180000 /* on a computer that is busy with something else */ },
 });

@@ -1,8 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
 import { shifts } from '../../tools/car/measure';
 import { KEYS, REAL, TestTrack } from '../../tools/car/TestTrack';
+import { repeat } from './helpers';
 import { MPH, report } from './physicsRig';
+
+vi.mock('../../src/config/physics', async (original) => (await import('./deliveredCar')).withDeliveredCar(original));
 
 const { engine, gearbox } = PHYSICS.sedan;
 
@@ -121,7 +124,7 @@ describe('the automatic', () => {
         const t = await TestTrack.create();
         t.put(45 * MPH);
         t.input.brake = 1;
-        while (t.mph > mph) t.run(0.05);
+        repeat(() => t.run(0.05), () => t.mph <= mph);
         t.input.brake = 0;
         t.run(wait);
         t.input.throttle = 1;
@@ -329,7 +332,10 @@ describe('shifting by hand', () => {
       t.put(mph * MPH);
       t.car.command('gearbox');
       t.run(0.1);
-      while (t.car.dash.gear !== from) { t.car.command(t.car.dash.gear > from ? 'shiftDown' : 'shiftUp'); t.run(0.5); }
+      repeat(() => {
+        t.car.command(t.car.dash.gear > from ? 'shiftDown' : 'shiftUp');
+        t.run(0.5);
+      }, () => t.car.dash.gear === from, 20);
       t.run(1.5);
       const speed = t.car.speed;
       t.car.command('shiftDown');

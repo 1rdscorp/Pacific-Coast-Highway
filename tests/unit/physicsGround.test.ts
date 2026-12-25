@@ -5,7 +5,6 @@ import { Ground } from '../../src/map/Ground';
 import type { MapSection } from '../../src/map/MapSection';
 import type { PackInfo } from '../../src/map/types';
 import { GRAVEL } from '../../src/map/vergeShape';
-import { StaticColliders } from '../../src/physics/StaticColliders';
 import { idle, LANE, LONG_MS, report, Rig, SETUP_MS, TestSection } from './physicsRig';
 
 const RIDE = PHYSICS.sedan.centerOfMassHeight;
@@ -156,14 +155,18 @@ describe('solid ground', () => {
     expect(Math.abs(fine - coarse)).toBeGreaterThan(0.05); // it really did change
   });
 
-  it('keeps holding the car when the scenery is rebuilt for another quality setting', async () => {
+  it('keeps holding the car when the land around it goes away with a camera that flies off, and when it comes back', async () => {
     map.loadAll();
     const rig = await Rig.create(map);
-    rig.put(20000, LANE, 0, 20);
-    const input = idle();
-    rig.run(0.5, input);
-    rig.colliders.dispose(); // what Game.setQuality() does
-    rig.colliders = new StaticColliders(rig.physics, rig.ctx);
+    rig.put(20000, LANE);
+    finish(rig);
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 20000); // so long it takes to fly there
+    for (const p of [...packs('near'), ...packs('mid')]) map.drop(p);
+    const { x, z } = rig.road.offset(20000, LANE);
+    const beside = rig.road.offset(20000, 25);
+    const [y, solid] = [rig.solidHeight(beside.x, beside.z, 500), rig.colliders.update(x, z)];
+    clock.mockRestore();
+    expect(solid, 'the car could be put back into its lane at once, as when the picture quality changes').toBe(true);
     let lowest = Infinity;
     let wheels = 4;
     rig.onTick = () => {
@@ -171,7 +174,12 @@ describe('solid ground', () => {
       lowest = Math.min(lowest, rig.y - RIDE - rig.road.height(at.s, at.d));
       wheels = Math.min(wheels, rig.car.wheelsDown);
     };
-    for (let k = 0; k < 60; k++) rig.autodrive(1 / 60, input);
+    const input = idle();
+    for (let k = 0; k < 120; k++) {
+      if (k === 60) map.loadAll();
+      rig.autodrive(1 / 60, input);
+      if (k === 59) expect(rig.solidHeight(beside.x, beside.z, 500), 'the hillside is as it was').toBe(y);
+    }
     expect(lowest).toBeGreaterThan(-0.03);
     expect(wheels).toBe(4);
   });

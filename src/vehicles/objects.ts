@@ -18,6 +18,18 @@ export function objectsIn(model: THREE.Object3D): Visible[] {
   return [...all.values()];
 }
 
+/** Every corner of a part and of what hangs on it. `into` leads from the frame of the scene to the one in which they are wanted. */
+export function cornersOf(part: THREE.Object3D, into: THREE.Matrix4): THREE.Vector3[] {
+  const list: THREE.Vector3[] = [];
+  part.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const at = (o.geometry as THREE.BufferGeometry).getAttribute('position');
+    const all = new THREE.Matrix4().multiplyMatrices(into, o.matrixWorld);
+    for (let k = 0; k < at.count; k++) list.push(new THREE.Vector3().fromBufferAttribute(at, k).applyMatrix4(all));
+  });
+  return list;
+}
+
 /** The box around objects in the frame of the scene. Unlike that of three.js it fits those that are turned, too. */
 export function boxAround(...objects: readonly Visible[]): THREE.Box3 {
   const box = new THREE.Box3();

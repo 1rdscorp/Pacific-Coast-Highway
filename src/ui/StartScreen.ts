@@ -33,6 +33,7 @@ export class StartScreen {
   private readonly miles: HTMLElement[] = [];
   private readonly vehicles: VehiclePicker;
   private readonly buttons: Record<WayOut, HTMLButtonElement>;
+  private readonly change: HTMLButtonElement;
   /** The button that has been pressed while the vehicle is still on its way. */
   private pressed: WayOut | null = null;
   private readonly listTitle = el('legend');
@@ -48,6 +49,7 @@ export class StartScreen {
     const button = (way: WayOut, go: () => void) =>
       el('button', { class: 'button primary', type: 'button', onclick: go }, el('span', {}, WAYS_OUT[way]), el('i', { class: 'road' }));
     this.buttons = { resume: button('resume', () => actions.resume()), drive: button('drive', () => actions.drive()) };
+    this.change = el('button', { class: 'button outline small', type: 'button', onclick: () => actions.controls() }, 'Change controls');
     const later = catalog.sections.filter((s) => s.status === 'planned').map((s) => s.name);
     const ready = catalog.sections.filter((s) => s.status === 'ready');
 
@@ -82,7 +84,7 @@ export class StartScreen {
     const setup = el('aside', { class: 'plate setup', 'aria-label': 'Controls and picture quality' },
       el('h2', {}, 'Controls'), this.controls.node,
       el('div', { class: 'more' },
-        el('button', { class: 'button outline small', type: 'button', onclick: () => actions.controls() }, 'Change controls'),
+        this.change,
         el('button', { class: 'button outline small', type: 'button', onclick: () => actions.help() }, 'Help', shortcut('help')),
       ),
       el('fieldset', { class: 'quality' }, el('legend', {}, 'Picture quality'),
@@ -118,6 +120,11 @@ export class StartScreen {
     resume.hidden = !paused;
     this.listTitle.textContent = paused ? 'Or start again at' : 'Start at';
     drive.className = paused ? 'button outline' : 'button primary';
+  }
+
+  /** The button for the controls screen gets the focus. */
+  focusControls(): void {
+    this.change.focus();
   }
 
   close(): void {

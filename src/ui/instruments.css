@@ -55,11 +55,14 @@
 .lamps .stability svg { animation: blink 0.36s step-end infinite; }
 @keyframes blink { 50% { opacity: 0.12; } }
 
-/* No room beside the plates: the lamps stand in a row above them. */
+/* No room beside the plates: the lamps stand in a row above them. Where Arrangement.ts finds no room for that either, all of it is smaller. */
 @media (max-width: 47.5em) {
   .car { grid-template: 'lamps lamps' 'tag tag' 'truck truck' 'dials limit'; }
   .lamps { grid-template-rows: 2.25rem; margin-bottom: 0.45rem; }
 }
+.display[data-plates~='stacked'] .car { grid-template: 'lamps lamps' 'tag tag' 'truck truck' 'dials limit'; }
+.display[data-plates~='stacked'] .lamps { grid-template-rows: 2.25rem; margin-bottom: 0.45rem; }
+.display[data-plates~='small'] .car { scale: 0.8; }
 @media (max-width: 21.875em) {
   .dials { grid-template-columns: 5.65rem 3.6rem; width: 10.6rem; }
   .dials .unit { display: none; }

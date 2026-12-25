@@ -13,7 +13,10 @@ import type { Ground } from '../map/Ground';
 import { shadePicture } from './softShade';
 import type { VehicleBody } from './Vehicle';
 
-/** It fades out where the ground is this much further below the vehicle than a road is, metres: in the air, or beyond the edge of a cliff. */
+/**
+ * It fades out where the ground is this much further below the vehicle than a road is, metres: in the air, or beyond the edge of a cliff. No corner of the
+ * patch goes deeper than that, or it would hang down from a bridge like a curtain.
+ */
 const GONE_AT = 1.6;
 /** Height above the ground, just enough not to flicker. */
 const LIFT = 0.025;
@@ -133,7 +136,7 @@ export class SoftShadow {
 
   /** Spreads a patch over the ground. */
   private lay(own: Patch, next: Patch): void {
-    const { mesh, flat, road } = own;
+    const { mesh, flat, road, rise } = own;
     const { x, y: z, z: east, w: south } = own.looks.place;
     const corners = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
     const near = mesh.geometry.getAttribute('near') as THREE.BufferAttribute;
@@ -142,7 +145,7 @@ export class SoftShadow {
       const [left, ahead] = [flat.getX(k), flat.getZ(k)];
       const [dx, dz] = [east * ahead + south * left, south * ahead - east * left];
       const h = this.ground.height(this.origin.toMapX(x + dx), this.origin.toMapZ(z + dz), road + 1);
-      corners.setXYZ(k, dx, h - road + LIFT, dz);
+      corners.setXYZ(k, dx, Math.max(h - road, rise * ahead - GONE_AT) + LIFT, dz);
       near.setXY(k, reaches(own, x + dx, z + dz, h), reaches(next, x + dx, z + dz, h));
       mesh.visible ||= near.getX(k) > 0;
     }

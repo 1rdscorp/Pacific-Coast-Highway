@@ -18,6 +18,11 @@ export class StatusLine {
     this.node = el('div', { class: 'line' }, this.text, this.button, ...more);
   }
 
+  /** Nothing is being asked, and nothing has happened that the player may still want to read or take back. */
+  get rests(): boolean {
+    return this.resting !== null;
+  }
+
   /** Nothing has happened. The text may name {actions}. */
   rest(text: string): void {
     if (text === this.resting) return; // or screen readers would say it again whenever a slider moves

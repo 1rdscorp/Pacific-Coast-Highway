@@ -5,7 +5,7 @@
  * at once.
  */
 import { clamp } from '../core/math';
-import { isButton, isIdlePad, isWay, isWhole, numberOf, read, type Ends, type PadReadings } from './parts';
+import { isButton, isIdlePad, isWay, isWhole, numberOf, reach, read, type Ends, type PadReadings } from './parts';
 import { PedalStop } from './PedalStop';
 
 /** A pedal is let go when it is this near its place of rest, as a share of its way, and all the way down when it is this near the other end. */
@@ -70,8 +70,9 @@ export class Reader {
     this.judge(dt, pedals.filter((part) => !(part in ends))); // what the player has shown to the game is right in any case
     for (const part of pedals) {
       if (this.way(part, ends) < NEAR || Math.abs(read(pad, part, ends) - this.first.get(part)!) > MOVED) this.ready.add(part);
-      if (gas.includes(part) && this.isBelieved(part, ends)) this.stopOf(part).update(dt, this.way(part, ends));
     }
+    // a trigger goes all the way, unless the player has shown that it does not
+    for (const part of gas) if ((isWhole(part) || part in ends) && this.isBelieved(part, ends)) this.stopOf(part).update(dt, this.way(part, ends));
   }
 
   /** Finds out which way round these pedals work, from where they lie together. One alone says nothing about that: there may be a foot on it. */
@@ -91,6 +92,7 @@ export class Reader {
   }
 
   private isBelieved(part: string, ends: Ends): boolean {
+    if (!isWhole(part)) return true;
     return this.ready.has(part) && !(this.round === 'unclear' && this.gas.includes(part) && !(part in ends));
   }
 
@@ -100,16 +102,15 @@ export class Reader {
     return stop;
   }
 
-  /** How far a part is pressed by what the device tells, 0 to 1. */
+  /** How far a part is pressed by what the device tells, 0 to 1, or more if it goes further than the player has shown. */
   private way(part: string, ends: Ends): number {
-    const way = read(this.now, part, ends);
+    const way = reach(this.now, part, ends);
     return this.round === 'turned' && isWhole(part) && !(part in ends) ? 1 - way : way;
   }
 
   /** How far a part is pressed or moved, 0 to 1. */
   read(part: string, ends: Ends): number {
-    if (!isWhole(part)) return this.way(part, ends);
-    return this.isBelieved(part, ends) ? clamp(this.way(part, ends) / (this.stops.get(part)?.end ?? 1), 0, 1) : 0;
+    return this.isBelieved(part, ends) ? clamp(this.way(part, ends) / (this.stops.get(part)?.end ?? 1), 0, 1) || 0 : 0; // never minus nought
   }
 
   /** Nobody has listened for a while. Every pedal has to be seen let go or moving again. */

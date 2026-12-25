@@ -47,7 +47,7 @@ function model(pieces: Piece[], packed = false): Document {
       doc.createAccessor().setType(type).setArray(array).setBuffer(buffer).setNormalized(normalized));
     const points = corners.flatMap(([s, t]) => a!.clone().addScaledVector(b!, s).addScaledVector(c!, t).toArray());
     const look = doc.getRoot().listMaterials().find((m) => m.getName() === material)
-      ?? doc.createMaterial(material).setAlphaMode(material === 'glass' ? 'BLEND' : 'OPAQUE');
+      ?? (material === 'glass' ? doc.createMaterial(material).setAlphaMode('BLEND').setAlpha(0.4) : doc.createMaterial(material));
     nodes.get(node)!.getMesh()!.addPrimitive(doc.createPrimitive().setMaterial(look).setIndices(store('SCALAR', new Uint16Array([0, 1, 2, 0, 2, 3])))
       .setAttribute('POSITION', store('VEC3', packed ? Int16Array.from(points, (v) => Math.round((v / 2) * 32767)) : new Float32Array(points), packed))
       .setAttribute('NORMAL', store('VEC3', new Float32Array(corners.flatMap(() => normal.toArray()))))
@@ -216,16 +216,17 @@ describe('the daylight that gets into a cabin', () => {
     expect(lining(true, false)).toBeCloseTo(right, 2);
   });
 
-  it('comes in through every kind of glass: with an Alpha below 1 or with Transmission', () => {
+  it('comes in through every kind of glass, with an Alpha below 1 or with Transmission, but not through paint whose picture has an Alpha', () => {
     const floor = (change: (glass: Material, doc: Document) => void) => {
       const doc = model(ROOM);
-      change(doc.getRoot().listMaterials().find((m) => m.getName() === 'glass')!.setAlphaMode('OPAQUE'), doc);
+      change(doc.getRoot().listMaterials().find((m) => m.getName() === 'glass')!.setAlphaMode('OPAQUE').setAlpha(1), doc);
       shadeCabin(doc, { rays: 60 });
       return near(lit(named(doc, 'interior')[0]!), 0, 0, 0);
     };
-    const open = floor((glass) => glass.setAlphaMode('BLEND'));
+    const open = floor((glass) => glass.setAlphaMode('BLEND').setAlpha(0.4));
     expect(floor(() => {})).toBeLessThan(open / 2);
-    expect(floor((glass) => glass.setAlpha(0.4))).toBe(open);
+    expect(floor((glass) => glass.setAlphaMode('BLEND')), 'as Blender stores such paint').toBeLessThan(open / 2);
+    expect(floor((glass) => glass.setAlpha(0.4)), 'as older versions of Blender store glass').toBe(open);
     expect(floor((glass, doc) => glass.setExtension('KHR_materials_transmission', doc.createExtension(KHRMaterialsTransmission).createTransmission().setTransmissionFactor(1)))).toBe(open);
   });
 
@@ -299,16 +300,16 @@ describe('the sun in a cabin', () => {
     const object = new THREE.Group();
     object.position.set(120, 14, -300);
     object.rotation.set(0.03, 2.1, -0.04);
-    const add = (name: string, geometry: THREE.BufferGeometry, transparent = false) => {
-      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ name, transparent }));
+    const add = (name: string, geometry: THREE.BufferGeometry, look: THREE.MeshStandardMaterialParameters = {}) => {
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ name, ...look }));
       object.add(mesh);
       return mesh;
     };
     const wall = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
     add(material, wall(2, 0.02, 2, 0, 0, 0)); // floor
-    add('paint', wall(2, 0.02, 2, 0, 1.2, 0)); // roof
+    add('paint', wall(2, 0.02, 2, 0, 1.2, 0), { transparent: true }); // roof, with a picture whose Alpha is connected in Blender
     add('paint', wall(2, 1.2, 0.02, 0, 0.6, -1));
-    add('glass', wall(2, 1.2, 0.02, 0, 0.6, 1), true);
+    add('glass', wall(2, 1.2, 0.02, 0, 0.6, 1), { transparent: true, opacity: 0.4 });
     add('paint', wall(2.2, 0.8, 4, 0, -0.5, 6)); // far ahead of the cabin, and low
     add('interior_far', wall(2, 1.2, 0.02, 0, 0.6, 0)).name = 'cabin_far'; // is never there together with the near one
     add('tyre', wall(0.2, 0.6, 0.6, 0.9, -0.2, 0.6)).name = 'wheel_fl';

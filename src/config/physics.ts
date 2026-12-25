@@ -674,9 +674,10 @@ export const PHYSICS = {
       warning: 60,
       /**
        * The parking springs press like `press` psi of the pedal, and are off from `off` psi on. When the tanks fall below `pops` they come
-       * on by themselves. They stay on until the warning has gone out and a pedal is pressed anew.
+       * on by themselves. They stay on until there is `ready` psi again and a pedal is pressed anew. Letting them go takes some of that air, so
+       * this has to be a little above the warning.
        */
-      parking: { press: 47.6, off: 64, empty: 0.12, fill: 0.3, pops: 35 },
+      parking: { press: 47.6, off: 64, empty: 0.12, fill: 0.3, pops: 35, ready: 65 },
       /** How far down the pedal is held when the truck stands, 0 to 1. */
       hold: 0.5,
       /**

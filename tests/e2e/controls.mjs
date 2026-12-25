@@ -2,7 +2,7 @@
 // and drives with them, takes that back, reloads the page, walks through all menus with a gamepad, and looks at what the page calls the keys.
 //   node tests/e2e/controls.mjs [folder for pictures]
 import { mkdirSync } from 'node:fs';
-import { DUALSENSE, G29, move, pads, plug, UNKNOWN_WHEEL, unplug, XBOX } from './fakePads.mjs';
+import { DUALSENSE, FLIGHT_STICK, G29, MOZA, move, pads, plug, UNKNOWN_WHEEL, unplug, XBOX } from './fakePads.mjs';
 import { open, serve } from './harness.mjs';
 import { checks, player } from './player.mjs';
 
@@ -276,6 +276,14 @@ await frames(20);
 turns.push(await looks());
 await move(page, 0, { a2: 0 });
 check('in which mouse, keys and stick look around', Math.abs(turns[0]) < 3 && turns[1] > 10 && Math.abs(turns[2]) < 3 && turns[3] > 10 && turns[4] < -10, turns);
+await page.setViewportSize({ width: 700, height: 420 });
+await move(page, 0, { a3: 1 });
+await frames(20);
+await move(page, 0, { a3: 0 });
+await frames(1);
+is('and the stick does not scroll it away in a small window', [await page.evaluate(() => { const sheet = document.querySelector('.controls .pages'); return [sheet.scrollHeight > sheet.clientHeight + 50, sheet.scrollTop]; }), await text('figcaption')],
+  [[true, 0], 'Look around in the picture: drag it, or use right stickR.']);
+await page.setViewportSize({ width: 1280, height: 720 });
 /** How much further up the camera looks while something is held, degrees. First it gets time to come to rest. */
 const rises = async (hold, letGo, rest = 200) => {
   const up = () => page.evaluate(() => (Math.asin(window.pch.camera.getWorldDirection(window.pch.camera.position.clone()).y) * 180) / Math.PI);
@@ -427,7 +435,7 @@ await frames(40);
 const rolls = await page.evaluate(() => ({ mph: window.pch.vehicle.speed * 2.237, steer: window.pch.input.drive.steer }));
 await move(page, 0, { b7: 0, a0: 0 });
 check('trigger and stick drive the car', rolls.mph > 5 && rolls.steer > 0.1, rolls);
-is('the driving display names the buttons', await page.locator('.tools button').evaluateAll((all) => all.map((b) => b.textContent)), ['MapView button', 'Help', 'MenuMenu button']);
+is('the driving display names the buttons, and a key where there is none', await page.locator('.tools button').evaluateAll((all) => all.map((b) => b.textContent)), ['MapView button', 'HelpH', 'MenuMenu button']);
 await move(page, 0, { b6: 1 }); // the car has to stand still for this
 await press('Digit1');
 const onTheRoad = [];
@@ -498,6 +506,51 @@ await tap('b1');
 await unplug(page, 0);
 await frames(2);
 
+// ---------------------------------------------------------------- a flight stick that lies beside the gamepad, and comes first in the list of the browser
+if ((await now()).screen === 'driving') await press('Escape');
+await page.setViewportSize({ width: 700, height: 420 });
+await plug(page, 0, FLIGHT_STICK);
+await move(page, 0, { b9: 1 }); // a switch that stays on
+await frames(1);
+const opened = [];
+for (let k = 0; k < 2; k++) {
+  await page.getByRole('button', { name: 'Change controls' }).first().click();
+  opened.push(await text('.controls [aria-selected=true]'));
+  await press('Escape');
+}
+is('whoever only uses the keys is led to its page once, and then to that of the keys', opened, ['Gamepad', 'Keyboard']);
+await press('KeyH');
+await openPage('Controls');
+await frames(20);
+const still = [await down()];
+await plug(page, 1, XBOX);
+await frames(1);
+await tap('b3', 1);
+await move(page, 1, { a3: 1 });
+await frames(8);
+await move(page, 1, { a3: 0 });
+await frames(1);
+still.push(await down());
+is('its throttle does not scroll, the stick of the gamepad does, and the page names the buttons of what was used last', [still[0], still[1] > 100, await text('.help .top .button')], [0, true, 'CloseB buttonB']);
+await tap('b1', 1);
+await page.setViewportSize({ width: 1280, height: 720 });
+await unplug(page, 1);
+await unplug(page, 0);
+await frames(1);
+
+// ---------------------------------------------------------------- a wheel without a button for the menu
+await plug(page, 1, MOZA);
+await frames(1);
+await page.getByRole('button', { name: 'Resume' }).click();
+for (const a0 of [0.01, 0.1]) { // its first word, and then a turn
+  await move(page, 1, { a0 });
+  await frames(2);
+}
+is('with a wheel in hand that has no button for them, the signs name the keys', [(await now()).using, await page.locator('.tools button').evaluateAll((all) => all.map((b) => b.textContent))], ['wheel', ['MapM', 'HelpH', 'MenuEsc']]);
+await press('Escape');
+await unplug(page, 1);
+await frames(1);
+
 // ---------------------------------------------------------------- a steering wheel that the game knows, as Chrome on Linux tells of it
 if ((await now()).screen === 'driving') await press('Escape');
 await plug(page, 1, G29);
@@ -508,7 +561,7 @@ is('with a wheel in hand the page names pedals and paddles', shown.slice(0, 6), 
 await press('KeyH');
 await tap('b7', 1);
 shown = await list('.help [data-page=Controls]');
-is('and the help page, where the direction pad is not the wheel', shown.filter((row) => /^(Look left, right|Look up, down|Steer|Menu)/.test(row)), ['Steer: steering wheel', 'Look left, right: direction pad left direction pad right', 'Look up, down: I K', 'Menu: Options']);
+is('and the help page, where the direction pad is not the wheel', shown.filter((row) => /^(Look left, right|Look up, down|Steer|Menu)/.test(row)), ['Steer: steering wheel', 'Look left, right: direction pad left direction pad right', 'Look up, down: Key I K', 'Menu: Options']);
 await tap('b2', 1);
 await push('a5', 1, 1);
 u = await now();
@@ -534,6 +587,20 @@ await move(page, 1, { a0: 0.001 });
 await slot('mirrors').click();
 await tap('b19', 1);
 check('its buttons can be given to something else', (await keysOf('mirrors', '046d-c24f')).join() === 'b19' && /^Mirrors is now Plus/.test(await line()), await line());
+await openPage('View');
+await frames(2);
+await page.locator('[data-page=View]').getByLabel('Head movement').focus();
+const nod = [await looks()];
+await move(page, 1, { a4: -1 });
+await frames(16);
+nod.push(await looks());
+await move(page, 1, { a4: 0 });
+await frames(1);
+const [seat, slid] = [await text('figcaption'), await page.evaluate(() => window.pch.input.controls.dial('headMovement'))];
+check('on the page about the view its direction pad moves the sliders, and does not turn the picture as well', slid < 0.5 && Math.abs(nod[1] - nod[0]) < 2 && seat === 'Look around in the picture: drag it.', { slid, nod, seat });
+await page.evaluate(() => window.pch.input.controls.turn('headMovement', 0.5));
+await openPage('Wheel');
+await frames(1);
 check('the page tells what a browser cannot do', /push back.*clutch/.test((await page.locator('.limits').allTextContents()).join(' ')));
 await page.locator('[data-page=Wheel]').getByRole('button', { name: 'This is a gamepad' }).click();
 await frames(2);
@@ -597,9 +664,13 @@ await tap('b4', 2);
 await tap('b5', 2);
 await frames(2);
 shownSteps.push(await step());
+await page.getByRole('button', { name: 'No menu button' }).click();
+await frames(1);
+shownSteps.push(await step());
 is('the assistant asks for one thing at a time, and shows it', shownSteps, [
-  ['Step 1 of 7', '', true, 'Cancel'], ['Step 2 of 7', 'left', true, 'Back,Cancel'], ['Step 3 of 7', 'right', true, 'Back,Cancel'], ['Step 4 of 7', 'gas', true, 'There is no such pedal,Back,Cancel'],
-  ['Step 5 of 7', 'brake', true, 'There is no such pedal,Back,Cancel'], ['Step 6 of 7', '', true, 'There is no such button,Back,Cancel'], ['Done', '', true, 'Keep it,Back,Cancel'],
+  ['Step 1 of 8', '', true, 'Cancel'], ['Step 2 of 8', 'left', true, 'Back,Cancel'], ['Step 3 of 8', 'right', true, 'Back,Cancel'], ['Step 4 of 8', 'gas', true, 'There is no such pedal,Back,Cancel'],
+  ['Step 5 of 8', 'brake', true, 'There is no such pedal,Back,Cancel'], ['Step 6 of 8', '', true, 'There is no such button,Back,Cancel'], ['Step 8 of 8', '', true, 'No menu button,Back,Cancel'],
+  ['Done', '', true, 'Keep it,Back,Cancel'],
 ]);
 await press('Escape');
 check('Escape leaves it without keeping anything', (await now()).panel === 'controls' && await page.locator('.assistant').isHidden() && (await keysOf('throttle', NEW)).length === 0);
@@ -612,13 +683,12 @@ await held({ a0: -QUARTER }, { a0: 0.004 }, 1.5);
 await held({ a0: QUARTER }, { a0: 0.004 }, 1.5);
 await held({ a1: 1 }, { a1: -1 }, 0.5);
 await held({ a2: 1 }, { a2: -1 }, 0.5);
-await tap('b4', 2);
-await tap('b5', 2);
+for (const part of ['b4', 'b5', 'b9']) await tap(part, 2);
 await frames(2);
 await page.getByRole('button', { name: 'Keep it' }).click();
 await frames(1);
-is('and keeps what it has found out', [await keysOf('throttle', NEW), await keysOf('brake', NEW), await keysOf('shiftUp', NEW), await page.evaluate((id) => window.pch.input.devices.rotation(id), NEW), await line()],
-  [['A1+'], ['A2+'], ['b4'], 900, 'Your wheel is ready. Give its other buttons something to do in the list.']);
+is('and keeps what it has found out', [await keysOf('throttle', NEW), await keysOf('brake', NEW), await keysOf('shiftUp', NEW), await keysOf('pause', NEW), await page.evaluate((id) => window.pch.input.devices.rotation(id), NEW), await line()],
+  [['A1+'], ['A2+'], ['b4'], ['b9'], 900, 'Your wheel is ready. Give its other buttons something to do in the list.']);
 await press('Escape', 'Escape');
 await clear();
 await move(page, 2, { a1: 1, a0: 0.1 });
@@ -644,7 +714,8 @@ const lies = async () => {
     const hint = document.querySelector('.hint').getBoundingClientRect();
     return {
       on: [...new Set(under.map((n) => n?.closest('button, input, a')).filter(Boolean).map((n) => n.textContent || n.type))],
-      onHint: window.pch.ui.screen === 'driving' && hint.height > 0 && t.top < hint.bottom && t.bottom > hint.top, high: Math.round(t.height), inside: t.top >= 0 && t.bottom <= innerHeight,
+      onHint: window.pch.ui.screen === 'driving' && hint.height > 0 && t.top < hint.bottom && t.bottom > hint.top && t.left < hint.right && t.right > hint.left,
+      high: Math.round(t.height), inside: t.top >= 0 && t.bottom <= innerHeight,
       atTheEdge: t.top > innerHeight - 60,
     };
   });

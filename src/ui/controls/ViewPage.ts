@@ -3,13 +3,12 @@ import { fitting } from '../../cameras/CameraRig';
 import type { DialName } from '../../config/controls';
 import type { Input } from '../../input/Input';
 import { el } from '../dom';
-import { landing, withKeys } from '../prompts';
+import { landing, LiveLine, lookingInMenu, withKeys } from '../prompts';
 import { Bindings } from './Bindings';
 import { dialsOn } from './dialTexts';
 import { SeatPicture } from './SeatPicture';
 import { dialSlider, type InUse } from './Slider';
 
-const LOOK = 'Look around in the picture: drag it, or use {look}.';
 const FAR_AWAY = 'You are flying too far away from the vehicle to look out from its seat. Resume, then press ';
 
 export class ViewPage {
@@ -19,11 +18,12 @@ export class ViewPage {
   /** The sliders for the view from the seat of the car and of the truck. */
   private readonly seats: { car: HTMLElement; truck: HTMLElement };
   private readonly picture: SeatPicture;
+  private readonly caption = new LiveLine();
   private readonly figure: HTMLElement;
   private readonly away = el('p', { class: 'away', hidden: true });
   private isOpen = false;
-  /** The view from the seat can be seen. */
-  private seen = false;
+  /** The view from the seat can be seen, and one can look around in it. */
+  seen = false;
 
   /** `view` is what the game draws on. `seat` makes it draw the view from the driver's seat, or what was there before, and tells whether that can be seen. */
   constructor(private readonly input: Input, view: HTMLCanvasElement, private readonly seat: (on: boolean) => boolean) {
@@ -31,7 +31,7 @@ export class ViewPage {
     const dials = dialsOn('view');
     this.bindings = new Bindings(controls, 'key', () => [], dials);
     this.picture = new SeatPicture(view, input);
-    this.figure = el('figure', {}, this.picture.node, el('figcaption', {}, ...withKeys(LOOK)));
+    this.figure = el('figure', {}, this.picture.node, el('figcaption', {}, this.caption.node));
     const slider = (name: DialName) => dialSlider(name, controls, (degrees) => this.inUse(degrees));
     this.seats = { car: slider('seatView'), truck: slider('truckSeatView') };
     const others = dials.filter((name) => name !== 'seatView' && name !== 'truckSeatView');
@@ -56,6 +56,7 @@ export class ViewPage {
   /** Once per frame while the page is open, after the devices have been read. */
   update(): void {
     for (const [vehicle, slider] of Object.entries(this.seats)) slider.hidden = vehicle !== this.input.vehicle;
+    this.caption.text(lookingInMenu());
     if (this.seen) this.picture.update();
   }
 

@@ -4,6 +4,7 @@
 .help .page[inert] { visibility: hidden; }
 .help section { break-inside: avoid; margin-bottom: 1.3rem; }
 .help .keys div { min-height: 1.95rem; }
+.help .keys dt { flex: 1 1 7rem; } /* rather this goes on in a second line than the keys */
 .help .keys + .button { margin-top: 0.7rem; }
 .help :is(p, li, dd) { font-size: 0.92rem; text-wrap: pretty; }
 [data-page='Truck'] :is(p, li) { font-size: 1rem; }

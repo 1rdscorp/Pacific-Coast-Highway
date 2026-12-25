@@ -4,8 +4,8 @@ Every 3D object in the game is a GLB file in `public/models`. The ones there now
 of your own over one of them, reload the page, and yours is in the game. The [table at the end](#the-models) lists them all.
 
 A model needs the right size, the right place and a few names. The game puts small mistakes right by itself. If something else is wrong with your
-car, truck or trailer, it says so on the screen, tells you what to change in Blender, and drives on. It names one thing at a time. For other
-models look into the browser console: press F12 (on a Mac Cmd+Option+I), then Console.
+car, truck or trailer, it says so on the screen, tells you what to change in Blender, and drives on. It names one thing at a time. If it cannot use the
+model at all, a plain shape takes its place. For other models look into the browser console: press F12 (on a Mac Cmd+Option+I), then Console.
 
 If a car, the truck, its trailer, a sign post, a postmile, a marker post or the ROAD CLOSED AHEAD sign gets another size, the physics has to
 know: see [Cars](#cars), [The truck](#the-truck), [The trailer](#the-trailer) and [SIGNS.md](SIGNS.md).
@@ -28,7 +28,8 @@ Contents: [Exporting](#exporting-from-blender), [Cars](#cars), [The dashboard](#
    delete your file and run it.
 
 You need not apply rotation and scale, with one exception: what hangs at an angle on an object that is stretched in one direction gets bent.
-Apply the scale of that object first (Ctrl+A, Scale).
+Apply the scale of that object first (Ctrl+A, Scale). The game moves no bones: what is bound to an armature comes in its rest position, unless you
+apply the Armature modifier.
 
 Materials come across as they are: use Principled BSDF with base color, metallic, roughness, normal and emission, each a plain value or an image
 texture. Patterns made by other nodes, such as Noise, do not come across: bake them into an image first. Glass has an Alpha below 1 or some
@@ -58,10 +59,12 @@ wheels stand on Z = 0.
 What belongs together, such as the rim, spokes and pad of the steering wheel, is one object (Ctrl+J), or hangs on one (Ctrl+P, Object). Linked and
 mirrored copies are fine, and origins do not matter, except those of the needles.
 
-**Lamps** glow if their material has the right name, such as `brakelight`: see [Names with a meaning](#names-with-a-meaning).
+**Lamps** glow if their material has the right name, such as `brakelight`: see [Names with a meaning](#names-with-a-meaning). They glow in the
+color that they have in your model. Those for braking and reversing may be lit there or not: the game switches them on and off.
 
-**Windows.** Give them a see-through material, and only them: the sun shines into the cabin through whatever has one. The driver looks out through
-clear glass.
+**Windows.** Give them a material with an Alpha below 1 or some Transmission, and only them: the sun shines into the cabin through whatever has one.
+They may face either way and have a thickness. The driver looks out through clear glass. Stickers and paint whose picture has an Alpha are no windows:
+they count as solid.
 
 **Mirrors.** Give the glass of all three a material called `mirror`. The game sees by its place which one it is, and shows on it what the driver
 would see there. Each glass is one flat piece and needs no UV map. Place them where nothing hides them from the driver's eyes, as the front
@@ -82,8 +85,12 @@ back.
 **Room for the wheels.** The front ones steer by up to 40 degrees (the inner one in a bend; the outer one by less), and all four move up 9 cm and
 down 10 cm from where they stand.
 
-**Numbers.** How the car drives does not come from the model. Make these numbers under `sedan` in `src/config/physics.ts` fit your car. `npm test`
-compares them with it.
+**Numbers.** How the car drives does not come from the model. Make these numbers under `sedan` in `src/config/physics.ts` fit your car. This command
+measures most of them in your model and lists those that differ, in meters:
+
+```bash
+npm test -- sedanModel
+```
 
 | Number | What it is |
 |---|---|
@@ -142,7 +149,7 @@ next landmark stands at its left end. What is on them is drawn by `CarDisplay.ts
 **Signs on the screen.** From the driver's seat the game puts its own instruments away once the dashboard shows the same. For that it needs a `display`,
 and in the truck `needle_speed` too. These, and the dials for the engine, the air and the brakes if there are any, must be in the picture while the
 driver looks ahead, and about as large as on the dashboards that are there now. The signs that stay find places by themselves where they cover none of
-the dials, `display`, `screen` or mirrors.
+the dials, `display`, `screen` or mirrors. While the instruments are on the screen they stand in the lower left corner, where they may cover a dial.
 
 The view from the seat tips down until the lowest dial ahead of the driver is in the picture. Leave a millimeter between things that lie on one
 another: panel, face, needle, and what is behind the display. How full the tank is at the start, how thirsty the engine is and how warm it runs is
@@ -155,7 +162,7 @@ the dashboard. So the game has to know what is inside, and how much daylight get
 
 - Everything solid that hangs on `cabin` or `cabin_far` is inside. If something inside hangs elsewhere, call its material `interior`, or `interior_` and
   a word of yours, such as `interior_cloth`. Nothing outside may have such a name.
-- The sun shines in only through what is see-through. Everything else stops it, so a gap of more than a few millimeters between roof and door shows up
+- The sun shines in only through windows. Everything else stops it, so a gap of more than a few millimeters between roof and door shows up
   as a bright stripe on the seats.
 - Daylight gets darker away from the windows, under the seats and in the footwells. This command works that out and stores it in your GLB:
 
@@ -205,7 +212,8 @@ small ones on the hood, which show the wide picture too, `mirror_hood`. The name
 stand, those behind go up 9 cm and down 10 cm. Behind the sleeper nothing higher than the plate may be closer than 1.55 m to the kingpin, because the
 corners of the trailer swing around there.
 
-**Numbers.** Make these under `truck` in `src/config/physics.ts` fit your truck. `npm test` compares them with it.
+**Numbers.** Make these under `truck` in `src/config/physics.ts` fit your truck. `npm test -- tractorModel` measures most of them and lists those that
+differ.
 
 | Number | What it is |
 |---|---|
@@ -242,7 +250,8 @@ Z = 0.
 - Behind the front wall, over the first 2.7 m, nothing but the kingpin may hang lower than the plate that lies on the tractor (1.19 m above the road).
   The frame of the tractor turns under it.
 
-**Numbers.** Make these under `trailer` in `src/config/physics.ts` fit your trailer. `npm test` compares them with it.
+**Numbers.** Make these under `trailer` in `src/config/physics.ts` fit your trailer. `npm test -- trailerModel` measures most of them and lists those
+that differ.
 
 | Number | What it is |
 |---|---|

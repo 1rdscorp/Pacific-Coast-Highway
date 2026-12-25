@@ -37,20 +37,22 @@ export class ModelLibrary {
         if (new TextDecoder().decode(bytes.subarray(0, 4)) !== 'glTF') {
           throw new Error(`Model ${entry.file} is not a GLB file. In Blender choose File, Export, glTF 2.0, with the format glTF Binary (.glb).`);
         }
-        const gltf = await this.loader.parseAsync(bytes.buffer, this.base).catch((e: unknown) => {
-          const why = e instanceof Error ? e.message : String(e);
-          throw new Error(`Model ${entry.file} could not be read: ${why}${/draco|meshopt|ktx/i.test(why) ? ' Export it with compression off.' : ''}`);
-        });
-        const missing = putRight(gltf.scene, entry.nodes ?? []);
-        if (missing.length) console.warn(`Model ${entry.file} has no object called ${missing.join(' or ')} (see docs/MODELS.md)`);
-        this.prepare?.(id, gltf.scene);
-        return gltf.scene as THREE.Group;
+        try {
+          const { scene } = await this.loader.parseAsync(bytes.buffer, this.base);
+          const missing = putRight(scene, entry.nodes ?? []);
+          if (missing.length) console.warn(`Model ${entry.file} has no object called ${missing.join(' or ')} (see docs/MODELS.md)`);
+          this.prepare?.(id, scene);
+          return scene as THREE.Group;
+        } catch (e) {
+          const why = reason(e);
+          throw new Error(`Model ${entry.file} could not be read: ${why}${/draco|meshopt|ktx/i.test(why) ? ' Export it with compression off.' : ''}`, { cause: e });
+        }
       });
       this.cache.set(id, model);
       model.catch((e: unknown) => {
         this.cache.delete(id);
         console.error(e);
-        this.report?.(e instanceof LostDownload ? 'A model could not be loaded. Check your internet connection.' : e instanceof Error ? e.message : String(e));
+        this.report?.(e instanceof LostDownload ? 'A model could not be loaded. Check your internet connection.' : reason(e));
       });
     }
     return (await model).clone(true) as THREE.Group;
@@ -60,6 +62,18 @@ export class ModelLibrary {
   complain(message: string): void {
     console.warn(message);
     this.report?.(message);
+  }
+
+  /** There is something about these models that the game cannot cope with. From now on they are as good as models that cannot be read. */
+  refuse(ids: readonly string[], why: unknown): void {
+    console.error(why);
+    for (const id of ids) {
+      const none = Promise.reject<THREE.Group>(why);
+      none.catch(() => {}); // whoever asks for it hears of it
+      this.cache.set(id, none);
+    }
+    this.report?.(`The game cannot use your ${ids.map((id) => `${id}.glb`).join(' or ')} and shows a plain shape instead. `
+      + `To find out what is to blame, export it again without some of its objects. Details: ${reason(why)}`);
   }
 
   /** The meshes of a model baked into its own frame, ready for instancing. */
@@ -75,3 +89,5 @@ export class ModelLibrary {
     return out;
   }
 }
+
+const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));

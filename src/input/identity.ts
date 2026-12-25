@@ -19,6 +19,7 @@ export function nameOf(id: string): string {
 
 /** It calls itself a steering wheel or a set of pedals. */
 export const soundsLikeWheel = (id: string): boolean => /\b(wheel|wheelbase|racing|pedals?|driving force)\b/i.test(id);
+export const soundsLikePedals = (id: string): boolean => /\bpedals?\b/i.test(id) && !/\bwheel/i.test(id);
 
 /**
  * How this browser numbers the axes of a wheel. 'usage': by what the axis is, with gaps, as Chrome and Edge on Windows and macOS and Firefox on

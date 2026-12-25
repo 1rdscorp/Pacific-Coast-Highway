@@ -1,29 +1,30 @@
-import { createHash } from 'node:crypto';
 import { NodeIO, type Node } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import * as THREE from 'three';
 import { ConvexHull } from 'three/addons/math/ConvexHull.js';
 import { describe, expect, it } from 'vitest';
+import { plainName } from '../../src/assets/fromBlender';
 import { PHYSICS } from '../../src/config/physics';
 import { tractorShells } from '../../src/vehicles/truckSpec';
 import { readBytes } from './helpers';
-import { bodywork as bodyOf, findObject, objectCalled } from './ownModel';
+import { bodywork as bodyOf, findObject, isPlaceholder, misfits, objectCalled } from './ownModel';
 
 const { truck: TRUCK, trailer: VAN } = PHYSICS;
 const { bodywork, fifthWheel, size, suspension, tandem, track, wheelbase, wheels } = TRUCK;
-const MODELS = `${__dirname}/../../public/models`;
-const file = readBytes(`${MODELS}/vehicles/tractor.glb`);
+const file = readBytes(`${__dirname}/../../public/models/vehicles/tractor.glb`);
 const root = (await new NodeIO().registerExtensions(ALL_EXTENSIONS).readBinary(file)).getRoot();
 /** You have put your own truck there. It only has to fit the physics. */
-const { made } = JSON.parse(new TextDecoder().decode(readBytes(`${MODELS}/models.json`))).models.tractor;
-const replaced = createHash('sha256').update(file).digest('hex').slice(0, 16) !== made;
+const replaced = !isPlaceholder('tractor');
 const optional = (name: string): Node | undefined => findObject(root, name);
 const node = (name: string): Node => objectCalled(root, name);
 
-/** Every corner of a part, where it is in the truck: metres, y = 0 on the road, z = 0 under the kingpin. With `faces`, three in a row are a triangle. */
-function own(part: Node, faces = false): THREE.Vector3[] {
+/**
+ * Every corner of a part, where it is in the truck: metres, y = 0 on the road, z = 0 under the kingpin. With `faces`, three in a row are a triangle. `material` is
+ * how the name of its material has to begin.
+ */
+function own(part: Node, faces = false, material = ''): THREE.Vector3[] {
   const place = new THREE.Matrix4().fromArray(part.getWorldMatrix());
-  return (part.getMesh()?.listPrimitives() ?? []).flatMap((p) => {
+  return (part.getMesh()?.listPrimitives() ?? []).filter((p) => plainName(p.getMaterial()?.getName() ?? '').startsWith(material)).flatMap((p) => {
     const at = p.getAttribute('POSITION')!;
     const index = faces ? p.getIndices() : null;
     return Array.from({ length: (index ?? at).getCount() }, (_, k) => new THREE.Vector3().fromArray(at.getElement(index ? index.getScalar(k) : k, [])).applyMatrix4(place));
@@ -41,38 +42,48 @@ const WHEELS = ([['l', 1], ['r', -1]] as const).flatMap(([letter, side]) => [
   { name: `wheel_r${letter}`, x: (side * track.rear) / 2, z: -tandem / 2 - fifthWheel.ahead, wide: PAIR, steered: false },
 ]);
 const body = bodyOf(root).flatMap((part) => own(part));
-/** Door mirrors and those on the hood reach out beyond the solid body. */
-const mirror = (p: THREE.Vector3): boolean => (Math.abs(p.x) > 0.9 && p.y > 1.85 && p.y < 2.5 && p.z > 4.6 && p.z < 5.6)
-  || (Math.abs(p.x) > 0.7 && p.y > 1.4 && p.y < 1.9 && p.z > 6.1);
+const glass = root.listNodes().flatMap((part) => own(part, false, 'mirror'));
+/** Door mirrors and those on the hood reach out beyond the solid body: what is out there, above or below their glass and close to it. */
+const mirror = (p: THREE.Vector3): boolean => Math.abs(p.x) > 0.7 && glass.some((g) => Math.abs(p.y - g.y) < 0.3 && Math.abs(p.z - g.z) < 0.5);
 
 describe('the tractor in public/models', () => {
   it('has an object for every wheel', () => {
     for (const { name } of WHEELS) expect(() => node(name)).not.toThrow();
   });
 
-  // if you have replaced the model, make these numbers under `truck` in config/physics.ts fit it: wheelbase, tandem, track, wheels,
-  // fifthWheel, size, bodywork
+  // if you have replaced the model, make these numbers under `truck` in config/physics.ts fit it
+  it('fits the numbers in the settings', () => {
+    const box = (points: THREE.Vector3[]) => new THREE.Box3().setFromPoints(points);
+    const at = (wheel: string) => box(corners(node(wheel))).getCenter(new THREE.Vector3());
+    const [front, first, second] = ['f', 'm', 'r'].map((axle) => (at(`wheel_${axle}l`).z + at(`wheel_${axle}r`).z) / 2) as [number, number, number];
+    const { min, max } = box(body.filter((p) => !mirror(p)));
+    const cab = box(body.filter((p) => !mirror(p) && p.y > bodywork.panels.top + 0.02));
+    expect(misfits([
+      ['wheelbase', front - (first + second) / 2, wheelbase, 0.03],
+      ['tandem', first - second, tandem, 0.03],
+      ['fifthWheel.ahead', (first + second) / -2, fifthWheel.ahead, 0.03],
+      ['track.front', at('wheel_fl').x - at('wheel_fr').x, track.front, 0.12], // the hub of a front wheel stands out
+      ['track.rear', at('wheel_ml').x - at('wheel_mr').x, track.rear, 0.03],
+      ['wheels.radius', box(corners(node('wheel_fl'))).getSize(new THREE.Vector3()).y / 2, wheels.radius, 0.005],
+      ['size.length', max.z - min.z, size.length, 0.05],
+      ['size.height', max.y, size.height, 0.05],
+      ['size.width', cab.max.x - cab.min.x, size.width, 0.1],
+      ['bodywork.nose', max.z - front, bodywork.nose, 0.05],
+      ['bodywork.end', front - min.z, bodywork.end, 0.05],
+      ['bodywork.panels.width', max.x - min.x, bodywork.panels.width, 0.03],
+    ])).toEqual([]);
+  });
+
   it('has the wheels where the physics has them', () => {
     for (const { name, x, z, steered } of WHEELS) {
       const points = corners(node(name));
       const box = new THREE.Box3().setFromPoints(points);
       const middle = box.getCenter(new THREE.Vector3());
-      expect(middle.x, name).toBeCloseTo(x, steered ? 0.9 : 1.5); // the hub of a front wheel stands out
+      expect(middle.x, name).toBeCloseTo(x, steered ? 0.9 : 1.5);
       expect(middle.z, name).toBeCloseTo(z, 1.5);
       expect((box.max.y + box.min.y) / 2, name).toBeCloseTo(wheels.radius, 2);
       expect((box.max.y - box.min.y) / 2, name).toBeCloseTo(wheels.radius, 2);
     }
-  });
-
-  it('is as big as the solid body', () => {
-    const box = new THREE.Box3().setFromPoints(body.filter((p) => !mirror(p)));
-    expect(box.max.z).toBeCloseTo(AXLE + bodywork.nose, 1);
-    expect(box.min.z).toBeCloseTo(AXLE - bodywork.end, 1);
-    expect(box.max.z - box.min.z).toBeCloseTo(size.length, 1);
-    expect(box.max.y).toBeCloseTo(size.height, 1);
-    expect(box.max.x - box.min.x, 'panels under the doors').toBeCloseTo(bodywork.panels.width, 1.5);
-    const above = new THREE.Box3().setFromPoints(body.filter((p) => !mirror(p) && p.y > bodywork.panels.top));
-    expect(Math.abs(above.max.x - above.min.x - size.width), 'cab and sleeper').toBeLessThan(0.1);
   });
 
   it.skipIf(!optional('fifth_wheel'))('carries the plate for the trailer at the kingpin', () => {

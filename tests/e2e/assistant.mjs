@@ -1,8 +1,9 @@
 // Sets up steering wheels step by step in the real game. The wheels are only pretended (fakePads.mjs), and somebody does with them what the screen says
-// (atTheWheel.mjs). Then the same with somebody who touches the wrong things, has nothing but the wheel in hand, wants to go back, or pulls the plug.
+// (atTheWheel.mjs). Then the same with somebody who touches the wrong things, has nothing but the wheel in hand, wants to go back, or pulls the plug, and
+// with pedals alone.
 //   node tests/e2e/assistant.mjs [folder for pictures]
 import { mkdirSync } from 'node:fs';
-import { APEX, BASE, CSL_ELITE, driver, G29, G29_SAFARI, NO_PADDLES, PADDLES, PEDALS, SMALL, TS_XW, UNKNOWN } from './atTheWheel.mjs';
+import { APEX, BASE, CSL_ELITE, driver, G29, G29_SAFARI, MENU, NO_PADDLES, PADDLES, PEDALS, SMALL, TS_XW, UNKNOWN } from './atTheWheel.mjs';
 import { move, pads, plug, UNKNOWN_PAD, unplug, WITHOUT_DRIVER, WITHOUT_G_HUB, XBOX } from './fakePads.mjs';
 import { open, serve } from './harness.mjs';
 import { checks, player } from './player.mjs';
@@ -51,6 +52,7 @@ async function begin(system) {
     await take(...[wheel, pedals, paddles].filter(Boolean));
     await change();
     await openPage('Wheel');
+    await frames(1);
     await button('Set it up step by step').click();
     await frames(1);
     const who = driver(page, wheel, { pedals, paddles });
@@ -75,35 +77,58 @@ async function setUp({ page, at, button, sit, line, frames }, wheel, more) {
   const odd = [];
   for (const [k, step] of who.steps.entries()) {
     const [number, trouble] = await at();
-    if (number !== `Step ${k + 1} of 7` || trouble) odd.push([k + 1, number, trouble]);
+    if (number !== `Step ${k + 1} of 8` || trouble) odd.push([k + 1, number, trouble]);
     await step();
   }
   const [last] = await at();
   if (last !== 'Done') return { odd, last };
   await button('Keep it').click();
   await frames(1);
-  return { odd, last, line: await line(), ...await page.evaluate(() => {
+  const found = { odd, last, line: await line(), ...await page.evaluate(() => {
     const { controls, devices } = window.pch.input;
     const has = (action) => devices.boards.flatMap(({ board }) => controls.of(board)[action]).join().toLowerCase(); // a large letter says that the axis rests at one end
-    return { has: ['left', 'right', 'throttle', 'brake', 'shiftUp', 'shiftDown'].map(has), turns: devices.rotation(devices.list[0].id) };
+    return { has: ['left', 'right', 'throttle', 'brake', 'shiftUp', 'shiftDown', 'pause'].map(has), turns: devices.rotation(devices.list[0].id) };
   }) };
+  return { ...found, floor: await floor(page, wheel, more?.pedals) };
+}
+/** What the game reads when the gas pedal and then the brake pedal is all the way down, percent. */
+async function floor(page, wheel, pedals) {
+  const read = [];
+  for (const [action, [part, rest, full]] of [['throttle', (pedals ?? wheel).works.gas], ['brake', (pedals ?? wheel).works.brake]]) {
+    for (const value of [full, rest]) {
+      await move(page, pedals ? 1 : 0, { [part]: value });
+      read.push(await page.evaluate((action) => {
+        const { devices, controls } = window.pch.input;
+        devices.poll();
+        return Math.round(100 * Math.max(...devices.boards.flatMap(({ board }) => controls.of(board)[action].map((p) => devices.read(board, p)))));
+      }, action));
+    }
+  }
+  return read;
 }
 /** What the wheel is really like, in the same words. */
 const truth = ({ turns, gas, brake, right, left }) => ({
-  odd: [], last: 'Done', line: READY, has: ['a0-', 'a0+', ...[gas, brake].map(([part, rest, full]) => (part[0] === 'a' ? `${part}${full < rest ? '-' : '+'}` : part)), right, left], turns,
+  odd: [], last: 'Done', line: READY,
+  has: ['a0-', 'a0+', ...[gas, brake].map(([part, rest, full]) => (part[0] === 'a' ? `${part}${full < rest ? '-' : '+'}` : part)), right, left, MENU], turns, floor: [100, 0, 100, 0],
 });
 
 {
   const game = await begin('windows');
-  const { page, at, button, change, frames, line, now, openPage, picture, press, sit, take, tap, text } = game;
+  const { page, at, button, change, clear, frames, line, now, openPage, picture, press, sit, take, tap, text } = game;
 
   // ---------------------------------------------------------------- whoever does what the screen says gets to the end, whatever the wheel is like
   for (const [name, wheel] of Object.entries({
     'nobody knows, and whose paddles say no and yes in the menus': UNKNOWN, 'has paddles that say yes and no (Fanatec CSL Elite)': CSL_ELITE,
     'has a left paddle that is its first button (Thrustmaster TS-XW)': TS_XW, 'has paddles that turn the pages (Logitech G29)': G29,
-    'looks like a gamepad, with LB and RB for paddles': SMALL, 'looks like a gamepad, with X and A for paddles': APEX,
+    'looks like a gamepad, with LB and RB for paddles': SMALL, 'looks like a gamepad, with X and A for paddles, and whose pedals stop before their end': APEX,
   })) is(`set up at the first try: a wheel that ${name}`, await setUp(game, wheel), truth(wheel.works));
   is('and one whose pedals and paddles have plugs of their own', await setUp(game, BASE, { pedals: PEDALS, paddles: PADDLES }), truth({ ...BASE.works, ...PEDALS.works, ...PADDLES.works }));
+  await setUp(game, UNKNOWN);
+  await press('Escape');
+  await page.locator('.go .button').first().click();
+  await clear();
+  await tap(MENU);
+  is('the button that was chosen for the menu opens it on the road', [(await now()).screen, (await now()).focus], ['paused', 'Resume']);
 
   // ---------------------------------------------------------------- whoever touches something else meanwhile
   for (const [name, wheel, others] of [['the wheel that nobody knows', UNKNOWN, []], ['the CSL Elite', CSL_ELITE, []], ['the G29', G29, ['b8', 'b9']]]) { // there are Share and Options as well
@@ -113,57 +138,74 @@ const truth = ({ turns, gas, brake, right, left }) => ({
       for (const part of [wheel.works.right, wheel.works.left, ...others]) {
         await me.pull(part);
         const [number, trouble] = await at();
-        if (number !== `Step ${k + 1} of 7` || (k > 0 && !/^That was a button\. (Turn|Press) /.test(trouble))) odd.push([k + 1, part, number, trouble]);
+        if (number !== `Step ${k + 1} of 8` || (k > 0 && !/^That was a button\. (Turn|Press) /.test(trouble))) odd.push([k + 1, part, number, trouble]);
       }
       await step();
     }
     is(`before a paddle of ${name} is asked for it only says that this was a button`, odd, []);
   }
-  let me = await sit(G29, 6);
+  let me = await sit(G29, 7);
+  await me.pull('b2');
+  const circle = await at();
   for (const down of [1, 0, 1, 0]) {
-    await move(page, 0, { b5: down });
+    await move(page, 0, { [MENU]: down });
     await me.wait(0.1);
   }
   await me.pull('b2');
   const [slipped] = await at();
   await me.wait(0.5);
   await me.pull('b2');
-  is('whoever pulls the last paddle twice, or presses something else at once, loses nothing. A moment later Circle goes back', [slipped, (await at())[0]], ['Done', 'Step 6 of 7']);
+  is('a button that the menus need cannot open them', circle, ['Step 8 of 8', 'The menus need that one. Press another button.']);
+  is('whoever presses the last button twice, or something else at once, loses nothing. A moment later Circle goes back', [slipped, (await at())[0]], ['Done', 'Step 8 of 8']);
   me = await sit(UNKNOWN, 1);
   const heard = [];
-  for (const does of [me.gas, me.steps[1], me.straight, me.steps[2], () => me.turn(-90), me.straight, me.gas, me.gas, me.brake, me.brake, me.right, me.right]) {
+  for (const does of [
+    () => me.gas(), me.steps[1], me.straight, me.steps[2], () => me.turn(-90), me.straight, () => me.gas(), () => me.gas(), () => me.brake(), () => me.brake(), me.right, me.right, me.left, me.right,
+  ]) {
     await does();
     heard.push((await at()).join(': '));
   }
   is('every other mistake is answered in words', heard, [
-    'Step 2 of 7: That was a pedal. Turn the wheel.', 'Step 3 of 7: ', 'Step 3 of 7: ', 'Step 4 of 7: ', 'Step 4 of 7: That was the wheel. Press the gas pedal.',
-    'Step 4 of 7: That was the wheel. Press the gas pedal.', 'Step 5 of 7: ', 'Step 5 of 7: That is the gas pedal already. Press the brake pedal.', 'Step 6 of 7: ',
-    'Step 6 of 7: That was a pedal. Pull the right paddle.', 'Step 7 of 7: ', 'Step 7 of 7: That one shifts up already. Pull the left paddle.',
+    'Step 2 of 8: That was a pedal. Turn the wheel.', 'Step 3 of 8: ', 'Step 3 of 8: ', 'Step 4 of 8: ', 'Step 4 of 8: That was the wheel. Press the gas pedal.',
+    'Step 4 of 8: That was the wheel. Press the gas pedal.', 'Step 5 of 8: ', 'Step 5 of 8: That is the gas pedal already. Press the brake pedal.', 'Step 6 of 8: ',
+    'Step 6 of 8: That was a pedal. Pull the right paddle.', 'Step 7 of 8: ', 'Step 7 of 8: That one shifts up already. Pull the left paddle.', 'Step 8 of 8: ',
+    'Step 8 of 8: That one shifts up already. Press a button for the menu.',
   ]);
+  await take({ ...UNKNOWN, id: 'Another Racing Wheel (Vendor: 1111 Product: 2223)' });
+  await change();
+  await button('Set it up step by step').click();
+  me = driver(page, UNKNOWN);
+  const tapped = [];
+  for (const does of [() => me.brake(0.2), () => me.wait(2), me.steps[1], me.steps[2], () => me.gas(0.25), () => me.gas(0.6), () => me.brake(0.25)]) {
+    await does();
+    tapped.push((await at()).join(': '));
+  }
+  is('a pedal that is only tapped is asked for once more', tapped.slice(-3), ['Step 4', 'Step 5', 'Step 5']
+    .map((step, k) => `${step} of 8: ${k === 1 ? '' : 'That was only a little of its way. Press it as far as it goes.'}`));
 
   // ---------------------------------------------------------------- with nothing but the wheel in hand
   me = await sit(NO_PADDLES, 5);
   const offer = await text('.assistant .ways-on small');
   const waited = [];
-  for (let k = 0; k < 2; k++) {
+  for (let k = 0; k < 3; k++) {
     await me.wait(31);
     waited.push(await at());
   }
   is('a wheel without paddles: one only has to wait', [offer, ...waited],
-    ['or wait 30 seconds', ['Step 7 of 7', 'Went on without shifting up.'], ['Done', 'Left out: shifting up and shifting down.']]);
+    ['or wait 30 seconds', ['Step 7 of 8', 'Went on without shifting up.'], ['Step 8 of 8', 'Went on without shifting down.'], ['Done', 'Left out: shifting up, shifting down, and the menu button.']]);
   await tap('b0');
   is('its first button keeps that, because the ring lies on Keep it, and then the ring is on Close', [(await at())[0], await line(), /^Close/.test((await now()).focus)], ['not open', READY, true]);
-  me = await sit(G29, 7);
+  me = await sit(G29, 8);
   await me.wait(1);
   const back = [];
-  for (let k = 0; k < 7; k++) {
+  for (let k = 0; k < 8; k++) {
     back.push((await at())[0]);
-    if (back[k] === 'Step 6 of 7') await button('Back').click(); // there Circle would be the answer
+    if (/^Step [68]/.test(back[k])) await button('Back').click(); // there Circle would be the answer
     else await tap('b2');
     await me.wait(0.1);
   }
   is('Circle goes back step by step, and from the first one to the page', [back, (await at())[0], (await now()).panel],
-    [['Done', 'Step 6 of 7', 'Step 5 of 7', 'Step 4 of 7', 'Step 2 of 7', 'Step 1 of 7', 'not open'], 'not open', null]);
+    [['Done', 'Step 8 of 8', 'Step 6 of 8', 'Step 5 of 8', 'Step 4 of 8', 'Step 2 of 8', 'Step 1 of 8', 'not open'], 'not open', null]);
 
   // ---------------------------------------------------------------- what went wrong is put right on the way
   me = await sit(G29, 3);
@@ -175,6 +217,7 @@ const truth = ({ turns, gas, brake, right, left }) => ({
   await button('Back').click();
   await me.right();
   await me.left();
+  await me.menu();
   await me.turn(-45, 0.1);
   const drawn = [await text('.assistant .angle')];
   await picture('1-done');
@@ -198,18 +241,18 @@ const truth = ({ turns, gas, brake, right, left }) => ({
   await frames(1);
   for (const step of me.steps) await step();
   is('pulled out in the middle and plugged in again, it begins once more and gets to the end', [gone, (await at())[0]],
-    [['Step 1 of 7', 'The wheel was pulled out. Once more from the beginning.', 'Press any button on your wheel, so that the browser notices it.'], 'Done']);
+    [['Step 1 of 8', 'The wheel was unplugged. Start again from the beginning.', 'Press any button on your wheel, so that the browser notices it.'], 'Done']);
   await unplug(page, 0);
   await frames(2);
   is('at the end the plug does not matter any more', (await at())[0], 'Done');
   const entered = [];
-  for (const steps of [1, 3, 6]) {
+  for (const steps of [1, 3, 7]) {
     await sit(UNKNOWN, steps);
     await press('Enter');
     await frames(1);
     entered.push((await at())[0]);
   }
-  is('Enter goes one step back or leaves out what is asked for, but never leaves', entered, ['Step 1 of 7', 'Step 5 of 7', 'Done']);
+  is('Enter goes one step back or leaves out what is asked for, but never leaves', entered, ['Step 1 of 8', 'Step 5 of 8', 'Done']);
   me = await sit(UNKNOWN, 2);
   await openPage('Keyboard');
   await tap('b1');
@@ -245,19 +288,78 @@ const truth = ({ turns, gas, brake, right, left }) => ({
     ['USB Gamepad connected. Set it up under Change controls.', 'Gamepad', 'The browser does not know this gamepad. Show the game what does what:', STEP_BY_STEP, STEP_BY_STEP]);
   await picture('2-unknown-gamepad');
 
-  // ---------------------------------------------------------------- a wheel that calls itself a gamepad
+  await advice({ ...SMALL, id: 'Tiny Racing Wheel (STANDARD GAMEPAD)' });
+  await openPage('Wheel');
+  await frames(1);
+  is('a wheel that looks like a gamepad and calls itself a wheel', await note(), ['The game can only guess how far your wheel turns: 270°. Let it find out, or move the slider:', STEP_BY_STEP]);
+
+  // ---------------------------------------------------------------- a gamepad that the player calls a wheel, by mistake or because it is one
   const DISGUISED = { ...SMALL, id: XBOX.id };
   await take(DISGUISED);
   await change();
   await openPage('Gamepad');
+  await frames(1);
+  /** What the browser keeps, what the thing is taken for, and which page is open. */
+  const things = async () => [await page.evaluate(() => [localStorage.getItem('pch.controls'), window.pch.input.devices.list.map((d) => `${d.kind} ${d.board}`).join()]), await text('.controls [aria-selected=true]')];
+  const untouched = await things();
+  const left = [];
+  for (const leave of [() => button('Cancel').click(), () => press('Escape'), () => tap('b1'), () => openPage('Gamepad'), async () => { await page.locator('.controls .top > .button').click(); await change(); await openPage('Gamepad'); }]) {
+    await button('This is a steering wheel').click();
+    await frames(1);
+    const [step] = await at();
+    const says = await line();
+    await leave();
+    await frames(1);
+    left.push([step, says, (await at())[0], JSON.stringify(await things()) === JSON.stringify(untouched)]);
+  }
+  is('whoever says that this is a steering wheel gets to the set-up. If that is left before anything is kept, however, nothing has changed', left,
+    left.map(() => ['Step 1 of 8', 'One step at a time. Nothing changes until you keep it.', 'not open', true]));
   await button('This is a steering wheel').click();
   await frames(1);
-  const [first] = await at();
-  await button('Cancel').click();
+  const wheelAfterAll = driver(page, DISGUISED);
+  for (const step of wheelAfterAll.steps) await step();
+  await button('Keep it').click();
   await frames(1);
-  is('whoever says that this is a steering wheel gets to the set-up, and reads that the rotation is only a guess if that is left', [first, ...await note()],
-    ['Step 1 of 7', 'The game can only guess how far your wheel turns: 270°. Let it find out, or move the slider:', STEP_BY_STEP]);
-  is('and the set-up finds it out', await setUp(game, DISGUISED), truth(DISGUISED.works));
+  is('and if it is kept, the gamepad is a wheel', [(await things())[0][1].split(' ')[0], await line(), await text('.controls [aria-selected=true]')], ['wheel', READY, 'Wheel and pedals']);
+
+  // ---------------------------------------------------------------- pedals alone, for somebody who steers with a gamepad
+  await take({ ...PEDALS, id: 'Rally Pedals (Vendor: 1111 Product: 5555)' });
+  await change();
+  await button(STEP_BY_STEP).click();
+  await frames(1);
+  const feet = driver(page, PEDALS);
+  const alone = [];
+  for (const does of [async () => { await feet.gas(); await feet.brake(); await feet.wait(1.5); }, () => feet.gas(), () => feet.brake()]) {
+    alone.push(await at());
+    await does();
+  }
+  alone.push(await at());
+  const says = await text('.assistant .step');
+  const ofWheels = [await page.locator('.assistant').getByLabel('How far it turns').isVisible(), await page.locator('.assistant .angle').isVisible()];
+  await button('Keep it').click();
+  await frames(1);
+  is('pedals alone are not asked for a wheel, nor for its buttons', [alone, says, ofWheels, await line(), await page.evaluate(() => { const { throttle, brake } = window.pch.input.controls.of('1111-5555'); return [...throttle, ...brake]; })],
+    [[['Step 1 of 3', ''], ['Step 2 of 3', ''], ['Step 3 of 3', ''], ['Done', '']], 'That is all. Press your pedals once more: the ones in the picture should go down as far.', [false, false], 'Your pedals are ready.', ['A2+', 'A1+']]);
+
+  // ---------------------------------------------------------------- the line above the page follows the plug
+  await take();
+  await change();
+  await openPage('Wheel');
+  await press('KeyY'); // the keyboard is in hand
+  await frames(1);
+  const lines = [await line(), (await note())[0]];
+  await plug(page, 0, G29);
+  await move(page, 0, { a0: 0.01 });
+  await frames(1);
+  lines.push(await line());
+  await unplug(page, 0);
+  await frames(1);
+  lines.push(await line());
+  is('the page says what to do without a wheel, and with one what one can do here, as soon as it is plugged in', lines, [
+    'Everything takes effect at once.', 'No steering wheel yet. Plug it in, then press any button on it. If your pedals have a plug of their own, press each pedal once. '
+      + 'If nothing happens, start your wheel\'s own software, such as Logitech G HUB, then plug the wheel in again.',
+    'Choose a button to change it. Del takes it away.', 'Everything takes effect at once.',
+  ]);
 
   // ---------------------------------------------------------------- small windows
   me = await sit(G29);

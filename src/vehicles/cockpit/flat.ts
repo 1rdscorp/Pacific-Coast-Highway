@@ -21,6 +21,8 @@ export interface Shape { corners: readonly THREE.Vector3[]; triangles: ArrayLike
 const RATHER_LEVEL = 0.995;
 /** Cosine of the angle by which a triangle may be turned away from the front of the piece and still belong to it: 45 degrees. */
 const SAME_WAY = 0.7;
+/** Edges count as running the same way if they are in the same of so many steps, radians. */
+const SAME_ANGLE = 0.001;
 
 export function lieFlat(shapes: readonly Shape[]): Flat {
   // towards the driver, whichever way round the triangles were made
@@ -39,16 +41,20 @@ export function lieFlat(shapes: readonly Shape[]): Flat {
   // the smallest frame round all of it has one edge of the shape on it
   const frame = (angle: number) => {
     const [x, y] = [new THREE.Vector2(Math.cos(angle), Math.sin(angle)), new THREE.Vector2(-Math.sin(angle), Math.cos(angle))];
-    const [across, along] = [x, y].map((axis) => points.flatMap((list) => list.map((p) => p.dot(axis))));
-    const [x0, y0] = [Math.min(...across!), Math.min(...along!)];
-    return { x, y, x0, y0, width: Math.max(...across!) - x0, height: Math.max(...along!) - y0 };
+    const { min, max } = new THREE.Box2().setFromPoints(points.flatMap((list) => list.map((p) => new THREE.Vector2(p.dot(x), p.dot(y)))));
+    return { x, y, x0: min.x, y0: min.y, width: max.x - min.x, height: max.y - min.y };
   };
   let best = frame(0);
+  const tried = new Set<number>(); // a piece may have thousands of edges, but most of them run the same way
   shapes.forEach(({ triangles }, i) => {
     for (let k = 0; k < triangles.length; k++) {
       const [a, b] = [points[i]![triangles[k]!]!, points[i]![triangles[k % 3 === 2 ? k - 2 : k + 1]!]!];
-      const angle = Math.atan2(b.y - a.y, b.x - a.x);
-      const other = frame(angle - (Math.PI / 2) * Math.round(angle / (Math.PI / 2))); // no more than an eighth of a turn from level
+      const edge = Math.atan2(b.y - a.y, b.x - a.x);
+      const angle = edge - (Math.PI / 2) * Math.round(edge / (Math.PI / 2)); // no more than an eighth of a turn from level
+      const way = Math.round(angle / SAME_ANGLE);
+      if (tried.has(way)) continue;
+      tried.add(way);
+      const other = frame(angle);
       if (other.width * other.height < best.width * best.height * RATHER_LEVEL) best = other;
     }
   });

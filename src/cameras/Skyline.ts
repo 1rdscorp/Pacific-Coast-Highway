@@ -11,7 +11,7 @@ import type { FloatingOrigin } from '../core/origin';
 import type { Ground } from '../map/Ground';
 import type { RoadPoint } from '../map/RoadPath';
 import type { Vehicle } from '../vehicles/Vehicle';
-import { yawOf } from './common';
+import { within, yawOf } from './common';
 
 /**
  * Space kept above the ground, metres: right beside the vehicle, more for every metre further away because bushes grow there, and at most. And above
@@ -25,10 +25,11 @@ const GABLE = 2;
 /** Houses further away than this are never in the way, metres. */
 const HOUSES = 220;
 /**
- * Places on the way from the vehicle to the camera that are checked. The first is so far from the bodywork, metres, and each is by the same factor
- * further away than the one before: a kerb close by hides as much as a hill far away. Where the camera gets to the land, it looks `closer` so many times.
+ * Places on the way from the vehicle to the camera where the land is checked. The first is so far from the bodywork, metres, and each is by the same factor
+ * further away than the one before: a kerb close by hides as much as a hill far away. While the vehicle stands there is time for more of them. Where the
+ * camera gets to the land, it looks `closer` so many times.
  */
-const CHECKS = { first: 0.9, factor: 1.35, closer: 2 };
+const CHECKS = { first: 0.9, factor: 1.35, standing: 1.15, closer: 2 };
 /**
  * Places along the road from where the same is done. They are so far apart for every metre that the camera is away, or for every metre per second that the
  * vehicle goes, whatever is more; and at least, and at most, metres.
@@ -45,6 +46,8 @@ const PACE = { ahead: 0.3, passed: 0.25, soft: 0.7 };
  */
 const LATE = 0.3;
 const CLOSER = [0.35, 0.7, 1];
+/** A trailer that stands alone is looked at from where the vehicle will be in the next `seconds`, once `every` so many. */
+const AHEAD = { seconds: 4.5, every: 0.1 };
 /** Between two hills that are nearly as high as one another there is a bend instead of a kink, so high, radians. */
 const BLEND = 0.035;
 /** The steepest that it looks down to see over a hill that is not here, radians. */
@@ -86,7 +89,6 @@ export class Skyline {
   private trailer: Block | null = null;
   /** How much of the trailer counts, 0 to 1. */
   private left = 0;
-  private readonly checks: number[] = [];
 
   constructor(private readonly origin: FloatingOrigin, private readonly ground: Ground) {}
 
@@ -120,9 +122,12 @@ export class Skyline {
    * moment, radians. `body` is how far the bodywork reaches from there.
    */
   over(aim: Aim, yaw: number, reach: number, body: number): number {
-    this.choose(reach, body);
+    const checks: number[] = [];
+    const factor = Math.hypot(this.vx, this.vz) < STANDS ? CHECKS.standing : CHECKS.factor;
+    for (let far = body + CHECKS.first; far < reach; far *= factor) checks.push(far);
+    checks.push(reach);
     const crest = new Crest();
-    crest.add(this.steepest(aim, yaw, reach, 'now'));
+    crest.add(this.steepest(aim, yaw, reach, 'now', checks));
     const { road } = this.ground.section;
     const at = road.locate(aim.x, aim.z);
     if (!at) return crest.top;
@@ -143,7 +148,7 @@ export class Skyline {
       const [x, z] = [there.x - there.tz * d, there.z + there.tx * d];
       const turn = Math.atan2(here.tz * there.tx - here.tx * there.tz, here.tx * there.tx + here.tz * there.tz);
       const place = { x, y: aim.y + this.level(s, d, x, z) - level, z };
-      crest.add(Math.min(HIGHEST, this.steepest(place, yaw + turn, reach, 'soon')) - less);
+      crest.add(Math.min(HIGHEST, this.steepest(place, yaw + turn, reach, 'soon', checks)) - less);
     };
     for (const share of CLOSER) from(share * LATE * speed, away);
     for (const way of [1, -1] as const) {
@@ -158,11 +163,28 @@ export class Skyline {
     return crest.top;
   }
 
-  /** The same for a trailer that has come off, and nothing else. Without `sight` it may hide the place, and only the camera itself has to be above it. */
-  overTrailer(aim: Aim, yaw: number, reach: number, body: number, sight = true): number {
-    if (!this.trailer) return -Infinity;
-    this.choose(reach, body);
-    return this.steepest(aim, yaw, reach, 'trailer', sight);
+  /**
+   * The same for a trailer that has come off, and nothing else. In a moment: from where the vehicle will be if it goes on like this, as far as it can. It reaches
+   * so many metres `back` from the place.
+   */
+  overTrailer({ x, y, z }: Aim, yaw: number, reach: number, body: number, back: number): number {
+    const { trailer, vx, vz } = this;
+    if (!trailer) return -Infinity;
+    const seconds = Math.hypot(vx, vz) < STANDS ? 0 : AHEAD.seconds;
+    let steep = -HIGHEST;
+    for (let t = 0; t <= seconds; t += AHEAD.every) {
+      const place = { x: x + vx * t, y, z: z + vz * t };
+      const [left, ahead] = seenFrom(trailer, place.x, place.z);
+      if (t && Math.abs(left) < trailer.aside + body && Math.abs(ahead) < trailer.along + back) break;
+      const less = PACE.ahead * (Math.hypot(Math.max(0, t - LATE), PACE.soft) - PACE.soft);
+      steep = Math.max(steep, Math.min(HIGHEST, this.trailerHides(place, yaw, reach, body)) - less);
+    }
+    return steep;
+  }
+
+  /** The same here and now. Without `sight` the trailer may hide the place, and only the camera itself has to be above it. */
+  trailerHides(aim: Aim, yaw: number, reach: number, body: number, sight = true): number {
+    return this.trailer ? this.steepest(aim, yaw, reach, 'trailer', [Math.min(body + CHECKS.first, reach), reach], sight) : -Infinity;
   }
 
   /** The lowest that a camera may be at a place, metres above the sea. `y` is about where it is, on a bridge or below it, and `far` how far from the vehicle. */
@@ -171,22 +193,21 @@ export class Skyline {
     return this.trailer ? roof(this.trailer, x, z, low, this.left) : low;
   }
 
-  private choose(reach: number, body: number): void {
-    this.checks.length = 0;
-    for (let far = body + CHECKS.first; far < reach; far *= CHECKS.factor) this.checks.push(far);
-    this.checks.push(reach);
-  }
-
-  private steepest({ x, y, z }: Aim, yaw: number, reach: number, what: What, sight = true): number {
+  /** Looks at the `checks`, from the nearest to the furthest, and at every place between them where a house or the trailer may be highest. */
+  private steepest({ x, y, z }: Aim, yaw: number, reach: number, what: What, checks: readonly number[], sight = true): number {
     const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
     this.close.length = 0;
-    for (const h of this.near) if (Math.hypot(h.x - x, h.z - z) < reach + h.aside + h.along + ROOF.beside) this.close.push(h);
+    for (const h of what === 'trailer' ? [this.trailer!] : this.near) {
+      if (Math.hypot(h.x - x, h.z - z) < reach + h.aside + h.along + ROOF.beside) this.close.push(h);
+    }
+    const edges = this.close.flatMap((h) => crossing(h, x, z, sin, cos)).filter((far) => far > checks[0]! && far < reach);
+    const places = edges.length ? [...checks, ...edges].sort((p, q) => p - q) : checks;
     /** How high something is so many metres away, and how high the camera is when it is above that place: both over what it looks at. */
     const high = (far: number): number => this.top(what, x + sin * far, z + cos * far, y, far, reach) - y;
     const camera = (far: number): number => Math.sqrt(Math.max(0, reach * reach - far * far));
     let slope = -Infinity;
     let [a, highA] = [0, 0];
-    for (const far of this.checks) {
+    for (const far of places) {
       let [b, highB] = [far, high(far)];
       if (!a) highA = highB;
       if (highA >= reach) return Math.PI / 2;
@@ -252,10 +273,28 @@ const roofs = (houses: readonly Block[], x: number, z: number, low: number): num
   houses.reduce((high, house) => Math.max(high, roof(house, x, z, low)), Math.max(low, CLEARANCE.sea)));
 
 /** How high one has to be over something there, and `low` further away from it. `share` is how much of it counts. */
-function roof({ x: mx, z: mz, sin, cos, aside, along, top }: Block, x: number, z: number, low: number, share = 1): number {
-  const [dx, dz] = [x - mx, z - mz];
-  const beside = Math.hypot(Math.max(0, Math.abs(dx * cos - dz * sin) - aside), Math.max(0, Math.abs(dx * sin + dz * cos) - along));
-  return beside < ROOF.beside ? Math.max(low, lerp(low, top + ROOF.above, smoothstep(ROOF.beside, 0, beside) * share)) : low;
+function roof(block: Block, x: number, z: number, low: number, share = 1): number {
+  const [left, ahead] = seenFrom(block, x, z);
+  const beside = Math.hypot(Math.max(0, Math.abs(left) - block.aside), Math.max(0, Math.abs(ahead) - block.along));
+  return beside < ROOF.beside ? Math.max(low, lerp(low, block.top + ROOF.above, smoothstep(ROOF.beside, 0, beside) * share)) : low;
+}
+
+/** How far a place is to the left of the middle of something, and ahead of it, metres. */
+const seenFrom = ({ x: mx, z: mz, sin, cos }: Block, x: number, z: number): [number, number] => (
+  [(x - mx) * cos - (z - mz) * sin, (x - mx) * sin + (z - mz) * cos]);
+
+/**
+ * How far one has to go from a place in the direction (dx, dz) to where the line goes into something and comes out again, and to where it passes each of its
+ * corners, metres: nowhere else along the line one has to be higher because of it.
+ */
+function crossing(block: Block, x: number, z: number, dx: number, dz: number): number[] {
+  const { sin, cos, aside, along } = block;
+  const [left, ahead] = seenFrom(block, x, z);
+  const [toLeft, toAhead] = [dx * cos - dz * sin, dx * sin + dz * cos];
+  const [p, q] = [within(left, toLeft, aside), within(ahead, toAhead, along)];
+  const [into, out] = [Math.max(p[0], q[0]), Math.min(p[1], q[1])];
+  const corners = [aside, -aside].flatMap((a) => [along, -along].map((b) => (a - left) * toLeft + (b - ahead) * toAhead));
+  return into < out ? [into, out, ...corners] : corners;
 }
 
 const here = {} as RoadPoint;

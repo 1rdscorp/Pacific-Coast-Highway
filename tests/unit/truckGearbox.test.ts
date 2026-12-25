@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
 import type { Truck } from '../../src/vehicles/Truck';
 import { KEYS, REAL, TestTrack } from '../../tools/car/TestTrack';
+import { repeat } from './helpers';
 import { MPH, report } from './physicsRig';
 
 const { gearbox: BOX, engine: ENGINE } = PHYSICS.truck;
@@ -204,7 +205,7 @@ describe('by hand', () => {
     expect(t.car.command('gearbox')).toContain('Manual shifting');
     t.run(0.02);
     expect(t.car.dash.selector).toBe('M');
-    while (t.car.gearbox.gear > 1) t.car.command('shiftDown');
+    repeat(() => t.car.command('shiftDown'), () => t.car.gearbox.gear === 1, 20);
     t.input.throttle = 1;
     const up = watch(t, 60, () => { if (t.car.dash.rpm > 1700 && t.car.dash.gear < 10 && !t.car.gearbox.shifting) t.car.command('shiftUp'); });
     expect(up.map((c) => c[1])).toEqual(expect.arrayContaining([3, 4, 5, 6, 7, 8, 9, 10]));

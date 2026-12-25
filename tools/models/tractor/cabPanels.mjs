@@ -59,6 +59,10 @@ const OPEN_FROM = SLEEPER.wall - 0.03;
 /** Thickness of the side fairings. */
 const THICK = 0.032;
 
+/** Where the roof hangs over the doors its underside is black: painted, it would mirror the light ground in the middle of the shade. */
+const UNDER = -0.3;
+const eaves = ([, y, z]) => y > CAP - 0.03 && y < CAP + 0.07 && z > -2.4;
+
 /** What the hood hides is left out, or it would show in the wheel housings: ahead of this and below that. */
 const HIDDEN = { z: -0.43, y: 1.93 };
 const hidden = ([, y, z]) => z > HIDDEN.z && y < HIDDEN.y;
@@ -73,6 +77,7 @@ function zone(p, n) {
   if (z < trailing(y) || (z < OPEN_FROM && y < SILL + 0.012)) return 'open';
   if (z < trailing(y) + LIP) return 'lip';
   if (n[1] < -0.8 && y < SILL + 0.1) return 'sill';
+  if (n[1] < UNDER && eaves(p)) return 'eaves';
   const front = VIEW.front(p, n);
   if (front) {
     const d = windshield(...front);
@@ -98,6 +103,7 @@ const STYLES = {
   paint: { material: 'paint', tint: TINT.open },
   gap: { material: 'paint', tint: TINT.gap },
   sill: { material: 'dull', tint: COLOUR.frame },
+  eaves: { material: 'dull', tint: COLOUR.rubber },
   hidden: {},
   open: { depth: THICK + 0.004, wall: 'dull', tint: COLOUR.rubber }, // a little past the lining, so that no light shows between them
   lip: { material: 'dull', tint: COLOUR.rubber },
@@ -132,6 +138,7 @@ export function cabPanels(net) {
       // points along the ledge of the roof cap and the crease of the doors keep reflections from fraying there
       [VIEW.side, (z, y) => y - CAP, [-0.010, 0.004, 0.018, 0.036], ledge],
       [VIEW.side, (z, y) => y - belt(z), [-0.052, -0.038, -0.025, -0.012, 0.002], doors],
+      (skin) => skin.cut((p, n) => (eaves(p) ? n[1] - UNDER : null)),
       cutHidden,
       (skin) => skin.cut((p, n) => (p[1] < SILL + 0.12 ? n[1] + 0.8 : null)),
       (skin) => skin.cut((p) => p[2] - trailing(p[1])),

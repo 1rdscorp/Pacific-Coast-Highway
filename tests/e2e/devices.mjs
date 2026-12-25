@@ -3,7 +3,7 @@
 // to what the gamepad is told to shake.
 //   node tests/e2e/devices.mjs [folder for pictures]
 import { mkdirSync } from 'node:fs';
-import { DUALSENSE, G29, G29_WINDOWS, G920, LIKE_A_GAMEPAD, move, pads, plug, set, UNKNOWN_WHEEL, unplug, XBOX } from './fakePads.mjs';
+import { DUALSENSE, FLIGHT_STICK, G29, G29_WINDOWS, G920, LIKE_A_GAMEPAD, move, pads, plug, set, UNKNOWN_PAD, UNKNOWN_WHEEL, unplug, XBOX } from './fakePads.mjs';
 import { open, serve } from './harness.mjs';
 
 const pictures = process.argv[2];
@@ -461,6 +461,41 @@ for (const [system, wheel, gas, brake] of [['', G29, 'a2', 'a3'], ['windows', G2
   v = await run(0.2);
   expect(/Set it up/.test(v.said), `an unknown one: "${v.said}"`);
   await picture('4-unknown');
+  const hint = () => page.evaluate(() => { const line = document.querySelector('.hint'); return line.checkVisibility() ? line.textContent : ''; });
+  await arrive(4980);
+  await act(1, { a0: 0.004 });
+  await run(5); // nobody has used anything else for a while
+  const quiet = await hint();
+  await act(1, { a1: 1 }, 0.3);
+  v = await run(0.2);
+  const says = await hint();
+  expect(quiet === '' && v.speed < 0.05 && says === 'This wheel is not set up yet. Press any button on it for the menu, then choose Change controls.', `whoever gives gas with it reads why nothing happens: "${says}"`);
+  await picture('7-not-set-up');
+  for (const time of ['the first time', 'and whenever somebody comes back']) {
+    await tap(1, 'b7');
+    const opened = await look();
+    await tap(1, 'b0');
+    await tap(1, 'b0');
+    const step = await page.evaluate(() => document.querySelector('.assistant .step-number').checkVisibility() && document.querySelector('.assistant .step-number').textContent);
+    expect(opened.menu && opened.focus === 'Change controls' && step === 'Step 1 of 8', `any button opens the menu, and the next presses lead to the set-up, ${time}: "${opened.focus}", "${step}"`);
+    for (let k = 0; k < 3; k++) await page.keyboard.press('Escape');
+    await run(1.2);
+    await act(1, { a1: -1 }, 0.3);
+  }
+  await pull(1);
+  await plug(page, 1, UNKNOWN_PAD);
+  await run(5);
+  await tap(1, 'b4');
+  expect(/^This gamepad is not set up yet\./.test(await hint()), `the same with a gamepad: "${await hint()}"`);
+  await pull(1);
+  await plug(page, 1, FLIGHT_STICK);
+  await page.keyboard.down('KeyW');
+  await run(3);
+  await tap(1, 'b4');
+  const driving = await hint();
+  await page.keyboard.up('KeyW');
+  v = await run(6);
+  expect(driving === '' && (await hint()) === '' && !v.menu, 'but nobody is told about a flight stick that lies beside the keys, nor about its throttle at the end of its way');
 
   // ---- a gas pedal that lies on its stop long before its end
   await pull(1);

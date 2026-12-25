@@ -12,7 +12,6 @@ import type { DriveInput } from '../input/Input';
 import { COLLIDES, type PhysicsWorld } from '../physics/PhysicsWorld';
 import { AirLines } from './AirLines';
 import { CarModel, TRACTOR_WHEEL_NAMES } from './CarModel';
-import { whatIsWrong } from './checkModel';
 import { Cockpit } from './Cockpit';
 import { FORESIGHT, moveSelector, putDown, refusal, touchDown } from './common';
 import { FifthWheel } from './FifthWheel';
@@ -28,6 +27,7 @@ import { boostPressure, oilPressure, Vitals } from './parts/Vitals';
 import type { Wheel } from './parts/Wheel';
 import { SmoothPose } from './SmoothPose';
 import { plainTractor, plainTrailer, tractorPlan, trailerPlan } from './plainTruck';
+import { putTogether } from './putTogether';
 import { EXTRA_ROUNDS, Trailer } from './Trailer';
 import { TruckAdvice } from './TruckAdvice';
 import { tractorParts, wheelBoxes } from './truckShape';
@@ -387,9 +387,9 @@ export class Truck implements Vehicle {
    */
   private refill(pressed: boolean): string | null {
     const { brakes } = this;
-    if (brakes.low) {
+    if (!brakes.ready) {
       this.eased = false;
-      return `Out of air: ${Math.floor(brakes.least)} psi. Hold {throttle} until it is ${TRUCK.brakes.warning}.`;
+      return `Out of air: ${Math.floor(brakes.least)} psi. Hold {throttle} until it is ${TRUCK.brakes.parking.ready}.`;
     }
     if (!pressed) this.eased = true;
     else if (this.eased) brakes.release();
@@ -578,12 +578,9 @@ export class Truck implements Vehicle {
   }
 }
 
-export async function createTruck(physics: PhysicsWorld, ctx: VehicleContext, load: LoadName): Promise<Truck> {
-  // if one cannot be read, ModelLibrary has told the player
-  const [tractor, trailer] = await Promise.all(['tractor', 'trailer'].map((id) => ctx.models.get(id).catch(() => null)));
-  const wrong = [tractor && whatIsWrong(tractor, tractorPlan()), trailer && whatIsWrong(trailer, trailerPlan())].filter((w) => w);
-  if (wrong.length) ctx.models.complain(wrong.join(' ')); // together, because the second message would wipe out the first
-  return new Truck(physics, ctx, load, { tractor: tractor ?? plainTractor(), trailer: trailer ?? plainTrailer() });
+export function createTruck(physics: PhysicsWorld, ctx: VehicleContext, load: LoadName): Promise<Truck> {
+  return putTogether(physics, ctx, { tractor: tractorPlan(), trailer: trailerPlan() }, ([tractor, trailer]) => (
+    new Truck(physics, ctx, load, { tractor: tractor ?? plainTractor(), trailer: trailer ?? plainTrailer() })));
 }
 
 /** From the way the settings give a place to the way the truck needs it, from its centre of mass. */

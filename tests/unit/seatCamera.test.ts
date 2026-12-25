@@ -18,6 +18,7 @@ import type { Ground } from '../../src/map/Ground';
 import { createTruck } from '../../src/vehicles/Truck';
 import type { Vehicle } from '../../src/vehicles/Vehicle';
 import { nearestInPicture, parked, trianglesNear, type Triangle } from './cabinModel';
+import { isPlaceholder } from './ownModel';
 import { idle, LANE, LONG_MS, Rig, SETUP_MS, TestSection } from './physicsRig';
 
 const V = THREE.Vector3;
@@ -174,8 +175,8 @@ describe.each(['car', 'truck'] as const)("the driver's seat of the %s", (kind) =
           names.add(name);
           const box = seat.boxOf(name);
           const what = `${name}, ${size.join(' x ')}, ${seatView} degrees`;
-          if (name === 'road') { // the lane ahead, up to the horizon
-            for (const ahead of [20, 300]) {
+          if (name.startsWith('road_')) { // the lane ahead, near by and up to the horizon
+            for (const ahead of name === 'road_0' ? [20] : [40, 300]) {
               const { x, y } = new V(vehicle.views.driver.x, 0, ahead).project(seat.camera);
               const [across, down] = [(1 + x) / 2, (1 - y) / 2];
               expect(left < across && across < right && top < down && down < bottom, what).toBe(true);
@@ -188,8 +189,9 @@ describe.each(['car', 'truck'] as const)("the driver's seat of the %s", (kind) =
         }
       }
     }
-    expect([...names], 'the speedometer and the road at least').toEqual(expect.arrayContaining(['needle_speed', 'road']));
-    if (middleOf(vehicle.object, /^mirror_left/)) expect([...names].some((name) => name.startsWith('mirror_left'))).toBe(true);
+    expect([...names], 'the speedometer and the road at least').toEqual(expect.arrayContaining(['needle_speed', 'road_0', 'road_1']));
+    // those of a car of your own may be further to the side
+    if (isPlaceholder(kind === 'car' ? 'sedan' : 'tractor')) expect([...names].some((name) => name.startsWith('mirror_left'))).toBe(true);
   });
 
   it('knows a dial whatever the axes of its needle are, and that a needle with its origin somewhere else has none', () => {
@@ -203,7 +205,7 @@ describe.each(['car', 'truck'] as const)("the driver's seat of the %s", (kind) =
       needle.geometry.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(turned).invert().multiply(new THREE.Matrix4().makeTranslation(moved.clone().negate())));
       needle.position.copy(driver).add(new V(0.1, -0.25, 0.7)).add(moved);
       const sights = new Sights({ ...rest, views: { driver }, object: new THREE.Group().add(needle) } as unknown as Vehicle);
-      return { tip: sights.tip(0.3), places: sights.ahead(camera).filter(({ name }) => name !== 'road') };
+      return { tip: sights.tip(0.3), places: sights.ahead(camera).filter(({ name }) => !name.startsWith('road_')) };
     };
     const [usual, other] = [seen(new THREE.Euler()), seen(new THREE.Euler(1.2, 0.7, 2))];
     expect(usual.places).toHaveLength(1);

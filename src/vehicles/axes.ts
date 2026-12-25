@@ -4,6 +4,7 @@
  */
 import * as THREE from 'three';
 import { TO_DRIVER } from './faces';
+import { cornersOf } from './objects';
 
 /** In the frame that the part hangs in. `along` is one long and points away from the driver, for whom the part turns clockwise about it. */
 export interface Axis { at: THREE.Vector3; along: THREE.Vector3 }
@@ -85,16 +86,8 @@ const beside = (place: THREE.Vector3, at: THREE.Vector3, along: THREE.Vector3): 
 
 /** Every corner of a part and of what hangs on it, in the frame that it hangs in. */
 function corners(part: THREE.Object3D): THREE.Vector3[] {
-  const list: THREE.Vector3[] = [];
   part.parent!.updateWorldMatrix(true, true);
-  const back = new THREE.Matrix4().copy(part.parent!.matrixWorld).invert();
-  part.traverse((o) => {
-    if (!(o instanceof THREE.Mesh)) return;
-    const at = (o.geometry as THREE.BufferGeometry).getAttribute('position');
-    const into = new THREE.Matrix4().multiplyMatrices(back, o.matrixWorld);
-    for (let k = 0; k < at.count; k++) list.push(new THREE.Vector3().fromBufferAttribute(at, k).applyMatrix4(into));
-  });
-  return list;
+  return cornersOf(part, new THREE.Matrix4().copy(part.parent!.matrixWorld).invert());
 }
 
 /**

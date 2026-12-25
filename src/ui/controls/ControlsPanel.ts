@@ -66,15 +66,15 @@ export class ControlsPanel {
       setUp: () => this.askInTurn(FIRST),
       tryOut: () => this.tryOut(),
       declare: (device: Device, kind: Device['kind']) => {
-        devices.declare(device, kind);
+        if (kind === 'wheel') devices.suppose(device);
         this.frame.goTo(PAGES[kind]); // that is where it is found from now on
-        if (kind === 'wheel') this.wheel.greet();
+        if (kind === 'pad' || !this.wheel.greet()) devices.declare(device, kind);
       },
     });
     const keys = new Bindings(controls, 'key', () => ['keys'], dialsOn('keyboard'));
     this.keys = { kind: 'keys', bindings: keys, list: new BindingList(keys, 2, 'key', on(() => this.keys)) };
     this.pad = new GamepadPage(input, on(() => this.pad));
-    this.wheel = new WheelPage(input, on(() => this.wheel), () => this.afresh(), () => this.ready('wheel'));
+    this.wheel = new WheelPage(input, on(() => this.wheel), () => this.assisted(), (what) => this.ready(what));
     this.view = new ViewPage(input, view, actions.seat);
     this.line = new StatusLine(() => {
       const { changed } = this;
@@ -105,7 +105,10 @@ export class ControlsPanel {
       this.showState();
     });
     prompts.on('change', () => this.refresh());
-    devices.events.on('change', () => this.refresh());
+    devices.events.on('change', () => {
+      if (this.line.rests) this.idle(); // what one can do here depends on what is plugged in
+      this.refresh();
+    });
     this.afresh();
   }
 
@@ -118,6 +121,11 @@ export class ControlsPanel {
     return this.question.busy || this.trying !== null;
   }
 
+  /** Sticks look around in the view from the driver's seat. */
+  get looking(): boolean {
+    return this.page === 'view' && this.view.seen;
+  }
+
   /** The assistant for steering wheels is at work. */
   get settingUp(): boolean {
     return this.page === 'wheel' && this.wheel.assistant.isOpen;
@@ -128,14 +136,15 @@ export class ControlsPanel {
     return this.settingUp && this.wheel.assistant.ignores(device, part);
   }
 
-  /** It opens at the page about what the player has in hand, or once about something new that has to be set up. */
+  /** It opens at the page about what the player has in hand. If that has to be set up, its button for this has the focus. Something new comes first, once. */
   open(): void {
-    const { list } = this.input.devices;
-    const fresh = list.find((d) => !d.ready && !this.seen.has(d.id));
+    const { list, latest } = this.input.devices;
+    const using = inHand();
+    const strange = list.find((d) => !d.ready && (!this.seen.has(d.id) || (d === latest && d.kind === using)));
     for (const { id } of list) this.seen.add(id);
-    this.frame.open(PAGES[fresh?.kind ?? inHand()]);
+    this.frame.open(PAGES[strange?.kind ?? using]);
     this.turned();
-    if (fresh && !fresh.note) this[fresh.kind].focus(); // for what helps
+    if (strange && !strange.note) this[strange.kind].focus(); // for what helps
   }
 
   close(): void {
@@ -163,8 +172,15 @@ export class ControlsPanel {
 
   private turned(): void {
     this.forget();
+    if (this.page === 'pad' && this.input.devices.supposed !== null) this.wheel.showAssistant(false); // whoever goes back there has a gamepad after all
     this.afresh();
     this.view.open(!this.root.hidden && this.page === 'view');
+  }
+
+  /** The assistant for steering wheels has come or gone. A gamepad that was set up as a wheel, but not kept as one, is on its own page again. */
+  private assisted(): void {
+    if (this.wheel.assistant.isOpen || !this.input.devices.settle()) this.afresh();
+    else this.frame.goTo(PAGES.pad);
   }
 
   /** The page shows something else. */
@@ -218,8 +234,8 @@ export class ControlsPanel {
   }
 
   /** It has been set up. Whoever presses once more leaves, and does not begin all over again. */
-  private ready(what: 'wheel' | 'gamepad'): void {
-    this.tell({ says: [`Your ${what} is ready. Give its other buttons something to do in the list.`] });
+  private ready(what: 'wheel' | 'pedals' | 'gamepad'): void {
+    this.tell({ says: [what === 'pedals' ? 'Your pedals are ready.' : `Your ${what} is ready. Give its other buttons something to do in the list.`] });
     this.closeButton.focus({ preventScroll: true });
   }
 

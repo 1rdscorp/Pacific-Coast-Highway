@@ -8,6 +8,7 @@ import { Mirrors } from '../../src/render/Mirrors';
 import type { Sedan } from '../../src/vehicles/Sedan';
 import type { MirrorName } from '../../src/vehicles/Vehicle';
 import { TestTrack } from '../../tools/car/TestTrack';
+import { isPlaceholder } from './ownModel';
 
 /** Width and height of the glass in the model of the car, metres. */
 const GLASS: [MirrorName, number, number][] = [['inside', 0.226, 0.058], ['left', 0.172, 0.119], ['right', 0.172, 0.119]];
@@ -70,7 +71,8 @@ function reflected(name: Name, point: THREE.Vector3) {
   return hit ? { x: 2 * hit.uv!.x - 1, y: 2 * hit.uv!.y - 1 } : null;
 }
 
-describe("the car's mirrors", () => {
+// how large and where they are is that of the car which came with the game; whoever brings another one places and turns them as he likes
+describe.runIf(isPlaceholder('sedan'))("the car's mirrors", () => {
   it('show in the flat ones what the driver would see in real ones, in the same place and size', () => {
     const rnd = random(7);
     for (const name of ['inside', 'left'] as const) {

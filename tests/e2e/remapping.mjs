@@ -219,7 +219,7 @@ is('beside the drawing stands what a button does now, not what it did when it wa
 shown = await list('.help');
 is('in the truck another button is for the mirrors, so the help names a key for the anti-lock brakes',
   ['Stability control (car)', 'Mirrors', 'Anti-lock and traction control'].map((does) => shown.find((row) => row.startsWith(`${does}: `))),
-  ['Stability control (car): direction pad down', 'Mirrors: direction pad down', 'Anti-lock and traction control: X']);
+  ['Stability control (car): direction pad down', 'Mirrors: direction pad down', 'Anti-lock and traction control: Key X']);
 await press('Escape');
 await unplug(page, 0);
 await frames(1);

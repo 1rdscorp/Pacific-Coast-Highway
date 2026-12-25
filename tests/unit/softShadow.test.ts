@@ -65,6 +65,32 @@ describe('the soft shadow under a vehicle', () => {
     }
   });
 
+  it('does not hang down from a bridge', () => {
+    const scene = new THREE.Scene();
+    const shadow = new SoftShadow(scene, truck.origin, truck.ctx.ground, truck.car.bodies, 0.8);
+    const { road, section, origin } = truck;
+    const corner = new THREE.Vector3();
+    let beyond = 0;
+    for (const { s0, s1 } of section.features.bridges) {
+      for (const [d, way] of [[LANE, 1], [3.2, 1], [-LANE, -1]] as const) {
+        truck.put((s0 + s1) / 2, d, way > 0 ? 0 : Math.PI);
+        shadow.update();
+        for (const mesh of patchesIn(scene)) {
+          const [places, near] = [mesh.geometry.getAttribute('position'), mesh.geometry.getAttribute('near')];
+          for (let k = 0; k < places.count; k++) {
+            corner.fromBufferAttribute(places, k).applyMatrix4(mesh.matrix);
+            if (near.getX(k)) continue;
+            beyond++;
+            const deck = road.height(road.nearest(origin.toMapX(corner.x), origin.toMapZ(corner.z)).s, 0);
+            expect(corner.y - deck, `metres above the road on the bridge from ${s0.toFixed(0)}`).toBeGreaterThan(-2);
+          }
+        }
+      }
+    }
+    expect(beyond, 'corners beyond the edge').toBeGreaterThan(20);
+    shadow.dispose();
+  });
+
   it('fades away under a truck in the air, and is still there under one on its side', () => {
     const scene = new THREE.Scene();
     const shadow = new SoftShadow(scene, truck.origin, truck.ctx.ground, truck.car.bodies, 0.8);

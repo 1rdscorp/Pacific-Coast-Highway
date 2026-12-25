@@ -10,7 +10,7 @@ import type { Vehicle } from '../vehicles/Vehicle';
 import { Glance } from './Glance';
 import { Head } from './Head';
 import { MouseLook } from './MouseLook';
-import { Sights, type Way } from './Sights';
+import { sightsOf, type Way } from './Sights';
 import { Spring } from './Spring';
 import type { Wish } from './Wish';
 
@@ -39,7 +39,6 @@ export class SeatCamera {
   private readonly head = new Head();
   private readonly back = new Spring();
   private vehicle: Vehicle | null = null;
-  private sights!: Sights;
 
   /** Whether the driver has his head out of the window, or is on his way there. */
   get leaning(): boolean {
@@ -49,11 +48,9 @@ export class SeatCamera {
 
   /** `movement` is how much the head may move by itself, 0 to 1. */
   update(camera: THREE.PerspectiveCamera, dt: number, vehicle: Vehicle, wish: Wish, movement: number, jump: boolean): void {
-    if (vehicle !== this.vehicle) {
-      this.vehicle = vehicle;
-      this.sights = new Sights(vehicle);
-    }
-    const { mouse, glance, head, sights } = this;
+    this.vehicle = vehicle;
+    const sights = sightsOf(vehicle);
+    const { mouse, glance, head } = this;
     const { object: cabin, views } = vehicle;
     if (jump) mouse.reset();
     mouse.update(dt, wish, vehicle.speed);

@@ -1,10 +1,12 @@
 /** Mistakes in single parts of a model that somebody has made: each has to be named with the words that Blender uses, and nothing else may be blamed. */
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
 import { whatIsWrong } from '../../src/vehicles/checkModel';
 import { plainTractor, tractorPlan } from '../../src/vehicles/plainTruck';
 import { sedanPlan } from '../../src/vehicles/Sedan';
+
+vi.mock('../../src/config/physics', async (original) => (await import('./deliveredCar')).withDeliveredCar(original));
 
 const { size, wheels: { radius } } = PHYSICS.sedan;
 

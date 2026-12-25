@@ -11,6 +11,7 @@ import { plainTractor, plainTrailer, tractorPlan, trailerPlan } from '../../src/
 import { createTruck } from '../../src/vehicles/Truck';
 import type { Ground } from '../../src/map/Ground';
 import { readBytes } from './helpers';
+import { isPlaceholder } from './ownModel';
 
 /** A truck or trailer that fits, with nothing but what the guide in docs/MODELS.md asks for. */
 const good = (plain: () => THREE.Group) => {
@@ -60,7 +61,7 @@ describe('a mistake in a model of the truck', () => {
     }
   });
 
-  it('is found when a wheel has another name in Blender, even if the mesh inside it still has the right one', async () => {
+  it.runIf(isPlaceholder('tractor'))('is found when a wheel has another name in Blender, even if the mesh inside it still has the right one', async () => {
     vi.stubGlobal('self', globalThis); // the loader looks for a browser, then does without the pictures
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const file = readBytes(`${__dirname}/../../public/models/vehicles/tractor.glb`);

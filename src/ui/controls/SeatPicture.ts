@@ -1,10 +1,11 @@
 /**
  * The view from the driver's seat, small and alive, so that its settings can be tried while they are changed. It is a copy of what the game draws
- * behind the menu. One can look around in it as on the road, with the mouse, the stick and the keys.
+ * behind the menu. One can look around in it as on the road, with the mouse, the stick and the keys, but not with what walks over the menu around it.
  */
 import type { Input } from '../../input/Input';
 import { Pressed } from '../../input/Pressed';
 import { el } from '../dom';
+import { worksMenu } from '../prompts';
 
 /** Sharper than this nobody can see it at this size, pixels. */
 const WIDEST = 1280;
@@ -18,7 +19,7 @@ export class SeatPicture {
   constructor(private readonly view: HTMLCanvasElement, private readonly input: Input) {
     const { node } = this;
     const { look } = input;
-    const pressed = (this.pressed = new Pressed(input.controls, input.devices));
+    const pressed = (this.pressed = new Pressed(input.controls, input.devices, (board, code) => worksMenu({ board, code })));
     node.addEventListener('pointerdown', (e) => {
       look.held = true;
       node.setPointerCapture(e.pointerId);

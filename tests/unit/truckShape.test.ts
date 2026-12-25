@@ -1,6 +1,6 @@
 /**
- * The few boxes that stand for the truck where it meets signs and posts, and in its shade and dust, against the models that the player
- * sees. If you have replaced a model, make the numbers in config/physics.ts and at the top of truckShape.ts fit it.
+ * The few boxes that stand for the truck where it meets signs and posts, and in its shade and dust, against the models that came with the game. A model of your
+ * own may have quite another shape: these boxes follow its numbers in config/physics.ts and at the top of truckShape.ts.
  */
 import { NodeIO, type Node } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
@@ -11,6 +11,7 @@ import { tractorParts, trailerParts } from '../../src/vehicles/truckShape';
 import { kingpin, PLATE } from '../../src/vehicles/truckSpec';
 import type { Box } from '../../src/vehicles/Vehicle';
 import { readBytes } from './helpers';
+import { isPlaceholder } from './ownModel';
 
 const { truck: TRUCK, trailer: VAN } = PHYSICS;
 const visible = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
@@ -57,13 +58,13 @@ const FORWARD = new THREE.Vector3(0, 0, 1);
 const RIGHT = new THREE.Vector3(-1, 0, 0);
 
 describe('the outline of the truck', () => {
-  it('is that of the tractor in public/models: bumper, hood, cab and sleeper', async () => {
+  it.runIf(isPlaceholder('tractor'))('is that of the tractor in public/models: bumper, hood, cab and sleeper', async () => {
     const [seen, boxes] = [await model('tractor'), outline(tractorParts(), TRUCK.centerOfMassHeight, PLATE.z)];
     expect(differ(seen, boxes, BACK, 0.2, grid([-0.6, -0.2, 0.2, 0.6], [0.4, 0.7, 1, 1.4, 2.3], (x, y) => new THREE.Vector3(x, y, 9)))).toEqual([]);
     expect(differ(seen, boxes, RIGHT, 0.2, grid(steps(1.65, 4.6, 15), [0.4, 0.7, 1.4, 1.8, 2.3], (z, y) => new THREE.Vector3(4, y, z)))).toEqual([]);
   });
 
-  it('is that of the trailer in public/models: the van, the panels between legs and wheels, the bar behind, and the free space below', async () => {
+  it.runIf(isPlaceholder('trailer'))('is that of the trailer in public/models: the van, the panels between legs and wheels, the bar behind, and the free space below', async () => {
     const [seen, boxes] = [await model('trailer'), outline(trailerParts('full'), VAN.loads.full.centerOfMassHeight, kingpin('full').z)];
     const side = (z: number, y: number) => new THREE.Vector3(4, y, z);
     expect(differ(seen, boxes, FORWARD, 0.15, grid([-1.15, -0.6, 0, 0.6, 1.15], [0.55, 1.3, 1.8, 2.6, 3.4, 4], (x, y) => new THREE.Vector3(x, y, -18)))).toEqual([]);

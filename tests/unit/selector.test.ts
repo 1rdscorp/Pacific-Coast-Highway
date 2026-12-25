@@ -221,7 +221,7 @@ describe('truck', () => {
     t.run(0.5);
     expect(t.car.hint).toMatch(/Out of air/);
     t.input.throttle = 1;
-    expect(t.until(() => t.car.brakes.least > TRUCK.brakes.warning + 2, 120)).toBeLessThan(120);
+    expect(t.until(() => t.car.brakes.least > TRUCK.brakes.parking.ready + 2, 120)).toBeLessThan(120);
     expect(Math.abs(t.car.speed)).toBeLessThan(0.05);
     t.input.throttle = 0;
     t.run(0.5);

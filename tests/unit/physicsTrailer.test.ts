@@ -6,6 +6,7 @@ import { ORIGIN_STEP } from '../../src/core/origin';
 import type { DriveInput } from '../../src/input/Input';
 import { Truck } from '../../src/vehicles/Truck';
 import type { LoadName } from '../../src/vehicles/truckSpec';
+import { repeat } from './helpers';
 import { idle, LANE, LONG_MS, report, Rig, SETUP_MS, TestSection } from './physicsRig';
 
 const FRAME = 1 / 60;
@@ -219,7 +220,7 @@ it('waits where it was left while the tractor drives far away, turns round and c
   const input = idle();
   rig.autopilot.direction = 1;
   const along = () => road.locate(rig.x, rig.z, 100)!.s;
-  while (along() < s + 500) rig.autodrive(FRAME, input);
+  repeat(() => rig.autodrive(FRAME, input), () => along() >= s + 500, 10000);
   expect(truck.trailer.rigid.isEnabled(), 'frozen').toBe(false);
   // the zero point of the physics moves along with the tractor, and everything that is awake with it
   const stays = truck.trailer.rigid.translation().y;

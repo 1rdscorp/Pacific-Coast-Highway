@@ -6,6 +6,9 @@
  * to the next, and does so at the same place every time. A foot that stops by itself slows down first. So only presses like that count, only a few
  * alike, and only as long as the pedal has never been any further. If it ever goes further, that is the end at once.
  *
+ * Somebody who has shown to the game how far the pedal goes may have pressed it only a little. So that end moves on as well when the pedal stands beyond
+ * it. There one moment is not enough, because some old pedals crackle.
+ *
  * This is not for brakes. They get harder and harder and have no stop, and a mistake would lock the wheels. How far a brake pedal goes, the player shows
  * to the game step by step: WheelSetup.ts.
  */
@@ -20,7 +23,7 @@ const LIKELY = [0.6, 0.93] as const;
 const LET_GO = 0.15;
 
 export class PedalStop {
-  /** What counts as all the way down, as a share of what the pedal can tell. */
+  /** What counts as all the way down, as a share of what the pedal can tell, or of what the player has shown. */
   end = 1;
   private furthest = 0;
   private before = 0;
@@ -31,7 +34,7 @@ export class PedalStop {
   /** Where it was stopped at full speed the last few times. */
   private hits: number[] = [];
 
-  /** Once per frame, with how far it is down, 0 to 1 of what it can tell. */
+  /** Once per frame, with how far it is down, as such a share. */
   update(dt: number, way: number): void {
     if (Math.abs(way - this.place) > HIT.still) {
       this.fast = way - this.before > HIT.speed * dt;
@@ -44,7 +47,7 @@ export class PedalStop {
     }
     this.before = way;
     this.furthest = Math.max(this.furthest, way);
-    if (this.end < 1) this.end = Math.max(this.end, way);
+    if (this.end < 1 || (way > 1 && this.stood >= HIT.seconds)) this.end = Math.max(this.end, way);
     else if (way < LET_GO && this.isSure()) this.end = this.furthest;
   }
 

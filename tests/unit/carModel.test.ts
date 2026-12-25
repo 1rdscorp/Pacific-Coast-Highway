@@ -2,7 +2,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ModelLibrary } from '../../src/assets/ModelLibrary';
 import { PHYSICS } from '../../src/config/physics';
 import { FloatingOrigin } from '../../src/core/origin';
@@ -17,7 +17,10 @@ import { REAL } from '../../tools/car/TestTrack';
 import { readModel } from './cabinModel';
 import { readBytes } from './helpers';
 import { Shapes } from './lookInside';
+import { isPlaceholder } from './ownModel';
 import { LONG_MS } from './physicsRig';
+
+vi.mock('../../src/config/physics', async (original) => (await import('./deliveredCar')).withDeliveredCar(original));
 
 const { wheelbase, track, wheels: { radius: wheelRadius }, weightOnFront, centerOfMassHeight } = PHYSICS.sedan;
 /** Name and place in the model, whose origin is half way between the axles. */
@@ -238,6 +241,7 @@ describe('a mistake in a car model', () => {
     expect(wrong((car) => { car.position.z = 1.2; })).toMatch(/origin of your car model is 1\.2 m off/);
     expect(wrong((car) => { car.getObjectByName('wheel_rl')!.position.z -= 0.25; })).toMatch(/wheel_rl is 25 cm away .*belongs at X 0\.80, Y 1\.4[12] in Blender\. Move it there, or make wheelbase/);
     expect(wrong((car) => { car.position.y = -wheels.radius; })).toMatch(/33 cm too low.*Z = 0/); // the origin in the hubs, not on the ground
+    expect(wrong((car) => { car.rotation.x = -Math.PI / 2; })).toBe('Your car model stands on end. Tick +Y Up when you export it.');
   });
 
   it('is shown to the player, and the car drives anyway', async () => {
@@ -303,11 +307,10 @@ describe('the cabin of a model', () => {
     expect(plain.parts.cabin_far!.visible).toBe(true);
   });
 
-  it.each(['sedan', 'tractor'] as const)('of the %s is drawn from the hood only while one looks back through a window', async (id) => {
+  it.each((['sedan', 'tractor'] as const).filter(isPlaceholder))('of the %s is drawn from the hood only while one looks back through a window', async (id) => {
     const { views } = id === 'sedan' ? PHYSICS.sedan : PHYSICS.truck;
     const model = await readModel(id);
-    const [cabin, plain] = ['cabin', 'cabin_far'].map((name) => model.getObjectByName(name)!);
-    if (!cabin) return; // a model of your own may do without
+    const [cabin, plain] = ['cabin', 'cabin_far'].map((name) => model.getObjectByName(name)!) as [THREE.Object3D, THREE.Object3D];
     const file = await new NodeIO().registerExtensions(ALL_EXTENSIONS).readBinary(readBytes(`${__dirname}/../../public/models/vehicles/${id}.glb`));
     const shapes = new Shapes(file.getRoot(), (name) => !/^(wheel|caliper)_|^cabin_far$/.test(name));
     const inside = new Set<string>();
@@ -338,7 +341,7 @@ describe('the cabin of a model', () => {
         const name = `${yaw} to the left and ${pitch} down`;
         if (seen) expect(cabin.visible, name).toBe(true);
         if (Math.abs(yaw) < 0.4) expect(cabin.visible, name).toBe(false);
-        expect(plain!.visible, 'the plain one never').toBe(false);
+        expect(plain.visible, 'the plain one never').toBe(false);
         if (seen) back++;
         else if (!cabin.visible) ahead++;
       }
@@ -348,6 +351,6 @@ describe('the cabin of a model', () => {
     // from the hood straight to a place between the two distances
     model.localToWorld(camera.position.set(0, 1, -4.7));
     car.seenFrom(camera, 'outside');
-    expect(cabin.visible !== plain!.visible).toBe(true);
+    expect(cabin.visible).toBe(!plain.visible);
   }, LONG_MS);
 });

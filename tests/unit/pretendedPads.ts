@@ -63,6 +63,8 @@ export interface WheelHabits {
   brake?: Way | null;
   /** Both pedals on one axis: throttle one way, brake the other. */
   combined?: readonly [axis: number, throttle: number, brake: number];
+  /** The pedals are triggers, as on wheels that browsers take for gamepads: their buttons, and what they read all the way down. */
+  triggers?: Readonly<Record<'gas' | 'brake', readonly [button: number, full: number]>>;
   /** Axes that always read the same, such as a clutch that is not there. */
   stuck?: Readonly<Record<number, number>>;
   /** A direction pad: its axis, and what it reads when nobody touches it. Or the first of two axes, as on Linux. */
@@ -118,14 +120,16 @@ export class FakeWheel implements Pretended {
   }
 
   get pad(): Gamepad {
-    const { id = 'Some Wheel (Vendor: abcd Product: 1234)', mapping = '', index = 0, buttons = 24, asleep, coarse } = this.how;
+    const { id = 'Some Wheel (Vendor: abcd Product: 1234)', mapping = '', index = 0, buttons = 24, asleep, coarse, triggers } = this.how;
     let axes = this.report();
     if (coarse) axes = axes.map((v) => Math.sign(v) * Math.min(1, Math.max(0, Math.abs(v) - 0.125) / 0.75));
     this.touched ||= !!this.angle || !!this.gas || !!this.brake || this.down.size > 0 || this.hatAt !== null;
     if (asleep === 'mask') axes = axes.map((v, k) => { if (Math.abs(v) < 0.1) this.seen.add(k); return this.seen.has(k) ? v : 0; });
     else if (asleep !== undefined && !this.touched) axes = axes.map(() => asleep);
+    const values = Array.from({ length: buttons }, (_, k) => Number(this.down.has(k)));
+    for (const pedal of ['gas', 'brake'] as const) if (triggers) values[triggers[pedal][0]] = this[pedal] * triggers[pedal][1];
     return {
-      id, index, mapping, connected: this.plugged, timestamp: 0, axes, buttons: Array.from({ length: buttons }, (_, k) => ({ value: this.down.has(k) ? 1 : 0, pressed: this.down.has(k), touched: this.down.has(k) })),
+      id, index, mapping, connected: this.plugged, timestamp: 0, axes, buttons: values.map((value) => ({ value, pressed: value > 0.12, touched: value > 0 })),
     } as unknown as Gamepad;
   }
 }

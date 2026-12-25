@@ -13,7 +13,7 @@ import { Telltales } from '../../src/vehicles/cockpit/Telltales';
 import { TruckDisplay } from '../../src/vehicles/cockpit/TruckDisplay';
 import { warning } from '../../src/vehicles/cockpit/warnings';
 import type { Dash, Lamp, TruckDash } from '../../src/vehicles/Vehicle';
-import { hasMap, loadRoad, manifest } from './helpers';
+import { hasMap, loadRoad, manifest, repeat } from './helpers';
 
 const DARK: Record<Lamp, boolean> = { parkingBrake: false, abs: false, stability: false, stabilityOff: false, antiLockOff: false, lowAir: false, hotBrakes: false };
 const car = (more: Partial<Dash> = {}): Dash => ({
@@ -115,8 +115,7 @@ describe('lamps on a display', () => {
     const lamps = new Telltales();
     const seen: string[] = [];
     lamps.update(1 / 60, lit('abs'));
-    let frames = 1;
-    for (; lamps.looks().includes('abs'); frames++) lamps.update(1 / 60, DARK);
+    const frames = 1 + repeat(() => lamps.update(1 / 60, DARK), () => !lamps.looks().includes('abs'));
     expect(frames / 60).toBeGreaterThan(0.7);
     expect(frames / 60).toBeLessThan(0.8);
     for (let k = 0; k < 108; k++) { // five flashes

@@ -4,6 +4,7 @@ import { Departure } from '../../src/ui/Departure';
 import { allControls, firstControls, groupsOfActions } from '../../src/ui/keyList';
 import { tooFast } from '../../src/ui/speeding';
 import { Afterglow, latch, steady } from '../../src/ui/steady';
+import { repeat } from './helpers';
 
 /** What is on display after each of the readings. */
 function run<T>(readings: number[], start: T, next: (reading: number, shown: T) => T): T[] {
@@ -34,8 +35,7 @@ describe('readings on the display', () => {
       const lamp = new Afterglow(0.72);
       expect(lamp.update(false, 1 / fps)).toBe(false);
       expect(lamp.update(true, 1 / fps)).toBe(true);
-      let frames = 0;
-      while (lamp.update(false, 1 / fps)) frames++;
+      const frames = repeat(() => {}, () => !lamp.update(false, 1 / fps));
       expect(Math.abs(frames / fps - 0.72)).toBeLessThan(1.01 / fps);
     }
     const atOnce = new Afterglow(0);

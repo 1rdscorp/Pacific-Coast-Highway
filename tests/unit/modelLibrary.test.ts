@@ -53,6 +53,23 @@ describe('the library of models', () => {
     expect(said).toEqual([expect.stringMatching(/^Model car\.glb could not be read: .* Export it with compression off\.$/)]);
   });
 
+  it('tells so in the same way if something in it is beyond the game', async () => {
+    const models = library(await glb([]));
+    prepared.push = () => { throw new TypeError('no colour'); };
+    await expect(models.get('car')).rejects.toThrow();
+    Reflect.deleteProperty(prepared, 'push');
+    expect(said).toEqual(['Model car.glb could not be read: no colour']);
+  });
+
+  it('does without a model that has turned out to be beyond the game', async () => {
+    const models = library(await glb(['door']));
+    await models.get('car');
+    models.refuse(['car', 'van'], new TypeError('no colour'));
+    expect(said).toEqual([
+      'The game cannot use your car.glb or van.glb and shows a plain shape instead. To find out what is to blame, export it again without some of its objects. Details: no colour']);
+    await expect(models.get('car')).rejects.toThrow('no colour');
+  });
+
   it('puts the names right, names in one line what is missing, and prepares a model once for all who want it', async () => {
     const models = library(await glb(['Wheel FL.001', 'door']));
     const names = (model: THREE.Object3D) => model.children.map((o) => o.name);

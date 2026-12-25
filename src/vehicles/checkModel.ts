@@ -46,6 +46,8 @@ function size(model: THREE.Object3D, { what, length }: ModelPlan): string | null
   const fits = (metres: number) => Math.abs(metres / length - 1) <= LENGTH;
   const all = objectsIn(model);
   if (fits(long(...all))) return null;
+  const { y: high } = boxAround(...all).getSize(new THREE.Vector3());
+  if (high > long(...all) && fits(high)) return `Your ${what} model stands on end. Tick +Y Up when you export it.`;
   const own = all.filter((o) => long(o) <= length * (1 + LENGTH));
   const strange = all.find((o) => !own.includes(o));
   if (strange && fits(long(...own))) {

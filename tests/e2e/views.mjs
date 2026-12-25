@@ -102,6 +102,11 @@ await run('g.ui.toasts.hide();');
 await press('Digit3');
 said.push((await press('Digit4', 200)).said);
 check('whoever stays in the view from all around reads how to look around there, but only once', said.join('|') === '|Drag to look around. Scroll to go closer or farther away.|', said);
+await press('Digit3');
+await run('g.around = 0;'); // somebody who has not read it yet
+const passing = [(await press('Digit4', 70)).said, (await press('KeyC')).said, (await press('Digit4', 70)).said];
+await run('g.ui.toasts.hide();');
+check('it goes when the view is left, and comes again for whoever had no time to read it', passing.join('|') === `${said[1]}||${said[1]}`, passing);
 
 /** Every change is a cut: the very first frame is in its place, with the right lens and with the display arranged for it. */
 for (const [key, view, fits] of [
@@ -244,9 +249,32 @@ for (const q of [quality === 'low' ? 'medium' : 'low', quality]) {
   const at = await run(`g.setQuality(arg); await t.drive(); ${aloft}`, q);
   check(`the free camera stays in the air when the picture quality changes to ${q}`, (await look()).view === 'fly' && near(at, flown, 0.01) && over > 50, { flown, at, over });
 }
+// from miles away, where there is no land around the car any more
+for (let k = 0; k < 11; k++) await page.mouse.wheel(0, -100); // as fast as it can
+for (const key of ['ShiftLeft', 'KeyW']) await page.keyboard.down(key);
+await run('t.frames(60 * 4);');
+for (const key of ['ShiftLeft', 'KeyW']) await page.keyboard.up(key);
+const lifted = await run(`
+  t.frames(60);
+  await t.paint();
+  const { x, z } = g.vehicle.object.position;
+  const around = g.section.arrived(g.origin.toMapX(x), g.origin.toMapZ(z), { near: 350, mid: 1500 });
+  g.setQuality(arg);
+  while (g.ui.covered) { t.frames(1, 0.05); await new Promise((r) => setTimeout(r, 8)); }
+  const { fog: { readyUpdates } } = g.ui;
+  return { around, readyUpdates, state: g.state, far: g.camera.position.distanceTo(g.vehicle.object.position) };`, quality === 'low' ? 'medium' : 'low');
+check('from miles away the fog of another picture quality lifts as soon as the land around the camera is there, and one can fly on',
+  lifted.far > 2500 && lifted.around < 1 && lifted.readyUpdates > 2 && lifted.state === 'driving', lifted);
+await run('g.setQuality(arg); await t.drive();', quality);
 v = await press('KeyF', 2);
 await run('await t.drive();');
 check('and goes back to the car', v.view === 'orbit' && Math.hypot(...v.at) < 30, v);
+const stands = await run(`
+  t.frames(60);
+  const { s, d, onRoad } = g.where();
+  const { object, bodies: [body], wheelsDown, speed } = g.vehicle;
+  return { onRoad, wheelsDown, speed, over: object.position.y - body.restHeight - g.section.road.height(s, d) };`);
+check('which stands on the road there', stands.onRoad && stands.wheelsDown === 4 && Math.abs(stands.over) < 0.03 && Math.abs(stands.speed) < 0.1, stands);
 
 // ---------------------------------------------------------------- what is on the screen in the seat
 await run('await t.drive(16250);');
@@ -425,10 +453,23 @@ await picture('truck-orbit-trailer-off');
 await run('await t.drive(16250);');
 
 // ---------------------------------------------------------------- nothing that one needs lies on something else that one needs
+/** The driver's lane 20 to 120 m ahead wherever he may be on the road, both ways: meters to the left, up from his wheels and ahead. */
+await run(`
+  const { road } = g.section;
+  t.lane = [1, -1].flatMap((way) => Array.from({ length: Math.floor((road.length - 400) / 20) }, (_, k) => 200 + 20 * k).flatMap((s) => {
+    const [here, next] = [0, 6].map((ahead) => road.offset(s + ahead * way, 1.8 * way));
+    const far = Math.hypot(next.x - here.x, next.z - here.z);
+    const [x, z, climbs] = [(next.x - here.x) / far, (next.z - here.z) / far, (next.y - here.y) / far];
+    return Array.from({ length: 11 }, (_, k) => road.offset(s + (20 + 10 * k) * way, 1.8 * way)).map((p) => {
+      const ahead = (p.x - here.x) * x + (p.z - here.z) * z;
+      return [(p.x - here.x) * z - (p.z - here.z) * x, p.y - here.y - climbs * ahead, ahead];
+    });
+  }));`);
 /**
  * Whatever sticks out of the window or lies on something else: signs on signs and, in the seat, signs on what the driver looks at. That is found in the
  * model: dials, round their needles, what is drawn on the dashboard, the glass of the mirrors, and his lane ahead. While he looks to one side only the
- * mirrors on the doors count, and signs in front of them have to be faint.
+ * mirrors on the doors count, and signs in front of them have to be faint. The instruments have to be in the lower left corner, and in front of his lane at
+ * no place of the road. In the corner they may cover the edge of a dial, and in windows less than 1000 pixels wide more of it.
  */
 const crowded = (aside = false) => run(`
   const { object, views, bodies } = g.vehicle;
@@ -440,7 +481,7 @@ const crowded = (aside = false) => run(`
   const shown = (n) => n.checkVisibility({ visibilityProperty: true });
   const PIECES = ['.next', '.tools', '.hint', '.auto', '.truck', '.dials', '.limit', '.lamps li', '.paddle', '.spot', '.mirror'];
   const signs = [...PIECES.flatMap((q) => [...document.querySelectorAll('.display ' + q)]), document.querySelector('.toast')].filter(shown)
-    .map((n) => ({ what: n.className || n.title || 'lamp', faint: !!n.closest('.faint'), r: n.getBoundingClientRect() }));
+    .map((n) => ({ what: n.className || n.title || 'lamp', faint: !!n.closest('.faint'), car: !!n.closest('.car'), r: n.getBoundingClientRect() }));
   const both = (p, q, from, to) => Math.max(0, Math.min(p[to], q[to]) - Math.max(p[from], q[from]) - 0.5);
   const lap = (p, q) => both(p, q, 'left', 'right') * both(p, q, 'top', 'bottom');
 
@@ -475,7 +516,7 @@ const crowded = (aside = false) => run(`
   if (display) thing('display', display.piece.meshes.flatMap(corners));
   if (map) thing('screen', map.piece.meshes.flatMap(corners));
   const { x, z } = views.driver;
-  thing('road', [12, 400].flatMap((far) => [-1.8, 1.8].map((side) => object.localToWorld(new V(x + side, -bodies[0].restHeight, z + far)))));
+  for (const ends of [[12, 30], [30, 400]]) thing('road', ends.flatMap((far) => [-1.8, 1.8].map((side) => object.localToWorld(new V(x + side, -bodies[0].restHeight, z + far)))));
 
   // what the page says as well may be covered: the same dials while the instruments are there, mirrors while they are on the page; and what is too small
   const { readable, again } = g.displaySwitch.cabin;
@@ -485,10 +526,26 @@ const crowded = (aside = false) => run(`
     if (/^mirror/.test(what)) return !/_hood$/.test(what) && high > 1.8 && (what === 'mirror_inside' || !panels);
     return what === 'road' || (what === 'screen' ? high > 3.8 : !plates || (readable && !again.includes(what)));
   });
+  const instruments = plates ? signs.filter(({ car }) => car) : [];
+  const [dials, others] = [true, false].map((yes) => needed.filter(({ what }) => /^(needle_|display)/.test(what) === yes));
+  const corner = () => {
+    const speed = instruments.find(({ what }) => what === 'dials').r;
+    const toPicture = camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse).multiply(object.matrixWorld);
+    const lane = t.lane.map(([left, up, ahead]) => new V(left, up - bodies[0].restHeight, ahead).applyMatrix4(toPicture))
+      .map(({ x, y }) => [((x + 1) / 2) * innerWidth, ((1 - y) / 2) * innerHeight]);
+    const onLane = ({ r }) => lane.some(([x, y]) => x > r.left && x < r.right && y > r.top && y < r.bottom);
+    const hidden = ({ r }) => instruments.reduce((sum, a) => sum + lap(a.r, r), 0) / ((r.right - r.left) * (r.bottom - r.top));
+    return [
+      ...(speed.left + speed.right > innerWidth || speed.bottom < innerHeight - 2 * rem ? ['instruments not in the corner'] : []),
+      ...instruments.filter((a) => /dials|truck|limit/.test(a.what) && onLane(a)).map((a) => a.what + ' on the road in a bend'), // the lamps come and go
+      ...dials.filter((b) => innerWidth >= 1000 && hidden(b) > 0.25).map((b) => 'more than the edge of ' + b.what + ' covered'),
+    ];
+  };
   return [
     ...signs.filter(({ r }) => r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight).map((b) => b.what + ' outside'),
     ...signs.flatMap((a, i) => signs.slice(i + 1).filter((b) => lap(a.r, b.r)).map((b) => a.what + ' on ' + b.what)),
-    ...signs.flatMap((a) => needed.filter((b) => lap(a.r, b.r) && !(arg && a.faint)).map((b) => a.what + ' on ' + b.what)),
+    ...signs.flatMap((a) => (instruments.includes(a) ? others : needed).filter((b) => lap(a.r, b.r) && !(arg && a.faint)).map((b) => a.what + ' on ' + b.what)),
+    ...(plates && !arg && g.cameras.mode === 'seat' && innerHeight >= 420 ? corner() : []), // in a lower window a wide view leaves no room there
   ];`, aside);
 const WINDOWS = [
   [360, 640], [480, 800], [640, 360], [700, 420], [800, 600], [1024, 600], [1024, 768], [1280, 720], [1366, 650],
@@ -496,8 +553,8 @@ const WINDOWS = [
 ];
 const HINTS = { car: 'The road is closed here: turn around, or press {map} to go somewhere else.', truck: 'Kingpin 28 in back, 11 in to the right. Slower!' };
 const LAMPS = { car: ['parkingBrake', 'stabilityOff', 'abs', 'stability'], truck: ['parkingBrake', 'antiLockOff', 'lowAir', 'hotBrakes', 'abs', 'stability'] };
-/** Puts everything on the screen that can be there at the same time. `wish` is what the player wants to have of instruments and mirrors, or null. */
-const fill = async (vehicle, view, { fov, instruments = null, mirrors = null, talk = true }) => {
+/** Puts everything on the screen that can be there at the same time. `instruments` and `mirrors` are what the player wants, or null if he leaves it to the game. */
+const fill = async (vehicle, view, { fov, instruments = null, mirrors = false, talk = true }) => {
   await run(`
     const { ui, input: { controls } } = g;
     const slider = g.vehicle.dash.truck ? 'truckSeatView' : 'seatView';
@@ -516,14 +573,15 @@ const fill = async (vehicle, view, { fov, instruments = null, mirrors = null, ta
 };
 await page.addStyleTag({ content: '.toast.toast.toast { transition: none; }' }); // it is in its place at once
 for (const vehicle of ['truck', 'car']) {
-  if (vehicle === 'car') await run('await g.setVehicle("car"); await t.drive(16250);');
+  if (vehicle === 'car') await run('await g.setVehicle("car");');
+  await run('await t.drive(16250);');
   const away = [];
   for (const [width, height] of WINDOWS) {
     await page.setViewportSize({ width, height });
     const wrong = [];
     const seat = [
       {}, { talk: false }, { instruments: true }, ...[35, 45, 70, 80].flatMap((fov) => [{ fov }, { fov, instruments: true }]),
-      ...(vehicle === 'truck' ? [{ mirrors: true }, { mirrors: true, instruments: true }, { mirrors: true, fov: 80 }] : []),
+      ...(vehicle === 'truck' ? [undefined, 45, 80] : []).flatMap((fov) => [{ mirrors: true, fov }, { mirrors: true, instruments: true, fov }]),
     ];
     for (const how of seat) {
       await fill(vehicle, 'seat', how);
@@ -561,7 +619,7 @@ for (const vehicle of ['truck', 'car']) {
   check(`${vehicle}: as the game begins the dashboard is enough in windows of usual size, and in small ones the plates help`,
     large.every((size) => away.includes(size)) && !away.some((size) => /^(360|480|640|700)x/.test(size)), away);
   await run('g.displaySwitch.wish = g.mirrorSwitch.wish = null; g.ui.toasts.hide(); t.frames(1);');
-  if (vehicle === 'truck') { // where the plates stand under the sign with the next landmark, so in the place of the left mirror
+  if (vehicle === 'truck') { // where the name of the place stands under the sign with the next landmark, so in the place of the left mirror
     await page.setViewportSize({ width: 1024, height: 768 });
     await run('g.input.controls.turn("truckSeatView", 55); g.displaySwitch.wish = true; t.frames(15);');
     const before = await crowded();

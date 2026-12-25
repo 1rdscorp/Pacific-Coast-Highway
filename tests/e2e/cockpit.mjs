@@ -2,7 +2,7 @@
 // display and navigation screen show what was drawn for them, the right way round and in the right colours, when they are drawn, what that
 // costs, and whether they survive a change of picture quality and the loss of the graphics card. And whether the plain insides, which take the
 // place of the fine ones further away, look like them from outside. At last the same with a car that was made in the usual ways of Blender
-// (tests/blender/car.py). Takes pictures from the driver's seat.
+// (tests/blender/car.py), and whether its windows, its paint and its lamps look right from outside. Takes pictures.
 //   node tests/e2e/cockpit.mjs out-dir
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -249,11 +249,14 @@ async function drive(vehicle, { poor = false, car = null } = {}) {
       }
       return { count, brighter: brighter / count, off: off / count };
     };
-    /** How many pixels look different, seen from the driver's eyes at a mesh or from where the camera is, while some meshes are hidden. */
-    t.hidden = (meshes, at = null) => {
+    /**
+     * What some meshes do to the picture, seen from the driver's eyes at a mesh or from where the camera is: how many pixels look different without them, and the average
+     * colour of these pixels.
+     */
+    t.part = (meshes, at = null) => {
       const look = () => {
         if (at) t.zoom(middle(at), 9);
-        else g.renderer.render(g.scene, g.camera);
+        else for (let k = 0; k < 2; k++) g.renderer.render(g.scene, g.camera); // the first one paints the shadows
         const context = gl.getContext();
         const px = new Uint8Array(context.drawingBufferWidth * context.drawingBufferHeight * 4);
         context.readPixels(0, 0, context.drawingBufferWidth, context.drawingBufferHeight, context.RGBA, context.UNSIGNED_BYTE, px);
@@ -263,16 +266,36 @@ async function drive(vehicle, { poor = false, car = null } = {}) {
       for (const mesh of meshes) mesh.visible = false;
       const without = look();
       for (const mesh of meshes) mesh.visible = true;
+      const sum = [0, 0, 0];
       let count = 0;
-      for (let k = 0; k < all.length; k += 4) if ([0, 1, 2].some((c) => Math.abs(all[k + c] - without[k + c]) > 3)) count++;
-      return count;
+      for (let k = 0; k < all.length; k += 4) {
+        if (![0, 1, 2].some((c) => Math.abs(all[k + c] - without[k + c]) > 3)) continue;
+        count++;
+        for (const c of [0, 1, 2]) sum[c] += all[k + c];
+      }
+      return { count, colour: sum.map((v) => Math.round(v / count)) };
     };
-    /** All meshes of the vehicle whose material has such a name. */
-    t.made = (name) => {
-      const list = [];
-      g.vehicle.object.traverse((o) => { if (o.isMesh && name.test(o.material.name)) list.push(o); });
-      return list;
+    t.hidden = (meshes, at) => t.part(meshes, at).count;
+    /** Looks from one place to another, both in the frame of the vehicle. */
+    t.stand = (from, to) => {
+      const place = (p) => g.vehicle.object.localToWorld(new V(...p));
+      g.camera.position.copy(place(from));
+      g.camera.lookAt(place(to));
     };
+    /** By how much the colour of a window changes, 0 to 255, if the light on it is worked out anew from the way that it faces. */
+    t.offClear = (pane) => {
+      const { colour } = t.part([pane]);
+      const own = pane.geometry;
+      pane.geometry = own.clone();
+      pane.geometry.computeVertexNormals();
+      const right = t.part([pane]).colour;
+      pane.geometry = own;
+      return Math.max(...colour.map((v, c) => Math.abs(v - right[c])));
+    };
+    /** All meshes of the vehicle whose material has such a name, and one by what it was called in Blender. */
+    const all = () => { const list = []; g.vehicle.object.traverse((o) => { if (o.isMesh) list.push(o); }); return list; };
+    t.made = (name) => all().filter(({ material }) => name.test(material.name));
+    t.object = (name) => all().find(({ userData }) => userData.name === name);
     /** How often each picture is drawn while the vehicle drives for so many seconds. */
     t.draws = (seconds) => {
       const { display, screen } = t.sheets();
@@ -436,17 +459,36 @@ for (const vehicle of ['car', 'truck-full']) {
   }
   r = await trial('return ["inside", "left", "right"].map((side) => { const glass = t.made(new RegExp(`^mirror_${side}$`)); return glass.length === 1 ? t.hidden(glass, glass[0]) : 0; });');
   check('car from Blender: the driver sees all three mirrors', r.every((count) => count > 2000), r);
+  /** Every window with a place from which one looks in through it. */
+  const PANES = [['Windshield', [0.4, 1.6, 4]], ['Side window', [4, 1.2, 0.3]], ['Rear window', [0.4, 1.6, -4.5]]];
+  for (const quality of ['Low', 'Medium']) {
+    if (quality === 'Medium') await trial("g.setQuality('medium'); await t.settle(3);");
+    r = await trial(`
+      g.cameras.mode = 'seat';
+      for (let k = 0; k < 3; k++) g.frame(1 / 60);
+      const inside = t.hidden(t.made(/^window_glass$/));
+      return { inside, panes: arg.map(([name, from]) => { t.stand(from, [0, 0.6, 0]); return { name, seen: t.hidden([t.object(name)]), off: t.offClear(t.object(name)) }; }) };`, PANES);
+    check(`car from Blender: on ${quality} its windows are seen from outside, however they were made, and the light on them is right (off by ${r.panes.map(({ off }) => off).join(', ')} of 255)`,
+      r.panes.every(({ seen, off }) => seen > 2000 && off < 4), r.panes);
+    check(`car from Blender: on ${quality} the driver looks out through clear glass`, r.inside === 0, r.inside);
+  }
   r = await trial(`
-    const glass = t.made(/^window_glass$/);
-    g.cameras.mode = 'seat';
-    for (let k = 0; k < 3; k++) g.frame(1 / 60);
-    const inside = t.hidden(glass);
-    g.camera.position.copy(g.vehicle.object.localToWorld(new g.camera.position.constructor(2, 1.2, 4)));
-    g.camera.lookAt(g.vehicle.object.position);
-    return { panes: glass.length, inside, outside: t.hidden(glass) };
-  `);
-  await page.screenshot({ path: `${out}/blender-outside.png` });
-  check('car from Blender: its windows are seen from outside, and the driver looks out through clear glass', r.panes === 2 && r.inside === 0 && r.outside > 2000, r);
+    t.stand([0.2, 3, 3.6], [0.2, 0.3, 1.7]);
+    const above = { sticker: t.hidden([t.object('Number')]), hood: t.hidden([t.object('Hood')]), wheels: t.hidden(['Wheel FL', 'wheel_fr.001'].map(t.object)) };
+    t.stand([0, 2.5, -4.5], [0, 0.3, -1.9]);
+    return { ...above, trunk: t.hidden([t.object('Trunk')]) };`);
+  check('car from Blender: its hood with a sticker on it is there, one does not look through it at the wheels, and the trunk is where its armature has it',
+    r.sticker > 1000 && r.hood > 10000 && r.wheels === 0 && r.trunk > 10000, r);
+  r = await trial(`
+    t.stand([0.4, 0.9, -4], [0.3, 0.3, -2]);
+    const lamp = (on) => { g.vehicle.looks.light('brakelight', on); return t.part([t.object('Brake lamp')]).colour; };
+    return [lamp(false), lamp(true)];`);
+  check(`car from Blender: its brake lamps, which Blender lights all the time, are dark red until it brakes (${r.map((colour) => colour.join(', ')).join(' and then ')})`,
+    r[0][0] > 1.5 * r[0][1] && r[0][0] < 140 && r[1][0] > 230, r);
+  for (const [name, from] of [['front', [2.4, 1.7, 4.4]], ['back', [2.4, 1.7, -4.6]]]) {
+    await trial('t.stand(arg, [0, 0.3, 0]); for (let k = 0; k < 2; k++) g.renderer.render(g.scene, g.camera);', from);
+    await page.screenshot({ path: `${out}/blender-${name}.png` });
+  }
   const bad = [...new Set(problems)].filter((p) => !/GPU stall|GL Driver|no object called cabin_far or caliper_/i.test(p));
   check('car from Blender: nothing in the console but what is optional', bad.length === 0, bad.slice(0, 3));
   await browser.close();

@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
+import { repeat } from './helpers';
 import { idle, LANE, LONG_MS, MPH, report, Rig, SETUP_MS, TestSection } from './physicsRig';
 
 let rig: Rig;
@@ -66,12 +67,12 @@ describe('pedals and gears', () => {
       seconds += 1 / 60;
     }
     const [x, z] = [rig.x, rig.z];
-    while (rig.car.speed > 0.2) {
+    repeat(() => {
       rig.autopilot.drive(rig.x, rig.z, rig.heading, rig.car.speed, input);
       input.throttle = 0;
       input.brake = 1;
       rig.frame(1 / 60, input);
-    }
+    }, () => rig.car.speed <= 0.2);
     const stop = Math.hypot(rig.x - x, rig.z - z);
     report(`0 to 60 mph in ${seconds.toFixed(1)} s, 60 to 0 mph in ${stop.toFixed(0)} m`);
     expect(seconds).toBeGreaterThan(5.5);

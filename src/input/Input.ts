@@ -6,7 +6,8 @@ import { Devices, type Device } from './Devices';
 import { Grips, PUT_DOWN } from './Grips';
 import type { Using } from './InHand';
 import { Notches } from './Notches';
-import { PRESSED, Pressed, RELEASED } from './Pressed';
+import { PRESSED, Pressed, RELEASED, UP } from './Pressed';
+import { Strangers } from './Strangers';
 
 export type { Using } from './InHand';
 
@@ -75,6 +76,8 @@ export class Input {
   driving = true;
   /** The window has the keyboard. In a frame that nobody has clicked into yet it has not, but a gamepad works there all the same: that counts as well. */
   front = true;
+  /** The vehicle moves. */
+  rolling = false;
   /** True while the free camera has the movement keys, and in the view from all around. */
   flying = false;
   around = false;
@@ -85,6 +88,7 @@ export class Input {
   menu = false;
   private readonly pressed: Pressed;
   private readonly grips: Grips;
+  private readonly strangers: Strangers;
   private readonly notches = new Notches();
   /** Keys that are down. */
   private readonly held: Set<string>;
@@ -104,6 +108,7 @@ export class Input {
     this.pressed = new Pressed(controls, this.devices);
     this.held = this.pressed.held;
     this.grips = new Grips(controls, this.devices, this.pressed);
+    this.strangers = new Strangers(this.devices);
     this.learn();
     controls.events.on('change', (board) => { if (board === 'keys') this.learn(); });
     this.devices.events.on('found', (device) => this.fresh.push(device));
@@ -181,6 +186,11 @@ export class Input {
     return this.grips.hands.holder === kind || this.grips.feet.holder === kind;
   }
 
+  /** Somebody tries to drive with this, and nothing happens, because it has not been set up yet. The next press of any of its buttons opens the menu. */
+  get stranger(): Device | null {
+    return this.strangers.used;
+  }
+
   /** A key may do one thing in the car and another in the truck, or in the view from all around. */
   private isMeant(a: Action, all: readonly Action[]): boolean {
     return meant(all, this.vehicle, this.around).includes(a);
@@ -214,11 +224,25 @@ export class Input {
     this.pressOnDevices(menu);
     this.pressed.watch(menu, this.fresh);
     if (!away) {
-      for (const kind of this.grips.update(dt, this.driving && !this.flying, this.fresh)) this.use(kind);
+      const road = this.driving && !this.flying;
+      const moved = this.grips.update(dt, road, this.fresh);
+      for (const kind of moved) this.use(kind);
       this.fresh = [];
+      if (this.strangers.update(dt, road, this.isWorking(moved))) this.events.emit('press', 'pause');
     }
     if (this.using === 'pad' && Math.max(this.amount('throttle'), this.amount('brake')) > PRESSED) this.idle = 0; // held still, but held
     this.lookAround(!menu && !away);
+  }
+
+  /**
+   * The player uses something that works: a key, or a device that has been set up. `moved` are the kinds of which the steering or a pedal has moved. Whoever
+   * only steers while the vehicle stands still may be waiting for pedals that do nothing.
+   */
+  private isWorking(moved: readonly Using[]): boolean {
+    if (this.held.size > 0 || Math.max(this.amount('throttle'), this.amount('brake')) > UP) return true;
+    const pressed = [...this.down].filter((name) => !/ (left|right)$/.test(name));
+    return this.devices.boards.some(({ board, kind, ready }) => ready
+      && ((this.rolling && moved.includes(kind)) || pressed.some((name) => name.startsWith(`${board} `))));
   }
 
   private pressOnDevices(menu: boolean): void {
@@ -237,7 +261,7 @@ export class Input {
         back ||= this.away;
         if (this.away) continue;
         this.use(kind);
-        if (this.fresh.some((d) => d.board === board)) continue; // that has only woken it up
+        if (this.fresh.some((d) => d.board === board) || board === this.stranger?.board) continue; // that has only woken it up, or opens the menu
         const same = all.filter(([, others]) => others.some((part) => on.includes(part))).map(([b]) => b);
         if ((!menu || IN_MENUS.has(a)) && this.isMeant(a, same)) pressed.push(a);
       }

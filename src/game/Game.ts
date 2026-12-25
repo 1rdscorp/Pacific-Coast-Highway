@@ -23,7 +23,7 @@ import { TreeColliders } from '../physics/TreeColliders';
 import { FramePacer } from '../render/FramePacer';
 import { ONLY_MAIN_VIEW } from '../render/layers';
 import { Renderer } from '../render/Renderer';
-import { followInput, lookingAround, placesOf } from '../ui/prompts';
+import { followInput, lookingAround, notSetUp, placesOf } from '../ui/prompts';
 import { tooFast } from '../ui/speeding';
 import { Ui } from '../ui/Ui';
 import { approach, course, vehicleWord } from '../ui/words';
@@ -180,10 +180,11 @@ export class Game {
     ]);
     this.section = section;
     this.physics = physics;
+    this.colliders = new StaticColliders(physics, { section, ground: new Ground(section) });
     const first = section.road.at(this.landmarks[0]!.start);
     section.update(first.x, first.z, GRAPHICS[this.quality].stream);
     this.ui.progress(0.7, `Parking the ${vehicleWord(this.choice.id)}`);
-    this.bring(await this.fetch(this.choice));
+    await this.bring(await this.fetch(this.choice), this.choice);
     this.buildWorld();
     this.goTo(this.landmarks[0]!.start, 1);
     this.state = 'menu';
@@ -202,7 +203,17 @@ export class Game {
     for (const m of models) if (m.status === 'rejected' && m.reason instanceof LostDownload) throw m.reason;
   }
 
-  private bring(vehicle: Vehicle): void {
+  /** Gets everything ready for a vehicle. If somebody's own model is too strange for that, the same vehicle comes with plain shapes. */
+  private async bring(vehicle: Vehicle, choice: VehicleChoice): Promise<void> {
+    try {
+      this.fit(vehicle);
+    } catch (e) {
+      this.garage.refuse(choice.models, e);
+      this.fit(await this.fetch(choice));
+    }
+  }
+
+  private fit(vehicle: Vehicle): void {
     this.vehicle?.dispose();
     this.vehicle = vehicle;
     this.input.fit(vehicle);
@@ -230,7 +241,7 @@ export class Game {
     if (this.choice !== choice || this.there === choice.id) next?.dispose(); // the player has changed their mind meanwhile
     else if (next) {
       const { s, direction } = this.where();
-      this.bring(next);
+      await this.bring(next, choice);
       this.there = choice.id;
       this.shadeVehicle();
       this.goTo(s, direction);
@@ -252,7 +263,6 @@ export class Game {
     const section = this.section!;
     this.world = new World(this.renderer.gl, this.scene, this.origin, section, GRAPHICS[this.quality], this.assets, this.library());
     this.renderer.attach(this.world);
-    this.colliders = new StaticColliders(this.physics!, this.world.ctx);
     this.trees = new TreeColliders(this.physics!, (x, z, reach) => this.world!.trunks(x, z, reach));
     this.breakaway = new Breakaway(this.physics!, this.world);
     this.effects = new TyreEffects(this.world.ctx);
@@ -280,7 +290,10 @@ export class Game {
     this.rebuild();
   }
 
-  /** Makes the scenery afresh for the chosen quality, then puts the car back in its lane at the same place. The free camera stays where it is. */
+  /**
+   * Makes the scenery afresh for the chosen quality, then puts the car back in its lane at the same place. The free camera stays where it is. So does the
+   * solid ground, because where nobody looks there may be no land to make it from.
+   */
   private rebuild(): void {
     const preset = GRAPHICS[this.quality];
     const here = this.vehicle && this.state === 'driving' ? this.where() : null;
@@ -292,7 +305,6 @@ export class Game {
     this.camera.aspect = this.renderer.aspect; // the window may have changed while nothing could be drawn
     this.camera.updateProjectionMatrix();
     if (!this.world) return;
-    this.colliders?.dispose();
     this.trees?.dispose();
     this.breakaway?.dispose();
     this.effects?.dispose();
@@ -318,6 +330,7 @@ export class Game {
 
   private changeView(key: Action): void {
     const cameras = this.cameras!;
+    if (this.ui.leaveView() && cameras.mode === 'orbit') this.around = 0; // nobody has read that to the end
     if (cameras.mode === 'fly') { // back to the car, which may be far away by now
       const p = this.vehicle!.object.position;
       this.cover(this.origin.toMapX(p.x), this.origin.toMapZ(p.z));
@@ -345,7 +358,7 @@ export class Game {
     if (!this.vehicle!.views.panels) {
       const keys = placesOf('lookLeft').length && placesOf('lookRight').length;
       ui.toast(view !== 'seat' ? 'In the car, look at the mirrors from the driver\'s seat'
-        : `${keys ? 'Hold {lookLeft} or {lookRight}' : 'Drag to the side'} to see the mirrors on the doors`);
+        : `${keys ? 'Hold {lookLeft} or {lookRight}' : 'Drag to the side'} to see the mirrors on the doors`, true);
     } else if (!ui.mirrors.hasRoom) ui.toast('This window is too small for the mirrors');
     else ui.toast(this.mirrorSwitch.press() ? 'Mirrors on' : 'Mirrors off');
   }
@@ -375,7 +388,7 @@ export class Game {
   private explainAround(dt: number): void {
     if (this.cameras?.mode !== 'orbit' || this.around > LOOKS_AROUND) return;
     this.around += dt;
-    if (this.around > LOOKS_AROUND) this.ui.toast(lookingAround());
+    if (this.around > LOOKS_AROUND) this.ui.toast(lookingAround(), true);
   }
 
   setAutodrive(on: boolean, message = on ? `Auto-drive on${this.input.flying ? '' : '. Steer or brake to take over.'}` : 'Auto-drive off'): void {
@@ -524,6 +537,7 @@ export class Game {
     }
     this.input.menu = this.ui.menu;
     this.input.driving = this.state === 'driving' && !this.ui.blocking;
+    this.input.rolling = Math.abs(this.vehicle?.speed ?? 0) > STANDS;
     this.input.poll(dt);
     this.ui.update(dt);
     // no key arrives any more, gamepads fall silent behind another window, and nobody can steer blind. Auto-drive may go on
@@ -546,7 +560,7 @@ export class Game {
     const wanted = !!this.vehicle && !!this.cameras && this.mirrorSwitch.update(dt, this.vehicle, this.cameras.mode, this.cameras.leaning);
     if (this.vehicle && this.cameras) {
       const { canvas } = this.renderer;
-      this.instruments = this.displaySwitch.update(this.vehicle, this.cameras.mode, this.camera, { page: canvas.clientHeight, drawn: canvas.height });
+      this.instruments = this.displaySwitch.update(dt, this.vehicle, this.cameras.mode, this.camera, { page: canvas.clientHeight, drawn: canvas.height });
     }
     const { mirrors } = this.renderer;
     mirrors.panels = this.ui.mirrors.show(wanted && !this.ui.blocking);
@@ -588,7 +602,8 @@ export class Game {
       const ending = w.direction > 0 ? w.s > road.length - ROAD_ENDS : w.s < ROAD_ENDS;
       const back = placesOf('reset').length ? 'Press {reset} to get back on the road' : 'No key for getting back on the road. Give it one in the menu, under Change controls.';
       const elsewhere = placesOf('map').length ? 'press {map} to go somewhere else' : 'choose another place on the map';
-      this.hint = v.upset ? `${v.hint ? `${v.hint} ` : ''}${back}` : !w.onRoad && still ? back
+      const { stranger } = this.input;
+      this.hint = stranger ? notSetUp(stranger) : v.upset ? `${v.hint ? `${v.hint} ` : ''}${back}` : !w.onRoad && still ? back
         : ending && still ? `The road is closed here: ${v.tail > TURNS_ROUND ? '' : 'turn around, or '}${elsewhere}.` : v.hint;
       const here = {
         x: this.origin.toMapX(v.object.position.x), z: this.origin.toMapZ(v.object.position.z), s: w.s, direction: w.direction,
@@ -600,6 +615,7 @@ export class Game {
       this.ui.hud({
         ...here, limitMph, tooFast: this.tooFast, autodrive: this.autodrive, course: course(this.section.manifest.direction, w.direction),
         view: this.cameras?.mode ?? 'chase', instruments: this.instruments, cabin: this.displaySwitch.cabin,
+        eye: { x: this.origin.toMapX(this.camera.position.x), z: this.origin.toMapZ(this.camera.position.z) },
         altitude: this.camera.position.y, hint: this.hint, built: this.world!.built && !this.lost,
       });
       const fwd = forward.set(0, 0, 1).applyQuaternion(v.object.quaternion);

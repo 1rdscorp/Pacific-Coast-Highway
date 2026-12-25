@@ -20,6 +20,8 @@ export interface MenuHost {
   readonly top: HTMLElement | null;
   /** A new button is being asked for. The menu must not react to any. */
   readonly listening: boolean;
+  /** The right stick looks around in a picture there, and does not scroll it away. */
+  readonly looking: boolean;
   /** What is pressed there is no command: a steering wheel is being set up. */
   ignores(device: Device, part: string): boolean;
   /** The player works the menu with this. */
@@ -109,10 +111,9 @@ export class PadMenu {
   }
 
   private scroll(dt: number): void {
-    const top = this.host.top;
-    const pad = this.devices.list.find((d) => d.kind === 'pad');
-    if (!top || !pad) return;
-    const way = this.devices.read(pad.board, 'a3+') - this.devices.read(pad.board, 'a3-');
+    const { host: { top, looking }, devices } = this;
+    if (!top || looking) return;
+    const way = devices.read('pad', 'a3+') - devices.read('pad', 'a3-'); // on anything else this axis may be a throttle that lies at its end
     if (Math.abs(way) > REST) scroller(focused(top), top)?.scrollBy({ top: Math.sign(way) * way * way * SCROLL * innerHeight * dt });
   }
 }

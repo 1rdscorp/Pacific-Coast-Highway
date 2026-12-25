@@ -4,7 +4,8 @@
  * The stylesheet has a place for each of them. From outside the vehicle there is nothing more to say, only that a message must not come up on top of a
  * sign. From the driver's seat the stylesheet cannot know what is behind the signs: the gauges, the navigation screen and the mirrors are somewhere else
  * in every model, window and field of view. So there the signs look for their places, one after the other: each begins in its usual corner and goes on
- * along the edges of the window until it covers nothing. The lines of text take the room that is left.
+ * along the edges of the window until it covers nothing. Only the instruments stay in their corner and rather get narrower. The lines of text take the room
+ * that is left. Where there is too little for everything, what the navigation screen says as well goes away.
  *
  * All of this is for a driver who looks ahead. When he turns his head the signs stay where they are, or they would dance about. Only what is in front of a
  * mirror on a door fades for as long as he looks there.
@@ -12,14 +13,17 @@
 import type { Place } from '../cameras/Sights';
 import type { Cabin } from '../game/DisplaySwitch';
 import type { DrivingDisplay } from './DrivingDisplay';
-import { area, around, common, cost, stretches, TOO_MUCH, type Box, type Taken } from './room';
+import { area, around, common, cost, stretches, TOO_MUCH, within, type Box, type Taken } from './room';
 import type { HudState } from './Ui';
 
 /** What stays free between two signs, and around what the driver looks at, because his head moves a little. Rem. */
 const GAP = 0.45;
 const AROUND = 0.5;
-/** What it is worth that nothing covers it: signs, the road ahead, what is needed, what helps, and what says the same as the instruments on the screen. */
-const WORTH = { sign: 4, road: 2, needed: 1, helps: 0.3, again: 0.1 };
+/**
+ * What it is worth that nothing covers it: signs, the road ahead, what is needed, and what helps. While the instruments are on the screen a dial matters
+ * less than anything that is needed, and one that says the same as they do hardly at all.
+ */
+const WORTH = { sign: 4, road: 2, needed: 1, dial: 0.5, helps: 0.3, again: 0.1 };
 /** A thing shows nothing if there is less than this share of it in the picture, or if it is a screen or a mirror that is lower than this, rem. */
 const HARDLY = 0.15;
 const TINY = { screen: 3.8, mirror: 1.8 };
@@ -27,8 +31,12 @@ const TINY = { screen: 3.8, mirror: 1.8 };
 const LINES = { top: 4.6, least: 15, narrow: 9 };
 /** The least room for the name of a place, rem. */
 const NAME = 11;
-/** A place has to be better by so much than one that comes before it, if all of them have their price. */
+/** Shapes of the instruments, the narrowest last: as from outside the vehicle, with the lamps in a row above the plates, and all of that smaller. */
+const SMALL = 'stacked small';
+const SHAPES = ['', 'stacked', SMALL];
+/** A place has to be better by so much than one that comes before it, if all of them have their price. The highest is that of one where signs stick out. */
 const BETTER = 0.3;
+const STICKS_OUT = 20;
 
 type Side = 'left' | 'right';
 /** A place to try: a point that the corner of some signs keeps to, and how wide they may be from there. */
@@ -81,7 +89,7 @@ export class Arrangement {
     const groups = new Map([...alone, [car, left], [where, right], [signs, [...left, ...right]]]);
     const glass = doors.map((door) => ({ ...onPage(door), worth: WORTH.needed }));
     const lit = (sign: HTMLElement) => sign.checkVisibility({ visibilityProperty: true }); // the other warning lamps have a place, but nothing is there
-    for (const [group, parts] of groups) group.classList.toggle('faint', price(parts.filter(lit), glass) > 0);
+    for (const [group, parts] of groups) group.classList.toggle('faint', cost(parts.filter(lit).map(boxOf), glass) > 0);
   }
 
   private arrange({ view, instruments, cabin }: HudState): void {
@@ -91,7 +99,7 @@ export class Arrangement {
     this.page = boxOf(root);
     this.taken = [];
     delete root.dataset.without;
-    delete root.dataset.small;
+    delete root.dataset.plates;
     for (const node of [next, tools, signs, car, where, hint.node]) release(node);
     this.keep(...root.querySelectorAll<HTMLElement>('.mirror'));
     if (view === 'seat') {
@@ -125,10 +133,10 @@ export class Arrangement {
     const seen = common(whole, { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight });
     const high = (whole.bottom - whole.top) / this.rem;
     let worth = area(seen) < HARDLY * area(whole) ? 0 : WORTH.needed;
-    if (name === 'road') return [{ ...seen, worth: WORTH.road }];
+    if (name.startsWith('road_')) return [{ ...seen, worth: WORTH.road }];
     if (name === 'screen') worth *= Number(high > TINY.screen);
     else if (name.startsWith('mirror_')) worth *= high < TINY.mirror || (panels && name !== 'mirror_inside') ? 0 : name.endsWith('_hood') ? WORTH.helps : 1;
-    else if (plates) worth *= !readable ? 0 : again.includes(name) ? WORTH.again : 1;
+    else if (plates) worth *= !readable ? 0 : again.includes(name) ? WORTH.again : WORTH.dial;
     const free = AROUND * this.rem;
     return worth ? [{ left: seen.left - free, top: seen.top - free, right: seen.right + free, bottom: seen.bottom + free, worth }] : [];
   }
@@ -139,24 +147,32 @@ export class Arrangement {
     const [first, second] = [sizeOf(limit), sizeOf(paddle)];
     const least = { width: first.width + GAP * this.rem + second.width, height: first.height };
     const all = [limit, paddle, auto, spot];
-    if (this.settle(signs, all, least, [...this.onThe('left'), ...this.onThe('right')]) >= TOO_MUCH) {
+    const ways = [...this.onThe('left'), ...this.onThe('right')];
+    if (this.settle(signs, all, least, ways) >= TOO_MUCH) {
       root.dataset.without = 'spot';
       all.pop();
-      this.settle(signs, all, least, [...this.onThe('left'), ...this.onThe('right'), ...this.corners]);
+      if (this.settle(signs, all, least, ways) >= TOO_MUCH) this.settle(signs, all, { ...least, width: 0 }, [...ways, ...this.anywhere]);
     }
     this.keep(...all);
   }
 
-  /** The instruments with the speed limit. Rather than go to the right side they get a little smaller, for from outside the vehicle they are on the left. */
+  /**
+   * The instruments with the speed limit. They belong in the lower left corner, where they are from outside the vehicle too: higher up they would stand in
+   * front of the road in some bends. So rather than leave it they get narrower, and then they cover a dial. Only if something that matters more is in the
+   * way there do they stand where they cover least.
+   */
   private placeInstruments(): void {
     const { root, car } = this.display;
-    const plates = this.display.signsIn(car).filter((plate) => plate.checkVisibility());
-    const [left, right] = [this.onThe('left'), this.onThe('right')];
-    for (const [ways, small] of [[left, false], [left, true], [right, false], [[...left, ...right, ...this.corners], true]] as const) {
-      root.toggleAttribute('data-small', small);
+    const plates = shown(this.display.signsIn(car));
+    const corner = [this.along('bottom', 'left', 0.5)];
+    /** Puts them in this shape to the best place where so large a share of their width is free, and returns what that costs. */
+    const price = (shape: string, ways: readonly Way[], share = 1): number => {
+      root.dataset.plates = shape;
       const box = around(plates.map(boxOf));
-      if (this.settle(car, plates, { width: box.right - box.left, height: box.bottom - box.top }, ways) < TOO_MUCH) break;
-    }
+      return this.settle(car, plates, { width: (box.right - box.left) * share, height: box.bottom - box.top }, ways);
+    };
+    const fits = SHAPES.some((shape) => price(shape, corner) < TOO_MUCH) || price(SMALL, corner, 0) < WORTH.needed;
+    if (!fits) price(SMALL, [...this.onThe('left'), ...this.onThe('right'), ...this.anywhere], 0);
     this.keep(...plates);
   }
 
@@ -177,7 +193,8 @@ export class Arrangement {
     let best: { spot: Spot; price: number } | null = null;
     for (const spot of ways.flatMap((way) => way(least))) {
       put(block, spot, this.page);
-      const now = price(signs, this.taken);
+      const boxes = shown(signs).map(boxOf);
+      const now = cost(boxes, this.taken) + (within(boxes, this.page) ? 0 : STICKS_OUT);
       if (now < TOO_MUCH) return now;
       if (!best || now < best.price - BETTER) best = { spot, price: now };
     }
@@ -191,11 +208,12 @@ export class Arrangement {
     return [this.along('bottom', side, 0.5), this.down(side)];
   }
 
-  private get corners(): Way[] {
-    return [this.corner('bottom', 'left'), this.corner('bottom', 'right')];
+  /** The last way out where there is too little room for everything. */
+  private get anywhere(): Way[] {
+    return [this.down('left', 0.5), this.down('right', 0.5), this.corner('bottom', 'left'), this.corner('bottom', 'right')];
   }
 
-  /** A corner of the window, whatever is there. The last way out where there is too little room for everything. */
+  /** A corner of the window, whatever is there. */
   private corner(edge: Spot['edge'], side: Side): Way {
     const { page } = this;
     return () => [{ side, edge, x: page[side], y: page[edge], room: page.right - page.left }];
@@ -206,25 +224,26 @@ export class Arrangement {
     return ({ width, height }) => {
       const { page } = this;
       const strip = edge === 'top' ? { ...page, bottom: page.top + height } : { ...page, top: page.bottom - height };
-      const room = stretches(strip, this.taken, GAP * this.rem).filter(({ left, right }) => right - left >= width);
-      const far = (stretch: { left: number; right: number }): number => Math.abs(stretch[side] - page[side]);
-      return room.filter((stretch) => !far(stretch) || far(stretch) + width <= reach * (page.right - page.left)).sort((a, b) => far(a) - far(b))
-        .map((stretch) => ({ side, edge, x: stretch[side], y: page[edge], room: stretch.right - stretch.left }));
+      return this.row(strip, side, width, reach).map((place) => ({ ...place, side, edge, y: page[edge] }));
     };
   }
 
-  /** Down one side of the window, from under what is at the top. */
-  private down(side: Side): Way {
+  /** Down one side of the window, from under what is at the top. Right at the side, or also within this share of the width from there. */
+  private down(side: Side, reach = 0): Way {
     return ({ width, height }) => {
       const { page } = this;
-      const gap = GAP * this.rem;
-      const rows = this.taken.filter(({ worth }) => worth >= WORTH.needed).map(({ bottom }) => bottom + gap);
-      const beside = (y: number) => stretches({ ...page, top: y, bottom: y + height }, this.taken, gap).find((stretch) => stretch[side] === page[side]);
-      return rows.filter((y) => y > page.top && y + height <= page.bottom).sort((a, b) => a - b).flatMap((y): Spot[] => {
-        const { left, right } = beside(y) ?? { left: 0, right: 0 };
-        return right - left >= width ? [{ side, edge: 'top', x: page[side], y, room: right - left }] : [];
-      });
+      const tops = this.taken.filter(({ worth }) => worth >= WORTH.needed).map(({ bottom }) => bottom + GAP * this.rem);
+      return tops.filter((y) => y > page.top && y + height <= page.bottom).sort((a, b) => a - b)
+        .flatMap((y) => this.row({ ...page, top: y, bottom: y + height }, side, width, reach).map((place): Spot => ({ ...place, side, edge: 'top', y })));
     };
+  }
+
+  /** Where there is so much room between two heights, the nearest to one side first. */
+  private row(strip: Box, side: Side, width: number, reach: number): Pick<Spot, 'x' | 'room'>[] {
+    const { page } = this;
+    const far = ({ x }: { x: number }): number => Math.abs(x - page[side]);
+    return stretches(strip, this.taken, GAP * this.rem).map((stretch) => ({ x: stretch[side], room: stretch.right - stretch.left }))
+      .filter((place) => place.room >= width && (!far(place) || far(place) + width <= reach * (page.right - page.left))).sort((a, b) => far(a) - far(b));
   }
 
   /**
@@ -257,7 +276,7 @@ export class Arrangement {
   }
 
   private keep(...signs: HTMLElement[]): void {
-    for (const sign of signs) if (sign.checkVisibility() && area(boxOf(sign))) this.taken.push({ ...boxOf(sign), worth: WORTH.sign });
+    for (const sign of shown(signs)) if (area(boxOf(sign))) this.taken.push({ ...boxOf(sign), worth: WORTH.sign });
   }
 }
 
@@ -270,8 +289,8 @@ const boxOf = (node: Element): Box => {
   const { left, top, right, bottom } = node.getBoundingClientRect();
   return { left, top, right, bottom };
 };
-/** What it costs that signs are where they are. */
-const price = (signs: readonly HTMLElement[], taken: readonly Taken[]): number => cost(signs.filter((sign) => sign.checkVisibility()).map(boxOf), taken);
+/** Those that are there, or at least have their place. */
+const shown = (signs: readonly HTMLElement[]): HTMLElement[] => signs.filter((sign) => sign.checkVisibility());
 /** Rounded up, or a line that is made so wide would not fit in any more. */
 const sizeOf = (node: HTMLElement): Size => {
   const { width, height } = node.getBoundingClientRect();

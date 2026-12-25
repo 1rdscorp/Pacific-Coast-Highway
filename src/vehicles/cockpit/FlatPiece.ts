@@ -22,12 +22,10 @@ export class FlatPiece {
     model.updateWorldMatrix(true, true);
     const toModel = new THREE.Matrix4().copy(model.matrixWorld).invert();
     const { width, height, uv } = lieFlat(meshes.map((mesh) => {
-      const geometry = (mesh.geometry as THREE.BufferGeometry).clone(); // other copies of the model share it
-      mesh.geometry = geometry;
-      const at = geometry.getAttribute('position');
       const into = new THREE.Matrix4().multiplyMatrices(toModel, mesh.matrixWorld);
-      turnFaces(geometry, into, () => TO_DRIVER);
-      return { corners: Array.from({ length: at.count }, (_, k) => new THREE.Vector3().fromBufferAttribute(at, k).applyMatrix4(into)), triangles: geometry.getIndex()!.array };
+      mesh.geometry = turnFaces(mesh.geometry, into, () => TO_DRIVER);
+      const at = mesh.geometry.getAttribute('position');
+      return { corners: Array.from({ length: at.count }, (_, k) => new THREE.Vector3().fromBufferAttribute(at, k).applyMatrix4(into)), triangles: mesh.geometry.getIndex()!.array };
     }));
     this.width = width;
     this.height = height;

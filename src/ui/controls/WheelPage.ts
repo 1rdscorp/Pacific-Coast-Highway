@@ -13,7 +13,8 @@ import { dialSlider, Slider } from './Slider';
 import { ROTATION, WheelAssistant } from './WheelAssistant';
 import { WheelDrawing } from './WheelDrawing';
 
-const NONE = 'No steering wheel yet. Plug it in, then press any button on it. If your pedals have a plug of their own, press each pedal once.';
+const NONE = 'No steering wheel yet. Plug it in, then press any button on it. If your pedals have a plug of their own, press each pedal once. '
+  + 'If nothing happens, start your wheel\'s own software, such as Logitech G HUB, then plug the wheel in again.';
 const strange = (name: string): string => `The game does not know yet what is what on the ${name}. Show it:`;
 const guessed = (degrees: number): string => `The game can only guess how far your wheel turns: ${degrees}°. Let it find out, or move the slider:`;
 /** A wheel that lies on the desk moves by less than this, degrees. */
@@ -43,8 +44,8 @@ export class WheelPage {
   private turned = 0;
   private turning = false;
 
-  /** `changed`: the assistant has come or gone. `ready`: it has set up the wheel. */
-  constructor(private readonly input: Input, actions: PageActions, private readonly changed: () => void, ready: () => void) {
+  /** `changed`: the assistant has come or gone. `ready`: it has set up the wheel, or only pedals. */
+  constructor(private readonly input: Input, actions: PageActions, private readonly changed: () => void, ready: (what: 'wheel' | 'pedals') => void) {
     const { controls, devices } = input;
     const dials = dialsOn('wheel');
     const rotationOf = ({ id }: Device): Setting => ({
@@ -57,7 +58,7 @@ export class WheelPage {
     this.rotation = new Slider(ROTATION.text, ROTATION.scale, (degrees) => { if (this.steers) rotationOf(this.steers).set(degrees); });
     this.assistant = new WheelAssistant(input, (saved) => {
       this.showAssistant(false);
-      if (saved) ready();
+      if (saved) ready(this.steers ? 'wheel' : 'pedals');
     });
     this.setUp = el('button', { class: 'button outline small', type: 'button', onclick: () => this.showAssistant(true) }, 'Set it up step by step');
     this.choices = el('div', { class: 'choices' }, this.setUp,
@@ -78,9 +79,11 @@ export class WheelPage {
     this.changed();
   }
 
-  /** The player has just said that this is a wheel. Mostly only the player knows how far it turns, and which of its buttons are paddles. */
-  greet(): void {
-    if (this.advice.setUp) this.showAssistant(true);
+  /** The player has just said that this is a wheel. Mostly only the player knows how far it turns, and which of its buttons are paddles: then it is set up. */
+  greet(): boolean {
+    const { setUp } = this.advice;
+    if (setUp) this.showAssistant(true);
+    return setUp;
   }
 
   /** The button for the assistant gets the focus. */

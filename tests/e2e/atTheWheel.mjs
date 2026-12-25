@@ -6,9 +6,11 @@ import { G29_WINDOWS, LIKE_A_GAMEPAD, move, UNKNOWN_WHEEL } from './fakePads.mjs
 
 /** Nobody touches the direction pad. */
 const REST = 1.2857142686843872;
+export const MENU = 'b9';
 /**
  * `works` is what the game has to find out: how far the wheel turns in all, degrees, which part each pedal is, with what that reads at rest and all the way
- * down, and which buttons the right and the left paddle are. No wheel reads exactly 0 where it lies.
+ * down, and which buttons the right and the left paddle are. No wheel reads exactly 0 where it lies. For the menu somebody chooses MENU, which is free on
+ * all of them.
  */
 const wheel = (id, axes, buttons, turns, gas, brake, right, left) => ({ id, axes: [0.002, ...axes], buttons, asleep: true, works: { turns, gas, brake, right, left } });
 /** The game knows everything about this one. In Safari it knows only the name, because Safari counts the axes in another way. */
@@ -20,9 +22,11 @@ export const TS_XW = wheel('TS-XW Racer (Vendor: 044f Product: b692)', [1, 0, 0,
 /** Nobody knows these. The paddles of the first one are the buttons that say no and yes in the menus, and the second one has none. */
 export const UNKNOWN = { ...UNKNOWN_WHEEL, axes: [0.002, -1, -1], works: { turns: 900, gas: ['a1', -1, 1], brake: ['a2', -1, 1], right: 'b1', left: 'b0' } };
 export const NO_PADDLES = wheel('Plain Racing Wheel (Vendor: 1114 Product: 2222)', [1, 1], 8, 540, ['a1', 1, -1], ['a2', 1, -1]);
-/** The browser takes these for gamepads. The paddles of the first one are LB and RB, those of the second one X and A. */
+/** The browser takes these for gamepads. The paddles of the first one are LB and RB, those of the second one X and A. Its pedals stop before their end. */
 export const SMALL = { ...LIKE_A_GAMEPAD, axes: [0.002, 0, 0, 0], works: { turns: 270, gas: ['b7', 0, 1], brake: ['b6', 0, 1], right: 'b5', left: 'b4' } };
-export const APEX = { ...SMALL, id: 'HORI Racing Wheel Apex (STANDARD GAMEPAD Vendor: 0f0d Product: 00a4)', works: { ...SMALL.works, right: 'b0', left: 'b2' } };
+export const APEX = {
+  ...SMALL, id: 'HORI Racing Wheel Apex (STANDARD GAMEPAD Vendor: 0f0d Product: 00a4)', works: { turns: 270, gas: ['b7', 0, 0.8], brake: ['b6', 0, 0.7], right: 'b0', left: 'b2' },
+};
 /** This one only turns. Its pedals are of another maker, and its paddles of a third one. */
 export const BASE = wheel('Simucube 2 Pro (Vendor: 16d0 Product: 0d60)', [-1, -1], 0, 900);
 export const PEDALS = { id: 'HE SIM PEDALS (Vendor: 10c4 Product: 8b02)', axes: [-1, -1, -1], buttons: 0, asleep: true, works: { gas: ['a2', -1, 1], brake: ['a1', -1, 1] } };
@@ -69,15 +73,16 @@ export function driver(page, { axes, works }, { pedals, paddles } = {}) {
     turn: async (degrees, hold = 1.2) => { await angle(degrees, 0.9); await wait(hold); },
     /** Lets the wheel go. */
     straight: async () => { await angle(0, 0.6); await wait(0.6); },
-    pedal: async ([part, rest, full]) => {
+    /** Goes down by this share of its way. */
+    pedal: async ([part, rest, full], share = 1) => {
       const at = pedals ? 1 : 0;
-      await go(at, { [part]: full }, 0.3);
+      await go(at, { [part]: rest + (full - rest) * share }, 0.3);
       await wait(0.4);
       await go(at, { [part]: rest }, 0.3);
       await wait(0.6);
     },
-    gas: () => me.pedal(gas),
-    brake: () => me.pedal(brake),
+    gas: (share) => me.pedal(gas, share),
+    brake: (share) => me.pedal(brake, share),
     /** Pulls a paddle, or presses a button. */
     pull: async (part) => {
       const at = paddles ? 2 : 0;
@@ -88,6 +93,7 @@ export function driver(page, { axes, works }, { pedals, paddles } = {}) {
     },
     right: () => me.pull(right),
     left: () => me.pull(left),
+    menu: () => me.pull(MENU),
     /** What the assistant asks for, step by step. */
     steps: [
       async () => {
@@ -106,6 +112,7 @@ export function driver(page, { axes, works }, { pedals, paddles } = {}) {
       () => me.brake(),
       () => me.right(),
       () => me.left(),
+      () => me.menu(),
     ],
   };
   return me;

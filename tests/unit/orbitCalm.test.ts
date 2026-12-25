@@ -4,8 +4,10 @@
  */
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
+import type { DriveInput } from '../../src/input/Input';
 import { createTruck } from '../../src/vehicles/Truck';
-import type { Vehicle } from '../../src/vehicles/Vehicle';
+import type { Vehicle, VehicleBody } from '../../src/vehicles/Vehicle';
+import { repeat } from './helpers';
 import { idle, LANE, LONG_MS, Rig, SETUP_MS, TestSection } from './physicsRig';
 import { DEGREES, FRAME, fromBody, Visitor } from './visitor';
 
@@ -84,13 +86,13 @@ describe('while auto-drive takes the bends', () => {
     rig.autopilot.direction = way;
     const input = idle();
     const pulses = watching(rig, places);
-    for (let at = from; (to - at) * way > 0; at = rig.road.nearest(rig.x, rig.z).s) {
+    repeat(() => {
       rig.autodrive(dt, input);
       for (const p of pulses) {
         p.visitor.cameras.update(dt, rig.car);
         p.note(dt);
       }
-    }
+    }, () => (to - rig.road.nearest(rig.x, rig.z).s) * way <= 0, 10000);
     return pulses;
   }
 
@@ -128,18 +130,28 @@ describe('when the car is beside the road', () => {
 
 describe('when the trailer comes off', () => {
   const PLACES: readonly Place[] = [
-    [30, 6, 4], [30, 6, 16], [30, 6, 30], [90, 7, 2], [143, 11, 10], [172, 11, 2], [172, 11, 5], [172, 11, 12], [172, 17, 35], [-126, 9, 8], [-90, 6, 20],
+    [30, 6, 4], [30, 6, 16], [30, 6, 30], [90, 7, 2], [143, 11, 10], [180, 2, 1], [150, 2, 1.5], [172, 11, 2], [172, 11, 5], [172, 11, 12], [172, 17, 35],
+    [-126, 9, 8], [-90, 6, 20],
   ];
 
-  /** While tractor and trailer stand there. */
-  function standsStill(vehicle: Vehicle, pulses: Pulse[], seconds: number): void {
+  /** While tractor and trailer stand there, or somebody drives. */
+  function goesOn(vehicle: Vehicle, pulses: Pulse[], seconds: number, input: Partial<DriveInput> = {}): void {
     for (let k = 0; k < seconds / FRAME; k++) {
-      truck.frame(FRAME, idle());
+      truck.frame(FRAME, { ...idle(), ...input });
       for (const p of pulses) {
         p.visitor.cameras.update(FRAME, vehicle);
         p.note(FRAME);
       }
     }
+  }
+  /** Whether the trailer is between a camera and the roof of the cab. */
+  function hides({ camera }: Visitor, { object, middle, height, length }: VehicleBody, trailer: VehicleBody): boolean {
+    const { x, y, z } = trailer.middle;
+    const box = new THREE.Box3().setFromCenterAndSize(new V(x, y, z), new V(trailer.width, trailer.height, trailer.length));
+    const from = trailer.object.worldToLocal(camera.position.clone());
+    const way = trailer.object.worldToLocal(object.localToWorld(new V(0, middle.y + 0.45 * height, middle.z + 0.1 * length))).sub(from);
+    const hit = new THREE.Ray(from, way.clone().normalize()).intersectBox(box, new V());
+    return !!hit && hit.distanceTo(from) < way.length();
   }
   function isCalm(pulses: Pulse[]): void {
     pulses.forEach((p, i) => {
@@ -158,29 +170,118 @@ describe('when the trailer comes off', () => {
     let pulses = watching(truck, PLACES);
     const over = pulses.map((p) => p.visitor.wait(60).over * DEGREES);
     truck.car.command('trailer');
-    standsStill(truck.car, pulses, 10);
+    goesOn(truck.car, pulses, 10);
     expect(truck.car.dash.truck!.trailer).toBe('off');
     isCalm(pulses);
-    pulses.forEach(({ visitor: { camera, rig } }, i) => {
+    pulses.forEach(({ visitor }, i) => {
+      const { camera, rig } = visitor;
       expect(rig.car).toBe(truck.car);
       expect(Math.min(fromBody(tractor!, camera.position), fromBody(trailer!, camera.position)), nameOf(PLACES[i]!)).toBeGreaterThan(0.5);
-      // the roof of the cab can be seen, past the trailer
-      const roof = tractor!.object.localToWorld(new V(0, tractor!.middle.y + 0.45 * tractor!.height, tractor!.middle.z + 0.1 * tractor!.length));
-      const { x, y, z } = trailer!.middle;
-      const box = new THREE.Box3().setFromCenterAndSize(new V(x, y, z), new V(trailer!.width, trailer!.height, trailer!.length));
-      const from = trailer!.object.worldToLocal(camera.position.clone());
-      const way = trailer!.object.worldToLocal(roof).sub(from);
-      const hit = new THREE.Ray(from, way.clone().normalize()).intersectBox(box, new V());
-      expect(!hit || hit.distanceTo(from) > way.length(), `${nameOf(PLACES[i]!)}: the trailer hides the tractor`).toBe(true);
+      expect(hides(visitor, tractor!, trailer!), `${nameOf(PLACES[i]!)}: the trailer hides the tractor`).toBe(false);
     });
 
     // as if the tractor had backed up to it again
     const on: Vehicle = Object.create(truck.car, { dash: { value: { ...truck.car.dash, truck: { ...truck.car.dash.truck, trailer: 'on' } } } });
     pulses = pulses.map((p) => new Pulse(p.visitor));
-    standsStill(on, pulses, 7);
+    goesOn(on, pulses, 7);
     isCalm(pulses);
     pulses.forEach((p, i) => expect(p.visitor.over * DEGREES, nameOf(PLACES[i]!)).toBeCloseTo(over[i]!, 0));
   }, LONG_MS);
+
+  it('it comes down gently behind a tractor that drives away, and climbs evenly when that backs up to the trailer again', () => {
+    truck.put(7470, LANE);
+    const places: readonly Place[] = [[180, 2, 1], [150, 8, 1.5], [172, 11, 2], [180, 10, 9.5], [180, 7, 20], [172, 10, 16], [-150, 15, 60]];
+    const cameras = watching(truck, places).map((p) => p.visitor);
+    const elsewhere = new Visitor(truck).leaveAt(180, 2, 1);
+    elsewhere.cameras.mode = 'chase';
+    elsewhere.wait(1);
+    truck.car.command('trailer');
+    goesOn(truck.car, cameras.map((v) => new Pulse(v)), 9);
+    elsewhere.cameras.mode = 'orbit'; // somebody who comes from another view has the right picture at once
+    const first = elsewhere.wait(1).camera.position.clone();
+    expect(elsewhere.wait(60).camera.position.distanceTo(first), 'metres that it moves after the first picture').toBeLessThan(0.05);
+    const watch = (seconds: number, input: Partial<DriveInput>): Pulse[] => {
+      const pulses = cameras.map((v) => new Pulse(v));
+      goesOn(truck.car, pulses, seconds, input);
+      return pulses;
+    };
+    const behind = cameras.map((v) => v.over * DEGREES);
+    for (const pulses of [watch(3, { throttle: 1 }), watch(3, { brake: 1 })]) {
+      pulses.forEach((p, i) => {
+        expect(p.tip, `${nameOf(places[i]!)}: goes up or down, degrees per second`).toBeLessThan(25);
+        expect(p.hop, `${nameOf(places[i]!)}: a hop, pixels`).toBeLessThan(8);
+      });
+    }
+    watch(0.5, {});
+    const before = cameras.map((v) => v.over * DEGREES);
+    before.forEach((over, i) => { if (i < 6) expect(over, `${nameOf(places[i]!)}: degrees down`).toBeLessThan(behind[i]! - 15); });
+    watch(9, { brake: 1 }).forEach((p, i) => { // it backs up
+      const [, , near] = places[i]!;
+      if (i < 6) expect(p.visitor.over * DEGREES - before[i]!, `${nameOf(places[i]!)}: degrees higher`).toBeGreaterThan(15);
+      else expect(p.visitor.over * DEGREES, 'from there the trailer is not in the way').toBeCloseTo(before[i]!, 0);
+      expect(p.tip, `${nameOf(places[i]!)}: climbs, degrees per second`).toBeLessThan(near < 9 ? 45 : 12);
+      expect(p.jolt, `${nameOf(places[i]!)}: a jolt, pixels`).toBeLessThan(2.5);
+    });
+    expect(truck.car.dash.truck!.trailer).toBe('off');
+
+    // close behind the tractor it keeps more distance now than the player wanted, but the hand is felt at once
+    const near = cameras[0]!;
+    const away = (): number => near.camera.position.distanceTo(truck.car.object.position);
+    const from = away();
+    near.look.wheel = 3;
+    expect(near.wait(30) && away() / from, 'three notches').toBeGreaterThan(1.2);
+    for (let k = 0; k < 10; k++) { near.look.dx = 40; near.wait(1); }
+    expect(near.wait(20).over * DEGREES, 'degrees down a third of a second after dragging it to the side').toBeLessThan(5);
+  }, LONG_MS);
+
+  it('it is above the trailer in good time when the tractor drives past that in the other lane', () => {
+    truck.put(7480, LANE);
+    truck.car.command('trailer');
+    goesOn(truck.car, [], 6);
+    expect(truck.car.dash.truck!.trailer).toBe('off');
+    const real = truck.car;
+    const [tractor, trailer] = real.bodies as [VehicleBody, VehicleBody];
+    // the tractor is moved by hand here, because it would have to go a long way to turn round
+    const [object, velocity] = [new THREE.Object3D(), new V()];
+    const alone: VehicleBody = Object.create(tractor, { object: { value: object }, rigid: { value: { linvel: () => velocity } } });
+    const moveTo = (s: number): void => {
+      const [{ x, y, z }, { heading, grade }] = [truck.road.offset(s, -LANE), truck.road.at(s)];
+      object.position.set(truck.origin.toLocalX(x), y + tractor.restHeight, truck.origin.toLocalZ(z));
+      object.rotation.set(-Math.atan(grade), Math.PI - heading, 0, 'YXZ');
+      object.updateMatrixWorld(true);
+      velocity.set(0, 0, 8).applyQuaternion(object.quaternion);
+    };
+    truck.car = Object.create(real, { object: { value: object }, bodies: { value: [alone, trailer] } });
+    try {
+      const places: readonly Place[] = [[-90, 5, 4], [-90, 7, 14], [-90, 7, 30], [-30, 6, 9.5], [-120, 12, 12]]; // on the side of the trailer
+      moveTo(7430);
+      const pulses = watching(truck, places);
+      const highest = places.map(() => 0);
+      for (let s = 7430; s < 7530; s += 8 * FRAME) {
+        moveTo(s);
+        pulses.forEach((p, i) => {
+          p.visitor.cameras.update(FRAME, truck.car);
+          p.note(FRAME);
+          highest[i] = Math.max(highest[i]!, p.visitor.over * DEGREES);
+          expect(hides(p.visitor, alone, trailer), `${nameOf(places[i]!)}, at ${s.toFixed(0)}: the trailer hides the tractor`).toBe(false);
+        });
+      }
+      pulses.forEach((p, i) => {
+        expect(highest[i], `${nameOf(places[i]!)}: degrees down`).toBeGreaterThan(places[i]![1] + 15);
+        expect(p.tip, `${nameOf(places[i]!)}: goes up or down, degrees per second`).toBeLessThan(30);
+        expect(p.jolt, `${nameOf(places[i]!)}: a jolt, pixels`).toBeLessThan(2.5);
+      });
+    } finally { truck.car = real; }
+  });
+});
+
+describe('from far away', () => {
+  it('no hill and no house hides a vehicle that stands there, however narrow the brow is', () => {
+    for (const [s, way, left, down] of [[12850, 1, 90, 20], [2350, 1, 135, 3], [10150, -1, -135, 3]] as const) {
+      car.put(s, LANE * way, way > 0 ? 0 : Math.PI);
+      expect(new Visitor(car).leaveAt(left, down, 55).wait(30).covered, `at ${s}`).toBeLessThan(0.4);
+    }
+  });
 });
 
 describe('when the vehicle spins', () => {

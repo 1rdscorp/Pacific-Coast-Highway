@@ -17,6 +17,18 @@ export const readBuffer = (path: string): ArrayBuffer => {
 export const manifest = (): SectionManifest => JSON.parse(readFileSync(resolve(SECTION_DIR, 'section.json'), 'utf8')) as SectionManifest;
 export const features = (): Features => JSON.parse(readFileSync(resolve(SECTION_DIR, 'features.json'), 'utf8')) as Features;
 
+/**
+ * Does something again and again until that has worked, and tells how many times it took. A loop that nothing ends would keep all the other tests waiting for ever, without
+ * a word: no time limit can stop it.
+ */
+export function repeat(step: () => void, worked: () => boolean, most = 1000): number {
+  for (let times = 0; times <= most; times++) {
+    if (worked()) return times;
+    step();
+  }
+  throw new Error(`Done ${most} times, and it has not worked`);
+}
+
 let road: Promise<RoadPath> | null = null;
 export function loadRoad(): Promise<RoadPath> {
   return (road ??= (async () => {

@@ -33,6 +33,30 @@ describe.each(['car', 'truck'] as const)('all round the %s', (kind) => {
     }
   });
 
+  it('has the vehicle right of the middle there, where no gauges lie on it, and in the middle from every side once a player has moved the camera', () => {
+    rig().put(5000, LANE);
+    const far = kind === 'car' ? 6 : 14;
+    for (const left of [0, 90, 180, -90]) expect(Math.abs(new Visitor(rig()).goTo({ left, down: 10, near: far }).aside), `${left} degrees to the left`).toBeLessThan(0.03);
+    // on the way there it does not jump. Somebody else goes the same way, who has moved the camera before
+    const ways: Record<string, Partial<Look>[]> = {
+      'dragged aside': Array(30).fill({ dx: 5 }), 'dragged up': Array(30).fill({ dy: 5 }), 'by the stick': Array(30).fill({ x: 1 }),
+      'by a key': Array(50).fill({ zoom: 1 }), 'by the mouse wheel': Array.from({ length: 50 }, (_, k) => ({ wheel: k % 10 ? 0 : -1 })),
+    };
+    for (const [name, wishes] of Object.entries(ways)) {
+      const [first, other] = [new Visitor(rig()), new Visitor(rig()).centre()];
+      const shift = () => (first.camera.quaternion.angleTo(other.camera.quaternion) * 640) / Math.tan(first.camera.fov / 2 / DEGREES) / first.camera.aspect;
+      let last = shift();
+      expect(last, 'pixels of 1280').toBeGreaterThan(60);
+      expect(first.wait(60) && shift(), 'nothing changes by itself').toBeCloseTo(last, 6);
+      for (const wish of [...wishes, ...Array(30).fill({ x: 0, zoom: 0 })]) {
+        for (const v of [first, other]) { Object.assign(v.look, wish); v.wait(1); }
+        expect(Math.abs(last - shift()), `${name}: pixels from one picture to the next`).toBeLessThan(6);
+        last = shift();
+      }
+      expect(last, name).toBeLessThan(1);
+    }
+  });
+
   it('gets close to every wheel and to the handle of the door, and never touches the bodywork on the way', () => {
     rig().put(5000, LANE);
     const { bodies } = rig().car;

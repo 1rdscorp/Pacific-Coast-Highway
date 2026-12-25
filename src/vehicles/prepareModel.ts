@@ -3,7 +3,7 @@
  * rest of the game can go by the names in docs/MODELS.md, and nobody has to think of all of them.
  */
 import * as THREE from 'three';
-import { nameInBlender, plainName } from '../assets/fromBlender';
+import { isGlass, nameInBlender, plainName } from '../assets/fromBlender';
 import { PHYSICS } from '../config/physics';
 import { isInside } from './cabinLight';
 import { turnFaces } from './faces';
@@ -14,6 +14,11 @@ export const SPECIAL = /^(gauge(_.*)?|display|screen|plate|reflector|(tail|brake
 const GLASS = /^mirror(?:_left|_right)?(_wide|_hood)?$/;
 /** Without a side in its name it is the one under the windshield if it hangs no further from the middle than this, metres. */
 const MIDDLE = 0.4;
+/** The lamps that the game lights. */
+const LAMP = /^(brake|reverse)light$/;
+/** One whose glass is darker than this is made of light alone, and gets a glass that has this share of the colour of that light. */
+const DARK = 0.05;
+const LENS = 0.3;
 /** Where somebody looks out of the windows: metres to the left, above the road and ahead of the origin of the model. */
 const EYES: Record<string, readonly number[]> = { sedan: PHYSICS.sedan.views.driver, tractor: PHYSICS.truck.views.driver };
 
@@ -35,14 +40,19 @@ export function prepareModel(id: string, model: THREE.Object3D): void {
     const own = all.find((part) => plainName(nameInBlender(part) ?? '') === name);
     if (own && !all.some((part) => part.material.name === name)) own.material = called(name, own.material);
   }
+  for (const made of new Set(all.map((part) => part.material))) {
+    if (!LAMP.test(made.name)) continue;
+    const lamp = asLamp(made);
+    for (const part of all) if (part.material === made) part.material = lamp;
+  }
   // what hangs under the cabin is inside
   for (const part of [model.getObjectByName('cabin'), model.getObjectByName('cabin_far')].flatMap((cabin) => (cabin ? parts(cabin) : []))) {
-    const { name, transparent } = part.material;
-    if (!transparent && !isInside(part.material) && !SPECIAL.test(name) && !GLASS.test(name)) part.material = called(`interior_${name}`, part.material);
+    const { name } = part.material;
+    if (!isGlass(part.material) && !isInside(part.material) && !SPECIAL.test(name) && !GLASS.test(name)) part.material = called(`interior_${name}`, part.material);
   }
   for (const part of all) {
     if (GLASS.test(part.material.name)) for (const [glass, name] of bySide(part)) glass.material = called(name, part.material);
-    else if (part.material.transparent && EYES[id]) paintFromOutside(part, new THREE.Vector3(...EYES[id] as [number, number, number]));
+    else if (isGlass(part.material) && EYES[id]) paintFromOutside(part, new THREE.Vector3(...EYES[id] as [number, number, number]));
   }
 }
 
@@ -50,6 +60,26 @@ function parts(of: THREE.Object3D): Part[] {
   const list: Part[] = [];
   of.traverse((o) => { if (o instanceof THREE.Mesh) list.push(o as Part); });
   return list;
+}
+
+/**
+ * A lamp shines only while the game lights it: in the colour of its glass, or in that of the light that it gives in the model all the time. CarModel.ts has to
+ * change nothing but how strong that light is. What has no shade in the model could not shine either, and gets an ordinary material.
+ */
+function asLamp(made: THREE.Material): THREE.MeshStandardMaterial {
+  const { name, color, map, side, transparent, opacity, alphaTest, vertexColors } = made as THREE.MeshStandardMaterial;
+  const lamp = made instanceof THREE.MeshStandardMaterial ? made : new THREE.MeshStandardMaterial({ name, color, map, side, transparent, opacity, alphaTest, vertexColors });
+  const isDark = ({ r, g, b }: THREE.Color) => Math.max(r, g, b) < DARK;
+  if (isDark(lamp.emissive)) {
+    lamp.emissive.copy(lamp.color);
+    lamp.emissiveMap = lamp.map;
+  } else if (isDark(lamp.color)) {
+    lamp.color.copy(lamp.emissive).multiplyScalar(LENS);
+    lamp.map = lamp.emissiveMap;
+    lamp.metalness = 0;
+  }
+  lamp.emissiveIntensity = 0;
+  return lamp;
 }
 
 /**
@@ -71,14 +101,13 @@ function bySide(part: Part): [Part, string][] {
   return [...sides].map(([side, triangles], i) => {
     const glass = i ? part.clone(false) : part;
     if (i) part.parent!.add(glass);
-    if (sides.size > 1) glass.geometry = geometry.clone().setIndex(triangles);
+    if (sides.size > 1) glass.geometry = geometry.clone().setIndex(triangles).toNonIndexed(); // without the corners of the other side
     return [glass, side];
   });
 }
 
 /** The driver looks out through clear glass: windows are painted only for those who look in, whichever way round they were made. */
 function paintFromOutside(part: Part, eyes: THREE.Vector3): void {
-  part.geometry = part.geometry.clone(); // copies of a window may share it and stand on the other side
-  turnFaces(part.geometry, part.matrixWorld, (place) => place.clone().sub(eyes));
+  part.geometry = turnFaces(part.geometry, part.matrixWorld, (place) => place.clone().sub(eyes)); // copies of a window may stand on the other side
   part.material.side = THREE.FrontSide;
 }

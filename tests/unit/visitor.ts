@@ -10,8 +10,6 @@ import { idle, type Rig } from './physicsRig';
 const V = THREE.Vector3;
 export const DEGREES = 180 / Math.PI;
 export const FRAME = 1 / 60;
-/** The camera is turned past what it looks at, so that this is to the right of the middle of the picture: by that share of the way to its edge. */
-const ASIDE = 0.11;
 const UP = new V(0, 1, 0);
 
 /** Somebody who looks at a vehicle from all sides. */
@@ -53,9 +51,9 @@ export class Visitor {
 
   /** Goes to a side and a height by dragging, and to a distance with the mouse wheel: looks for the way as a player would. */
   goTo({ left, down, near }: { left?: number; down?: number; near?: number }): this {
-    for (let k = 0; k < 400; k++) {
+    for (let k = 0, there = 0; k < 400 && there < 5; k++) { // and stays there: the camera glides on for a moment
       const [round, over] = [left === undefined ? 0 : wrapAngle(left / DEGREES - this.round), down === undefined ? 0 : down / DEGREES - this.over];
-      if (Math.abs(round) + Math.abs(over) < 0.01) break;
+      there = Math.abs(round) + Math.abs(over) < 0.01 ? there + 1 : 0;
       this.look.dx = -THREE.MathUtils.clamp((0.3 * round) / 0.0045, -40, 40);
       this.look.dy = THREE.MathUtils.clamp((0.3 * over) / 0.0045, -40, 40);
       this.wait(1);
@@ -69,16 +67,26 @@ export class Visitor {
 
   /** Straight to a side, a height, and a distance, as if a player had left it there: degrees to the left of straight ahead, degrees down, metres. */
   leaveAt(left: number, down: number, near: number): this {
-    const { stands } = (this.cameras as unknown as { orbit: { stands: Map<string, object> } }).orbit;
-    Object.assign(stands.get(this.rig.car.name)!, { round: left / DEGREES, above: down / DEGREES, far: near });
+    Object.assign(this.orbit.stands.get(this.rig.car.name)!, { round: left / DEGREES, above: down / DEGREES, far: near, right: 0 });
     this.cameras.snap();
     return this.wait(1);
   }
 
-  /** From the camera to what it looks at. */
+  /** As if a player had moved the camera already, and brought it back: with the vehicle in the middle of the picture. */
+  centre(): this {
+    Object.assign(this.orbit.stands.get(this.rig.car.name)!, { right: 0 });
+    this.cameras.snap();
+    return this.wait(1);
+  }
+
+  private get orbit(): { stands: Map<string, object>; shown: { right: number } } {
+    return (this.cameras as unknown as { orbit: { stands: Map<string, object>; shown: { right: number } } }).orbit;
+  }
+
+  /** From the camera to what it looks at. In the first picture that is not in the middle. */
   get way(): THREE.Vector3 {
     const { camera } = this;
-    const aside = Math.atan(ASIDE * camera.aspect * Math.tan(camera.fov / 2 / DEGREES));
+    const aside = Math.atan(this.orbit.shown.right * camera.aspect * Math.tan(camera.fov / 2 / DEGREES));
     return camera.getWorldDirection(new V()).applyAxisAngle(UP, -aside);
   }
   /** Which way that is: as an angle round the vehicle from straight ahead of it to the left, and down, radians. */
@@ -105,12 +113,37 @@ export class Visitor {
     return body.object.localToWorld(new V(x, y, z)).project(this.camera);
   }
 
-  /** How far the corners of the vehicle are from the middle of the picture, as a share of the way to its edge. */
+  /** Where the corners of the vehicle are in the picture. */
+  private get corners(): THREE.Vector3[] {
+    return this.rig.car.bodies.flatMap((b) => [0, 1, 2, 3, 4, 5, 6, 7].map((k) => (
+      this.sees(b, b.middle.x + (k & 1 ? 0.5 : -0.5) * b.width, b.middle.y + (k & 2 ? 0.5 : -0.5) * b.height, b.middle.z + (k & 4 ? 0.5 : -0.5) * b.length))));
+  }
+  /** How far they are from the middle of the picture, as a share of the way to its edge. */
   get furthestCorner(): number {
-    return Math.max(...this.rig.car.bodies.flatMap((b) => [0, 1, 2, 3, 4, 5, 6, 7].map((k) => {
-      const p = this.sees(b, b.middle.x + (k & 1 ? 0.5 : -0.5) * b.width, b.middle.y + (k & 2 ? 0.5 : -0.5) * b.height, b.middle.z + (k & 4 ? 0.5 : -0.5) * b.length);
-      return p.z < 1 ? Math.max(Math.abs(p.x), Math.abs(p.y)) : Infinity;
-    })));
+    return Math.max(...this.corners.map((p) => (p.z < 1 ? Math.max(Math.abs(p.x), Math.abs(p.y)) : Infinity)));
+  }
+  /** How far the vehicle is to the right of the middle, as such a share: half way between its two ends. */
+  get aside(): number {
+    const across = this.corners.map((p) => p.x);
+    return (Math.min(...across) + Math.max(...across)) / 2;
+  }
+
+  /** Share of the upper half of the vehicle that land and houses hide from the camera. */
+  get covered(): number {
+    const { rig: { car: { bodies }, origin, ctx: { ground }, section: { features } }, camera: { position: from } } = this;
+    const points = bodies.flatMap((b) => [-0.45, 0, 0.45].flatMap((z) => [0, 0.35].flatMap((y) => [-0.45, 0.45].map((x) => (
+      b.object.localToWorld(new V(b.middle.x + x * b.width, b.middle.y + y * b.height, b.middle.z + z * b.length)))))));
+    const hidden = points.filter((to) => {
+      const steps = Math.ceil(from.distanceTo(to) / 0.5);
+      return Array.from({ length: steps - 1 }, (_, k) => from.clone().lerp(to, (k + 1) / steps)).some(({ x: lx, y, z: lz }) => {
+        const [x, z] = [origin.toMapX(lx), origin.toMapZ(lz)];
+        return ground.height(x, z, y) > y || features.buildings.some((h) => {
+          const [dx, dz, sin, cos] = [x - h.x, z - h.z, Math.sin(h.yaw), Math.cos(h.yaw)];
+          return y < h.y + h.h && Math.abs(dx * cos - dz * sin) < h.w / 2 && Math.abs(dx * sin + dz * cos) < h.l / 2;
+        });
+      });
+    });
+    return hidden.length / points.length;
   }
 
   /** Whether a hill is between the camera and the vehicle: that hides the point it looks at. */

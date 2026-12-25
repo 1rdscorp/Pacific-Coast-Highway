@@ -19,23 +19,23 @@ export async function readModel(id: 'sedan' | 'tractor'): Promise<THREE.Group> {
   const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
   const root = (await io.readBinary(readBytes(`${__dirname}/../../public/models/vehicles/${id}.glb`))).getRoot();
   const make = (node: Node): THREE.Object3D => {
-    const group = new THREE.Group();
-    group.name = group.userData.name = node.getName();
-    group.applyMatrix4(new THREE.Matrix4().fromArray(node.getMatrix()));
-    for (const p of node.getMesh()?.listPrimitives() ?? []) {
+    const pieces = (node.getMesh()?.listPrimitives() ?? []).map((p) => {
       const at = p.getAttribute('POSITION')!;
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.Float32BufferAttribute(Array.from({ length: at.getCount() }, (_, k) => at.getElement(k, [])).flat(), 3));
       const index = p.getIndices();
       if (index) geometry.setIndex(Array.from({ length: index.getCount() }, (_, k) => index.getScalar(k)));
       const made = p.getMaterial();
-      group.add(new THREE.Mesh(geometry, new THREE.MeshPhysicalMaterial({
+      return new THREE.Mesh(geometry, new THREE.MeshPhysicalMaterial({
         name: made?.getName() ?? '', side: made?.getDoubleSided() ? THREE.DoubleSide : THREE.FrontSide, transparent: made?.getAlphaMode() === 'BLEND', opacity: made?.getAlpha() ?? 1,
         transmission: made?.getExtension<Transmission>('KHR_materials_transmission')?.getTransmissionFactor() ?? 0,
-      })));
-    }
-    for (const c of node.listChildren()) group.add(make(c));
-    return group;
+      }));
+    });
+    const object = pieces.length === 1 ? pieces[0]! : new THREE.Group(); // the loader of the game does the same
+    object.name = object.userData.name = node.getName();
+    object.applyMatrix4(new THREE.Matrix4().fromArray(node.getMatrix()));
+    for (const o of [...pieces, ...node.listChildren().map(make)]) if (o !== object) object.add(o);
+    return object;
   };
   const model = new THREE.Group();
   for (const node of root.listScenes()[0]!.listChildren()) model.add(make(node));

@@ -54,9 +54,10 @@ export interface AirBrakeNumbers {
   warning: number;
   /**
    * The parking springs press like this many psi of the pedal, and are off from `off` psi on. Half-lives with which their chambers fill
-   * and empty. When the tanks fall below `pops`, a valve lets all of that air out at once, and stays open until the driver releases it.
+   * and empty. When the tanks fall below `pops`, a valve lets all of that air out at once, and stays open until the driver releases it,
+   * which he can from `ready` psi on.
    */
-  parking: { press: number; off: number; empty: number; fill: number; pops: number };
+  parking: { press: number; off: number; empty: number; fill: number; pops: number; ready: number };
   /**
    * Anti-lock control lets pressure go once a wheel turns this much slower than it rolls, and builds it up again below the other: quickly
    * to this share of the pressure at which the wheel began to lock, then slowly. All rates in psi per second. Below `offBelow` m/s the
@@ -201,9 +202,14 @@ export class AirBrakes {
     return [...this.tractorUnits, ...this.trailerUnits].map((u) => u.pressure);
   }
 
+  /** There is enough air to let the parking springs go. */
+  get ready(): boolean {
+    return this.least >= this.n.parking.ready;
+  }
+
   /** Lets the parking springs go again after there was too little air, once there is enough. */
   release(): void {
-    if (!this.low) this.popped = false;
+    if (this.ready) this.popped = false;
   }
 
   /** For tests: brings all drums to a temperature, or one of them; and leaves only so much air in the tanks. */

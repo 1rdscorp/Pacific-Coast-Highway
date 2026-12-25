@@ -1,4 +1,4 @@
-// What happens when things go wrong: downloads that fail, files that are missing, a graphics card that stops.
+// What happens when things go wrong: downloads that fail, files that are missing, models that nobody can use, a graphics card that stops.
 //   node tests/e2e/trouble.mjs
 import { setTimeout as sleep } from 'node:timers/promises';
 import { open, serve } from './harness.mjs';
@@ -64,6 +64,30 @@ const settle = (page, start) => page.evaluate(async (start) => {
   check('missing files cost only themselves: the bridge, rails and signs are there', now.bridge && now.rails && now.signs, now);
   check('the player is told about a missing model', now.said.includes('Could not load') || now.said.includes('could not be read'), now);
   check('the map goes on loading after one of its workers has died', !now.failed && !now.fog && now.state === 'driving', now);
+  await browser.close();
+}
+{
+  // Models with something about them that nobody has thought of: that of the car breaks when it is put together, those of the truck when their mirrors are made.
+  const spoil = (p, file, where) => p.route(`**/src/${file}*`, async (r) => {
+    const response = await r.fetch();
+    await r.fulfill({ response, body: (await response.text()).replace(where, (code) => `${code} if (arguments[0].getObjectByName?.('cabin')) throw new Error('how odd');`) });
+  });
+  const { browser, page, problems } = await open(server.url, { query: 'manual&quality=low&vehicle=car', before: async (p) => {
+    await spoil(p, 'vehicles/CarModel.ts', /constructor\([^)]*\) \{/);
+    await spoil(p, 'render/MirrorGlass.ts', /static find\([^)]*\) \{/);
+  } });
+  const tell = () => page.evaluate(() => {
+    const { vehicle } = window.pch;
+    vehicle.object.updateWorldMatrix(true, true);
+    return { said: document.querySelector('.toast').textContent, own: !!vehicle.object.getObjectByName('cabin'), wheels: !!vehicle.object.getObjectByName('wheel_fl'), bodies: vehicle.bodies.length };
+  });
+  let now = await tell();
+  check('a car that cannot be put together is a plain one, and the player is told which file is to blame', now.said.startsWith('The game cannot use your sedan.glb') && !now.own && now.wheels, now);
+  await page.evaluate(() => window.pch.setVehicle('truck-full'));
+  now = { ...await tell(), ...await settle(page, 'bixby') };
+  check('so is a truck that the mirrors cannot cope with, and the game goes on',
+    now.said.startsWith('The game cannot use your tractor.glb or trailer.glb') && !now.own && now.wheels && now.bodies === 2 && now.state === 'driving' && !now.fog, now);
+  check('without a crash', !problems.some((p) => p.startsWith('uncaught')), problems.slice(0, 3));
   await browser.close();
 }
 {

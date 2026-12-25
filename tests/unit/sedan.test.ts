@@ -1,11 +1,13 @@
-/** The car on an endless flat track: does it do what real cars and textbooks say? */
+/** The car on an endless flat track, with the size of the one that came with the game: does it do what real cars and textbooks say? */
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
 import { braking, sineWithDwell, skidpad } from '../../tools/car/measure';
 import { fill, SHEETS } from '../../tools/car/report';
 import { KEYS, REAL, TestTrack } from '../../tools/car/TestTrack';
 import { MPH, report } from './physicsRig';
+
+vi.mock('../../src/config/physics', async (original) => (await import('./deliveredCar')).withDeliveredCar(original));
 
 const CAR = PHYSICS.sedan;
 const G = PHYSICS.world.gravity;

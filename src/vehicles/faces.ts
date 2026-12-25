@@ -11,16 +11,27 @@ export const TO_DRIVER = new THREE.Vector3(0, 0.3, -1);
 export const facing = ([a, b, c]: readonly THREE.Vector3[]): THREE.Vector3 => new THREE.Vector3().subVectors(b!, a!).cross(new THREE.Vector3().subVectors(c!, a!));
 
 /**
- * Turns the front of every triangle to the side that `wanted` gives for a place on it. `into` leads from the shape to the frame of the vehicle, which is
- * that of the places too.
+ * A copy of a shape in which the front of every triangle is on the side that `wanted` gives for a place on it. `into` leads from the shape to the frame of the
+ * vehicle, which is that of the places too.
  */
-export function turnFaces(shape: THREE.BufferGeometry, into: THREE.Matrix4, wanted: (place: THREE.Vector3) => THREE.Vector3): void {
-  const at = shape.getAttribute('position');
-  const index = Array.from(shape.getIndex()?.array ?? { length: at.count }, (v, k) => v ?? k);
+export function turnFaces(shape: THREE.BufferGeometry, into: THREE.Matrix4, wanted: (place: THREE.Vector3) => THREE.Vector3): THREE.BufferGeometry {
+  // every triangle gets corners of its own: light goes by the normals there, and a neighbour may face the other way
+  const turned = shape.getIndex() ? shape.toNonIndexed() : shape.clone();
+  const { position, normal, tangent } = turned.attributes as Partial<typeof turned.attributes>;
+  const place = (corner: number) => new THREE.Vector3().fromBufferAttribute(position!, corner);
   const front = Math.sign(into.determinant()); // of a mirrored part three.js paints the other side
-  for (let k = 0; k < index.length; k += 3) {
-    const corners = [0, 1, 2].map((i) => new THREE.Vector3().fromBufferAttribute(at, index[k + i]!).applyMatrix4(into));
-    if (facing(corners).dot(wanted(corners[0]!)) * front < 0) [index[k + 1], index[k + 2]] = [index[k + 2]!, index[k + 1]!];
+  const index: number[] = [];
+  for (let k = 0; k + 2 < position!.count; k += 3) {
+    const corners = [k, k + 1, k + 2];
+    const places = corners.map((c) => place(c).applyMatrix4(into));
+    if (facing(places).dot(wanted(places[0]!)) * front < 0) corners.reverse();
+    index.push(...corners);
+    const side = facing(corners.map(place));
+    for (const c of corners) {
+      if (!normal || new THREE.Vector3().fromBufferAttribute(normal, c).dot(side) >= 0) continue;
+      // with all four numbers of the tangent turned as well, a bump on one side is a dent on the other
+      for (const list of [normal, tangent]) for (let i = 0; i < (list?.itemSize ?? 0); i++) list!.setComponent(c, i, -list!.getComponent(c, i));
+    }
   }
-  shape.setIndex(index);
+  return turned.setIndex(index);
 }

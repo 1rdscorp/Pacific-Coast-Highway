@@ -7,6 +7,7 @@
  * the sun or the steering wheel has moved, takes three draw calls then, and does not exist while the camera is further away.
  */
 import * as THREE from 'three';
+import { isGlass } from '../assets/fromBlender';
 import { smoothstep } from '../core/math';
 import { cabinUniforms, isInside, knowsDaylight } from '../vehicles/cabinLight';
 import type { Vehicle } from '../vehicles/Vehicle';
@@ -97,7 +98,7 @@ export class CabinSun {
         const material = part.material as THREE.Material;
         const at = part.geometry.getAttribute('position') as THREE.BufferAttribute;
         if (isInside(material)) inside.union(new THREE.Box3().setFromBufferAttribute(at).applyMatrix4(placed(part, inverse)));
-        if (!material.transparent) solid.push(part);
+        if (!isGlass(material)) solid.push(part);
       }
       part.children.forEach(visit);
     };

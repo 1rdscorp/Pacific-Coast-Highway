@@ -2,6 +2,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { isGlass } from '../../src/assets/fromBlender';
 import { ModelLibrary } from '../../src/assets/ModelLibrary';
 import { GAUGES, type Needle } from '../../src/config/gauges';
 import { GRAPHICS } from '../../src/config/graphics';
@@ -15,6 +16,8 @@ import { prepareModel } from '../../src/vehicles/prepareModel';
 import { createSedan, type Sedan } from '../../src/vehicles/Sedan';
 import { readBytes } from './helpers';
 
+vi.mock('../../src/config/physics', async (original) => (await import('./deliveredCar')).withDeliveredCar(original));
+
 /** The dashboard leans by this, and the steering wheel by that, radians. */
 const [LEAN, COLUMN] = [(15 * Math.PI) / 180, (21 * Math.PI) / 180];
 const EYES = new THREE.Vector3(...(PHYSICS.sedan.views.driver as [number, number, number]));
@@ -24,7 +27,8 @@ let car: Sedan;
 let model: THREE.Object3D;
 const said: string[] = [];
 beforeAll(async () => {
-  vi.stubGlobal('self', globalThis); // the loader looks for a browser
+  vi.stubGlobal('self', globalThis); // the loader looks for a browser, and for somebody who can read pictures
+  vi.stubGlobal('createImageBitmap', async () => ({ width: 1, height: 1 }));
   const files: Record<string, Uint8Array> = { 'sedan.glb': readBytes(`${__dirname}/../blender/car.glb`), 'models.json': readBytes(`${__dirname}/../../public/models/models.json`) };
   vi.stubGlobal('fetch', async (url: string) => new Response(files[url.split('/').pop()!] as Uint8Array<ArrayBuffer>));
   vi.spyOn(console, 'warn').mockImplementation((text: string) => said.push(text));
@@ -46,14 +50,19 @@ const parts = (): Part[] => {
   model.traverse((o) => { if (o instanceof THREE.Mesh) list.push(o as Part); });
   return list;
 };
-/** The triangles of a part in the frame of the model: one of its corners, and the way that its front faces. That is the side which three.js paints. */
+const named = (name: string): Part => parts().find((part) => part.userData.name === name)!;
+/**
+ * The triangles of a part in the frame of the model: one of its corners, the way that its front faces, which is the side that three.js paints, and the way that the
+ * light takes it to face.
+ */
 function triangles(part: THREE.Mesh<THREE.BufferGeometry>) {
   const into = model.matrixWorld.clone().invert().multiply(part.matrixWorld);
-  const at = part.geometry.getAttribute('position');
+  const { position, normal } = part.geometry.attributes as Record<'position' | 'normal', THREE.BufferAttribute>;
   const index = part.geometry.getIndex()!;
   return Array.from({ length: index.count / 3 }, (_, k) => {
-    const [a, b, c] = [0, 1, 2].map((i) => new THREE.Vector3().fromBufferAttribute(at, index.getX(3 * k + i)).applyMatrix4(into)) as [THREE.Vector3, THREE.Vector3, THREE.Vector3];
-    return { place: a, front: b.clone().sub(a).cross(c.clone().sub(a)).normalize().multiplyScalar(Math.sign(into.determinant())) };
+    const [a, b, c] = [0, 1, 2].map((i) => new THREE.Vector3().fromBufferAttribute(position, index.getX(3 * k + i)).applyMatrix4(into)) as [THREE.Vector3, THREE.Vector3, THREE.Vector3];
+    const light = normal && new THREE.Vector3().fromBufferAttribute(normal, index.getX(3 * k)).applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(into));
+    return { place: a, front: b.clone().sub(a).cross(c.clone().sub(a)).normalize().multiplyScalar(Math.sign(into.determinant())), light };
   });
 }
 /** Square to a panel that leans back by an angle, and away from the driver. */
@@ -132,13 +141,45 @@ describe('a car from Blender', () => {
   });
 
   it('has windows that the driver looks out of, and that are there for those outside', () => {
-    const panes = parts().filter((part) => part.material.transparent);
-    expect(panes.length).toBe(2);
+    const panes = parts().filter((part) => isGlass(part.material));
+    expect(panes.map((pane) => pane.userData.name)).toEqual(['Rear window', 'Side window', 'Windshield']);
     for (const pane of panes) {
       expect(pane.material.side).toBe(THREE.FrontSide);
       expect((pane.material as THREE.MeshPhysicalMaterial).transmission).toBe(0);
       expect(pane.material.opacity).toBeCloseTo(0.25, 5);
-      for (const { place, front } of triangles(pane)) expect(front.dot(place.clone().sub(EYES)), 'its front is outside').toBeGreaterThan(0);
+      for (const { place, front, light } of triangles(pane)) {
+        expect(front.dot(place.clone().sub(EYES)), 'its front is outside').toBeGreaterThan(0);
+        expect(light.dot(front), 'and so is the light on it').toBeCloseTo(1, 4);
+      }
+    }
+  });
+
+  it('has paint and a sticker that are no windows, although Blender calls them see-through', () => {
+    for (const name of ['Hood', 'Number']) {
+      const { material, castShadow } = named(name);
+      expect(material, name).toMatchObject({ transparent: true, depthWrite: true, side: THREE.DoubleSide });
+      expect(castShadow, name).toBe(true);
+    }
+  });
+
+  it('has a trunk where it belongs, although an armature carries it', () => {
+    const trunk = named('Trunk');
+    expect(trunk).not.toBeInstanceOf(THREE.SkinnedMesh);
+    const { min, max } = new THREE.Box3().setFromPoints(triangles(trunk).map(({ place }) => place));
+    expect([...min, ...max]).toEqual([-0.9, 0.75, -2.45, 0.9, 0.95, -1.45].map((v) => expect.closeTo(v, 4)));
+  });
+
+  it('has lamps that wait for the brakes and for reverse gear, although one shines all the time in Blender and the other has no shade', () => {
+    const { looks } = car as unknown as { looks: { light(name: string, on: boolean): void } };
+    for (const [object, name, colour] of [['Brake lamp', 'brakelight', [0.8, 0.01, 0.01]], ['Reversing lamp', 'reverselight', [0.5, 0.5, 0.5]]] as const) {
+      const { material } = named(object);
+      const shines = () => material.emissive.toArray().map((v) => v * material.emissiveIntensity);
+      expect(shines(), name).toEqual([0, 0, 0]);
+      expect(material.color.r, 'its glass is not black').toBeGreaterThan(0.1);
+      looks.light(name, true);
+      expect(shines()[0], name).toBeGreaterThan(1.5);
+      expect(material.emissive.toArray()).toEqual(colour.map((v) => expect.closeTo(v, 4)));
+      looks.light(name, false);
     }
   });
 

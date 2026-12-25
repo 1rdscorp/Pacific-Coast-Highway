@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
+import { repeat } from './helpers';
 import { idle, LANE, LONG_MS, report, Rig, SETUP_MS, TestSection } from './physicsRig';
 
 const RIDE = PHYSICS.sedan.centerOfMassHeight;
@@ -30,12 +31,14 @@ describe('bridges', () => {
           climb = v;
           expect(rig.car.wheelsDown).toBe(4);
         };
-        for (;;) {
+        repeat(() => {
           rig.autodrive(1 / 60, input);
           const at = road.locate(rig.x, rig.z)!;
           height = Math.max(height, Math.abs(rig.y - RIDE - road.height(at.s, at.d)));
-          if (way > 0 ? at.s > b.s1 + 30 : at.s < b.s0 - 30) break;
-        }
+        }, () => {
+          const { s } = road.locate(rig.x, rig.z)!;
+          return way > 0 ? s > b.s1 + 30 : s < b.s0 - 30;
+        }, 10000);
         rig.onTick = null;
         expect(height, `${b.name}, driving`).toBeLessThan(0.05);
         expect(jolt, `${b.name}, joints at the ends`).toBeLessThan(0.3);

@@ -1,8 +1,11 @@
+/** What rails and railings do to a car with the size of the one that came with the game. A much smaller one would get through at the highest speeds here. */
 import * as THREE from 'three';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
 import { addRail, allRails, parallelRail, railDistance, type Rail } from '../../src/physics/solidGround';
 import { idle, LONG_MS, MPH, report, Rig, SETUP_MS, TestSection } from './physicsRig';
+
+vi.mock('../../src/config/physics', async (original) => (await import('./deliveredCar')).withDeliveredCar(original));
 
 const { width, length } = PHYSICS.sedan.size;
 const RIDE = PHYSICS.sedan.centerOfMassHeight;

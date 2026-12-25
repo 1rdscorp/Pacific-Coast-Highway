@@ -19,6 +19,7 @@ import { platesOf, type SignFile } from '../../src/world/signs/faces';
 import { signLayout } from '../../src/world/signs/layout';
 import { cutModel } from '../../src/world/structures/RoadsideCut';
 import { RoadsideMarkers } from '../../src/world/structures/RoadsideMarkers';
+import { repeat } from './helpers';
 import { idle, LANE, LONG_MS, MPH, report, Rig, SETUP_MS, TestSection } from './physicsRig';
 
 const PUBLIC = resolve(__dirname, '../../public');
@@ -393,7 +394,7 @@ describe('signs', () => {
     const sign = plant(['R2-1_55']);
     approach(sign, 0, 25);
     const input = cruise(25, TRIALS);
-    while (!broken(sign)) drive(FRAME, input);
+    repeat(() => drive(FRAME, input), () => broken(sign));
     drive(0.2);
     const { at } = about(sign)!.piece!;
     expect(aboveGround(at), 'still in the air').toBeGreaterThan(0.8);

@@ -3,7 +3,7 @@ import type { Action, Bindings } from '../config/controls';
 import { AS_GAMEPAD, GAMEPAD_WHEEL, padActions, USUAL_ROTATION, WHEELS, type Axes, type KnownWheel } from '../config/wheels';
 import { Emitter } from '../core/events';
 import { laidOver, type Board, type Controls } from './Controls';
-import { makeOf, nameOf, numbering, soundsLikeWheel } from './identity';
+import { makeOf, nameOf, numbering, soundsLikePedals, soundsLikeWheel } from './identity';
 import { Listening } from './Listening';
 import { isHalf, type PadReadings } from './parts';
 import { PRESSED, RELEASED } from './Pressed';
@@ -61,6 +61,8 @@ export class Devices {
   readonly allowed: boolean;
   /** Whatever is pressed is meant for somebody else, because the window is not in front: `down` keeps quiet. */
   ignored = false;
+  /** The id of a gamepad that counts as a steering wheel, because the player is setting it up as one. Nothing of that is saved. */
+  supposed: string | null = null;
   private plugged: Plugged[] = [];
   /** The settings have changed, and with them perhaps what the devices are. */
   private changed = false;
@@ -121,7 +123,7 @@ export class Devices {
     const id = makeOf(pad.id) ?? (pad.id || 'unknown');
     const known = WHEELS[id];
     const { kind: said, found } = this.controls.device(id);
-    const kind = said ?? (known || soundsLikeWheel(pad.id) ? 'wheel' : 'pad');
+    const kind = id === this.supposed ? 'wheel' : said ?? (known || soundsLikeWheel(pad.id) ? 'wheel' : 'pad');
     const standard = pad.mapping === 'standard';
     if (kind === 'pad' && standard) return { board: 'pad', id, kind, name: 'Gamepad', index, ready: true, note: null };
     const axes = known && this.numbers !== 'other' ? known[this.numbers] : undefined;
@@ -133,13 +135,19 @@ export class Devices {
     return { board: id, id, kind, name: known?.name ?? nameOf(pad.id), index, ready, note };
   }
 
-  private isCoarse(id: string): boolean {
+  /** The browser does not pass on small movements of this wheel. */
+  isCoarse(id: string): boolean {
     return this.numbers === 'linux' && /Chrome\//.test(this.browser) && !FINE.includes(id);
   }
 
   /** How far an axis of this wheel really is from the middle when the browser says that it is so far, out of 1. */
   real(id: string, way: number): number {
     return this.isCoarse(id) ? way * (1 - 2 * HIDDEN) + HIDDEN : way;
+  }
+
+  /** False for pedals that have a plug of their own, as far as their name tells. */
+  steers({ id, name }: Device): boolean {
+    return WHEELS[id]?.steers ?? !soundsLikePedals(name);
   }
 
   private introduce(board: Board, bindings: Partial<Bindings>): void {
@@ -151,8 +159,23 @@ export class Devices {
 
   /** The player says what a thing is: some wheels look like gamepads to the browser. From now on it is in the list as that. */
   declare(device: Device, kind: Device['kind']): void {
+    this.supposed = null;
     this.controls.setDevice(device.id, { kind });
     this.renew();
+  }
+
+  /** While the player sets it up as a steering wheel it is in the list as one. */
+  suppose(device: Device): void {
+    this.supposed = device.id;
+    this.renew();
+  }
+
+  /** That is over. Tells whether it is a gamepad again, because nothing was kept. */
+  settle(): boolean {
+    const id = this.supposed;
+    this.supposed = null;
+    this.renew();
+    return this.list.some((d) => d.id === id && d.kind === 'pad');
   }
 
   /** What is known about a wheel, also if only the browser knows it, for a gamepad. */

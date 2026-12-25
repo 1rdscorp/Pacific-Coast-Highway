@@ -28,6 +28,10 @@ export const LIKE_A_GAMEPAD = { ...XBOX, id: 'Small Wheel (STANDARD GAMEPAD Vend
 export const UNKNOWN_WHEEL = { id: 'Speedster Racing Wheel (Vendor: 1111 Product: 2222)', axes: [0, -1, -1], buttons: 12, asleep: true };
 /** A gamepad that the browser does not know. Its direction pad is a9. */
 export const UNKNOWN_PAD = { id: 'USB Gamepad (Vendor: 0079 Product: 0006)', axes: [0.004, 0.004, 0.004, 0, 0, 0.004, 0, 0, 0, 1.2857142686843872], buttons: 12 };
+/** What lies beside the keyboard of somebody who also flies: a stick with a throttle that rests at the end of its way, on the axis that is the right stick of a gamepad. */
+export const FLIGHT_STICK = { id: 'Flight Stick (Vendor: 1111 Product: 5555)', axes: [0.004, 0.004, 0.004, 1, 0.004, 0.004], buttons: 14 };
+/** This wheel is known, but has nothing for the map, help and the menu. Gas a2, brake a5, direction pad b4 to b7, paddles b13 and b12. */
+export const MOZA = { id: 'MOZA R5 Base (Vendor: 346e Product: 0004)', axes: [0, -1, -1, 0, 0, -1, -1], buttons: 32, asleep: true };
 /** Of these the game knows the name and what has to be done first: a Logitech wheel without its maker's software, and a Thrustmaster without its driver. */
 export const WITHOUT_G_HUB = { id: 'Driving Force (Vendor: 046d Product: c294)', axes: [0.004, 0.004, 0, 0, 0, 0, 0, 0, 0, 1.2857142686843872], buttons: 12 };
 export const WITHOUT_DRIVER = { id: 'Thrustmaster FFB Wheel (Vendor: 044f Product: b65d)', axes: [0.004, 0, 0], buttons: 13 };

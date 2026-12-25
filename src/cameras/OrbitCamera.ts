@@ -23,22 +23,28 @@ import type { Wish } from './Wish';
 
 /**
  * Where the camera stands: how far round the vehicle, from straight ahead to the left, and how high above the level of what it looks
- * at, radians; how far away from the bodywork, metres; and how much higher the player wants it over hills than it has to be, radians.
+ * at, radians; how far away from the bodywork, metres; and how much higher the player wants it over hills than it has to be, radians. And how far to the
+ * right of the middle of the picture the vehicle is, as a share of the way to its edge.
  */
-interface Stand { round: number; above: number; far: number; lift: number }
+interface Stand { round: number; above: number; far: number; lift: number; right: number }
 
+/**
+ * In the first picture the vehicle is so far to the right, because at the lower left of the page are the gauges. It gets to the middle while the player moves the
+ * camera, and stays there: `within` so many radians that the hand turns it by, or four notches of the mouse wheel.
+ */
+const RIGHT = { first: 0.11, within: 0.5 };
 /**
  * The first picture of a car, and of a truck: from the front corner on the driver's side. In a window that is hardly wider than high, or less than
  * that, all of the vehicle only fits in from further away: from this far where it is as wide as high.
  */
-const FIRST = { car: { round: 0.62, above: 0.13, far: 4.2, lift: 0 }, truck: { round: 0.52, above: 0.1, far: 9.5, lift: 0 } } satisfies Record<string, Stand>;
+const FIRST = {
+  car: { round: 0.62, above: 0.13, far: 4.2, lift: 0, right: RIGHT.first }, truck: { round: 0.52, above: 0.1, far: 9.5, lift: 0, right: RIGHT.first },
+} satisfies Record<string, Stand>;
 const NARROW = { below: 1.3, car: 6, truck: 26 };
 /** How near it can come and how far it can go, metres; the longer the vehicle, the further. It goes up to straight above, and down to the ground. */
 const NEAREST = 0.4;
 const FURTHEST = { metres: 60, lengths: 2 };
 const ABOVE = { least: -0.7, most: Math.PI / 2 };
-/** The vehicle is so far to the right of the middle of the picture, as a share of the way to its edge: at the lower left of the page are the gauges. */
-const ASIDE = 0.11;
 /** Nearer to straight above than this it cannot tell any more which side it is on, metres. */
 const OVERHEAD = 0.5;
 /** Every notch of the mouse wheel takes it so much further away. A key that is held doubles the distance in so many seconds. */
@@ -50,8 +56,8 @@ const HEAD_START = 0.8;
 const TURN = { round: 1.7, above: 1.1 };
 /** So far to either side it looks how much further it gets by the same turn than round a ball, radians. */
 const STEP = 0.02;
-/** Half-lives in seconds: how softly it follows the player, and the vehicle's turns and jolts. Close by, it has to follow turns at once. */
-const EASE = { hand: 0.045, turn: 0.28, height: 0.09, corner: 0.06 };
+/** Half-lives in seconds: how softly it follows the player, the vehicle's turns and jolts, and OVER. Close by, it has to follow turns at once. */
+const EASE = { hand: 0.045, turn: 0.28, height: 0.09, corner: 0.06, over: 0.08 };
 const SOFT_FROM = 10;
 /** It does not whirl round with a vehicle that spins: it goes round it no faster than so many radians, and metres, per second. */
 const SWING = { radians: 0.6, metres: 5 };
@@ -65,6 +71,11 @@ const CLIMB = 0.2;
 const HUBS = 0.4;
 /** Space kept to the bodywork, metres: softly, and at least. This only matters in the corner between a tractor and its trailer when they are folded. */
 const BODYWORK = { soft: 0.35, least: 0.15 };
+/**
+ * From close by it would run into the edge of the roof on its way up over a trailer that was left behind, and down again. So it moves away, the more the higher
+ * it has to go for that: to at least so many metres when it is so many radians higher than the player wants it.
+ */
+const OVER = { metres: 3, radians: 0.5 };
 /** Where the ground takes it by surprise it may come so much nearer than usual for a moment, metres. */
 const DIP = 0.08;
 /** It begins to give way to a hill before the hill is in the way: this much earlier, radians. */
@@ -74,11 +85,13 @@ const SOFT = 0.05;
  * moves it. After that it takes `calms` seconds until it is half way back to the first.
  */
 const PROMPT = { up: 6, down: 3, moved: 15, calms: 0.2 };
+/** A trailer that has just been in the way counts less by so many radians with every second, and by so many while the player moves the camera. */
+const FORGETS = { passed: 0.25, moved: 20 };
 
 export class OrbitCamera {
   /** Where the player has left it, for every vehicle. */
   private readonly stands = new Map<string, Stand>();
-  private readonly shown: Stand = { round: 0, above: 0, far: 0, lift: 0 };
+  private readonly shown: Stand = { round: 0, above: 0, far: 0, lift: 0, right: 0 };
   /** The vehicle as it is, and as it will be when a trailer that is coming off has gone. */
   private readonly outline: Outline;
   private readonly alone: Outline;
@@ -89,6 +102,10 @@ export class OrbitCamera {
   /** How steeply it has to look down at the vehicle to see past everything in between, radians: strictly, and softly. */
   private steep = 0;
   private readonly rise = new Spring();
+  /** How steeply it has to look down to see past a trailer that was left behind, or had to a moment ago, radians. */
+  private saw = -Infinity;
+  /** How much it has moved away for that, 0 to 1, see OVER. */
+  private yields = 0;
   /** 1 while the player moves it, and then falling to 0. */
   private moved = 0;
   /** How far the corner of a folded truck, or the ground, pushes it out, metres. */
@@ -107,24 +124,32 @@ export class OrbitCamera {
     const moves = !!(wish.left || wish.down || wish.wheel || wish.x || wish.y || wish.zoom);
     this.moved = moves ? 1 : this.moved * (1 - damp(PROMPT.calms, dt));
     const paused = dt <= 0 && !jump; // behind a menu only the player moves it, and that shows at once
-    const ease = (halfLife: number) => (jump || (paused && moves) ? 1 : damp(halfLife, dt));
+    const atOnce = jump || (paused && moves);
+    const ease = (halfLife: number) => (atOnce ? 1 : damp(halfLife, dt));
     for (const o of [outline, alone]) o.update(dt, vehicle, EASE.turn * Math.min(1, shown.far / SOFT_FROM), SWING.radians + SWING.metres / shown.far, jump);
     if (jump) for (const g of [this.round, this.above, this.zoom]) g.stop();
     const wanted = this.stand(vehicle, camera.aspect);
     this.move(wanted, wish, dt);
     shown.round = wrapAngle(shown.round + wrapAngle(wanted.round - shown.round) * ease(EASE.hand));
-    for (const key of ['above', 'far', 'lift'] as const) shown[key] += (wanted[key] - shown[key]) * ease(EASE.hand);
+    for (const key of ['above', 'far', 'lift', 'right'] as const) shown[key] += (wanted[key] - shown[key]) * ease(EASE.hand);
 
-    const { x, y, z, yaw: ahead, reach } = this.aim(shown, outline);
+    skyline.watch(dt, vehicle, outline.left, jump);
+    /** How steeply it has to look past the trailer from so far away: at what it will look at in the end, or it would rise wherever the line leaves that. */
+    const past = (far: number): number => {
+      const { x, y, z, yaw, reach, back } = this.aim({ ...shown, far }, alone);
+      return skyline.overTrailer({ x, y, z }, yaw + shown.round, reach, alone.aside, back);
+    };
+    if (jump && outline.left) rise.value = this.saw = past(Math.max(shown.far, OVER.metres)); // as if it had been there before
+    this.yields += (outline.left * smoothstep(0, OVER.radians, Math.min(rise.value, this.saw) - shown.above) - this.yields) * ease(EASE.over);
+    const far = this.distance(shown.far);
+    const { x, y, z, yaw: ahead, reach } = this.aim({ ...shown, far }, outline);
     const yaw = ahead + shown.round;
     this.height += (y - this.height) * ease(EASE.height);
-    skyline.watch(dt, vehicle, outline.left, jump);
     let steep = skyline.over({ x, y: this.height, z }, yaw, reach, outline.aside);
-    if (outline.left) { // over the trailer it has to see what it will look at in the end, or it would rise wherever the line leaves that
-      const own = this.aim(shown, alone);
-      const sees = skyline.overTrailer(own, own.yaw + shown.round, own.reach, alone.aside);
-      steep = lerp(steep, Math.max(steep, sees, skyline.overTrailer({ x, y: this.height, z }, yaw, reach, outline.aside, false)), outline.left);
-    }
+    if (outline.left) {
+      this.saw = Math.max(past(far), atOnce ? -Infinity : this.saw - lerp(FORGETS.passed, FORGETS.moved, this.moved) * dt);
+      steep = lerp(steep, Math.max(steep, this.saw, skyline.trailerHides({ x, y: this.height, z }, yaw, reach, outline.aside, false)), outline.left);
+    } else this.saw = -Infinity;
     if (paused) rise.value += steep - this.steep;
     else rise.to(steep, lerp(steep > rise.value ? PROMPT.up : PROMPT.down, PROMPT.moved, this.moved), dt, jump);
     this.steep = steep;
@@ -144,15 +169,19 @@ export class OrbitCamera {
     // to the point that it goes round; straight above that it keeps the side it came from
     const [dx, dz] = [from.x - lx, from.z - lz];
     const down = Math.atan2(from.y - this.height, Math.hypot(dx, dz));
-    const aside = Math.atan(ASIDE * camera.aspect * Math.tan((camera.fov * Math.PI) / 360));
+    const aside = Math.atan(shown.right * camera.aspect * Math.tan((camera.fov * Math.PI) / 360));
     camera.quaternion.setFromEuler(angles.set(-down, aside + (across > OVERHEAD ? Math.atan2(dx, dz) : yaw), 0, 'YXZ'));
   }
 
   /** What the player does. By hand it goes as far round for every pixel as if it went round a ball. Along a side it slides as well, so there it turns less. */
   private move(stand: Stand, wish: Wish, dt: number): void {
     const pace = this.pace(stand);
-    stand.round = wrapAngle(stand.round + (wish.left - this.round.move(wish.x * TURN.round * wish.quick, dt)) * pace.round);
-    const up = (wish.down - this.above.move(wish.y * TURN.above * wish.quick, dt)) * pace.above;
+    const round = wish.left - this.round.move(wish.x * TURN.round * wish.quick, dt);
+    const above = wish.down - this.above.move(wish.y * TURN.above * wish.quick, dt);
+    const zoomed = NOTCH ** wish.wheel * 2 ** -this.zoom.move(wish.zoom / DOUBLES, dt);
+    stand.right = Math.max(0, stand.right - (RIGHT.first / RIGHT.within) * (Math.abs(round) + Math.abs(above) + Math.abs(Math.log(zoomed))));
+    stand.round = wrapAngle(stand.round + round * pace.round);
+    const up = above * pace.above;
     // as far as a hill holds it up, the hand lifts it from there, and can take that back
     const held = smoothstep(-SOFT, SOFT, this.rise.value + stand.lift - stand.above);
     const lift = clamp(up * held, -stand.lift, ABOVE.most - stand.lift);
@@ -160,9 +189,15 @@ export class OrbitCamera {
     if (up > 0) stand.above = Math.min(stand.above + up, ABOVE.most);
     // it does not go down into the ground, so nor does the hand: otherwise it would have to come all that way back up
     else if (up < 0) stand.above = Math.max(stand.above + up, Math.min(stand.above + lift, this.lowest(stand)));
-    const zoomed = NOTCH ** wish.wheel * 2 ** -this.zoom.move(wish.zoom / DOUBLES, dt);
+    if (zoomed === 1) return;
+    const far = this.distance(stand.far); // it goes on from what the player sees
     const most = FURTHEST.metres + FURTHEST.lengths * (this.outline.long + 2 * this.outline.aside);
-    stand.far = clamp((stand.far + HEAD_START) * zoomed - HEAD_START, NEAREST, Math.max(stand.far, most)); // without its trailer the truck is shorter
+    stand.far = clamp((far + HEAD_START) * zoomed - HEAD_START, NEAREST, Math.max(far, most)); // without its trailer the truck is shorter
+  }
+
+  /** How far away it really is when the player wants it `far` away, metres. Only a trailer that it has to look over makes a difference. */
+  private distance(far: number): number {
+    return lerp(far, Math.max(far, OVER.metres), this.yields);
   }
 
   private stand({ name, dash }: Vehicle, aspect: number): Stand {
@@ -175,19 +210,20 @@ export class OrbitCamera {
   }
 
   /**
-   * What it looks at from there, map coordinates; which way the vehicle points there; and how far away from that the camera is, metres. The
-   * bodywork counts as a box with round edges that has the vehicle in it, so the camera never touches it.
+   * What it looks at from there, map coordinates; which way the vehicle points there; how far away from that the camera is, and how far it is from there back
+   * to the end of the vehicle, metres. The bodywork counts as a box with round edges that has the vehicle in it, so the camera never touches it.
    */
-  private aim({ round, above, far }: Stand, outline: Outline): { x: number; y: number; z: number; yaw: number; reach: number } {
+  private aim({ round, above, far }: Stand, outline: Outline): { x: number; y: number; z: number; yaw: number; reach: number; back: number } {
     const { long, aside, up } = outline;
     const length = long + 2 * aside;
     const near = 1 - smoothstep(SLIDES[0] * length, SLIDES[1] * length, far);
-    const { x, y, z, yaw } = outline.at((long / 2) * near * press(Math.cos(round) / Math.sin(SQUARE)));
+    const ahead = (long / 2) * near * press(Math.cos(round) / Math.sin(SQUARE));
+    const { x, y, z, yaw } = outline.at(ahead);
     const edge = Math.min(aside, up);
     const wall = near * press(Math.sin(above) / Math.sin(CLIMB) - 1);
     const level = Math.cos(above) / aside;
     const box = ((level * Math.cos(round)) ** 4 + (level * Math.sin(round)) ** 4 + (Math.sin(above) / edge) ** 4) ** (-1 / 4) * 3 ** (1 / 4);
-    return { x, y: y + wall * (wall > 0 ? up - edge : Math.max(0, up - HUBS)), z, yaw, reach: box + far };
+    return { x, y: y + wall * (wall > 0 ? up - edge : Math.max(0, up - HUBS)), z, yaw, reach: box + far, back: length / 2 + ahead };
   }
 
   /** Where the camera is there, map coordinates. */

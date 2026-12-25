@@ -8,6 +8,7 @@ import { DIALS } from '../../src/config/controls';
 import { GAUGES } from '../../src/config/gauges';
 import { DisplaySwitch, type Lines } from '../../src/game/DisplaySwitch';
 import { MirrorSwitch } from '../../src/game/MirrorSwitch';
+import { FramePacer } from '../../src/render/FramePacer';
 import { Cockpit } from '../../src/vehicles/Cockpit';
 import type { Vehicle } from '../../src/vehicles/Vehicle';
 import { parked } from './cabinModel';
@@ -53,20 +54,26 @@ describe('the instruments on the screen', () => {
     return { object, bodies: [{ object, width: 1.9 }], views: { driver: eyes }, cockpit, dash: kind === 'truck' ? { truck: {} } : {} } as unknown as Vehicle;
   }
 
+  /** The car or the truck of the game. */
+  async function parkedHere(kind: 'car' | 'truck'): Promise<Vehicle> {
+    const { object, ...rest } = await parked(kind);
+    return { ...rest, object, cockpit: Cockpit.find(object, GAUGES[kind]) } as unknown as Vehicle;
+  }
+
   it('go away in the seat when the dashboard can be read, and are there in every other view', () => {
     const s = new DisplaySwitch();
     const car = vehicle(CAR);
-    expect(s.update(car, 'seat', lens(), lines(720))).toBe(false);
-    for (const view of OUTSIDE) expect(s.update(car, view, lens(), lines(720)), view).toBe(true);
-    expect(s.update(vehicle({}), 'seat', lens(), lines(1440)), 'a model without gauges').toBe(true);
-    expect(s.update(car, 'seat', lens(700, 420), lines(420)), 'a small window').toBe(true);
-    expect(s.update(car, 'seat', lens(1920, 1080), lines(1080))).toBe(false);
+    expect(s.update(FRAME, car, 'seat', lens(), lines(720))).toBe(false);
+    for (const view of OUTSIDE) expect(s.update(FRAME, car, view, lens(), lines(720)), view).toBe(true);
+    expect(s.update(FRAME, vehicle({}), 'seat', lens(), lines(1440)), 'a model without gauges').toBe(true);
+    expect(s.update(FRAME, car, 'seat', lens(700, 420), lines(420)), 'a small window').toBe(true);
+    expect(s.update(FRAME, car, 'seat', lens(1920, 1080), lines(1080))).toBe(false);
   });
 
   it('stay as long as something that they say is not on the dashboard', () => {
     const stay = (kind: 'car' | 'truck', { ...pieces }: Pieces, ...missing: string[]) => {
       for (const name of missing) delete pieces[name];
-      return new DisplaySwitch().update(vehicle(pieces, kind), 'seat', lens(), lines(1080));
+      return new DisplaySwitch().update(FRAME, vehicle(pieces, kind), 'seat', lens(), lines(1080));
     };
     expect(stay('car', CAR)).toBe(false);
     expect(stay('car', CAR, 'display'), 'neither gear nor warning lamps').toBe(true);
@@ -76,17 +83,80 @@ describe('the instruments on the screen', () => {
     expect(stay('truck', TRUCK, 'needle_air_front', 'needle_air_rear', 'needle_braking', 'needle_revs'), 'but it can show the air').toBe(false);
   });
 
-  it('stay when the picture is drawn with too few lines, however large the page is', () => {
+  it('come at once when the picture is drawn with too few lines, however large the page is, and go when it has been fine enough for two minutes', () => {
     const s = new DisplaySwitch();
     const truck = vehicle(TRUCK, 'truck');
-    expect(s.update(truck, 'seat', lens(), lines(720, 612)), 'Low draws 85 percent').toBe(false);
-    expect(s.update(truck, 'seat', lens(), lines(720, 367)), 'a slow computer 60 percent of that').toBe(true);
-    expect(s.update(truck, 'seat', lens(), lines(720, 612))).toBe(false);
+    /** Whether they are there after so many seconds with so many lines. */
+    const after = (seconds: number, drawn: number): boolean => {
+      let there = false;
+      for (let k = 0; k < seconds; k++) there = s.update(1, truck, 'seat', lens(), lines(720, drawn));
+      return there;
+    };
+    expect(after(1, 612), 'Low draws 85 percent').toBe(false);
+    expect(after(1, 367), 'a slow computer 60 percent of that').toBe(true);
+    expect(after(110, 612)).toBe(true);
+    expect(after(1, 367), 'too coarse once more').toBe(true);
+    expect(after(110, 612)).toBe(true);
+    expect(after(12, 612)).toBe(false);
+    after(1, 367);
+    expect(s.update(FRAME, vehicle(CAR), 'seat', lens(), lines(720, 612)), 'another dashboard').toBe(false);
+    after(1, 367);
+    s.update(FRAME, truck, 'chase', lens(), lines(720, 612));
+    expect(after(1, 612), 'back from another view').toBe(false);
+  });
+
+  it('wait for nothing when it was the page or the field of view that made the dashboard too small', () => {
+    const s = new DisplaySwitch();
+    const car = vehicle(CAR);
+    const now = (width: number, height: number, seatView = 55) => s.update(FRAME, car, 'seat', lens(width, height, seatView), lines(height, height * 0.85));
+    expect([now(1280, 720), now(700, 420), now(1280, 720), now(1280, 720, 80), now(1280, 720)]).toEqual([false, true, false, true, false]);
+  });
+
+  /**
+   * Ten minutes with the game's own pacer on a computer that needs `full` milliseconds for a picture at its full size, and up to `swing` more or less, as a
+   * share, while easy and hard places on the road go by. `look` gets the size at which the picture is drawn, a few times a second.
+   */
+  function drive(full: number, swing: number, look: (scale: number, seconds: number) => void): void {
+    const pacer = new FramePacer();
+    for (let [clock, since] = [0, 0]; clock < 600;) {
+      const load = 1 + swing * Math.sin((clock / 90) * 2 * Math.PI);
+      const gap = Math.max(1000 / 60, 5 + (full - 5) * load * pacer.scale ** 2);
+      pacer.frame(gap, 4);
+      clock += gap / 1000;
+      since += gap / 1000;
+      if (since < 0.25) continue;
+      look(pacer.scale, since);
+      since = 0;
+    }
+  }
+
+  it.each([
+    ['truck', 1280, 720], ['truck', 1366, 657], ['truck', 1536, 730], ['car', 1366, 657],
+  ] as const)('come only once on a computer near its limit, in the %s and a window of %i by %i', async (kind, width, height) => {
+    const own = await parkedHere(kind);
+    const camera = lens(width, height, DIALS[kind === 'car' ? 'seatView' : 'truckSeatView'].start);
+    const there = (s: DisplaySwitch, scale: number, seconds: number) => s.update(seconds, own, 'seat', camera, lines(height, Math.floor(height * 0.85 * scale)));
+    const probe = new DisplaySwitch();
+    const coarse = Array.from({ length: 40 }, (_, k) => 1 - k / 100).find((scale) => there(probe, scale, FRAME))!;
+    let dips = 0;
+    for (const full of [18, 20, 22, 24, 26, 30]) for (const swing of [0, 0.2, 0.35]) {
+      const s = new DisplaySwitch();
+      let [on, low, changes] = [false, false, 0];
+      drive(full, swing, (scale, seconds) => {
+        const now = there(s, scale, seconds);
+        if (now !== on) changes++;
+        on = now;
+        if (!low && scale <= coarse) dips++;
+        low = scale <= coarse || (low && scale < coarse + 0.1);
+      });
+      expect(changes, `${full} ms, ${swing} more or less`).toBeLessThan(2);
+    }
+    expect(dips, 'how often it was fine again and then too coarse once more').toBeGreaterThan(10);
   });
 
   it('come back when a dial that says the same is cut off by the edge of the picture, but not for any other', () => {
     const { needle_fuel: fuel, ...rest } = CAR;
-    const stay = (pieces: Pieces) => new DisplaySwitch().update(vehicle(pieces), 'seat', lens(1280, 720, 45), lines(1080));
+    const stay = (pieces: Pieces) => new DisplaySwitch().update(FRAME, vehicle(pieces), 'seat', lens(1280, 720, 45), lines(1080));
     expect(stay(CAR)).toBe(false);
     expect(stay({ ...rest, needle_fuel: [0, 0.6, 0.62] }), 'the fuel is nowhere else either').toBe(false);
     expect(stay({ ...rest, needle_fuel: fuel!, needle_revs: [0, 0.6, 0.62] })).toBe(true);
@@ -98,25 +168,24 @@ describe('the instruments on the screen', () => {
     const car = vehicle(CAR);
     const elsewhere = lens();
     elsewhere.position.set(301.6, 21, -90); // out of the window, looking back
-    expect(s.update(car, 'seat', elsewhere, lines(720))).toBe(false);
+    expect(s.update(FRAME, car, 'seat', elsewhere, lines(720))).toBe(false);
     const heights = Array.from({ length: 700 }, (_, k) => 720 - k);
-    const back = heights.find((height) => s.update(car, 'seat', lens(), lines(height)))!;
+    const back = heights.find((height) => s.update(FRAME, car, 'seat', lens(), lines(height)))!;
     expect(back).toBeGreaterThan(400);
     expect(back).toBeLessThan(620);
-    expect(s.update(car, 'seat', lens(), lines(back + 15)), 'and not at once again').toBe(true);
-    expect(s.update(car, 'seat', lens(), lines(back + 90))).toBe(false);
+    expect(s.update(FRAME, car, 'seat', lens(), lines(back + 15)), 'and not at once again').toBe(true);
+    expect(s.update(FRAME, car, 'seat', lens(), lines(back + 90))).toBe(false);
   });
 
   it.each(['car', 'truck'] as const)('are away in the %s of the game only where all that they say can be read in the cabin', async (kind) => {
-    const { object, views, ...rest } = await parked(kind);
-    const cockpit = Cockpit.find(object, GAUGES[kind])!;
-    const own = { ...rest, object, views, cockpit } as unknown as Vehicle;
+    const own = await parkedHere(kind);
+    const { object, views } = own;
     const said = kind === 'car' ? ['needle_speed', 'needle_revs'] : ['needle_speed', 'needle_revs', 'needle_air_front', 'needle_air_rear', 'needle_braking'];
     let [away, there] = [0, 0];
     for (const [width, height] of [[700, 420], [1024, 600], [1024, 768], [1280, 720], [1366, 657], [1920, 1080], [2560, 1080], [600, 900]] as const) {
       for (const seatView of [35, 40, 45, 50, 55, 62, 70, 80]) {
         const camera = lens(width, height, seatView);
-        if (new DisplaySwitch().update(own, 'seat', camera, lines(height, height * 0.85))) { there++; continue; }
+        if (new DisplaySwitch().update(FRAME, own, 'seat', camera, lines(height, height * 0.85))) { there++; continue; }
         away++;
         new SeatCamera().update(camera, FRAME, own, new Wish(), 0, true);
         camera.updateMatrixWorld(true);
@@ -141,7 +210,7 @@ describe('the instruments on the screen', () => {
     expect(there).toBeGreaterThan(8);
     const { start } = DIALS[kind === 'car' ? 'seatView' : 'truckSeatView'];
     for (const [width, height] of [[1280, 720], [1366, 657], [1536, 730], [1920, 1080]] as const) {
-      const there = new DisplaySwitch().update(own, 'seat', lens(width, height, start), lines(height, height * 0.85));
+      const there = new DisplaySwitch().update(FRAME, own, 'seat', lens(width, height, start), lines(height, height * 0.85));
       expect(there, `${width} x ${height}, as the game begins`).toBe(false);
     }
   });
@@ -149,7 +218,7 @@ describe('the instruments on the screen', () => {
   it('come and go with their key, which leaves them to the game again when it would do the same', () => {
     const s = new DisplaySwitch();
     const car = vehicle(CAR);
-    const now = (view: CameraMode) => s.update(car, view, lens(), lines(720));
+    const now = (view: CameraMode) => s.update(FRAME, car, view, lens(), lines(720));
     now('seat');
     expect(s.press(), 'on in the seat').toBe(true);
     expect([now('seat'), now('chase')]).toEqual([true, true]);

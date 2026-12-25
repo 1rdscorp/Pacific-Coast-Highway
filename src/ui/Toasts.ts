@@ -9,8 +9,11 @@ const LETTERS_PER_SECOND = 14;
 export class Toasts {
   readonly root = el('p', { class: 'toast', role: 'status' });
   private timer = 0;
+  /** It says something about the view that the player has at the moment. */
+  private aboutView = false;
 
-  show(text: string): void {
+  show(text: string, aboutView = false): void {
+    this.aboutView = aboutView;
     this.root.replaceChildren(...withKeys(text));
     this.root.classList.add('shown');
     clearTimeout(this.timer);
@@ -19,5 +22,12 @@ export class Toasts {
 
   hide(): void {
     this.root.classList.remove('shown');
+  }
+
+  /** The player has another view now. Tells whether a message about the old one has been cut short by that. */
+  leaveView(): boolean {
+    const cut = this.aboutView && this.root.classList.contains('shown');
+    if (cut) this.hide();
+    return cut;
   }
 }

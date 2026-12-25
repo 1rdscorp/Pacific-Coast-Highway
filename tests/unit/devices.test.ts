@@ -462,6 +462,26 @@ describe('how far a gas pedal goes', () => {
     expect(gas(), 'and stays there').toBeCloseTo(0.7, 1);
   });
 
+  it.each<[string, WheelHabits, string]>([
+    ['an axis', { gas: [1, 1, -1], brake: [2, 1, -1] }, 'A1-'], ['a trigger', { mapping: 'standard', gas: null, brake: null, triggers: { gas: [7, 1], brake: [6, 1] } }, 'b7'],
+  ])('if the player has shown only a part of it to the game, the end moves on once the pedal stands further down, and not when it crackles: %s', (_what, habits, part) => {
+    const w = new FakeWheel({ id: 'Some Racing Wheel', ...habits });
+    const r = room(CHROME, w);
+    const brake = part === 'b7' ? 'b6' : 'A2-';
+    const ends: [number, number] = part === 'b7' ? [0, 0.3] : [1, 0.4];
+    r.controls.setDevice('Some Racing Wheel', { found: { throttle: [part], brake: [brake] }, ends: { [part]: ends, [brake]: ends } });
+    r.run(0.1);
+    const press = (pedal: 'gas' | 'brake', to: number) => { act(w, { [pedal]: to }, 0.2, r.frame); r.run(0.3); return Math.round(r.way(r.only(), pedal === 'gas' ? 'throttle' : 'brake') * 20) / 20; };
+    expect([press('gas', 0.15), press('gas', 0.3), press('gas', 0)]).toEqual([0.5, 1, 0]);
+    w.gas = 1;
+    r.frame();
+    w.gas = 0.3;
+    r.frame();
+    expect(press('gas', 0.3), 'one moment is not enough').toBe(1);
+    expect([press('gas', 1), press('gas', 0.3), press('gas', 0.5)]).toEqual([1, 0.3, 0.5]);
+    expect([press('brake', 1), press('brake', 0.3)], 'for the brake it has been shown what an emergency is').toEqual([1, 1]);
+  });
+
   it('a brake is not judged like that: it would brake harder than the foot means', () => {
     const w = g920();
     const r = room(CHROME, w);
@@ -490,6 +510,29 @@ describe('what a thing is', () => {
     expect(r.controls.of('pad').throttle).toEqual(['b7']);
     r.devices.declare(r.only(), 'pad');
     expect(r.only()).toMatchObject({ kind: 'pad', board: 'pad' });
+  });
+
+  it('while the player sets it up as a wheel it counts as one, and if nothing is kept, nothing has changed', () => {
+    const r = room(CHROME, new FakePad(0, { id: 'Thing (STANDARD GAMEPAD)' }), new FakePad(1));
+    const list = () => r.devices.list.map((d) => [d.kind, d.board]);
+    const before = list();
+    expect(r.devices.settle(), 'there is nothing to settle').toBe(false);
+    r.devices.suppose(r.only());
+    expect(list()).toEqual([['wheel', 'Thing (STANDARD GAMEPAD)'], ['pad', 'pad']]);
+    expect(r.controls.device('Thing (STANDARD GAMEPAD)')).toEqual({});
+    expect([r.devices.settle(), list()]).toEqual([true, before]);
+    r.devices.suppose(r.only());
+    r.controls.setDevice(r.only().id, { kind: 'wheel', measured: 270 }); // it has been kept
+    expect([r.devices.settle(), list()]).toEqual([false, [['wheel', 'Thing (STANDARD GAMEPAD)'], ['pad', 'pad']]]);
+    r.devices.suppose(r.only());
+    r.devices.declare(r.only(), 'pad'); // what the player says counts at once
+    expect(list()).toEqual(before);
+  });
+
+  it('pedals with a plug of their own do not steer, as far as their names tell', () => {
+    const steers = (id: string) => { const r = room(CHROME, new FakeWheel({ id })); return r.devices.steers(r.only()); };
+    for (const id of ['HE (Vendor: 10c4 Product: 8b02)', 'Sprint Pedals (Vendor: 1111 Product: 4444)', '346e-0001-MOZA']) expect(steers(id), id).toBe(false);
+    for (const id of ['G29 (Vendor: 046d Product: c24f)', 'Racing Wheel with Pedals (Vendor: 1111 Product: 4444)', 'Unheard Of', 'T818']) expect(steers(id), id).toBe(true);
   });
 
   it('a wheel that looks like a gamepad is recognised by its maker or by its name', () => {

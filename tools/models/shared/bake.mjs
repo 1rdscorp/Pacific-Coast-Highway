@@ -399,7 +399,7 @@ const nameOf = (p) => [p.x, p.y, p.z].map((v) => Math.round(v * 1e4)).join();
 const edgeOf = (p, q) => (p < q ? `${p} ${q}` : `${q} ${p}`);
 
 /** A name as the game reads it (src/assets/fromBlender.ts): without the number that Blender gives to the second thing of a name, whatever is written large. */
-const nameIn = (thing) => (thing?.getName() ?? '').trim().replace(/\.\d{3,}$/, '').replace(/[\s.-]+/g, '_').toLowerCase();
+export const nameIn = (thing) => (thing?.getName() ?? '').trim().replace(/\.\d{3,}$/, '').replace(/[\s.-]+/g, '_').toLowerCase();
 /** The first node with such a name on the way from this one up, or null. */
 const belongsTo = (names, node) => (!node || names.test(nameIn(node)) ? node : belongsTo(names, node.getParentNode()));
 /** A part that turns does so about its own z axis, unless somebody knows better. */
@@ -410,8 +410,8 @@ const ownAxis = (node) => {
 /** Whether a node has this name, or hangs under one that has. */
 const under = (name, node) => !!belongsTo(new RegExp(`^${name}$`), node);
 
-/** Windows let the light in: an Alpha below 1 or some Transmission makes one. */
-const isWindow = (material) => !!material && (material.getAlphaMode() === 'BLEND' || (material.getAlphaMode() === 'OPAQUE' && material.getAlpha() < 1)
+/** Windows let the light in: an Alpha below 1 or some Transmission makes one. What is see-through only in places, because its picture says so, is none. */
+const isWindow = (material) => !!material && ((material.getAlphaMode() !== 'MASK' && material.getAlpha() < 1)
   || material.getExtension('KHR_materials_transmission')?.getTransmissionFactor() > 0);
 /** Whether something is part of the cabin: it says so itself, or it hangs under one, is solid and is not something special. */
 const isInside = (node, material) => INSIDE.test(nameIn(material))

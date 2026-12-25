@@ -159,7 +159,7 @@ export async function stepSteer(kmh = 80, g = 0.4) {
   t.run(2, hold);
   const { steering } = t.car;
   let angle = 0.02;
-  while (steering.curvature(angle, v) * v * v < g * G) angle += 0.0005;
+  while (angle < CAR.steering.maxAngle && steering.curvature(angle, v) * v * v < g * G) angle += 0.0005;
   const start = t.time;
   t.input.steer = -angle / CAR.steering.maxAngle;
   const yaw: [number, number][] = [];
@@ -184,7 +184,7 @@ export async function sineWithDwell(stability = true) {
   const { steering, chassis } = t.car;
   // the standard scales the steering by the angle that gives 0.3 g
   let unit = 0.01;
-  while (steering.curvature(unit, v) * v * v < 0.3 * G) unit += 0.0005;
+  while (unit < CAR.steering.maxAngle && steering.curvature(unit, v) * v * v < 0.3 * G) unit += 0.0005;
   const results: { factor: number; at1: number; at175: number; aside: number; drift: number }[] = [];
   for (const factor of [1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 270 / DEG / CAR.steering.ratio / unit]) { // the last run always turns the wheel by 270 degrees
     t.put(v + 0.3);

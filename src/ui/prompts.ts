@@ -11,7 +11,7 @@ import type { Input, Using } from '../input/Input';
 import { ACTION_NAMES } from './actionNames';
 import { drawing, el } from './dom';
 import { keyNames, learnKeys } from './keyNames';
-import { partFor, type Command } from './menuButtons';
+import { commandOf, partFor, type Command } from './menuButtons';
 import { otherPart, padPart, printsOn, roundStick, strangePart, type PartName } from './partNames';
 
 /** One key or part, and the board that it is on. */
@@ -57,7 +57,9 @@ export function followInput(playing: Input): void {
 
 /** What the player has in hand, and is still plugged in. */
 export const inHand = (): Using => (devicesInHand().length ? input!.using : 'keys');
-const devicesInHand = (): readonly Device[] => (input ? input.devices.list.filter((d) => d.kind === input!.using) : []);
+/** The gamepad that was used last comes first: another one may be a flight stick that only lies there. */
+const devicesInHand = (): readonly Device[] =>
+  (input?.devices.list.filter((d) => d.kind === input!.using) ?? []).sort((a, b) => Number(b.index === lastPad) - Number(a.index === lastPad));
 
 /** How a slider or switch of the controls screen is set. */
 export const dialNow = (name: DialName): number => controls.dial(name);
@@ -82,6 +84,26 @@ export function landing(): Action {
 /** How to look around and get closer in the view from all around: with the mouse, or with what the player has in hand if there is something for it. */
 export const lookingAround = (): string => (inHand() !== 'keys' && placesOf('lookLeft', false).length
   ? 'Look around with {look}. {zoomIn} goes closer, {zoomOut} farther away.' : 'Drag to look around. Scroll to go closer or farther away.');
+
+/** What to do about something that the player tries to drive with, although it has not been set up yet. */
+export function notSetUp(device: Device): string {
+  const { devices } = input!;
+  const what = device.kind === 'pad' ? 'This gamepad is' : devices.steers(device) ? 'This wheel is' : 'These pedals are';
+  const menu = devices.gamepad(device)?.buttons.length ? 'Press any button on it for the menu' : 'Press {pause}';
+  return `${what} not set up yet. ${menu}, then choose Change controls.`;
+}
+
+/** The part of a gamepad or wheel does something in the menus. */
+export function worksMenu({ board, code }: Place): boolean {
+  const device = input?.devices.boards.find((d) => d.board === board);
+  return !!device && commandOf(input!.devices, device, code) !== null;
+}
+
+/** How to look around in a picture in a menu. There a direction pad walks over the page instead. */
+export function lookingInMenu(): string {
+  const places = LOOKS.flatMap((a) => placesOf(a, false));
+  return `Look around in the picture: drag it${places.length && !places.some(worksMenu) ? ', or use {look}' : ''}.`;
+}
 
 /** What does this in the menus on the gamepad or wheel in hand, or null if the player has the keyboard in hand. */
 function menuPlace(command: Command): Place | null {
@@ -137,12 +159,12 @@ export function partCap({ says, print, icon, look }: PartName): HTMLElement {
     icon ? drawing(`<svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>`) : el('span', { 'aria-hidden': 'true' }, print!));
 }
 
-/** The key or button for an action, for buttons on the page. If there is none on what the player has in hand, there is nothing to see. */
+/** The button for an action, for buttons on the page, or its key if there is none on what the player has in hand. */
 export const shortcut = (action: Action): HTMLElement => follow(action, 'shortcut');
 /** The same for whatever closes a panel. On a gamepad that is the button that goes back in every menu. */
 export const wayBack = (action: Action): HTMLElement => follow(action, 'back');
 
-/** In a sentence, an action without any key is called by its name, so that the sentence still says something. */
+/** In a sentence, an action without any key is called by its name, so that the sentence still says something. Elsewhere there is nothing to see. */
 type Kind = 'shortcut' | 'back' | 'mention';
 
 function follow(what: Named, kind: Kind): HTMLElement {
@@ -172,7 +194,7 @@ function capsFor(what: Named, kind: Kind): (HTMLElement | string)[] {
     return [cap(menuPlace(command) ?? { board: 'keys', code: key })];
   }
   const action = what as Action;
-  const place = (kind === 'back' && menuPlace('back')) || placesOf(action, kind === 'mention')[0];
+  const place = (kind === 'back' && menuPlace('back')) || placesOf(action)[0];
   if (place) return [cap(place, action)];
   return kind === 'mention' ? [noKey(`${ACTION_NAMES[action]} (no key)`)] : [];
 }

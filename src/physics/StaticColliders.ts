@@ -3,7 +3,8 @@
  *
  * Shapes are made a few at a time, nearest first, so driving into new country never causes a hitch.
  * Terrain comes in squares the size of the finest map tile (128 m). Each square is made from the most
- * detailed tile that has been downloaded, and is swapped when a better one arrives.
+ * detailed tile that has been downloaded, and is swapped when a better one arrives. It stays when that tile
+ * is dropped again, because nobody looks at the vehicle from close by.
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { PHYSICS } from '../config/physics';
@@ -43,7 +44,6 @@ export class StaticColliders {
   private readonly squares = new Map<string, Square>();
   private readonly limits: DeckLimits;
   private readonly size: number;
-  private readonly off: (() => void)[] = [];
   private jobs: Job[] = [];
   private plannedX = Infinity;
   private plannedZ = Infinity;
@@ -52,7 +52,7 @@ export class StaticColliders {
   private waitingAt = Infinity;
   private waitingSince = 0;
 
-  constructor(readonly physics: PhysicsWorld, readonly ctx: WorldContext) {
+  constructor(readonly physics: PhysicsWorld, readonly ctx: Pick<WorldContext, 'section' | 'ground'>) {
     const { road, features, manifest, events } = ctx.section;
     this.size = manifest.terrain.cells;
     this.limits = deckLimits(road, features.bridges);
@@ -75,7 +75,8 @@ export class StaticColliders {
       this.fixtures.push({ x: b.x, z: b.z, r: Math.hypot(b.w, b.l) / 2, make: () => addBuilding(physics, b), body: null });
     }
     const changed = () => { this.replan = true; };
-    this.off.push(events.on('add', changed), events.on('remove', changed));
+    events.on('add', changed);
+    events.on('remove', changed);
   }
 
   /** Keeps colliders around a MAP position. Returns true when everything there is solid. */
@@ -149,14 +150,5 @@ export class StaticColliders {
     const { section } = this.ctx;
     for (let l = 0; l < section.manifest.terrain.levels; l++) if (section.refs.has(tileKey(l, i >> l, j >> l))) return l;
     return -1;
-  }
-
-  dispose(): void {
-    for (const f of this.off) f();
-    for (const f of this.fixtures) if (f.body) this.physics.removeAtNextStep(f.body);
-    for (const q of this.squares.values()) this.physics.removeAtNextStep(q.body);
-    this.squares.clear();
-    this.fixtures.length = 0;
-    this.jobs = [];
   }
 }

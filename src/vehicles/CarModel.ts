@@ -4,6 +4,7 @@
  * them may be missing.
  */
 import * as THREE from 'three';
+import { isGlass } from '../assets/fromBlender';
 import { inSight } from '../render/couldSee';
 import { axisOfWheel } from './axes';
 import { isInside, lightCabin } from './cabinLight';
@@ -18,7 +19,7 @@ export const WHEEL_NAMES = ['fl', 'fr', 'rl', 'rr'] as const;
 /** A tractor has an axle in the middle too. */
 export const TRACTOR_WHEEL_NAMES = ['fl', 'fr', 'ml', 'mr', 'rl', 'rr'] as const;
 
-/** How brightly a lamp's material glows when it is lit, on top of the colour it has in the model. */
+/** How brightly a lamp glows when it is lit, in the colour that prepareModel.ts has given it. */
 const GLOW = { brakelight: 4, reverselight: 7 };
 type LampName = keyof typeof GLOW;
 
@@ -43,7 +44,6 @@ interface Corner { upright: THREE.Group; hub: THREE.Group; rest: number; lift: n
 export class CarModel {
   private readonly corners: (Corner | null)[];
   private readonly lamps: Record<LampName, THREE.MeshStandardMaterial[]> = { brakelight: [], reverselight: [] };
-  private readonly lit: Record<LampName, boolean> = { brakelight: false, reverselight: false };
   private readonly column: Turning | null;
   /** What is inside, as it is seen from near by, and a plainer one for the view from further away. */
   private readonly cabin: THREE.Object3D | null;
@@ -63,7 +63,7 @@ export class CarModel {
         if (isInside(m)) lightCabin(m);
         // with only the faces away from the sun, light falls through the open wheel arches into the car's own shadow
         m.shadowSide = THREE.DoubleSide;
-        if (m.transparent || SPECIAL.test(m.name)) o.castShadow = false; // windows are transparent, and nobody misses the shadow of a lens or a dial
+        if (isGlass(m) || SPECIAL.test(m.name)) o.castShadow = false; // nobody misses the shadow of a window, a lens or a dial
         const list = this.lamps[m.name as LampName];
         if (list && !list.includes(m)) list.push(m);
       }
@@ -82,10 +82,7 @@ export class CarModel {
       this.windows = windowsOf(model, this.cabin);
       this.showCabin(true);
     }
-    for (const name of Object.keys(GLOW) as LampName[]) { // the vehicle before may have left them on: models share their materials
-      this.lit[name] = true;
-      this.light(name, false);
-    }
+    for (const name of Object.keys(GLOW) as LampName[]) this.light(name, false); // the vehicle before may have left them on: models share their materials
   }
 
   /** Shows the wheels `behind` seconds before the last physics tick, whose length is `tick` seconds. `handwheel` is the steering wheel's turn to the right, radians. */
@@ -135,13 +132,7 @@ export class CarModel {
   }
 
   light(name: LampName, on: boolean): void {
-    if (this.lit[name] === on) return;
-    this.lit[name] = on;
-    for (const m of this.lamps[name]) {
-      const own = (m.userData.unlit ??= { colour: m.emissive.clone(), strength: m.emissiveIntensity }) as { colour: THREE.Color; strength: number };
-      m.emissive.copy(on ? m.color : own.colour);
-      m.emissiveIntensity = on ? GLOW[name] : own.strength;
-    }
+    for (const m of this.lamps[name]) m.emissiveIntensity = on ? GLOW[name] : 0;
   }
 }
 
@@ -167,14 +158,14 @@ function corner(model: THREE.Object3D, wheel: THREE.Object3D, caliper: THREE.Obj
   return { upright, hub, rest: upright.position.y, lift: 0, steer: 0 };
 }
 
-/** Everything see-through that is on the cabin or close to it, in the frame of the model. */
+/** All the glass that is on the cabin or close to it, in the frame of the model. */
 function windowsOf(model: THREE.Object3D, cabin: THREE.Object3D): Windows | null {
   model.updateWorldMatrix(true, true);
   const toModel = new THREE.Matrix4().copy(model.matrixWorld).invert();
   const near = new THREE.Box3().setFromObject(cabin).expandByScalar(WINDOW);
   const panes: THREE.Vector3[] = [];
   model.traverse((o) => {
-    if (!(o instanceof THREE.Mesh) || !(o.material as THREE.Material).transparent) return;
+    if (!(o instanceof THREE.Mesh) || !isGlass(o.material as THREE.Material)) return;
     const geometry = o.geometry as THREE.BufferGeometry;
     const [at, index] = [geometry.getAttribute('position'), geometry.getIndex()];
     for (let k = 0; k < (index ?? at).count; k += 3) {
