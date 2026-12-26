@@ -26,6 +26,9 @@ const MARKERS = {
   width: 0.096,
 };
 
+/** The sheet of 3 by 9.5 inches on a post: its middle above the ground, candela for each lux, and from where on it is a point of light instead of a shape. Metres. */
+const REFLECTOR = { up: 1, power: 5, from: 60 };
+
 export interface Marker { side: Side; s: number }
 
 export function markerSpots(road: RoadPath, features: Features): Marker[] {
@@ -72,6 +75,9 @@ export class RoadsideMarkers implements WorldPart {
       };
     });
     const visible = ctx.graphics.propDistance * MARKERS.reach;
+    ctx.lamps.glints.add(posts.map(({ x, y, z, turn }) => ({
+      x, y: y + REFLECTOR.up, z, heading: Math.atan2(turn.elements[8]!, -turn.elements[10]!), power: REFLECTOR.power, colour: 'white', from: REFLECTOR.from,
+    })));
     const post = { x: 0, z: 0, top: MARKERS.height, thick: MARKERS.width };
     const shape = { kind: 'marker', posts: [post], plates: [], visible } as const;
     void this.pools.add('marker posts', [{ model: 'delineator', upTo: visible, shadows: true }], posts).then((drawn) => {

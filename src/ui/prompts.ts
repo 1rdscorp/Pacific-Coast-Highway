@@ -164,8 +164,11 @@ export const shortcut = (action: Action): HTMLElement => follow(action, 'shortcu
 /** The same for whatever closes a panel. On a gamepad that is the button that goes back in every menu. */
 export const wayBack = (action: Action): HTMLElement => follow(action, 'back');
 
-/** In a sentence, an action without any key is called by its name, so that the sentence still says something. Elsewhere there is nothing to see. */
-type Kind = 'shortcut' | 'back' | 'mention';
+/**
+ * In a sentence, or at its `beginning`, an action without any key is called by its name, so that the sentence still says something. Elsewhere there is nothing to
+ * see. And while the player has a gamepad or a wheel in hand, a sentence says of a key that it is one: B and X are on both.
+ */
+type Kind = 'shortcut' | 'back' | 'mention' | 'beginning';
 
 function follow(what: Named, kind: Kind): HTMLElement {
   const node = el('span', { class: 'does', 'data-does': what, 'data-kind': kind });
@@ -195,8 +198,10 @@ function capsFor(what: Named, kind: Kind): (HTMLElement | string)[] {
   }
   const action = what as Action;
   const place = (kind === 'back' && menuPlace('back')) || placesOf(action)[0];
-  if (place) return [cap(place, action)];
-  return kind === 'mention' ? [noKey(`${ACTION_NAMES[action]} (no key)`)] : [];
+  const told = kind === 'mention' || kind === 'beginning';
+  if (!place) return told ? [noKey(`${ACTION_NAMES[action]} (no key)`)] : [];
+  const apart = told && place.board === 'keys' && inHand() !== 'keys';
+  return [...(apart ? [kind === 'beginning' ? 'Key\u00a0' : 'key\u00a0'] : []), cap(place, action)];
 }
 
 function refresh(): void {
@@ -209,7 +214,9 @@ function refresh(): void {
  * back, and {look} what looks around.
  */
 export const withKeys = (text: string): (Node | string)[] =>
-  text.split(/\{(\w+)\}/).map((part, i) => (i % 2 ? follow(part as Named, 'mention') : part)).filter((part) => part !== '');
+  text.split(/\{(\w+)\}/).map((part, i, all) => (i % 2 ? follow(part as Named, BEGINS.test(all[i - 1]!) ? 'beginning' : 'mention') : part)).filter((part) => part !== '');
+/** What stands before the first word of a sentence. */
+const BEGINS = /(^|[.!?] )$/;
 
 /** A line that may name {actions} and changes often. The page is only touched when it says something else. */
 export class LiveLine {

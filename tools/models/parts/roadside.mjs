@@ -1,7 +1,6 @@
-// Small roadside hardware: marker posts, boulders, and what closes the road at both ends of the map.
+// Small roadside hardware: marker posts, and what closes the road at both ends of the map.
 // The drawing helpers at the top (paint, stripes, pictures, letters) are shared with the other roadside models.
 import { crc32, deflateSync } from 'node:zlib';
-import { mergeVertices, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { box, cylinder, extrude, put, THREE } from '../lib.mjs';
 
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -18,6 +17,9 @@ export function paint(hex, ...shapes) {
 
 /** The material that goes with paint(). */
 export const paintwork = (m, options = {}) => m.material('painted', 0xffffff, { vertexColors: true, roughness: 0.75, ...options });
+
+/** The same for what is made of reflecting sheet, which shines in headlights. It looks like paint by day. */
+export const sheeting = (m, options = {}) => m.material('reflector', 0xffffff, { vertexColors: true, roughness: 0.75, ...options });
 
 /** Drops the faces of a box that nobody sees. `keep` lists the ones that stay: any of +x -x +y -y +z -z. */
 export function boxFaces(g, ...keep) {
@@ -130,54 +132,18 @@ export function lettering(word, height) {
   return put(g, 0, -height / 2, 0, 0, 0, 0, [s, s, 1]);
 }
 
-/** A lump of rock about 2 m across, broken along random planes. `detail` sets the number of triangles. */
-function boulder(detail) {
-  const random = (k) => { const h = Math.sin(k * 91.7 + 4.1) * 43758.5453; return h - Math.floor(h); };
-  const cuts = Array.from({ length: 11 }, (_, k) => ({
-    n: new THREE.Vector3(random(k) - 0.5, random(k + 40) - 0.42, random(k + 80) - 0.5).normalize(), d: 0.62 + 0.3 * random(k + 120),
-  }));
-  let g = new THREE.IcosahedronGeometry(1, detail);
-  g.deleteAttribute('uv');
-  g.deleteAttribute('normal');
-  g = mergeVertices(g, 1e-4);
-  const p = g.attributes.position;
-  const v = new THREE.Vector3();
-  for (let k = 0; k < p.count; k++) {
-    v.fromBufferAttribute(p, k).normalize();
-    let r = 1;
-    for (const c of cuts) { const dot = v.dot(c.n); if (dot > 0.05) r = Math.min(r, c.d / dot); }
-    r += 0.09 * (noise(v.x * 3 + 9, v.y * 3 + v.z * 4 + 9, 64, 64, 3) - 0.5);
-    p.setXYZ(k, v.x * r * 1.12, v.y * r * 0.82, v.z * r * 0.95);
-  }
-  g = toCreasedNormals(g, 0.6);
-  // lay the shared rock texture on from whichever side each face looks
-  const q = g.attributes.position;
-  const uv = new Float32Array(q.count * 2);
-  for (let t = 0; t < q.count; t += 3) {
-    const [a, b, c] = [0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(q, t + k));
-    const n = b.clone().sub(a).cross(c.clone().sub(a));
-    const [ax, ay, az] = [Math.abs(n.x), Math.abs(n.y), Math.abs(n.z)];
-    [a, b, c].forEach((w, k) => {
-      const [s, h] = ax > ay && ax > az ? [w.z, w.y] : ay > az ? [w.x, w.z] : [w.x, w.y];
-      uv.set([s * 0.32, h * 0.32], (t + k) * 2);
-    });
-  }
-  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  return mergeVertices(g);
-}
-
 const WHITE = 0xe9e9e4;
 const RED = 0xa81f1a;
 const STEEL = 0x8d9192;
 
 /** Two sign posts, the plate and its lettering. `y` is the height of the middle of the plate. */
-function signOnPosts(face, plate, y, words, size, gap) {
-  return [
+function signOnPosts(m, face, plate, y, words, size, gap) {
+  const paints = [
     ...paint(STEEL, box(0.05, y + 1, 0.05, -0.32, (y - 1) / 2, -0.05), box(0.05, y + 1, 0.05, 0.32, (y - 1) / 2, -0.05)),
     ...paint(0x101010, put(plate(0), 0, y, 0)),
-    ...paint(face, put(plate(0.025), 0, y, 0.004)),
     ...paint(0x101010, words.map((w, k) => put(lettering(w, size), 0, y + ((words.length - 1) / 2 - k) * gap, 0.012))),
   ];
+  m.mesh('sign', [[paints, paintwork(m, { roughness: 0.5 })], [paint(face, put(plate(0.025), 0, y, 0.004)), sheeting(m, { roughness: 0.5 })]]);
 }
 
 export default [{
@@ -193,29 +159,24 @@ export default [{
       [[boxFaces(box(0.076, 0.24, 0.004, 0, 1.0, -0.004), '+z', '+y'), boxFaces(box(0.076, 0.24, 0.004, 0, 1.0, -0.018), '-z')], reflector],
     ]);
   },
-}, ...[['boulder', 4, 'near'], ['boulder-far', 1, 'distant']].map(([id, detail, which]) => ({
-  id,
-  file: `roadside/${id}.glb`,
-  about: `Boulder, ${which} version. About 2 m across and centered on the origin; the game turns, shrinks and half-buries copies of it. The material name "shared:rock" makes the game use the cliff texture.`,
-  build(m) {
-    m.mesh(id, [[boulder(detail), m.material('shared:rock', 0xffffff, { roughness: 0.95 })]]);
-  },
-})), {
+}, {
   id: 'barricade',
   file: 'roadside/barricade.glb',
-  about: 'Type III road closure barricade. 2.44 m wide, 1.52 m tall, front faces +Z, ground at y = 0. The material called "lamp" flashes.',
+  about: 'Type III road closure barricade. 2.44 m wide, 1.52 m tall, front faces +Z, ground at y = 0. The material called "lamp" flashes, and "reflector" shines in headlights.',
   build(m) {
-    const boards = [0.44, 0.93, 1.42].flatMap((y) => [
+    const heights = [0.44, 0.93, 1.42];
+    const boards = heights.flatMap((y) => [
       ...stripedBoard(2.44, 0.203, 0.152, [RED, WHITE]).map((g) => put(g, 0, y, 0.013)),
       ...stripedBoard(2.44, 0.203, 0.152, [RED, WHITE]).map((g) => put(g, 0, y, -0.013, 0, Math.PI, 0)),
-      ...paint(WHITE, boxFaces(box(2.44, 0.203, 0.024, 0, y, 0), '+x', '-x', '+y', '-y')),
     ]);
+    const edges = paint(WHITE, heights.map((y) => boxFaces(box(2.44, 0.203, 0.024, 0, y, 0), '+x', '-x', '+y', '-y')));
     const frame = [-0.92, 0.92].flatMap((x) => [box(0.05, 1.5, 0.05, x, 0.77, -0.04), box(0.06, 0.05, 1.5, x, 0.035, -0.04)]);
     const bags = [-0.92, 0.92].flatMap((x) => [-0.62, 0.52].map((z) => put(new THREE.SphereGeometry(1, 8, 5), x, 0.11, z, 0, 0, 0, [0.24, 0.085, 0.15])));
     const lampBody = [-0.92, 0.92].map((x) => box(0.13, 0.13, 0.09, x, 1.585, -0.02));
     const lens = [-0.92, 0.92].map((x) => put(cylinder(0.09, 0.09, 0.1, 14), x, 1.72, -0.02, Math.PI / 2));
     m.mesh('barricade', [
-      [[...boards, ...paint(STEEL, frame), ...paint(0x8c7f63, bags), ...paint(0xd8a21a, lampBody)], paintwork(m)],
+      [boards, sheeting(m)],
+      [[...edges, ...paint(STEEL, frame), ...paint(0x8c7f63, bags), ...paint(0xd8a21a, lampBody)], paintwork(m)],
       [lens, m.material('lamp', 0xffa51f, { roughness: 0.3, emissive: 0xff8a00, emissiveStrength: 0.4 })],
     ]);
   },
@@ -233,17 +194,17 @@ export default [{
 }, {
   id: 'sign-road-closed',
   file: 'roadside/sign-road-closed.glb',
-  about: 'White ROAD CLOSED sign on two posts, 1.52 x 0.76 m plate. Front faces +Z, ground at y = 0.',
+  about: 'White ROAD CLOSED sign on two posts, 1.52 x 0.76 m plate. Front faces +Z, ground at y = 0. The material called "reflector" shines in headlights.',
   build(m) {
     const plate = (inset) => box(1.52 - inset * 2, 0.76 - inset * 2, 0.012);
-    m.mesh('sign', [[signOnPosts(WHITE, plate, 2.15, ['ROAD', 'CLOSED'], 0.225, 0.32), paintwork(m, { roughness: 0.5 })]]);
+    signOnPosts(m, WHITE, plate, 2.15, ['ROAD', 'CLOSED'], 0.225, 0.32);
   },
 }, {
   id: 'sign-road-closed-ahead',
   file: 'roadside/sign-road-closed-ahead.glb',
-  about: 'Orange ROAD CLOSED AHEAD diamond on two posts, 1.22 m along each edge. Front faces +Z, ground at y = 0.',
+  about: 'Orange ROAD CLOSED AHEAD diamond on two posts, 1.22 m along each edge. Front faces +Z, ground at y = 0. The material called "reflector" shines in headlights.',
   build(m) {
     const plate = (inset) => put(box(1.22 - inset * 2, 1.22 - inset * 2, 0.012), 0, 0, 0, 0, 0, Math.PI / 4);
-    m.mesh('sign', [[signOnPosts(0xe8731a, plate, 2.4, ['ROAD', 'CLOSED', 'AHEAD'], 0.16, 0.27), paintwork(m, { roughness: 0.5 })]]);
+    signOnPosts(m, 0xe8731a, plate, 2.4, ['ROAD', 'CLOSED', 'AHEAD'], 0.16, 0.27);
   },
 }];

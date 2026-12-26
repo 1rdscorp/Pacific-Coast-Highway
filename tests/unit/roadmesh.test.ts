@@ -10,6 +10,7 @@ import { drawnGround } from '../../src/world/road/drawnGround';
 import { Road } from '../../src/world/road/Road';
 import { LOOK } from '../../src/world/road/roadLook';
 import { buildRoadStrip, type RoadStrip } from '../../src/world/road/RoadMesher';
+import type { Terrain } from '../../src/world/terrain/Terrain';
 import { features, finestTerrain, loadRoad } from './helpers';
 
 const PIECE = 128;
@@ -161,7 +162,7 @@ describe('road surface mesh', () => {
 describe('road streaming', () => {
   /** Stretches of road on screen, as [from, to] in metres along the route. */
   const onScreen = (road: Road): [number, number][] => road.group.children
-    .filter((m): m is THREE.Mesh => m.visible && m.name.startsWith('road ') && m.name !== 'road reflectors')
+    .filter((m): m is THREE.Mesh => m.visible && /^road \d+$/.test(m.name))
     .map((m): [number, number] => {
       const start = Number(m.name.slice(5));
       const along = (m as THREE.Mesh<THREE.BufferGeometry>).geometry.getAttribute('aRoad');
@@ -171,10 +172,13 @@ describe('road streaming', () => {
 
   it('never leaves a hole or draws a stretch twice, even on a computer that can build only one piece per frame', async () => {
     const path = await loadRoad();
-    const section = Object.assign(await finestTerrain(), { road: path, refs: new Map() });
+    const section = Object.assign(await finestTerrain(), { road: path, refs: new Map(), finestTile: () => undefined });
     const root = new THREE.Group();
     const textures = { load: () => new Promise<THREE.Texture>(() => {}) }; // still downloading
-    const road = new Road({ section, root, textures, graphics: GRAPHICS.high } as unknown as WorldContext);
+    const lamps = { glints: { add: () => {} } }; // where the reflectors on the road go
+    const land = { style: { uniforms: {} } } as unknown as Terrain; // lends its scans
+    const atmosphere = { map: { uniforms: {} } }; // the sky that a wet road mirrors
+    const road = new Road({ section, root, textures, lamps, atmosphere, graphics: GRAPHICS.high } as unknown as WorldContext, land);
     const look = (s: number) => {
       const p = path.at(s);
       road.update({ x: p.x, y: p.y + 1.2, z: p.z, dt: 1 / 60, time: 0 } as ViewInfo);
@@ -224,7 +228,7 @@ describe('ground lookup for the verge', () => {
 
 describe('road textures', () => {
   it('repeat a whole number of times in a piece, so nothing jumps where pieces meet', () => {
-    for (const { tile } of [LOOK.asphalt, LOOK.gravel, LOOK.concrete]) expect((PIECE / tile) % 1).toBeCloseTo(0, 6);
+    for (const tile of [LOOK.asphalt.tile, LOOK.asphalt.turnedTile, LOOK.gravel.tile, LOOK.concrete.tile, LOOK.cracks.long]) expect(Math.abs(PIECE / tile - Math.round(PIECE / tile))).toBeLessThan(1e-6);
     expect((PIECE / LOOK.concrete.jointEvery) % 1).toBeCloseTo(0, 6);
   });
 });

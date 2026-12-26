@@ -3,25 +3,42 @@
  * and the wet band along the sea. Sharing it means every quality level agrees on what is rock and what
  * is grass.
  */
-import { LOOK, SCAN_NAMES, SCANS } from './groundLook';
+import { WET_GLSL } from '../atmosphere/wet';
 import { leaning, num, ramp, table, vec3 } from './glsl';
+import { LOOK, SCAN_NAMES, SCANS } from './groundLook';
+import { LAND_TONE_GLSL } from './landTone';
+import { LAND_GLSL } from './landNumbers';
+import { OPEN_HEAD } from './openShader';
 
-const { photo, shore } = LOOK;
+const { shore, scrub, shine, rockVariety } = LOOK;
 const scans = SCAN_NAMES.map((n) => SCANS[n]);
 /** Position of each scan in the texture arrays and in the tables below. */
 export const LAYER = Object.fromEntries(SCAN_NAMES.map((n, k) => [n, k])) as Record<(typeof SCAN_NAMES)[number], number>;
 
 export const GROUND_RULES = /* glsl */ `
+${LAND_GLSL}
 uniform sampler2D uPhoto;
 uniform vec3 uPhotoArea;   // part of the photo this tile shows: offset x, offset z, scale
 uniform float uSize;       // metres along one side of the tile
-uniform vec3 uEye;
 uniform float uDetail;     // 0 until the close-up textures have arrived, then 1
 varying vec3 vGroundAt;
 varying vec3 vGroundUp;
+varying vec3 vGroundFace;  // the same without the ledges and joints of rock faces near the camera
 varying vec4 vGround;      // from the map: rock, sand, bare earth, green cover
 varying vec2 vTile;
 varying float vRoadside;
+varying vec2 vRocks;       // shares of slabs and of crumbling rock, the rest are blocks
+#ifdef LOOSE
+  varying vec3 vOwnColour; // of a loose stone, as on the photo, in place of that
+  varying vec3 vRockAt;    // where on the scans of rock it is looked up
+  const float ROCK_BRIGHT = ${num(rockVariety.loose)};
+#else
+  #define vRockAt vGroundAt
+  const float ROCK_BRIGHT = ${num(rockVariety.brightness)};
+#endif
+${OPEN_HEAD}
+${LAND_TONE_GLSL}
+${WET_GLSL}
 
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 ${table('vec3', 'PAINT', scans.map((s) => vec3(s.paint)))}
@@ -36,15 +53,21 @@ void readInputs() {
 }
 
 /** Shares of each kind of ground. They add up to 1. */
-struct Cover { float rock; float sand; float earth; float gravel; float dry; float green; };
+struct Cover { float rock; float sand; float earth; float gravel; float cobbles; float dry; float green; };
 
-/** The aerial photo as a plausible ground colour: glaring soil is pulled down, shadows are filled in. */
 vec3 photoColor(vec2 at, vec2 dx, vec2 dy) {
-  vec3 c = textureGrad(uPhoto, at, dx, dy).rgb;
-  c.b = min(c.b, 0.9 * max(c.r, c.g)); // on land, blue only means shadow
-  float light = dot(c, LUMA);
-  float dark = max(0.0, 1.0 - light / ${num(photo.shadowLimit)});
-  return c / (1.0 + ${num(photo.compress)} * light) + ${vec3(photo.shadowFill)} * dark * dark;
+  #ifdef LOOSE
+    return landTone(vOwnColour);
+  #else
+    return landTone(textureGrad(uPhoto, at, dx, dy).rgb);
+  #endif
+}
+
+/** Way to the place on the photo that has the colour of the rock here, in metres to the east and to the south. */
+vec2 uphill(float rock) {
+  vec2 down = normalize(vGroundFace).xz;
+  float lean = length(down);
+  return down * (-${num(LOOK.photo.uphill)} * rock * smoothstep(0.06, 0.25, lean) / max(lean, 0.06));
 }
 
 /** Rise per metre. */
@@ -57,18 +80,23 @@ float gravelStrip(float slope, float away, float ragged) {
   return smoothstep(ends, ends + 0.06, strip) * (1.0 - ${ramp(LOOK.roadside.gone)});
 }
 
-/** Level "rock" is a field of cobbles, 0..1. */
-float cobbles(vec3 up) { return smoothstep(${leaning(LOOK.cobblesBelow[1])}, ${leaning(LOOK.cobblesBelow[0])}, up.y); }
-
-/** Rock according to the map, except where steep ground is overgrown or level ground is cobbles. */
-float mappedRock(vec3 up) {
-  float overgrown = smoothstep(0.3, 0.7, mapped.w) * smoothstep(${leaning(LOOK.overgrownUpTo[1])}, ${leaning(LOOK.overgrownUpTo[0])}, up.y);
-  return mapped.x * (1.0 - max(overgrown, cobbles(up)));
+/** Level "rock" is a field of loose stones, 0..1, but not where it stands out like a ledge. */
+float stones(vec3 up) {
+  #ifdef SOLID
+    return 0.0;
+  #endif
+  return smoothstep(${leaning(LOOK.cobblesBelow[1])}, ${leaning(LOOK.cobblesBelow[0])}, up.y) * (1.0 - ${ramp(LOOK.ledges, 'vOpen.y')});
 }
 
-/** Ragged border: bright knobs of rock stick out of the soil first, dark cracks fill up first. */
-float raggedRock(float rock, float brightness, float ragged) {
-  float edge = (brightness - 1.0) * 0.35 + (ragged - 0.5) * 0.7;
+/** Rock according to the map, except where steep ground is overgrown or level ground is loose stones. */
+float mappedRock(vec3 up) {
+  float overgrown = smoothstep(0.3, 0.7, mapped.w) * smoothstep(${leaning(LOOK.overgrownUpTo[1])}, ${leaning(LOOK.overgrownUpTo[0])}, up.y);
+  return mapped.x * (1.0 - max(overgrown, stones(up)));
+}
+
+/** Ragged border: high knobs of rock stick out of the soil first, deep cracks fill up first. \`high\` is 0..1. */
+float raggedRock(float rock, float high, float ragged) {
+  float edge = (high - 0.5) * 0.5 + (ragged - 0.5) * 0.7;
   return smoothstep(0.32, 0.68, rock + edge * 4.0 * rock * (1.0 - rock));
 }
 
@@ -76,17 +104,25 @@ float raggedRock(float rock, float brightness, float ragged) {
 Cover coverHere(float rock, float strip, vec3 up, float raggedA, float raggedB, vec2 patches) {
   Cover c;
   float slope = slopeOf(up);
-  strip = max(strip, mapped.x * cobbles(up));
-  c.rock = rock * (1.0 - strip);
-  float loose = 1.0 - c.rock;
+  float loose = 1.0 - rock * (1.0 - strip);
+  c.rock = 1.0 - loose;
   c.sand = (1.0 - strip) * smoothstep(0.35, 0.65, mapped.y + (raggedA - 0.5) * 0.5);
+  // stones that the sea has rounded lie low, and among sand at the foot of cliffs
+  float low = 1.0 - ${ramp(LOOK.cobblesUpTo, 'vGroundAt.y + (raggedB - 0.5) * 3.0')};
+  float round = (1.0 - strip) * low * max(mapped.x * stones(up), c.sand * smoothstep(0.2, 0.45, mapped.x + (raggedB - 0.5) * 0.5));
+  c.sand *= 1.0 - round;
+  strip = max(strip, mapped.x * stones(up) * (1.0 - low));
   // the map marks dry pasture as bare too: on gentle ground most of it is grass
   float bare = ${ramp(LOOK.bareSoilSlope, 'slope + (patches.x - 0.5) * 0.7')};
-  float soil = max(strip, (1.0 - c.sand) * smoothstep(0.3, 0.7, mapped.z + (raggedB - 0.5) * 0.6) * bare);
-  float stony = max(strip, smoothstep(0.45, 0.65, patches.y + slope * 0.3));
-  float grass = 1.0 - c.sand - soil;
+  float soil = max(strip, (1.0 - c.sand - round) * smoothstep(0.3, 0.7, mapped.z + (raggedB - 0.5) * 0.6) * bare);
+  // fans of rubble lie at the foot of a wall, where much of the sky is hidden and little grows
+  float fan = ${ramp(LOOK.fans.open, 'vOpen.x')} * ${ramp(LOOK.fans.slope, 'slope')} * (1.0 - smoothstep(0.25, 0.6, mapped.w)) * smoothstep(0.25, 0.55, raggedA + 0.2);
+  soil = max(soil, (1.0 - c.sand - round) * fan);
+  float stony = max(max(strip, fan), smoothstep(0.45, 0.65, patches.y + slope * 0.3));
+  float grass = max(0.0, 1.0 - c.sand - soil - round);
   float green = smoothstep(0.15, 0.75, mapped.w + (patches.x - 0.5) * 0.4);
   c.sand *= loose;
+  c.cobbles = loose * round;
   c.earth = loose * soil * (1.0 - stony);
   c.gravel = loose * soil * stony;
   c.dry = loose * grass * (1.0 - green);
@@ -94,33 +130,72 @@ Cover coverHere(float rock, float strip, vec3 up, float raggedA, float raggedB, 
   return c;
 }
 
+vec3 paintOfRock() { return mix(PAINT[${LAYER.rock}], PAINT[${LAYER.crumble}], vRocks.y); }
 vec3 paintOf(Cover c) {
-  return c.rock * PAINT[${LAYER.rock}] + c.sand * PAINT[${LAYER.sand}] + c.earth * PAINT[${LAYER.earth}]
-    + c.gravel * PAINT[${LAYER.gravel}] + c.dry * PAINT[${LAYER.drygrass}] + c.green * PAINT[${LAYER.greengrass}];
+  return c.rock * paintOfRock() + c.sand * PAINT[${LAYER.sand}] + c.earth * PAINT[${LAYER.earth}] + c.gravel * PAINT[${LAYER.gravel}]
+    + c.cobbles * PAINT[${LAYER.cobbles}] + c.dry * PAINT[${LAYER.drygrass}] + c.green * PAINT[${LAYER.greengrass}];
 }
 
-/** How far to swap the photo for paint: beside the road, and by the sea where the photo shows surf. */
-float unlikePhoto(float strip, float splash) {
-  return max(strip * 0.85, 1.0 - smoothstep(0.6, ${num(shore.photoFrom)}, vGroundAt.y + splash));
+/** Share of the ground that is under bushes and not grass: scrub is green on the map and dark on the photo. */
+float scrubby(float bright, Cover c) { return (1.0 - ${ramp(scrub.brightness, 'bright')}) * smoothstep(0.1, 0.5, mapped.w) * (c.dry + c.green); }
+
+/** Knobs and ridges of rock are bleached, hollows are dark with soil and moss. */
+float weathering(float rock) { return 1.0 + ${num(rockVariety.bulge)} * rock * clamp(vOpen.y, -1.0, 1.0); }
+
+/** Birds rest on the tops of rocks in the sea, and paint them white. Nearly level rock well above the waves is found nowhere else on the map, but for the rims of rock faces. */
+vec3 perches(vec3 color, float ragged) {
+  #ifdef SOLID
+    return color;
+  #endif
+  float bare = smoothstep(0.8, 1.0, mapped.x) * (1.0 - smoothstep(0.1, 0.4, mapped.w + mapped.z));
+  float top = bare * smoothstep(0.88, 0.95, normalize(vGroundFace).y) * ${ramp(shore.perches, 'vGroundAt.y')};
+  return mix(color, ${vec3(shore.white)} * (0.5 + 1.6 * dot(color, LUMA)), top * smoothstep(0.35, 0.65, ragged));
 }
 
-/** Rock and sand the waves reach are dark and shiny. */
-void wetBand(float rock, float splash, inout vec3 color, inout float rough) {
-  float top = mix(${num(shore.wetSand)}, ${num(shore.wetRock)}, rock);
-  float wet = 1.0 - smoothstep(top * 0.45, top, vGroundAt.y + splash * top * 0.4);
-  color *= mix(1.0, ${num(shore.darken)}, wet);
-  rough = mix(rough, ${num(shore.gloss)}, wet * smoothstep(-0.5, 0.1, vGroundAt.y));
+/** What on the photo of rock cannot be rock, 0..1: x is shade and water, which are blue, y anything else that is too green, too dark or as white as foam. */
+vec2 unlikeRock(vec3 land, float bright) {
+  float cold = clamp((0.935 * land.g - land.r) / max(0.2 * land.r, 1e-5) + 0.5, 0.0, 1.0);
+  float blue = cold * smoothstep(0.6, 0.78, land.b / max(land.g, 1e-5));
+  return vec2(blue, max(cold, max(1.0 - smoothstep(0.018, 0.035, bright), smoothstep(0.17, 0.24, bright))));
+}
+
+/** How far to swap the photo for paint: beside the road, and by the sea where the photo shows surf. \`strange\` is what unlikeRock() says. */
+float unlikePhoto(float strip, float splash, float rock, vec2 strange) {
+  float surf = 1.0 - smoothstep(0.6, ${num(shore.photoFrom)}, vGroundAt.y + splash);
+  return max(strip * 0.85, surf * mix(1.0, strange.y, rock));
+}
+
+/** How wet the ground is that waves reach: rock higher up than sand, and higher still where it faces the swell. The upper edge is sharp on rock. */
+float wavesWet(float rock, vec3 up, float splash) {
+  float faces = smoothstep(-0.1, 0.65, dot(up.xz, vec2(${num(shore.swellFrom[0])}, ${num(shore.swellFrom[1])})));
+  float top = mix(${num(shore.wetSand)}, mix(${num(shore.wetRock)}, ${num(shore.exposed)}, faces), rock);
+  return 1.0 - smoothstep(top * mix(0.4, 0.8, rock), top, vGroundAt.y + splash * top * 0.4);
+}
+
+/** Dark and shiny where waves and rain have wetted the ground. \`runs\` is 1 where water stays or runs: at the bottom of a crack, or down a streak on a wall. */
+void wetGround(float waves, float porous, float runs, inout vec3 color, inout float rough) {
+  color *= mix(1.0, ${num(shore.darken)}, waves);
+  float film = max(runs, ${ramp(shore.film, 'vGroundAt.y')});
+  rough = mix(rough, mix(${num(shore.faces)}, ${num(shore.gloss)}, film), waves * smoothstep(-0.5, 0.1, vGroundAt.y));
+  if (wetNow.x > 0.0) wetten(color, rough, porous * (1.0 - waves), wetNow.x * mix(${num(LOOK.rain.film)}, 1.0, runs));
 }
 
 // results of shadeGround()
 vec3 groundColor;
 vec3 groundNormal; // world space
 float groundRough;
+float groundOpen;  // share of the sky that is open here
+float groundSun;   // share of the sunlight that ridges nearby let through
+float groundShine; // how much of the sheen of a smooth surface such ground has when it is dry
+float shineOf(float rock) { return mix(${num(shine.loose)}, ${num(shine.rock)}, rock); }
 `;
 
 /** Replaces <map_fragment>. */
 export const GROUND_COLOR = 'shadeGround();\ndiffuseColor.rgb = groundColor;';
 /** Follows <roughnessmap_fragment>. */
 export const GROUND_ROUGHNESS = 'roughnessFactor = groundRough;';
+/** Follows <lights_physical_fragment>. Water makes ground smooth, and then it shines whatever it is made of. */
+export const GROUND_SHINE = `float shiny = mix(1.0, groundShine, smoothstep(${num(shine.wet[0])}, ${num(shine.wet[1])}, roughnessFactor));
+${['specularColor', 'specularColorBlended', 'specularF90'].map((name) => `material.${name} *= shiny;`).join('\n')}`;
 /** Follows <normal_fragment_begin>. */
 export const GROUND_NORMAL = 'normal = normalize((viewMatrix * vec4(groundNormal, 0.0)).xyz);';

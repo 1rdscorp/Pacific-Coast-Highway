@@ -18,12 +18,12 @@ function daylight(n) {
 
 /**
  * Draws `shape` as seen from `view`, W * H pixels covering `width` metres across, centred on the plant, and
- * `bottom` to `top` metres up. Calls `put(pixel, texel, shade, normal)` for everything visible.
+ * `bottom` to `top` metres up. Calls `put(pixel, texel, shade, normal, petal)` for everything visible. `without` leaves out the petals.
  */
-function draw(shape, texels, view, { width, bottom, top }, W, H, put) {
+function draw(shape, texels, view, { width, bottom, top }, W, H, put, without = false) {
   const pic = shape.picture;
   const [lo, hi] = view === 'above' ? [-width / 2, width / 2] : [bottom, top];
-  const { position: P, normal: N, uv: T, color: C, index } = shape;
+  const { position: P, normal: N, uv: T, color: C, petal, index } = shape;
   const project = (i) => {
     const [x, y, z] = VIEWS[view]([P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]);
     return { x: ((x + width / 2) / width) * W, y: ((hi - y) / (hi - lo)) * H, z, u: T[i * 2] * pic.width, v: T[i * 2 + 1] * pic.height, shade: C[i * 3], n: [N[i * 3], N[i * 3 + 1], N[i * 3 + 2]] };
@@ -31,6 +31,7 @@ function draw(shape, texels, view, { width, bottom, top }, W, H, put) {
   const depth = new Float32Array(W * H).fill(-Infinity);
   const seen = new Array(W * H);
   for (let t = 0; t < index.length; t += 3) {
+    if (without && petal[index[t]]) continue;
     const [a, b, c] = [project(index[t]), project(index[t + 1]), project(index[t + 2])];
     const area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
     if (Math.abs(area) < 1e-6) continue;
@@ -50,7 +51,7 @@ function draw(shape, texels, view, { width, bottom, top }, W, H, put) {
         const texel = (v * pic.width + u) * 4;
         if (texels[texel + 3] < 0.5) continue;
         depth[y * W + x] = z;
-        seen[y * W + x] = [texel, a.shade * wa + b.shade * wb + c.shade * wc, [0, 1, 2].map((k) => a.n[k] * wa + b.n[k] * wb + c.n[k] * wc)];
+        seen[y * W + x] = [texel, a.shade * wa + b.shade * wb + c.shade * wc, [0, 1, 2].map((k) => a.n[k] * wa + b.n[k] * wb + c.n[k] * wc), petal[index[t]]];
       }
     }
   }
@@ -59,30 +60,44 @@ function draw(shape, texels, view, { width, bottom, top }, W, H, put) {
 
 /** How bright a plant looks on average from `view`, in linear light. */
 function brightness(shape, view, frame) {
-  const texels = shape.picture.small();
+  const texels = shape.picture.data;
   let sum = 0;
   let count = 0;
   draw(shape, texels, view, frame, 96, 96, (_, t, shade, n) => {
     const light = 0.2126 * texels[t] ** 2.2 + 0.7152 * texels[t + 1] ** 2.2 + 0.0722 * texels[t + 2] ** 2.2;
     sum += light * shade * daylight(unit(n));
     count++;
-  });
+  }, true);
   return count ? sum / count : 0;
 }
 
-/** Paints `shape` into `box` of its own picture, seen from `view`, with light tops and dark undersides to its clumps. */
-export function photograph(shape, box, view, frame) {
+/** Looks at every pixel of a photograph in so many places, across and up. */
+const LOOKS = 4;
+
+/**
+ * Paints `shape` into `box` of its own picture, seen from `view`, with light tops and dark undersides to its clumps: without its petals, or, if `petals` is true, only those
+ * of them that no leaf hides.
+ */
+export function photograph(shape, box, view, frame, petals = false) {
   const pic = shape.picture;
-  const f = pic.fine;
-  const texels = pic.small(); // the leaves as painted so far
-  const W = box.w * f;
-  draw(shape, texels, view, frame, W, box.h * f, (pixel, t, shade, n) => {
+  const texels = pic.data.slice(); // the leaves without the photographs that are taken now
+  const W = box.w * LOOKS;
+  const sums = new Float32Array(box.w * box.h * 4);
+  draw(shape, texels, view, frame, W, box.h * LOOKS, (pixel, t, shade, n, petal) => {
+    if (petals && !petal) return;
     const x = pixel % W;
-    const o = ((box.y * f + (pixel - x) / W) * pic.width * f + box.x * f + x) * 4;
+    const o = (Math.floor((pixel - x) / W / LOOKS) * box.w + Math.floor(x / LOOKS)) * 4;
     const light = (shade * daylight(unit(n))) ** 0.45; // light adds up evenly, the numbers in a picture do not
-    for (let k = 0; k < 3; k++) pic.data[o + k] = texels[t + k] * light;
-    pic.data[o + 3] = 1;
-  });
+    for (let k = 0; k < 3; k++) sums[o + k] += texels[t + k] * light;
+    sums[o + 3]++;
+  }, !petals);
+  for (let q = 0; q < sums.length; q += 4) {
+    const x = (q / 4) % box.w;
+    const o = ((box.y + (q / 4 - x) / box.w) * pic.width + box.x + x) * 4;
+    const seen = sums[q + 3];
+    for (let k = 0; k < 3; k++) pic.data[o + k] = seen ? sums[q + k] / seen : 0;
+    pic.data[o + 3] = seen / LOOKS ** 2;
+  }
 }
 
 /**
@@ -95,14 +110,13 @@ export function matchShade(shape, near, frame, extra = 1) {
   shape.color = shape.color.map((v) => Math.min(1, v * gain));
 }
 
-/** Brightens or darkens the photographs in `views` until `far`, which shows them, looks as bright as `near`. */
-export function matchBrightness(far, near, views, frame) {
+/** Brightens or darkens the photographs in `views` until `far`, which shows them, looks as bright as `near`, or so many times as bright. */
+export function matchBrightness(far, near, views, frame, extra = 1) {
   const pic = near.picture;
-  const f = pic.fine;
   for (const [view, box] of Object.entries(views)) {
-    const gain = (brightness(near, view, frame) / brightness(far, view, frame)) ** 0.45;
-    for (let y = box.y * f; y < (box.y + box.h) * f; y++) {
-      for (let x = box.x * f; x < (box.x + box.w) * f; x++) for (let k = 0; k < 3; k++) pic.data[(y * pic.width * f + x) * 4 + k] *= gain;
+    const gain = ((extra * brightness(near, view, frame)) / brightness(far, view, frame)) ** 0.45;
+    for (let y = box.y; y < box.y + box.h; y++) {
+      for (let x = box.x; x < box.x + box.w; x++) for (let k = 0; k < 3; k++) pic.data[(y * pic.width + x) * 4 + k] *= gain;
     }
   }
 }

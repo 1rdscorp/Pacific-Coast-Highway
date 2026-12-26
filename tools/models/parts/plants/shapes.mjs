@@ -21,11 +21,11 @@ export class Shape {
     this.normal = [];
     this.uv = [];
     this.color = [];
+    /** 1 for the corners of petals, which keep their colour in the game. */
+    this.petal = [];
     this.index = [];
-  }
-
-  get triangles() {
-    return this.index.length / 3;
+    /** What is added while this is 1 is petals. */
+    this.petals = 0;
   }
 
   /** `shade` darkens a vertex, 0 to 1: the inside and foot of a plant see less sky. */
@@ -34,6 +34,7 @@ export class Shape {
     this.normal.push(...unit(n));
     this.uv.push(px / this.picture.width, py / this.picture.height);
     this.color.push(shade, shade, shade);
+    this.petal.push(this.petals);
     return this.position.length / 3 - 1;
   }
 
@@ -51,22 +52,20 @@ export class Shape {
     this.index.push(a, b, c, a, c, d);
   }
 
-  /** A low-poly solid ball, squashed to `radius` [x, y, z]. Faces below `floor` (-1 to 1) are left out. */
-  blob(centre, radius, box, { detail = 0, floor = -1, shadeAt = () => 0.5, turn = 0 } = {}) {
-    const g = new THREE.IcosahedronGeometry(1, detail).rotateY(turn);
-    const q = g.attributes.position;
-    for (let t = 0; t < q.count; t += 3) {
-      const tri = [0, 1, 2].map((k) => [q.getX(t + k), q.getY(t + k), q.getZ(t + k)]);
-      const face = [0, 1, 2].map((k) => Math.abs(tri[0][k] + tri[1][k] + tri[2][k]));
-      if ((tri[0][1] + tri[1][1] + tri[2][1]) / 3 < floor) continue;
-      // lay the picture flat on each face from the side it faces most, so leaves are never stretched
-      const [u, v] = face[1] > face[0] && face[1] > face[2] ? [0, 2] : face[0] > face[2] ? [2, 1] : [0, 1];
-      this.index.push(...tri.map((w) => {
-        const p = [0, 1, 2].map((k) => centre[k] + w[k] * radius[k]);
-        const n = [0, 1, 2].map((k) => w[k] / radius[k]);
-        return this.vertex(p, n, [box.x + box.w * (0.5 + w[u] * 0.46), box.y + box.h * (0.5 - w[v] * 0.46)], shadeAt(p));
-      }));
-    }
+  /**
+   * A twig: a picture that stands on `foot` and points along `axis`, folded along its middle like a half-open book, so that it never vanishes when it is seen from its edge.
+   * `side` is square to the axis; `fold` is how far the middle stands out from the edges, as a share of the width.
+   */
+  twig(foot, axis, side, length, width, box, normalAt, shadeAt = () => 1, fold = 0.22) {
+    const inset = 0.75;
+    const out = unit(cross(axis, side));
+    const [left, right, bottom, top] = [box.x + inset, box.x + box.w - inset, box.y + box.h - inset, box.y + inset];
+    const corner = (a, up) => {
+      const p = add(add(add(foot, axis, up ? length : 0), side, (a * width) / 2), out, (Math.abs(a) - 0.5) * -fold * width);
+      return this.vertex(p, normalAt(p), [mix(left, right, (a + 1) / 2), up ? top : bottom], shadeAt(p));
+    };
+    const [a, b, c, d, e, f] = [corner(-1, 0), corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 1), corner(-1, 1)];
+    this.index.push(a, b, e, a, e, f, b, c, d, b, d, e);
   }
 
   /** A tapering, bending limb through `points` [[x, y, z, radius], ...]. */
@@ -90,27 +89,30 @@ export class Shape {
     });
   }
 
-  geometry() {
+  /** Petals only, or everything but petals. */
+  geometry(petals = 0) {
     const g = new THREE.BufferGeometry();
+    const index = this.index.filter((v) => this.petal[v] === petals);
+    const number = new Map();
+    for (const v of index) if (!number.has(v)) number.set(v, number.size);
     for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2], ['color', 3]]) {
-      g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(this[name]), size));
+      g.setAttribute(name, new THREE.BufferAttribute(Float32Array.from([...number.keys()].flatMap((v) => this[name].slice(v * size, v * size + size))), size));
     }
-    g.setIndex(this.index);
+    g.setIndex(index.map((v) => number.get(v)));
     return g;
   }
 }
 
 /**
- * Leaf cards spread evenly over a rounded lump, with a dark core so you cannot see through it.
+ * Leaf cards spread evenly over a rounded lump.
  * `plant` holds normalAt and shadeAt for the whole plant; `own` mixes in the roundness of this lump, so
  * a tree shows light tops and dark undersides all over its crown.
  */
-export function lump(shape, rnd, { centre, radius, cards, size, core = 0, floor = -0.25, coreFloor = floor, tilt = 0.7, droop = 0, own = 0.25 }, boxes, plant) {
+export function lump(shape, rnd, { centre, radius, cards, size, floor = -0.25, tilt = 0.7, droop = 0, own = 0.25 }, boxes, plant) {
   const light = {
     normalAt: (p) => add(plant.normalAt(p).map((v) => v * (1 - own)), unit(sub(p, centre).map((v, k) => v / radius[k])), own),
     shadeAt: (p) => plant.shadeAt(p) * mix(1, mix(0.5, 1.08, Math.min(1, Math.max(0, (p[1] - centre[1]) / radius[1] * 0.5 + 0.55))), own),
   };
-  if (core > 0) shape.blob(centre, radius.map((r) => r * core), boxes.inside, { floor: coreFloor, turn: rnd() * PI, shadeAt: (p) => light.shadeAt(p) * 0.78 });
   const spin = rnd() * 2 * PI;
   for (let k = 0; k < cards; k++) {
     // a spiral from the crown down spreads points evenly over a ball
@@ -160,6 +162,33 @@ export function softLight(middle, { up = 0.45, foot = 0.55, height, reach }) {
       return mix(foot, 1, Math.min(1, h * 0.8 + out * 0.35));
     },
   };
+}
+
+/**
+ * Twigs all over a rounded lump. They stand in it with their feet and grow up along its surface, leaning outwards, so that whoever looks at the bush sees their flat side.
+ * `pick` gives the picture of one: { box, long, wide }, metres. `up` is how much twigs grow upwards rather than outwards, `wild` how far each goes its own way.
+ */
+export function twigs(shape, rnd, { centre, radius, count, floor = -0.2, up = 1, wild = 0.3, reach = 1, own = 0.25 }, pick, plant) {
+  const light = {
+    normalAt: (p) => add(plant.normalAt(p).map((v) => v * (1 - own)), unit(sub(p, centre).map((v, k) => v / radius[k])), own),
+    shadeAt: (p) => plant.shadeAt(p),
+  };
+  const spin = rnd() * 2 * PI;
+  for (let k = 0; k < count; k++) {
+    const y = 1 - ((k + 0.5) / count) * (1 - floor);
+    const ring = Math.sqrt(Math.max(0, 1 - y * y));
+    const a = spin + k * 2.39996;
+    const out = [cos(a) * ring, y, sin(a) * ring];
+    const { box, long, wide } = pick(k);
+    const size = mix(0.82, 1.18, rnd());
+    const axis = unit(add(add(out, [0, 1, 0], up), [rnd() - 0.5, (rnd() - 0.5) * 0.5, rnd() - 0.5], wild * 2));
+    const tip = [0, 1, 2].map((q) => centre[q] + out[q] * radius[q] * reach * mix(0.9, 1.1, rnd()));
+    // on top of the bush twigs stand any way round, on its sides they face outwards, give or take
+    const flat = unit(cross([cos(a) + 1e-3, 0, sin(a)], axis));
+    const roll = (rnd() - 0.5) * PI * mix(0.42, 1, Math.min(1, Math.max(0, (y - 0.45) / 0.4)));
+    const side = unit(add(flat.map((v) => v * cos(roll)), cross(axis, flat), sin(roll)));
+    shape.twig(add(tip, axis, -long * size), axis, side, long * size, wide * size * (rnd() < 0.5 ? -1 : 1), box, light.normalAt, light.shadeAt);
+  }
 }
 
 /** Far-away stand-in: photographs of the plant on two crossed cards and one lying flat for views from above. */

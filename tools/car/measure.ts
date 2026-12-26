@@ -1,6 +1,6 @@
 /** Puts the car through the tests that car magazines and engineers use, and says how real cars of its class do in them. */
 import { PHYSICS } from '../../src/config/physics';
-import { REAL, TestTrack } from './TestTrack';
+import { REAL, TestTrack, type TrackOptions } from './TestTrack';
 
 const MPH = 0.44704;
 const FT = 0.3048;
@@ -66,9 +66,10 @@ export async function straightness(mph: number) {
   return sum / turns.length / FT;
 }
 
-/** Stops from a speed with the pedal on the floor. */
-export async function braking(mph: number, options: Parameters<typeof TestTrack.create>[0] & { pedal?: number; handbrake?: boolean; turn?: number } = {}) {
+/** Stops from a speed with the pedal on the floor. `locks`: without anti-lock control. */
+export async function braking(mph: number, options: TrackOptions & { pedal?: number; handbrake?: boolean; turn?: number; locks?: boolean } = {}) {
   const t = await TestTrack.create(options);
+  t.car.brakes.locks = !!options.locks;
   t.put(mph * MPH, options.turn);
   Object.assign(t.input, REAL);
   t.run(1.5, () => { t.input.throttle = Math.max(0, (mph - t.mph) * 0.5 + 0.1); });
@@ -93,8 +94,8 @@ export async function braking(mph: number, options: Parameters<typeof TestTrack.
 }
 
 /** Steady cornering on a circle of 200 ft radius (about 61 m), a little faster all the time until the car runs wide. */
-export async function skidpad(radius = 61, surface?: Parameters<typeof TestTrack.create>[0]) {
-  const t = await TestTrack.create(surface);
+export async function skidpad(radius = 61, road?: TrackOptions) {
+  const t = await TestTrack.create(road);
   t.put(6);
   Object.assign(t.input, REAL);
   const seen: { g: number; angle: number; roll: number; inside: number; slipFront: number; slipRear: number; drift: number }[] = [];
@@ -178,8 +179,8 @@ export async function stepSteer(kmh = 80, g = 0.4) {
 }
 
 /** What the US safety standard FMVSS 126 asks for: swerve left, right and hold, at 80 km/h with the throttle closed. */
-export async function sineWithDwell(stability = true) {
-  const t = await TestTrack.create();
+export async function sineWithDwell(stability = true, road?: TrackOptions) {
+  const t = await TestTrack.create(road);
   const v = 80 / 3.6;
   const { steering, chassis } = t.car;
   // the standard scales the steering by the angle that gives 0.3 g

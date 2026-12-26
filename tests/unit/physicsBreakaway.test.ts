@@ -60,7 +60,8 @@ beforeAll(async () => {
   }
   addMeshes(copies);
   const models = { parts: async () => [{ geometry: new THREE.BoxGeometry(), material: new THREE.MeshStandardMaterial(), name: 'post' }] };
-  new RoadsideMarkers({ ...ctx, models, root: new THREE.Group(), graphics: GRAPHICS.low } as unknown as typeof ctx, breakables);
+  const lamps = { glints: { add: () => {} } }; // where the reflectors on the posts go
+  new RoadsideMarkers({ ...ctx, models, lamps, root: new THREE.Group(), graphics: GRAPHICS.low } as unknown as typeof ctx, breakables);
   await vi.waitUntil(() => breakables.some((b) => b.kind === 'marker'));
   real = breakables.length;
   breakaway = new Breakaway(rig.physics, { ctx, breakables });

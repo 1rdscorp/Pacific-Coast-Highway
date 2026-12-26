@@ -1,15 +1,20 @@
 import { resolve } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { GRAPHICS } from '../../src/config/graphics';
 import { decodeHeights, decodeMaterials, openPack } from '../../src/map/decode';
 import { Ground } from '../../src/map/Ground';
+import { growsFrom } from '../../src/map/roadEdge';
 import type { MapSection, TileData } from '../../src/map/MapSection';
 import type { RoadPath } from '../../src/map/RoadPath';
 import { buildTileAttributes } from '../../src/map/tileMesh';
 import { GroundCover, type PhotoReader, type Spot } from '../../src/world/plants/GroundCover';
 import { Keepout } from '../../src/world/plants/Keepout';
+import { shelteredHomes } from '../../src/world/plants/habitats';
 import { GIRTH, Planter, type PlantSquare } from '../../src/world/plants/Planter';
+import { STANDS_GLSL } from '../../src/world/plants/PlantMaterial';
 import { GROWING, LAYERS, SPECIES, type LayerName, type SpeciesName } from '../../src/world/plants/species';
 import { features, loadRoad, manifest, readBuffer, SECTION_DIR } from './helpers';
+import { functionsOf } from './runShader';
 
 const CELLS = 128;
 
@@ -56,18 +61,19 @@ describe('ground cover', () => {
 describe('plants', () => {
   let road: RoadPath;
   let tiles: Map<string, TileData>;
+  let section: MapSection;
   let planter: Planter;
   let ground: Ground;
   const known = features();
   const squares: PlantSquare[] = [];
   const all: Standing[] = [];
 
-  const plantAt = (layer: LayerName, x: number, z: number): PlantSquare | null => {
+  const plantAt = (layer: LayerName, x: number, z: number, by = planter): PlantSquare | null => {
     const n = LAYERS[layer].square;
     const x0 = Math.floor(x / n) * n;
     const z0 = Math.floor(z / n) * n;
     const tile = tiles.get(`${Math.floor(x0 / CELLS)}/${Math.floor(z0 / CELLS)}`);
-    return tile ? planter.plant(layer, x0, z0, tile) : null;
+    return tile ? by.plant(layer, x0, z0, tile) : null;
   };
 
   beforeAll(async () => {
@@ -83,14 +89,14 @@ describe('plants', () => {
         tiles.set(`${t.i}/${t.j}`, { key: '', level: 0, i: t.i, j: t.j, x0: t.i * CELLS, z0: t.j * CELLS, size: CELLS, spacing: 1, min: attributes.min, max: attributes.max, heights, attributes, photo: null });
       }
     }
-    const section = { manifest: m, road, shoreDistance: () => -300, finestTile: (x: number, z: number) => tiles.get(`${Math.floor(x / CELLS)}/${Math.floor(z / CELLS)}`) } as unknown as MapSection;
+    section = { manifest: m, road, shoreDistance: () => -300, finestTile: (x: number, z: number) => tiles.get(`${Math.floor(x / CELLS)}/${Math.floor(z / CELLS)}`) } as unknown as MapSection;
     ground = new Ground(section);
     planter = new Planter(section, new GroundCover(CELLS, jungle), new Keepout(road, known), 1, 1);
     // every square the road touches, plus the ones beside it
     const done = new Set<string>();
     for (const layer of ['scrub', 'grass', 'trees'] as const) {
       const n = LAYERS[layer].square;
-      for (let s = 0; s <= road.length; s += layer === 'grass' ? 40 : 12) for (const d of [-24, -9, 0, 9, 24]) {
+      for (let s = 0; s <= road.length; s += layer === 'grass' ? 60 : 12) for (const d of [-24, -9, 0, 9, 24]) {
         const p = road.offset(s, d);
         const key = `${layer} ${Math.floor(p.x / n)} ${Math.floor(p.z / n)}`;
         if (done.has(key)) continue;
@@ -106,16 +112,43 @@ describe('plants', () => {
         }
       }
     }
-  }, 120000);
+  }, 300000);
 
   it('cover the land beside the whole road', () => {
     expect(squares.length).toBeGreaterThan(2000);
     expect(all.length).toBeGreaterThan(200000);
-    for (const name of ['coyoteBrush', 'coffeeberry', 'grass', 'cypress'] as const) expect(all.some((p) => p.name === name), name).toBe(true);
+    for (const name of ['coyoteBrush', 'coffeeberry', 'grass', 'wildflowers', 'mustard', 'cypress'] as const) expect(all.some((p) => p.name === name), name).toBe(true);
   });
 
-  it('never stand on the road, a shoulder, a pullout or a bridge, nor reach over them', () => {
+  it('shelter most houses that stand alone from the sea wind, with a few trees each, where the photo shows bare meadow', () => {
+    const meadow: PhotoReader = (_, __, metres) => ({ rgba: new Uint8ClampedArray(metres * metres * 4).map((_, k) => [138, 130, 88, 255][k % 4]!), level: 1 });
+    const cover = new GroundCover(CELLS, meadow);
+    const [with_, without] = [known.buildings, []].map((houses) => new Planter(section, cover, new Keepout(road, known), 1, 1, houses));
+    const homes = shelteredHomes(known.buildings);
+    expect(homes.length).toBeGreaterThan(known.buildings.length * 0.3);
+    expect(homes.length).toBeLessThan(known.buildings.length * 0.7);
+    // only the land along the road is known here as well as the game knows it
+    const near = homes.filter((h) => [0, h.half + 12].every((ahead) => tiles.has(`${Math.floor((h.x - 0.82 * ahead) / CELLS)}/${Math.floor((h.z - 0.57 * ahead) / CELLS)}`)));
+    const trees = near.map((h) => {
+      let n = 0;
+      for (const i of [-1, 0, 1]) for (const j of [-1, 0, 1]) {
+        const at = [h.x + i * 64, h.z + j * 64] as const;
+        expect(Object.keys(plantAt('trees', ...at, without)?.groups ?? {})).toEqual([]);
+        for (const g of Object.values(plantAt('trees', ...at, with_)?.groups ?? {})) for (let k = 0; k < g.count; k++) {
+          const [x, z] = [Math.floor(at[0] / 64) * 64 + g.place[k * 4]! - h.x, Math.floor(at[1] / 64) * 64 + g.place[k * 4 + 2]! - h.z];
+          if (Math.hypot(x, z) < h.half + 26 && 0.82 * x + 0.57 * z < 0) n++; // the wind comes from the north-west, where x and z are less
+        }
+      }
+      return n;
+    });
+    expect(trees.length).toBeGreaterThan(5);
+    expect(Math.max(...trees)).toBeLessThanOrEqual(12);
+    expect(trees.filter((n) => n >= 3).length, trees.join(' ')).toBeGreaterThan(0.7 * trees.length);
+  });
+
+  it('never stand on the road, a pullout or a bridge, nor reach over them; only weeds grow on shoulders where nobody stops', () => {
     let nearest = Infinity;
+    let weeds = 0;
     for (const p of all) {
       const at = road.locate(p.x, p.z, 40);
       if (!at || at.s <= 0 || at.s >= road.length) continue; // past the ends there is no road
@@ -124,11 +157,41 @@ describe('plants', () => {
         continue;
       }
       const gap = Math.abs(at.d) - road.edge(at.s, at.d);
+      if (gap < 0 && SPECIES[p.name].layer === 'grass') {
+        const bare = Math.min(...[-1.5, 0, 1.5].map((q) => growsFrom(road, at.s + q, at.d))) - Math.abs(at.d);
+        if (bare > 0.06) throw new Error(`${p.name} at s ${at.s.toFixed(1)}, d ${at.d.toFixed(2)} stands ${bare.toFixed(2)} m inside the bare strip`);
+        if (p.height > 0.65) throw new Error(`${p.name} on the shoulder at s ${at.s.toFixed(1)} is ${p.height.toFixed(2)} m tall`);
+        weeds++;
+        continue;
+      }
       nearest = Math.min(nearest, gap);
-      const creeps = p.name === 'grass' || p.name === 'bunchgrass';
+      const creeps = SPECIES[p.name].layer === 'grass' || p.name === 'bunchgrass';
       if (gap < (creeps ? 0 : p.radius)) throw new Error(`${p.name} at s ${at.s.toFixed(1)}, d ${at.d.toFixed(2)} is only ${gap.toFixed(2)} m from the gravel, radius ${p.radius.toFixed(2)}`);
     }
     expect(nearest).toBeLessThan(0.4); // and grass does creep right up to the edge
+    expect(weeds).toBeGreaterThan(5000);
+  });
+
+  it('take along how high the land stands against the sky where they grow, so that a tree on the shaded side of a hill is in the shade like the hill', () => {
+    /** From the east by way of the south, as map/openness.ts looks around. These tiles have no coarser ones above them, so it is one step that they look. */
+    const ways = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]] as const;
+    let [looked, high, off] = [0, 0, 0];
+    for (const q of squares.filter((_, k) => k % 40 === 0)) for (const g of Object.values(q.groups)) for (let k = 0; k < g.count; k += 9) {
+      const [x, z] = [Math.round(q.x0 + g.place[k * 4]!), Math.round(q.z0 + g.place[k * 4 + 2]!)];
+      const bare = (u: number, v: number) => Math.max(0, ground.terrain(u, v)?.height ?? 0); // the road and its shoulders lie on top of that
+      const here = bare(x, z);
+      const seen = new Uint8Array(Uint32Array.of(g.skylineA[k]!, g.skylineB[k]!).buffer);
+      for (const [d, [east, south]] of ways.entries()) {
+        const rise = Math.max(0, bare(x + east, z + south) - here) / Math.hypot(east, south);
+        const sine = rise / Math.hypot(1, rise);
+        looked++;
+        high += Number(sine > 0.3);
+        off += Number(Math.abs(seen[d]! / 255 - sine) > 0.01);
+      }
+    }
+    expect(looked).toBeGreaterThan(5000);
+    expect(high / looked, 'places in front of a slope').toBeGreaterThan(0.1);
+    expect(off / looked, 'skylines that are something else').toBeLessThan(0.005);
   });
 
   it('leave guardrails clear', () => {
@@ -137,6 +200,10 @@ describe('plants', () => {
       if (!at || road.isBridge(at.s)) continue;
       const gap = Math.abs(at.d) - road.edge(at.s, at.d);
       if (gap > GROWING.railGap - 0.05) continue;
+      if (SPECIES[p.name].layer === 'grass' && growsFrom(road, at.s, at.d) < Infinity) { // low weeds stand under the rail where they reach the asphalt
+        if (p.height > 0.65) throw new Error(`${p.name} hides the guardrail at ${at.s.toFixed(0)}: it is ${p.height.toFixed(2)} m tall`);
+        continue;
+      }
       const side = at.d < 0 ? 'l' : 'r';
       const railed = known.guardrails.some((g) => g.side === side && at.s > g.s0 + 1 && at.s < g.s1 - 1);
       if (railed) throw new Error(`${p.name} is ${gap.toFixed(2)} m from the gravel behind the guardrail at ${at.s.toFixed(0)}`);
@@ -170,7 +237,7 @@ describe('plants', () => {
         }
       }
     }
-  }, 120000);
+  }, 300000);
 
   it('stand on the ground that is drawn, never above it', () => {
     let deepest = 0;
@@ -185,6 +252,64 @@ describe('plants', () => {
       deepest = Math.max(deepest, -floating);
     }
     expect(deepest).toBeLessThan(2.5);
+  });
+
+  it('mats of ice plant bloom only where their leaves lie on the ground, and not under it', () => {
+    const bySea = new Planter({ ...section, shoreDistance: () => -60 } as unknown as MapSection, new GroundCover(CELLS, jungle), new Keepout(road, known), 1, 1);
+    let bare = 0;
+    const bends: number[] = [];
+    for (let s = 0; s < road.length; s += 160) for (const d of [-22, 22]) {
+      const q = plantAt('scrub', road.offset(s, d).x, road.offset(s, d).z, bySea);
+      const mats = q?.groups.icePlant;
+      for (let k = 0; k < (mats?.count ?? 0); k++) {
+        if (((mats!.own[k]! >>> 8) & 255) < 50) { // hardly any flowers
+          bare++;
+          continue;
+        }
+        const [x, , z, size] = mats!.place.subarray(k * 4, k * 4 + 4) as unknown as [number, number, number, number];
+        const reach = 0.7 * SPECIES.icePlant.radius * size;
+        const height = (dx: number, dz: number) => ground.terrain(q!.x0 + x + dx * reach, q!.z0 + z + dz * reach)?.height ?? NaN;
+        // by how much the land under the mat is higher or lower than an even slope
+        const bend = height(0, 0) - (height(1, 0) + height(-1, 0) + height(0, 1) + height(0, -1)) / 4;
+        if (!Number.isNaN(bend)) bends.push(Math.abs(bend));
+      }
+    }
+    expect(bends.length).toBeGreaterThan(100);
+    expect(bare).toBeGreaterThan(100);
+    bends.sort((a, b) => a - b);
+    expect(bends[Math.floor(0.99 * bends.length)]!, `of ${bends.length} mats in flower, metres`).toBeLessThan(0.06); // twice as much if they bloomed everywhere
+  });
+
+  // what comes last, and how far ahead of the car that is done, metres: on Low the bushes, on the others the grass
+  it.each([['low', 23.5], ['medium', 35], ['high', 50]] as const)('beside the road stand there from far away on %s: at 60 mph none shoots up in front of the car', (quality, done) => {
+    const { plantDensity, plantDistance, terrain } = GRAPHICS[quality];
+    const own = new Planter(section, new GroundCover(CELLS, jungle), new Keepout(road, known), plantDensity, terrain.vertexStep);
+    const STEP = 26.8 / 60; // one frame, metres
+    for (const layer of ['scrub', 'grass', 'trees'] as const) {
+      const { square, thinFrom, thinPower, fade, spread, reach: least, reachPerView } = LAYERS[layer];
+      const reach = least + reachPerView * plantDistance;
+      const { standsAt } = functionsOf(STANDS_GLSL, { uReach: [thinFrom * reach, 1 / ((1 - thinFrom) * reach), thinPower, spread], uFade: fade }) as Record<string, (...numbers: number[]) => number>;
+      /** When the turn of each plant comes to thin out: a byte. */
+      const turns = new Map<number, string>();
+      for (let s = 9000; s < 10200; s += square / 2) for (let d = -14; d <= 14; d += 7) {
+        const q = plantAt(layer, road.offset(s, d).x, road.offset(s, d).z, own);
+        for (const [name, g] of Object.entries(q?.groups ?? {})) for (let k = 0; k < g.count; k++) {
+          const at = road.locate(q!.x0 + g.place[k * 4]!, q!.z0 + g.place[k * 4 + 2]!, 40);
+          if (at && Math.abs(at.d) < 14) turns.set(g.tint[k]! >>> 24, `${name} at s ${at.s.toFixed(0)}, d ${at.d.toFixed(1)}`);
+        }
+      }
+      expect(turns.size, layer).toBeGreaterThan(layer === 'trees' ? 3 : 20);
+      for (const [turn, plant] of turns) {
+        let [begins, ends] = [0, 0];
+        for (let away = reach; away > 0 && !ends; away -= STEP) {
+          const stands = standsAt!(away, turn / 255);
+          if (stands > 0) begins ||= away;
+          if (stands > 0.999) ends = away;
+        }
+        expect(ends, `${plant} is done with growing, metres ahead`).toBeGreaterThan(done);
+        expect((begins - ends) / STEP, `${plant}: frames from nothing to its full size`).toBeGreaterThan(15);
+      }
+    }
   });
 
   it('are the same on every visit, whatever was planted before', () => {

@@ -133,6 +133,21 @@ describe('it shakes', () => {
     expect(hold().feel(drift, 1.5).light).toBeGreaterThan(0.25);
   });
 
+  it('softly while the tires float on water, and not at all on a wet road without', async () => {
+    const wet = async (water: number) => {
+      const t = await TestTrack.create({ wet: 1, water });
+      t.put(58 * MPH);
+      Object.assign(t.input, REAL, { throttle: 0.2 });
+      t.run(0.3);
+      return hold().feel(t, 0.6);
+    };
+    const floating = await wet(5);
+    expect(floating.light).toBeGreaterThan(0.2);
+    expect(floating.light).toBeLessThan(0.45);
+    expect(floating.heavy).toBe(0);
+    expect((await wet(0)).told).toBe(0);
+  });
+
   it('once and hard when something is hit', async () => {
     const h = hold();
     const t = await rolling('asphalt', 40);

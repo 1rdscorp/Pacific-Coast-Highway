@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
 import type { MapSection } from '../../src/map/MapSection';
+import { LAMPS } from '../../src/ui/lamps';
 import { Cockpit } from '../../src/vehicles/Cockpit';
 import { CarDisplay } from '../../src/vehicles/cockpit/CarDisplay';
 import { FlatPiece } from '../../src/vehicles/cockpit/FlatPiece';
@@ -13,9 +14,10 @@ import { Telltales } from '../../src/vehicles/cockpit/Telltales';
 import { TruckDisplay } from '../../src/vehicles/cockpit/TruckDisplay';
 import { warning } from '../../src/vehicles/cockpit/warnings';
 import type { Dash, Lamp, TruckDash } from '../../src/vehicles/Vehicle';
+import { TestTrack } from '../../tools/car/TestTrack';
 import { hasMap, loadRoad, manifest, repeat } from './helpers';
 
-const DARK: Record<Lamp, boolean> = { parkingBrake: false, abs: false, stability: false, stabilityOff: false, antiLockOff: false, lowAir: false, hotBrakes: false };
+const DARK: Record<Lamp, boolean> = { lowBeams: false, highBeams: false, parkingBrake: false, abs: false, stability: false, stabilityOff: false, antiLockOff: false, lowAir: false, hotBrakes: false };
 const car = (more: Partial<Dash> = {}): Dash => ({
   selector: 'D', gear: 8, rpm: 1500, redline: 6600, maxRpm: 8000, lamps: { ...DARK }, fuel: 0.8, coolant: 192, odometer: 11204.02, ...more,
 });
@@ -80,6 +82,16 @@ describe('warnings in words', () => {
 });
 
 describe('lamps on a display', () => {
+  it.each([['car', () => TestTrack.create()], ['truck', () => TestTrack.truck('empty')]])('tell the driver of the %s how the headlights are switched: green for low beams, blue for high beams', async (_, make) => {
+    const t = await make();
+    for (const [headlights, tones] of [['off', []], ['low', ['green']], ['high', ['blue']], ['off', []]] as const) {
+      t.car.outside.headlights = headlights;
+      t.run(0.1);
+      const { lamps } = t.car.dash;
+      expect((['lowBeams', 'highBeams'] as const).filter((name) => lamps[name]).map((name) => LAMPS[name].tone), headlights).toEqual(tones);
+    }
+  });
+
   const lit = (...names: Lamp[]) => ({ ...DARK, ...Object.fromEntries(names.map((name) => [name, true])) });
 
   it('keep their place while others come and go', () => {
@@ -261,7 +273,7 @@ describe.skipIf(!hasMap)('the navigation screen', async () => {
   function at(s: number, direction: 1 | -1, more: Partial<Here> = {}): Here {
     const p = road.at(s);
     const next = { name: 'Bixby Creek Bridge', miles: 0.3 };
-    return { x: p.x, z: p.z, heading: p.heading + (direction > 0 ? 0 : Math.PI), s, direction, place: 'Near here', postmile: 57.24, next, ...more };
+    return { x: p.x, z: p.z, heading: p.heading + (direction > 0 ? 0 : Math.PI), s, direction, place: 'Near here', postmile: 57.24, next, clock: 17, ...more };
   }
 
   it('turns so that ahead is up, whichever way the road runs', () => {
@@ -303,14 +315,41 @@ describe.skipIf(!hasMap)('the navigation screen', async () => {
       said.add(map.looks());
       return map.looks();
     };
-    expect(looks(Math.PI)).toBe('Bixby Creek Bridge|0.3 mi|PM 57.2|4');
+    expect(looks(Math.PI)).toBe('Bixby Creek Bridge|0.3 mi|Mile 57.2|5:00 PM|4');
     said.clear();
     for (let k = 0; k < 200; k++) looks(Math.PI + Math.PI / 8 + 0.06 * Math.sin(k)); // half way between south and south-west
     expect(said.size).toBe(1);
     expect(looks(Math.PI * 1.25)).toMatch(/5$/);
     expect(looks(0.05)).toMatch(/0$/);
     expect(looks(-0.05)).toMatch(/0$/);
-    expect(looks(0, { next: null })).toBe('Near here||PM 57.2|0');
+    expect(looks(0, { next: null })).toBe('Near here||Mile 57.2|5:00 PM|0');
+  });
+
+  it('has a clock with AM and PM, on the left where the driver of the truck sees it too, and draws it anew once a minute', () => {
+    const { map } = screen();
+    const said = new Set<string>();
+    for (let k = 0; k <= 120; k++) { // two minutes
+      map.guide(section, at(9000, 1, { clock: 12.9 + k / 3600 }));
+      said.add(map.looks());
+    }
+    expect(said.size).toBe(3);
+    for (const [clock, figures, half] of [[0, '12:00', 'AM'], [9.5, '9:30', 'AM'], [12.75, '12:45', 'PM'], [22.75, '10:45', 'PM']] as const) {
+      map.guide(section, at(9000, 1, { clock }));
+      const { words, fields } = drawing(map, 236, 133);
+      const time = words.find(({ text }) => text === figures)!;
+      const behind = words.find(({ text }) => text === half)!;
+      expect(behind.x, 'morning or evening stands behind it').toBeGreaterThan(time.x + time.long);
+      const field = fields.find(({ x, width }) => x < time.x && x + width > time.x)!;
+      const [left, right] = [time.x - field.x, field.x + field.width - behind.x - behind.long];
+      expect(left, 'both in the middle').toBeCloseTo(right, 5);
+      expect(left, figures).toBeGreaterThan(1);
+      expect(field.x + field.width).toBeLessThan(60);
+    }
+    const { words, fields } = drawing(map, 236, 133);
+    const mile = words.find(({ text }) => text === 'Mile 57.2')!;
+    const field = fields.find(({ x, width }) => x < mile.x && x + width > mile.x)!;
+    expect(field.x + field.width / 2, 'the postmile cannot be taken for the time').toBeCloseTo(mile.x, 5);
+    expect(field.width).toBeGreaterThan(mile.most + 2);
   });
 
   it('shows where the vehicle is from the first moment that somebody looks at it, wherever it was the last time', () => {

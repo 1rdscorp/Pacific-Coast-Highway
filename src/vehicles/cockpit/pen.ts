@@ -7,7 +7,7 @@ import { drawing } from '../../ui/dom';
 export type Pen = CanvasRenderingContext2D;
 
 /** The warning colours are those of the plates on the screen. */
-export const INK = { ground: '#07090b', text: '#edf0ed', faint: '#7f888b', block: '#2e363a', red: '#ff5f4c', yellow: '#fccc2d', green: '#6fe0ac' };
+export const INK = { ground: '#07090b', text: '#edf0ed', faint: '#7f888b', block: '#2e363a', red: '#ff5f4c', yellow: '#fccc2d', green: '#6fe0ac', blue: '#7db4ff' };
 
 /** Capitals and figures of Overpass are this high, as a share of the size of the font, and a figure takes this much room from one to the next. */
 const CAPITAL = 0.7;

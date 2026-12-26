@@ -22,3 +22,18 @@ export class Afterglow {
     return on || this.left > 0;
   }
 }
+
+/** A light that waits: it comes on when its cause has been there for so many seconds without a break, and goes out when that has been gone for so many. */
+export class SlowLight {
+  lit = false;
+  private waited = 0;
+
+  constructor(private readonly seconds: { on: number; off: number }) {}
+
+  /** Call at every frame. With `atOnce` it does not wait, because everything is different all of a sudden. Returns whether it is lit. */
+  update(on: boolean, dt: number, atOnce = false): boolean {
+    this.waited = on === this.lit ? 0 : this.waited + dt;
+    if (atOnce || this.waited >= (on ? this.seconds.on : this.seconds.off)) this.lit = on;
+    return this.lit;
+  }
+}

@@ -4,7 +4,8 @@
  * One shadow picture cannot do both, so the view is cut into slices by distance and each slice gets a
  * picture of its own ("cascades"): the nearest covers little ground in fine detail, the last a lot of ground
  * coarsely. Each picture only ever moves by whole pixels of itself, otherwise shadow edges would crawl
- * as the car drives.
+ * as the car drives. The sun moves too, and turns the grid of these pixels round some point. That point goes along with the
+ * camera: if it were the origin of the map, a kilometre away, the grid would race through the shadows and make their edges flicker.
  *
  * three.js has the shader for this (its SunLight), fixed at two slices. The slice fitting below is adapted
  * from its SunLightShadow class (MIT licence), for any number of slices and with a longer reach towards the
@@ -19,6 +20,8 @@ const SLICE_ENDS = [0.07, 0.28, 1];
 const BLEND = 0.12;
 /** Things this far towards the sun can still cast a shadow into view, metres. */
 const CASTER_REACH = 1200;
+/** The point around which the grid of pixels turns is moved when the camera is further away from it than this, metres. */
+const LEASH = 64;
 /** Moves the lookup off the surface to stop it shadowing itself: along its normal, in shadow-map pixels... */
 const NORMAL_OFFSET = 1.6;
 /** ...and towards the sun, metres. */
@@ -38,6 +41,8 @@ const toLight = new THREE.Matrix4();
 const down = new THREE.Vector3();
 const up = new THREE.Vector3();
 const centre = new THREE.Vector3();
+/** The pivot as the sun sees it. */
+const pivotSeen = new THREE.Vector3();
 const nearCorners = many(4, () => new THREE.Vector3());
 const farCorners = many(4, () => new THREE.Vector3());
 const corners = many(8, () => new THREE.Vector3());
@@ -51,6 +56,9 @@ export class SunShadows extends THREE.LightShadow<THREE.OrthographicCamera> {
   private readonly cameras = many(SLICES, () => new THREE.OrthographicCamera());
   private readonly matrices = many(SLICES, () => new THREE.Matrix4());
   private readonly frusta = many(SLICES, () => new THREE.Frustum());
+  /** The point around which the grids turn, and how far a line of each grid is from it, across and up as the sun sees them. */
+  private readonly pivot = new THREE.Vector3(Infinity, 0, 0);
+  private readonly grids = many(SLICES, () => new THREE.Vector2());
 
   constructor(mapSize: number, readonly distance: number) {
     super(new THREE.OrthographicCamera(-5, 5, 5, -5, 0.5, distance));
@@ -61,6 +69,21 @@ export class SunShadows extends THREE.LightShadow<THREE.OrthographicCamera> {
     inner._viewportCount = SLICES;
     inner._frameExtents.set(SLICES, 1); // the pictures sit side by side in one texture
     inner._viewports = many(SLICES, () => new THREE.Vector4());
+  }
+
+  /**
+   * Makes the texture for the pictures, if there is none yet. three.js would do it by itself, with four bytes of colour beside every depth: as much again, and nobody ever looks at them.
+   * One byte is the least that a graphics card takes.
+   */
+  reserve(gl: THREE.WebGLRenderer): void {
+    const [width, height] = [this.mapSize.x * this.getFrameExtents().x, this.mapSize.y * this.getFrameExtents().y];
+    if (this.map || Math.max(width, height) > gl.capabilities.maxTextureSize) return; // three.js knows what to do about too large ones
+    const depthTexture = new THREE.DepthTexture(width, height, THREE.UnsignedIntType);
+    depthTexture.compareFunction = gl.state.buffers.depth.getReversed() ? THREE.GreaterEqualCompare : THREE.LessEqualCompare;
+    depthTexture.minFilter = depthTexture.magFilter = THREE.LinearFilter;
+    const map = new THREE.WebGLRenderTarget(width, height, { depthTexture, format: THREE.RedFormat });
+    gl.initRenderTarget(map); // a mirror may ask for the shadows before any have been painted
+    this.map = map;
   }
 
   getCamera(i = 0): THREE.OrthographicCamera { return this.cameras[i]!; }
@@ -82,7 +105,11 @@ export class SunShadows extends THREE.LightShadow<THREE.OrthographicCamera> {
     up.set(0, 1, 0);
     if (Math.abs(down.y) > 0.99) up.set(0, 0, 1);
     turn.lookAt(centre.set(0, 0, 0), down, up);
-    toLight.copy(turn).transpose().multiply(view.matrixWorld);
+    toLight.copy(turn).transpose();
+    pivotSeen.copy(this.pivot).applyMatrix4(toLight);
+    const eye = up.setFromMatrixPosition(view.matrixWorld);
+    if (!(eye.distanceTo(this.pivot) < LEASH)) this.movePivot(eye);
+    toLight.multiply(view.matrixWorld);
 
     // corners of the view, seen from the sun
     const nearDepth = view.reversedDepth ? 1 : -1;
@@ -117,7 +144,9 @@ export class SunShadows extends THREE.LightShadow<THREE.OrthographicCamera> {
       const floor = centre.z - radius;
       const pixel = (2 * radius) / pixels;
       this.balls[i]!.set(centre, radius - 2 * pixel).applyMatrix4(turn);
-      centre.set(Math.round(centre.x / pixel) * pixel, Math.round(centre.y / pixel) * pixel, ceiling + 0.5).applyMatrix4(turn);
+      const grid = this.grids[i]!;
+      const onGrid = (at: number, line: number) => line + Math.round((at - line) / pixel) * pixel;
+      centre.set(onGrid(centre.x, pivotSeen.x + (grid.x %= pixel)), onGrid(centre.y, pivotSeen.y + (grid.y %= pixel)), ceiling + 0.5).applyMatrix4(turn);
       this._cascadeData[i]!.set(i === 0 ? -1e10 : start, end, blendStart, pixel);
 
       const camera = this.cameras[i]!;
@@ -132,6 +161,23 @@ export class SunShadows extends THREE.LightShadow<THREE.OrthographicCamera> {
       camera.updateMatrixWorld();
       const place = inner._viewports[i]!.set(i + rim, rim, 1 - 2 * rim, 1 - 2 * rim);
       inner._updateMatrix(camera, this.matrices[i]!, this.frusta[i]!, place);
+    }
+  }
+
+  /** The origin of local coordinates has moved, and every place in them with it, so the pivot stays where it is on the map: or all lines would jump by a part of a pixel. */
+  shift(dx: number, dz: number): void {
+    this.pivot.x += dx;
+    this.pivot.z += dz;
+  }
+
+  /** Takes the pivot along to the camera. The lines of the grids stay where they are, so nobody sees it. */
+  private movePivot(eye: THREE.Vector3): void {
+    this.pivot.copy(eye);
+    const { x, y } = pivotSeen;
+    pivotSeen.copy(eye).applyMatrix4(toLight);
+    for (const grid of this.grids) {
+      if (Number.isFinite(x)) grid.set(grid.x + x - pivotSeen.x, grid.y + y - pivotSeen.y);
+      else grid.set(0, 0);
     }
   }
 

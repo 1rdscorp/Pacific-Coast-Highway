@@ -1,12 +1,22 @@
+import { resolve } from 'node:path';
 import RAPIER from '@dimforge/rapier3d-compat';
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
+import { CragColliders } from '../../src/physics/CragColliders';
 import { COLLIDES } from '../../src/physics/PhysicsWorld';
+import { RockColliders } from '../../src/physics/RockColliders';
 import { TreeColliders, type Trunk } from '../../src/physics/TreeColliders';
+import { rockShape } from '../../src/world/rocks/rockShape';
+import { SHAPES } from '../../src/world/rocks/scatter';
 import { pulloutBoulders } from '../../src/world/structures/RoadsideBoulders';
 import { roadClosures } from '../../src/world/structures/RoadsideClosures';
+import { readBuffer } from './helpers';
 import { idle, LANE, MPH, report, Rig, SETUP_MS, TestSection } from './physicsRig';
+import { TestFaces } from './pretendedRock';
 
+const MODELS = resolve(import.meta.dirname, '../../public/models/rocks');
 let rig: Rig;
 beforeAll(async () => { rig = await Rig.create((await TestSection.read()).loadAll()); }, SETUP_MS);
 
@@ -30,26 +40,83 @@ describe('things beside the road', () => {
     }
   });
 
-  it('boulders are solid where they are drawn', () => {
+  it('boulders at pullouts are solid where they are drawn', async () => {
     const { road, section, physics } = rig;
+    const models = await Promise.all(Array.from({ length: SHAPES }, (_, k) => new GLTFLoader().parseAsync(readBuffer(resolve(MODELS, `rock-${k + 1}.glb`)), '')));
+    /** Corners of a model: of the shape that one sees from close by, and of the plain one that is solid. */
+    const corners = (level: number) => models.map(({ scene }) => rockShape(scene, level).attributes.position!.array as Float32Array);
+    const [drawn, plain] = [corners(0), corners(2)];
     const ground = (x: number, z: number) => rig.ctx.ground.terrain(x, z)?.height ?? Infinity;
-    const rows = section.features.pullouts.map((q) => ({ q, boulders: pulloutBoulders(road, q, ground) })).filter((r) => r.boulders.length > 3);
+    const rows = section.features.pullouts.map((q) => pulloutBoulders(road, q, ground)).filter((row) => row.length > 3);
     expect(rows.length).toBeGreaterThan(20);
-    let checked = 0;
-    for (const { q, boulders } of rows.filter((_, k) => k % 6 === 0)) {
-      rig.put((q.s0 + q.s1) / 2, 0);
-      for (let k = 0; k < 200 && !rig.colliders.update(rig.x, rig.z); k++) physics.step();
-      for (let k = 0; k < 40; k++) { rig.colliders.update(rig.x, rig.z); physics.step(); }
-      for (const b of boulders) {
-        const from = b.y + 5;
-        const ray = new RAPIER.Ray({ x: physics.toLocalX(b.x), y: from, z: physics.toLocalZ(b.z) }, { x: 0, y: -1, z: 0 });
-        const hit = physics.world.castRay(ray, 20, true, undefined, COLLIDES.barrier);
-        expect(hit, `boulder at ${b.x.toFixed(1)}, ${b.z.toFixed(1)}`).not.toBeNull();
-        expect(Math.abs(from - hit!.timeOfImpact - (b.y + b.height))).toBeLessThan(0.05);
-        checked++;
+    const boulders = rows.filter((_, k) => k % 6 === 0).flat();
+    const stones = new RockColliders(physics, {
+      near: (x, z, reach, size) => boulders.filter((r) => r.size >= size && Math.hypot(r.x - x, r.z - z) < reach),
+      corners: (shape) => plain[shape]!,
+    });
+    // a wide board comes from one side after the other, as the front of a truck might: it stops at the outermost corner that one sees there
+    const board = new RAPIER.Cuboid(3, 3, 0.01);
+    const [way, turn, corner] = [new THREE.Vector3(), new THREE.Quaternion(), new THREE.Vector3()];
+    let most = 0;
+    for (const { x, y, z, size, shape, turn: lies } of boulders) {
+      rig.origin.focus(x, z);
+      for (let k = 0; k < 30; k++) stones.update(x, z);
+      physics.step();
+      const at = { x: physics.toLocalX(x), y, z: physics.toLocalZ(z) };
+      for (let k = 0; k < 9; k++) {
+        if (k < 8) way.set(Math.cos((k * Math.PI) / 4), 0, Math.sin((k * Math.PI) / 4));
+        else way.set(0, 1, 0);
+        let seen = 0;
+        turn.set(...lies);
+        const list = drawn[shape]!;
+        for (let c = 0; c < list.length; c += 3) seen = Math.max(seen, corner.fromArray(list, c).multiplyScalar(size).applyQuaternion(turn).dot(way));
+        turn.setFromUnitVectors(corner.set(0, 0, 1), way);
+        const from = { x: at.x + way.x * 3, y: at.y + way.y * 3, z: at.z + way.z * 3 };
+        const alone = (c: RAPIER.Collider) => corner.copy(c.parent()!.translation()).distanceTo(at as THREE.Vector3) < 0.01; // not what lies beside it
+        const hit = physics.world.castShape(from, turn, way.clone().negate(), board, 0, 3, true, undefined, COLLIDES.barrier, undefined, undefined, alone);
+        expect(hit, `boulder at ${x.toFixed(1)}, ${z.toFixed(1)}`).not.toBeNull();
+        most = Math.max(most, Math.abs(3 - 0.01 - hit!.time_of_impact - seen));
       }
     }
-    report(`${checked} boulders checked at ${rows.length} pullouts`);
+    stones.dispose();
+    report(`${boulders.length} boulders at pullouts: solid within ${(100 * most).toFixed(1)} cm of what one sees`);
+    expect(boulders.length).toBeGreaterThan(100);
+    expect(most).toBeLessThan(0.06);
+  });
+
+  it('a car that runs into a cut stops at the rock that one sees', () => {
+    const { road, section, physics } = rig;
+    const seen = new TestFaces(section);
+    const faces = new CragColliders(physics, rig.origin, seen);
+    const [middle, corner, out] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    /** How far drawn rock is inside the bodywork, metres. */
+    const inside = () => {
+      const bodywork = rig.body.collider(0);
+      let most = 0;
+      for (const { x, y, z, place } of seen.near(middle.set(rig.x, rig.y, rig.z), 3)) {
+        for (let k = 0; k < place.length; k += 3) {
+          corner.set(physics.toLocalX(x + place[k]!), y + place[k + 1]!, physics.toLocalZ(z + place[k + 2]!));
+          const nearest = bodywork.projectPoint(corner, false);
+          if (nearest?.isInside) most = Math.max(most, out.copy(nearest.point).distanceTo(corner));
+        }
+      }
+      return most;
+    };
+    const deep: number[] = [];
+    for (const s of [2200, 7200, 15700, 20700]) {
+      const p = road.offset(s, -LANE);
+      rig.putAt(p.x, p.y, p.z, road.at(s).heading + Math.PI + 0.6, 30 * MPH); // off the lane, at 35 degrees
+      let most = 0;
+      for (let k = 0; k < 180; k++) {
+        faces.update(rig.car.bodies);
+        rig.frame(1 / 60, idle());
+        if (k % 6 === 0) most = Math.max(most, inside());
+      }
+      deep.push(most);
+    }
+    faces.dispose();
+    report(`drawn rock inside a car that has run into it: ${deep.map((d) => `${(100 * d).toFixed(0)} cm`).join(', ')}`);
+    expect(Math.max(...deep)).toBeLessThan(0.12);
   });
 
   it('tree trunks stop a car, and are gone once it has left', () => {

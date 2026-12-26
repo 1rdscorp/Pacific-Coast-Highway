@@ -3,26 +3,33 @@
  * species, so thousands of plants cost a few dozen draw calls. The main view has one of these, and the truck's mirrors share another.
  */
 import * as THREE from 'three';
+import { clamp } from '../../core/math';
 import type { FloatingOrigin } from '../../core/origin';
 import { keep, type PlantUniforms } from './PlantMaterial';
 import { PlantField } from './PlantField';
-import { LAST_RANK, type PlantSquare } from './Planter';
+import { left, type PlantSquare } from './Planter';
 import { DRAWING, LAYERS, SPECIES, type LayerName, type SpeciesName } from './species';
 
 export interface PlantViewOptions {
   /** How far the plants of each layer are drawn, metres. 0 leaves the layer out. */
   reach: Record<LayerName, number>;
+  /** Whether a species is shown at all. */
+  shows(name: SpeciesName): boolean;
   /** Distances where the middle and the far model of a species take over. */
   detail(name: SpeciesName): readonly [middle: number, far: number];
   /** The most detailed model that is ever used, 0 to 2. */
   finest: 0 | 1 | 2;
+  /** Metres to which the shadow pictures reach, or what stands in for them. */
+  shadowReach: number;
   /** Most detailed models that cast shadows, by species. */
   shadows(name: SpeciesName): number;
   wind: boolean;
   /** Multisampling is on. */
   softEdges: boolean;
-  /** For the wind, seconds. */
-  time: PlantUniforms['uTime'];
+  /** Sharpness of leaves that are seen from the side. */
+  anisotropy: number;
+  /** Pictures of leaves at half their size, which take a quarter of the memory. */
+  smallPictures: boolean;
   /** One of render/layers.ts. */
   layer: number;
   /** Several cameras show these plants, each of them only a part. */
@@ -42,6 +49,9 @@ export class PlantView {
   private readonly lastAim = new THREE.Vector3();
   private readonly eye = new THREE.Vector3();
   private readonly aim = new THREE.Vector3();
+  /** The camera has been within a hand's breadth of this place, in map coordinates, for so many seconds. */
+  private readonly place = new THREE.Vector3(Infinity, 0, 0);
+  private still = 0;
   /** The view a little wider than it is, for leaving out squares nobody can see. */
   private readonly wide = new THREE.PerspectiveCamera();
   private readonly frustum = new THREE.Frustum();
@@ -52,7 +62,12 @@ export class PlantView {
     private readonly options: PlantViewOptions,
   ) {
     this.group.name = name;
-    this.uniforms = { uEye: { value: new THREE.Vector3() }, uTime: options.time, uClear: { value: 0 } };
+    this.uniforms = { uEye: { value: new THREE.Vector3() }, uClear: { value: 0 }, uStands: { value: 0 } };
+  }
+
+  /** Every plant that stands there is shown. */
+  get complete(): boolean {
+    return this.fresh && this.round.length === 0;
   }
 
   has(name: SpeciesName): boolean {
@@ -61,11 +76,12 @@ export class PlantView {
 
   /** A model has arrived. */
   add(name: SpeciesName, model: THREE.Group): void {
-    const { reach, detail, finest, shadows, wind, softEdges, layer, shared } = this.options;
+    const { reach, detail, finest, shadows, shadowReach, wind, softEdges, anisotropy, smallPictures, layer, shared } = this.options;
     const species = SPECIES[name];
-    if (!reach[species.layer]) return;
+    if (!reach[species.layer] || !this.options.shows(name)) return;
     const field = new PlantField(name, model, {
-      species, reach: reach[species.layer], detail: detail(name), layer: LAYERS[species.layer], shared: this.uniforms, wind, softEdges,
+      species, reach: reach[species.layer], detail: detail(name), layer: LAYERS[species.layer], shared: this.uniforms, shadowReach, wind, softEdges, anisotropy,
+      smallPictures,
     }, finest, shadows(name));
     field.group.traverse((o) => o.layers.set(layer));
     if (shared) field.share(2 * Math.hypot(species.radius, species.height)); // far away plants are wider, and none is twice as tall
@@ -86,7 +102,22 @@ export class PlantView {
     this.uniforms.uClear.value = Number(on);
   }
 
-  /** Call at every frame. Refreshes one species; all of them at once after a jump or a very quick turn, even if asked to wait. */
+  /**
+   * Call once per frame, with the seconds since the last one. While the camera moves, one level of detail turns into the next over some metres. Somebody who stops half way would look at plants that are half
+   * the one and half the other, and see through them. So as soon as the camera stands, every such change comes to its end.
+   */
+  rest({ position: { x, y, z } }: THREE.Camera, dt: number): void {
+    const { stands: { within, wait, change } } = DRAWING;
+    this.eye.set(this.origin.toMapX(x), y, this.origin.toMapZ(z));
+    if (this.eye.distanceTo(this.place) > within) {
+      this.place.copy(this.eye);
+      this.still = 0;
+    } else this.still += dt;
+    const { uStands } = this.uniforms;
+    uStands.value = clamp(uStands.value + (this.still > wait ? dt : -dt) / change, 0, 1);
+  }
+
+  /** Call at every frame. Refreshes one species, or several that are rare; all of them at once after a jump or a very quick turn, even if asked to wait. */
   gather(camera: THREE.PerspectiveCamera, wait: boolean): void {
     this.uniforms.uEye.value.copy(camera.position);
     const eye = this.eye.set(this.origin.toMapX(camera.position.x), camera.position.y, this.origin.toMapZ(camera.position.z));
@@ -103,11 +134,13 @@ export class PlantView {
       this.round = [...this.fields.keys()];
     }
     this.widen(camera);
+    let [plants, species] = [0, 0];
     do {
       const name = this.round.pop();
       if (!name) break;
-      this.fill(name);
-    } while (jumped);
+      plants += this.fill(name);
+      species++;
+    } while (jumped || (plants < DRAWING.atOnce.plants && species < DRAWING.atOnce.species));
   }
 
   private widen(camera: THREE.PerspectiveCamera): void {
@@ -121,7 +154,8 @@ export class PlantView {
     this.frustum.setFromProjectionMatrix(matrix);
   }
 
-  private fill(name: SpeciesName): void {
+  /** Returns how many plants there are now. */
+  private fill(name: SpeciesName): number {
     const { eye, origin } = this;
     const field = this.fields.get(name)!;
     const { layer: layerName, radius } = SPECIES[name];
@@ -141,10 +175,10 @@ export class PlantView {
         if (!this.frustum.intersectsSphere(this.sphere)) continue;
       }
       // a few metres of slack: the camera moves on before the next round
-      const share = keep(Math.max(0, distance - 2 * DRAWING.refreshMetres), reach, layer) / LAST_RANK;
-      field.add(plants, q.x0, q.z0, Math.min(plants.count, Math.ceil(plants.count * share)), distance);
+      field.add(plants, q.x0, q.z0, left(plants, keep(Math.max(0, distance - 2 * DRAWING.refreshMetres), reach, layer)), distance);
     }
     field.finish();
+    return field.plants;
   }
 
   dispose(): void {

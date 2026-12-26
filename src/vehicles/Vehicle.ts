@@ -2,11 +2,14 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type * as THREE from 'three';
 import type { ModelLibrary } from '../assets/ModelLibrary';
+import type { Wetness } from '../conditions/Wetness';
 import type { FloatingOrigin } from '../core/origin';
 import type { DriveInput } from '../input/Input';
 import type { Ground } from '../map/Ground';
 import type { Surface } from '../map/types';
 import type { Manner } from './Autopilot';
+import type { BodyLamps } from './BodyLamps';
+import type { CabGlass } from './CabGlass';
 import type { Cockpit } from './Cockpit';
 
 /** What a vehicle needs from the game. It outlives the scenery, which is rebuilt when the picture quality changes. */
@@ -15,6 +18,8 @@ export interface VehicleContext {
   origin: FloatingOrigin;
   ground: Ground;
   models: ModelLibrary;
+  /** What rain has made of the ground. Without it everything is dry. */
+  wetness?: Wetness;
   /** Tells the player something, for example that the trailer is on. */
   say?(message: string): void;
 }
@@ -40,6 +45,8 @@ export interface VehicleBody {
   parts?: readonly Box[];
   /** The wheels, one box for each tyre or pair of tyres. */
   wheels?: readonly Box[];
+  /** The lamps on it. */
+  lamps?: BodyLamps;
 }
 
 /** What one tyre does to the ground, for marks, dust and later sound. MAP coordinates. */
@@ -64,9 +71,14 @@ export interface TyreContact {
   slide: number;
   /** Of its brake drum, degrees Fahrenheit. Only for vehicles whose brakes can get hot enough to smoke. */
   heat?: number;
+  /** How far the ground is from dry to the grip of a wet road, 0 to 1. */
+  wet?: number;
+  /** Millimetres of water that stand on it, and the share of the tyre that floats on that. */
+  water?: number;
+  lifted?: number;
 }
 
-export type Lamp = 'parkingBrake' | 'abs' | 'stability' | 'stabilityOff' | 'antiLockOff' | 'lowAir' | 'hotBrakes';
+export type Lamp = 'lowBeams' | 'highBeams' | 'parkingBrake' | 'abs' | 'stability' | 'stabilityOff' | 'antiLockOff' | 'lowAir' | 'hotBrakes';
 
 /** What a truck's dashboard has on top of a car's. */
 export interface TruckDash {
@@ -88,6 +100,14 @@ export interface TruckDash {
   /** Oil pressure of the engine, and pressure from its turbocharger, psi. */
   oil: number;
   boost: number;
+}
+
+/** What is switched on at the outside of a vehicle. Brake and reverse lamps go by themselves. */
+export interface Outside {
+  /** With the headlights go the tail lamps, the marker lamps and the one over the license plate. */
+  headlights: 'off' | 'low' | 'high';
+  /** Speed of the wipers, 0 for off: 1 now and then, 2 all the time, 3 fast. */
+  wipers: 0 | 1 | 2 | 3;
 }
 
 /** What the instruments show. */
@@ -200,8 +220,12 @@ export interface Vehicle {
   /** Forward speed in m/s, negative in reverse. */
   readonly speed: number;
   readonly dash: Dash;
+  /** Set by the game (game/Outdoors.ts). */
+  readonly outside: Outside;
   /** The gauges on the dashboard of its model, or null if that has none. */
   readonly cockpit: Cockpit | null;
+  /** The windows of its cabin and the wipers on them, or null if its model has none. */
+  readonly glass: CabGlass | null;
   readonly tyres: readonly TyreContact[];
   /** Number of wheels touching something. */
   readonly wheelsDown: number;

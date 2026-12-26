@@ -137,6 +137,7 @@ describe('a car model', () => {
       }
       car.present(1);
       car.object.updateMatrixWorld(true);
+      car.bodies[0]!.lamps!.shine(1, 'off', false, 1);
     };
     const turned = (name: string, axis: THREE.Vector3) => {
       const o = car.object.getObjectByName(name)!;

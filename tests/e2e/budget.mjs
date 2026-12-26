@@ -1,24 +1,48 @@
-// Counts what the graphics card is asked to draw while driving, on one quality setting: in every view of the car and of the truck, whose
-// mirrors show the world a second time.
-// These counts do not depend on the computer, so they show at once when a change makes the game heavier.
-//   node tests/e2e/budget.mjs [low|medium|high] [car|truck-full]
-import { open, serve } from './harness.mjs';
+// Counts what a picture quality asks of a computer, and compares it with what is allowed. Nearly none of these numbers depends on the computer that runs the test, so they show at once when
+// a change makes the game heavier. Only the time of the script does.
+//   node tests/e2e/budget.mjs [low|medium|high] [part ...]
+// The parts can run at the same time, each with a PORT and a VITE_CACHE of its own:
+//   car, truck-full   what the graphics card has to draw by day, in every view of this vehicle, whose mirrors show the world a second time
+//   skies             the same at night with lamps, in fog and in rain, for both; and that nothing has to wait for a shader after the start
+//   start             what is downloaded until one can drive, what the card has to hold, and how many textures each shader reads; and that no shader is made in the middle of painting
+//                     when a player starts the game
+//   drive             how long the script works on a frame while auto-drive drives, and how often it calls the graphics card for it
+import { existsSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { callsPerFrame, countOnly, lateShaders, makeBeside, memory, programs, TEXTURES, watchMemory, watchShaders, watchStart } from './card.mjs';
+import { check, checkConsole, finish, open, serve } from './harness.mjs';
+
+const PUBLIC = fileURLToPath(new URL('../../public', import.meta.url));
+const PARTS = ['car', 'truck-full', 'skies', 'start', 'drive'];
+const [quality = 'high', ...asked] = process.argv.slice(2);
+const wanted = asked.length ? asked : PARTS;
 
 /**
  * Most draw calls and millions of triangles per frame, shadows included, and how much more a frame may take that also paints a mirror
  * (on High two of the four). The player's car alone has 0.06 million triangles, the truck with its trailer 0.14, and from Medium on both
  * are drawn again for the shadows. `seat` is how many draw calls the mirrors may add to a frame on average for the driver, who has them in
  * sight all the time, and `behind` the same for whoever follows the vehicle and sees them small.
+ * `download` is megabytes until one can drive, without the code of the game; `card` megabytes on the graphics card at 1920 x 1080: pictures and textures, and the corners of all triangles.
+ * `calls` is how often the script calls the graphics card for a frame on average, and `script` milliseconds of processor time for a frame, on average and for one frame in a hundred, on a server of
+ * 2.1 GHz that has nothing else to do. Those limits are about a sixth above what was measured, because the time is not known any better than that.
  */
 const LIMITS = {
-  low: { frame: [170, 0.7], mirrors: [90, 0.5], seat: 60, behind: 3 },
-  medium: { frame: [360, 3.2], mirrors: [105, 0.8], seat: 80, behind: 4 },
-  high: { frame: [450, 4.5], mirrors: [230, 1.8], seat: 180, behind: 5 },
+  low: { frame: [185, 0.75], mirrors: [90, 0.5], seat: 60, behind: 3, download: 25, card: [200, 30], programs: 90, calls: 1950, script: [4.6, 9] },
+  medium: { frame: [430, 3.8], mirrors: [120, 1.0], seat: 90, behind: 5, download: 32, card: [440, 75], programs: 125, calls: 3000, script: [7.2, 13] },
+  high: { frame: [620, 7], mirrors: [260, 2.4], seat: 200, behind: 6, download: 32, card: [720, 100], programs: 125, calls: 4300, script: [10.5, 20] },
 };
-/** The same for the shadow picture of the cabin, which is painted again in every frame of a bend while the camera is near. */
+/** The same as `frame` for the shadow picture of the cabin, which is painted again in every frame of a bend while the camera is near. */
 const SUN = [3, 0.1];
 /** Distance along the route, and which way the vehicle faces. 8,793 m, southbound, is the heaviest place that was found for the car. */
 const PLACES = [[1500, 1], [5250, 1], [7450, 1], [8793, 1], [8800, -1], [10500, 1], [12100, 1], [13000, 1], [13550, -1], [15300, 1], [17500, 1], [18500, 1], [21500, -1]];
+/** Those where the other skies are looked at: a road cut, a bridge, a place high above the sea, and the lighthouse. */
+const UNDER_SKIES = [[8793, 1], [13000, 1], [15300, 1], [21500, -1]];
+/** Hour, weather, and which lamps the driver has switched on. By themselves they are on in the dark, in fog and in rain. */
+const SKIES = {
+  'clear day': [13, 'clear'], sunset: [20.2, 'clear'], night: [22.75, 'clear'], 'high beams': [22.75, 'clear', 'high'], fog: [13, 'fog'], 'fog at night': [22.75, 'fog'],
+  rain: [13, 'rain'], 'rain at night': [22.75, 'rain'],
+};
 
 /**
  * What the views are called here. All round the vehicle is counted from the place where that view begins, and from where one has the mirrors on the doors of the car
@@ -33,37 +57,40 @@ const ONLY_FOR = { chaseBacking: 'truck-full', orbitClose: 'car' };
 /** From the seat the driver also looks at the mirrors on the doors: so far to the left, radians. */
 const GLANCES = { seatLeft: 0.8, seatRight: -1 };
 
-const quality = process.argv[2] ?? 'high';
 const limits = LIMITS[quality];
 const server = await serve();
-const only = process.argv[3];
-const { browser, page, problems } = await open(server.url, { width: 960, height: 540, query: `manual&quality=${quality}&vehicle=car` });
-await page.evaluate(() => window.pch.resume());
-const rows = [];
-/** Goes to a place and counts there, for each view. */
-const visit = async (vehicle) => {
-  if (only && only !== vehicle) return;
-  const views = Object.keys(VIEWS).filter((view) => (ONLY_FOR[view] ?? vehicle) === vehicle);
-  await page.evaluate((id) => window.pch.setVehicle(id), vehicle);
-  for (const place of PLACES) {
-    const row = await page.evaluate(async ([[s, way], views, glances]) => {
-      const g = window.pch;
-      const { mirrors, gl } = g.renderer;
-      const draw = g.renderer.render.bind(g.renderer);
-      g.renderer.render = () => {}; // drawing is slow here, and only the last pictures count
-      g.goTo(s, way);
-      const t0 = performance.now();
-      for (let k = 0, calm = 0; calm < 12 && performance.now() - t0 < 60000; k++) {
-        g.frame(1 / 60);
-        const { x, z } = g.camera.position;
-        calm = g.state === 'driving' && !g.ui.blocking && g.world?.isReady(g.origin.toMapX(x), g.origin.toMapZ(z)) ? calm + 1 : 0;
-        if (k % 3 === 0) await new Promise((r) => setTimeout(r, 4));
-      }
-      let slowest = 0;
-      const count = (name) => {
+const say = (fits, text) => check(`${quality}: ${text}`, fits);
+const compare = (what, views, [mostCalls, mostTriangles]) => {
+  const calls = Math.max(...views.map((v) => v.calls));
+  const triangles = Math.max(...views.map((v) => v.triangles));
+  say(calls <= mostCalls && triangles <= mostTriangles, `${what} at most ${calls} draws (limit ${mostCalls}) and ${triangles.toFixed(2)} M triangles (limit ${mostTriangles})`);
+};
+
+/** Opens the game, and puts into the page what all parts need. */
+async function play({ vehicle = 'car', width = 960, height = 540, before } = {}) {
+  const game = await open(server.url, { width, height, query: `manual&quality=${quality}&vehicle=${vehicle}`, before });
+  const { page } = game;
+  await countOnly(page);
+  await page.evaluate(() => {
+    const g = window.pch;
+    const { mirrors, gl } = g.renderer;
+    const draw = g.renderer.render.bind(g.renderer);
+    const cost = (paint) => {
+      gl.info.reset();
+      paint();
+      return { calls: gl.info.render.calls, triangles: gl.info.render.triangles / 1e6 };
+    };
+    window.budget = {
+      /** Goes to a place, and waits until all is there that belongs there. */
+      arrive(s, way) {
+        g.goTo(s, way);
+        return window.inPage.arrive({ all: true });
+      },
+      look(name, glances) {
         const mode = name.replace(/[A-Z].*/, '');
         const { stands } = g.cameras.orbit; // where that camera was left
         stands.clear();
+        g.renderer.render = () => {};
         g.cameras.mode = mode;
         g.frame(1 / 60);
         if (name === 'orbitClose') for (const stand of stands.values()) Object.assign(stand, { round: 2.8, above: 0.12, far: 3.2 });
@@ -73,6 +100,7 @@ const visit = async (vehicle) => {
         for (let k = 0; k < 10; k++) g.frame(1 / 60);
         if (name in glances) g.camera.rotateOnWorldAxis(g.camera.up, glances[name]);
         mirrors.panels = panels;
+        let slowest = 0;
         for (let k = 0, ready = 0; k < 60 || (k < 600 && ready < 12); k++) { // small glass has its turn once in many frames
           const behind = mirrors.behind(g.camera);
           if (behind) ready++;
@@ -81,75 +109,297 @@ const visit = async (vehicle) => {
           g.world.update(g.camera, 0.016, behind);
           slowest = Math.max(slowest, performance.now() - t);
         }
-        const cost = (paint) => {
-          gl.info.reset();
-          paint();
-          return { calls: gl.info.render.calls, triangles: gl.info.render.triangles / 1e6 };
-        };
-        const pictures = () => cost(() => { for (const when of ['before', 'after']) g.renderer.paintMirrors(g.scene, g.camera, g.world, when); });
-        const main = () => cost(() => draw(g.scene, g.camera));
+        delete g.renderer.render;
+        return slowest;
+      },
+      /**
+       * A frame without its mirrors: the most of twelve in a row, because sky, clouds, shade and fog take turns of four frames, and on Low the sky needs three turns, one of which may take a draw
+       * more. What is painted once does not count.
+       */
+      frame() {
         mirrors.paint = () => {};
-        main(); // what is painted once does not count
-        const plain = main();
-        g.renderer.cabinSun.forget();
-        const bend = main(); // where the sun moves round the cabin
+        const main = () => cost(() => draw(g.scene, g.camera));
+        const most = (before) => {
+          const frames = Array.from({ length: 12 }, () => { before(); return main(); });
+          return { calls: Math.max(...frames.map((f) => f.calls)), triangles: Math.max(...frames.map((f) => f.triangles)) };
+        };
+        main();
+        const plain = most(() => {});
+        const bend = most(() => g.renderer.cabinSun.forget()); // where the sun moves round the cabin
         delete mirrors.paint;
-        const sun = { calls: bend.calls - plain.calls, triangles: bend.triangles - plain.triangles };
+        return { ...plain, sun: { calls: bend.calls - plain.calls, triangles: bend.triangles - plain.triangles } };
+      },
+      /** The pictures in the mirrors alone, until each one in sight has had its turn a few times. */
+      mirrors() {
+        const pictures = () => cost(() => { for (const when of ['before', 'after']) g.renderer.paintMirrors(g.scene, g.camera, g.world, when); });
         for (let k = 0; k < 4; k++) pictures(); // the first ones, which may come all at once, do not count
-        // the pictures alone, until each mirror in sight has had its turn a few times
         const frames = [];
         for (let k = 0, painted = 0; k < 600 && painted < 12; k++) {
           frames.push(pictures());
           if (frames.at(-1).calls) painted++;
         }
-        const more = (what) => frames.map((f) => f[what]);
-        if (!Math.max(...more('calls'))) return { mode: name, ...plain, sun };
-        const average = more('calls').reduce((sum, n) => sum + n) / frames.length;
-        return { mode: name, ...plain, sun, more: { calls: Math.max(...more('calls')), triangles: Math.max(...more('triangles')), average } };
-      };
-      const counted = views.map(count);
-      delete g.renderer.render;
-      return { s, slowest, counted };
-    }, [place, views, GLANCES]);
-    rows.push(...row.counted);
-    const say = ({ mode, calls, triangles, more }) => `\n             ${VIEWS[mode].padEnd(13)} ${String(calls).padStart(3)} draws ${triangles.toFixed(2)} M triangles`
-      + (more ? `, with a mirror up to ${more.calls} and ${more.triangles.toFixed(2)} M more, ${more.average.toFixed(1)} draws on average` : '');
-    console.log(`${vehicle.padEnd(10)} s ${String(row.s).padStart(5)}   slowest update ${row.slowest.toFixed(1)} ms${row.counted.map(say).join('')}`);
+        const calls = frames.map((f) => f.calls);
+        if (!Math.max(...calls)) return null;
+        return { calls: Math.max(...calls), triangles: Math.max(...frames.map((f) => f.triangles)), average: calls.reduce((sum, n) => sum + n) / frames.length };
+      },
+      async sky(hour, weather, beams = 'low') {
+        g.conditions.setWeather(weather, true);
+        g.conditions.setTime(hour);
+        g.conditions.pace = 0;
+        for (let k = 0; k < 90; k++) {
+          g.frame(1 / 60);
+          if (k % 10 === 0) await new Promise((r) => setTimeout(r, 2));
+        }
+        if (beams === 'high') g.outdoors.press('highBeams');
+      },
+    };
+    g.resume();
+  });
+  return game;
+}
+const close = async ({ browser, problems }) => {
+  checkConsole(problems, null, `${quality}: `);
+  await browser.close();
+};
+
+/** By day in clear weather: every view of a vehicle, in many places. */
+async function views(vehicle) {
+  const game = await play({ vehicle });
+  const names = Object.keys(VIEWS).filter((view) => (ONLY_FOR[view] ?? vehicle) === vehicle);
+  const rows = [];
+  for (const [s, way] of PLACES) {
+    const row = await game.page.evaluate(async ([s, way, names, glances]) => {
+      const { budget } = window;
+      await budget.arrive(s, way);
+      return names.map((mode) => {
+        const slowest = budget.look(mode, glances);
+        const frame = budget.frame();
+        return { mode, slowest, ...frame, more: budget.mirrors() };
+      });
+    }, [s, way, names, GLANCES]);
+    rows.push(...row);
+    console.log(`${vehicle.padEnd(10)} s ${String(s).padStart(5)}   slowest update ${Math.max(...row.map((r) => r.slowest)).toFixed(1)} ms`);
+    for (const { mode, calls, triangles, more } of row) {
+      console.log(`             ${VIEWS[mode].padEnd(13)} ${String(calls).padStart(3)} draws ${triangles.toFixed(2)} M triangles`
+        + (more ? `, with a mirror up to ${more.calls} and ${more.triangles.toFixed(2)} M more, ${more.average.toFixed(1)} draws on average` : ''));
+    }
   }
-};
-await visit('car');
-await visit('truck-full');
-const { geometries, textures, programs } = await page.evaluate(() => {
-  const { memory, programs } = window.pch.renderer.gl.info;
-  return { geometries: memory.geometries, textures: memory.textures, programs: programs.length };
-});
-console.log(`${geometries} geometries, ${textures} textures, ${programs} shader programs`);
-let ok = true;
-const compare = (what, views, [mostCalls, mostTriangles]) => {
-  const calls = Math.max(...views.map((v) => v.calls));
-  const triangles = Math.max(...views.map((v) => v.triangles));
-  const fits = calls <= mostCalls && triangles <= mostTriangles;
-  ok &&= fits;
-  console.log(`${fits ? 'ok  ' : 'FAIL'} ${quality}: ${what} at most ${calls} draws (limit ${mostCalls}) and ${triangles.toFixed(2)} M triangles (limit ${mostTriangles})`);
-};
-for (const [mode, name] of Object.entries(VIEWS)) {
-  const views = rows.filter((r) => r.mode === mode);
-  if (views.length) compare(`${name} a frame takes`, views, limits.frame);
+  for (const mode of names) compare(`${vehicle}: ${VIEWS[mode]} a frame takes`, rows.filter((r) => r.mode === mode), limits.frame);
+  compare(`${vehicle}: in a bend the sun in the cabin adds`, rows.map((r) => r.sun), SUN);
+  const withMirrors = rows.filter((r) => r.more);
+  compare(`${vehicle}: a mirror adds`, withMirrors.map((r) => r.more), limits.mirrors);
+  for (const [limit, where, views] of [['seat', 'from the seat', /^seat/], ['behind', 'from behind', /^chase$/]]) {
+    const average = Math.max(...rows.map((r) => (views.test(r.mode) && r.more?.average) || 0));
+    say(average <= limits[limit], `${vehicle}: ${where} all mirrors together add ${average.toFixed(1)} draws to a frame on average (limit ${limits[limit]})`);
+  }
+  const share = withMirrors.reduce((sum, r) => sum + r.more.average / r.calls, 0) / withMirrors.length;
+  console.log(`On average a frame with a mirror has ${Math.round(100 * share)}% more draws than one without`);
+  await close(game);
 }
-compare('in a bend the sun in the cabin adds', rows.map((r) => r.sun), SUN);
-const withMirrors = rows.filter((r) => r.more);
-compare('a mirror adds', withMirrors.map((r) => r.more), limits.mirrors);
-for (const [limit, where, views] of [['seat', 'from the seat', /^seat/], ['behind', 'from behind', /^chase$/]]) {
-  const average = Math.max(...rows.map((r) => (views.test(r.mode) && r.more?.average) || 0));
-  const fits = average <= limits[limit];
-  ok &&= fits;
-  const most = limits[limit];
-  console.log(`${fits ? 'ok  ' : 'FAIL'} ${quality}: ${where} all mirrors together add ${average.toFixed(1)} draws to a frame on average (limit ${most})`);
+
+/** Every hour and weather, from behind and from the seat. Whatever they need has to be there from the start. */
+async function skies() {
+  const game = await play();
+  const { page } = game;
+  const rows = [];
+  let shaders = 0, begun = false;
+  await watchShaders(page);
+  for (const vehicle of ['car', 'truck-full']) {
+    await page.evaluate((id) => window.pch.setVehicle(id), vehicle);
+    for (const [s, way] of UNDER_SKIES) {
+      await page.evaluate(([s, way]) => window.budget.arrive(s, way), [s, way]);
+      for (const [name, sky] of Object.entries(SKIES)) {
+        const row = await page.evaluate(async ([sky, glances]) => {
+          const { budget } = window;
+          await budget.sky(...sky);
+          return ['chase', 'seat'].map((mode) => {
+            budget.look(mode, glances);
+            return { mode, ...budget.frame() };
+          });
+        }, [sky, GLANCES]);
+        rows.push(...row.map((r) => ({ ...r, name })));
+        const late = await lateShaders(page);
+        if (begun && late.length) say(false, `${vehicle}, s ${s}, ${name}: the page had to wait for shaders of ${late.join(', ')}`);
+        begun = true; // before that all is new, also what is painted only once
+        const made = await programs(page);
+        shaders = Math.max(shaders, made.length);
+        console.log(`${vehicle.padEnd(10)} s ${String(s).padStart(5)} ${name.padEnd(14)} ${row.map(({ mode, calls, triangles }) => `${VIEWS[mode]} ${calls} draws ${triangles.toFixed(2)} M triangles`).join(', ')}, ${made.length} shaders`);
+      }
+    }
+  }
+  for (const name of Object.keys(SKIES)) compare(`${name}: a frame takes`, rows.filter((r) => r.name === name), limits.frame);
+  say(shaders <= limits.programs, `${shaders} shaders (limit ${limits.programs})`);
+  await close(game);
 }
-const share = withMirrors.reduce((sum, r) => sum + r.more.average / r.calls, 0) / withMirrors.length;
-console.log(`On average a frame with a mirror has ${Math.round(100 * share)}% more draws than one without`);
-const errors = [...new Set(problems)].filter((p) => !/ReadPixels|GL Driver/.test(p));
-if (errors.length) console.log(`Console:\n${errors.slice(0, 10).join('\n')}`);
-await browser.close();
-server.stop();
-process.exit(ok && !errors.length ? 0 : 1);
+
+/** What comes over the line before one can drive, and what lies on the graphics card then. */
+async function start() {
+  const files = [];
+  const game = await play({
+    width: 1920, height: 1080,
+    before: async (page) => {
+      await watchMemory(page);
+      page.on('requestfinished', (request) => {
+        const name = decodeURIComponent(new URL(request.url()).pathname);
+        const file = join(PUBLIC, name);
+        files.push([name, name !== '/' && existsSync(file) ? statSync(file).size : null]);
+      });
+    },
+  });
+  const { page } = game;
+  await page.evaluate(async () => {
+    const g = window.pch;
+    await window.budget.arrive(g.landmarks[0].start, 1);
+    for (let k = 0; k < 40; k++) g.frame(1 / 60);
+  });
+  const data = files.filter(([, bytes]) => bytes !== null); // the rest is the code of the game, which is another matter: `npm run build` tells how much that is
+  const kinds = new Map();
+  for (const [name, bytes] of data) {
+    const kind = name.split('/')[1];
+    kinds.set(kind, (kinds.get(kind) ?? 0) + bytes / 1e6);
+  }
+  const total = [...kinds.values()].reduce((sum, v) => sum + v, 0);
+  console.log([...kinds].sort((a, b) => b[1] - a[1]).map(([kind, mb]) => `${kind} ${mb.toFixed(1)} MB`).join(', '));
+  for (const [name, bytes] of data.filter(([name]) => !name.startsWith('/maps/')).sort((a, b) => b[1] - a[1]).slice(0, 15)) console.log(`  ${(bytes / 1e6).toFixed(2).padStart(6)} MB ${name}`);
+  say(total <= limits.download, `${total.toFixed(1)} MB are downloaded until one can drive (limit ${limits.download})`);
+  const { textures, renderbuffers, buffers, counts, unknown } = await memory(page);
+  if (unknown.length) console.log(`Formats that this test does not know, counted as 4 bytes: ${unknown.join(', ')}`);
+  say(textures + renderbuffers <= limits.card[0], `${(textures + renderbuffers).toFixed(0)} MB of pictures and textures on the card at 1920 x 1080 (limit ${limits.card[0]}): ${textures.toFixed(0)} in ${counts[0]} textures, ${renderbuffers.toFixed(0)} for smooth edges`);
+  say(buffers <= limits.card[1], `${buffers.toFixed(0)} MB for the corners of triangles (limit ${limits.card[1]})`);
+  const made = await programs(page);
+  const most = [...made].sort((a, b) => b.textures - a.textures);
+  console.log(`Textures in one shader: ${most.slice(0, 10).map(({ name, textures: n }) => `${name} ${n}`).join(', ')}`);
+  const names = Object.entries(Object.groupBy(made, ({ name }) => name)).sort((a, b) => b[1].length - a[1].length);
+  console.log(`${made.length} shaders: ${names.map(([name, { length }]) => (length > 1 ? `${length} ${name}` : name)).join(', ')}`);
+  say(most[0].textures <= TEXTURES, `no shader reads more than ${most[0].textures} textures (limit ${TEXTURES})`);
+  const clock = await page.evaluate(async () => {
+    const g = window.pch;
+    const { clock: { parts }, gl } = g.renderer;
+    if (!gl.getContext().getExtension('EXT_disjoint_timer_query_webgl2')) return null;
+    for (const t0 = performance.now(); !parts.size && performance.now() - t0 < 60000; await new Promise((r) => setTimeout(r, 50))) g.frame(1 / 60); // its answers come late
+    return [...parts.keys()];
+  });
+  if (clock) say(['sky', 'sea', 'cabin', 'mirrors', 'world', 'glow', 'film'].every((part) => clock.includes(part)), `the clock of the graphics card tells about ${clock.join(', ') || 'nothing'}`);
+  else console.log('This browser does not tell how long the graphics card works, so nobody has tried the clock of the card here');
+  await close(game);
+  await begin();
+}
+
+/** The start as a player has it. Here the game runs by itself: it paints as soon as it thinks that it can, while models are still arriving. */
+async function begin() {
+  const before = async (page) => { await watchStart(page); await makeBeside(page); };
+  const game = await open(server.url, { width: 480, height: 270, ui: true, query: `quality=${quality}&vehicle=car&time=13`, before });
+  const { page } = game;
+  await countOnly(page);
+  const calm = () => page.waitForFunction(() => { const g = window.pch; return g.world?.finished && !g.renderer.waiting && !g.renderer.growing; });
+  /** The game goes on for so many frames. */
+  const frames = (many) => page.evaluate((many) => new Promise((done) => { const next = () => (many-- > 0 ? requestAnimationFrame(next) : done()); next(); }), many);
+  await calm();
+  await frames(20);
+  await page.evaluate(() => window.pch.start(window.pch.landmarks[1].id));
+  await calm();
+  for (const view of ['chase', 'seat', 'hood']) {
+    await page.evaluate((view) => { window.pch.cameras.mode = view; }, view);
+    await frames(20);
+  }
+  const late = await lateShaders(page);
+  const own = late.filter((name) => !name.startsWith('PMREM')); // for the photo of the sky, which three.js keeps to itself
+  const all = await programs(page);
+  say(!own.length && all.length > 50, `when a player starts the game, none of its ${all.length} shaders is made in the middle of painting${own.length ? `, except ${own.join(', ')}` : ''}`);
+  await close(game);
+}
+
+/** Milliseconds that `yard` below takes on such a server. A computer that is busy with other things takes longer for the same work, and so much longer it also takes for a frame. */
+const YARD = 3;
+/** So many frames are measured between two looks at how fast the computer is now. */
+const STRETCH = 20;
+
+/**
+ * The time of the processor for one frame after the other, while the car drives through places with much to build, and how often the graphics card is called. Waiting for others does not count,
+ * and slowness that comes from them is taken out as well as one can.
+ */
+async function drive() {
+  const all = [];
+  const yards = [];
+  let most = 0;
+  for (const vehicle of ['car', 'truck-full']) {
+    const game = await play({ vehicle });
+    const { page } = game;
+    const clock = await page.context().newCDPSession(page);
+    await clock.send('Performance.enable', { timeDomain: 'threadTicks' });
+    const spent = async () => (await clock.send('Performance.getMetrics')).metrics.find(({ name }) => name === 'TaskDuration').value * 1000;
+    const took = async (work) => {
+      const before = await spent();
+      await work();
+      return (await spent()) - before;
+    };
+    await page.evaluate(() => {
+      // what a frame is made of: many objects, small functions, lists of numbers, names
+      const parts = Array.from({ length: 3000 }, (_, k) => ({ on: k % 7 > 0, m: Float32Array.from({ length: 16 }, (_, i) => Math.sin(k + i)), at: { x: k, y: 1, z: -k } }));
+      const names = new Map(parts.map((part, k) => [`part ${k}`, part]));
+      const out = new Float32Array(16);
+      const multiply = (a, b) => {
+        for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) out[i * 4 + j] = a[j] * b[i * 4] + a[4 + j] * b[i * 4 + 1] + a[8 + j] * b[i * 4 + 2] + a[12 + j] * b[i * 4 + 3];
+      };
+      window.budget.yard = () => {
+        for (let round = 0; round < 12; round++) {
+          for (let k = 0; k < parts.length; k++) {
+            if (!parts[k].on) continue;
+            multiply(parts[k].m, parts[(k * 31) % parts.length].m);
+            parts[k].at.x += out[5] * 1e-9;
+          }
+          for (let k = 0; k < 600; k++) parts[k].at.y = names.get(`part ${(k * 17) % parts.length}`).at.y;
+        }
+      };
+      for (let k = 0; k < 20; k++) window.budget.yard();
+    });
+    const yard = () => took(() => page.evaluate(() => window.budget.yard()));
+    const times = [];
+    for (const [s, sky] of [[8300, SKIES['clear day']], [12700, SKIES['rain at night']]]) {
+      await page.evaluate(async ([s, sky]) => {
+        const g = window.pch;
+        await window.budget.arrive(s, 1);
+        await window.budget.sky(...sky);
+        g.cameras.mode = 'seat';
+        g.setAutodrive(true);
+        for (let k = 0; k < 600; k++) { g.simulate(1 / 60); if (k % 60 === 0) await new Promise((r) => setTimeout(r, 0)); }
+        for (let k = 0; k < 30; k++) g.frame(1 / 60);
+      }, [s, sky]);
+      let before = await yard();
+      for (let k = 0; k < 300; k += STRETCH) {
+        const stretch = [];
+        for (let n = 0; n < STRETCH; n++) stretch.push(await took(() => page.evaluate(() => window.pch.frame(1 / 60))));
+        const after = await yard();
+        yards.push(after);
+        times.push(...stretch.map((ms) => (ms * YARD) / ((before + after) / 2)));
+        before = after;
+      }
+      const calls = await callsPerFrame(page);
+      const sum = calls.reduce((all, [, many]) => all + many, 0);
+      most = Math.max(most, sum);
+      console.log(`${vehicle}, s ${s}, ${sky.join(' ')}: ${sum.toFixed(0)} calls to the graphics card for a frame: ${calls.slice(0, 12).map(([name, many]) => `${many.toFixed(0)} ${name}`).join(', ')}`);
+    }
+    times.sort((a, b) => a - b);
+    const average = times.reduce((sum, t) => sum + t, 0) / times.length;
+    const worst = times[Math.floor(times.length * 0.99)];
+    console.log(`${vehicle}: ${average.toFixed(1)} ms of the processor for a frame, half of them ${times[times.length >> 1].toFixed(1)}, one in a hundred ${worst.toFixed(1)}, the longest ${times.at(-1).toFixed(1)}`);
+    all.push([average, worst]);
+    await close(game);
+  }
+  yards.sort((a, b) => a - b);
+  console.log(`The yardstick, ${YARD} ms on a computer with nothing else to do, took ${yards[yards.length >> 1].toFixed(1)} ms here, ${yards[0].toFixed(1)} at best`);
+  say(most <= limits.calls, `the script calls the graphics card ${most.toFixed(0)} times for a frame on average (limit ${limits.calls})`);
+  const [average, worst] = [0, 1].map((k) => Math.max(...all.map((v) => v[k])));
+  say(average <= limits.script[0], `the script works ${average.toFixed(1)} ms on a frame on average (limit ${limits.script[0]})`);
+  say(worst <= limits.script[1], `and ${worst.toFixed(1)} ms on one frame in a hundred (limit ${limits.script[1]})`);
+}
+
+for (const part of wanted) {
+  console.log(`\n== ${part}`);
+  if (part === 'skies') await skies();
+  else if (part === 'start') await start();
+  else if (part === 'drive') await drive();
+  else if (part === 'car' || part === 'truck-full') await views(part);
+  else say(false, `there is no part called ${part}: ${PARTS.join(', ')}`);
+}
+finish(server);

@@ -3,16 +3,14 @@
 //   node tests/e2e/remapping.mjs [folder for pictures]
 import { mkdirSync } from 'node:fs';
 import { DUALSENSE, G29, G29_WINDOWS, move, pads, plug, unplug, XBOX } from './fakePads.mjs';
-import { open, serve } from './harness.mjs';
-import { checks, player } from './player.mjs';
+import { check, checkConsole, finish, open, serve } from './harness.mjs';
+import { is, player } from './player.mjs';
 
 const pictures = process.argv[2];
 if (pictures) mkdirSync(pictures, { recursive: true });
 const server = await serve();
 const { browser, page, problems } = await open(server.url, { query: 'manual&quality=low&vehicle=car', ui: true, before: pads });
-page.setDefaultTimeout(30000);
 
-const { check, is, count } = checks();
 const { press, frames, clear, now, text, line, keysOf, dial, openPage, slot, list, tap } = player(page);
 const picture = async (name) => {
   if (!pictures) return;
@@ -124,7 +122,10 @@ const places = await slot('camera', 1).evaluate((n) => {
   const rgba = (colour) => colour.match(/[\d.]+/g).map(Number);
   const [r, g, b, a = 1] = rgba(/rgba?\([^)]*\)/.exec(getComputedStyle(n).boxShadow)[0]);
   const light = (list) => list.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
-  const plate = rgba(getComputedStyle(document.querySelector('.panel.controls')).backgroundColor);
+  const pen = document.createElement('canvas').getContext('2d'); // it knows every way of writing a colour
+  pen.fillStyle = getComputedStyle(document.querySelector('.panel.controls')).backgroundColor;
+  pen.fillRect(0, 0, 1, 1);
+  const plate = [...pen.getImageData(0, 0, 1, 1).data].slice(0, 3);
   const line = [r, g, b].map((v, i) => v * a + plate[i] * (1 - a));
   return { text: n.textContent, title: n.title, contrast: Math.round(((light(plate) + 0.05) / (light(line) + 0.05)) * 10) / 10 };
 });
@@ -161,11 +162,12 @@ await settings(`
     viewSeat: ['F1', 'Numpad1'], viewHood: ['F2', 'Numpad2'], viewChase: ['F4', 'Numpad3'], viewOrbit: ['F6', 'Numpad4'], shiftUp: ['PageUp', 'NumpadAdd'], shiftDown: ['PageDown', 'NumpadSubtract'],
     left: ['Numpad7', 'Insert'], right: ['Numpad9', 'ScrollLock'], handbrake: ['NumpadEnter', 'Backspace'], stats: ['NumpadMultiply', 'NumpadDivide'], camera: ['ShiftRight', 'NumpadDecimal'],
   })) codes.forEach((code, slot) => controls.bind('keys', action, slot, code));`);
-/** By how much the lists are wider than their page, and whatever of them lies outside its plate. */
+/** By how much the lists are wider than their page, and whatever of them lies outside its plate. What a low window has no room for stands in a second column, out of sight. */
 const sticksOut = (where, sheet) => page.evaluate(([where, sheet]) => {
   const plate = document.querySelector(where).getBoundingClientRect();
+  const away = (key) => key.closest('.keys > div').getBoundingClientRect().left >= key.closest('.keys').getBoundingClientRect().right - 1;
   const [scrolls] = [document.querySelector(sheet)].map((n) => n.scrollWidth - n.clientWidth);
-  const outside = [...document.querySelectorAll(`${where} .keys kbd`)].filter((n) => n.checkVisibility() && (n.getBoundingClientRect().right > plate.right - 8 || n.getBoundingClientRect().left < plate.left + 8));
+  const outside = [...document.querySelectorAll(`${where} .keys kbd`)].filter((n) => n.checkVisibility() && !away(n) && (n.getBoundingClientRect().right > plate.right - 8 || n.getBoundingClientRect().left < plate.left + 8));
   return scrolls || outside.length ? [{ scrolls, outside: outside.map((n) => n.textContent) }] : [];
 }, [where, sheet]);
 const wide = [];
@@ -411,13 +413,12 @@ await unplug(page, 0);
 await frames(2);
 
 // ---------------------------------------------------------------- settings that were there before
-/** The game in a browser where `first` runs before anything else, with the controls screen open. */
+/** The game for somebody else, where `first` runs before anything else, with the controls screen open. */
 const another = async (first) => {
-  const other = await browser.newPage({ viewport: { width: 1024, height: 600 } });
-  other.on('pageerror', (e) => problems.push(`uncaught: ${e.message}`));
-  await other.addInitScript(first);
-  await other.goto(`${server.url}?manual&quality=low&vehicle=car`);
-  await other.waitForFunction(() => document.body.dataset.state === 'loaded', null, { timeout: 120000 });
+  const { page: other, problems: complaints } = await open(server.url, {
+    browser, width: 1024, height: 600, query: 'manual&quality=low&vehicle=car', ui: true, before: (p) => p.addInitScript(first),
+  });
+  other.on('close', () => problems.push(...complaints));
   await other.getByRole('button', { name: 'Change controls' }).click();
   return { other, there: (action) => other.locator(`[data-page=Keyboard] [data-action=${action}] .slot`).first() };
 };
@@ -440,10 +441,6 @@ is('the page says so in a place of its own, the list keeps still, and no click i
   [lay[1] - lay[0], await strict.locator('.line p').textContent(), await strict.locator('.lost').isVisible()], [0, 'Press the new key for Back on the road. Esc keeps R.', true]);
 await strict.close();
 
-const expected = /ReadPixels|GL Driver/;
-const errors = [...new Set(problems)].filter((p) => !expected.test(p));
-check('no errors or warnings in the console', errors.length === 0, errors.slice(0, 10).join('\n'));
-console.log(count() ? `${count()} failed` : 'all passed');
+checkConsole(problems);
 await browser.close();
-server.stop();
-process.exit(count() ? 1 : 0);
+finish(server);

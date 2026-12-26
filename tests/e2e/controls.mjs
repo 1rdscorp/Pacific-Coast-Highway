@@ -3,16 +3,14 @@
 //   node tests/e2e/controls.mjs [folder for pictures]
 import { mkdirSync } from 'node:fs';
 import { DUALSENSE, FLIGHT_STICK, G29, MOZA, move, pads, plug, UNKNOWN_WHEEL, unplug, XBOX } from './fakePads.mjs';
-import { open, serve } from './harness.mjs';
-import { checks, player } from './player.mjs';
+import { check, checkConsole, finish, open, serve } from './harness.mjs';
+import { is, player } from './player.mjs';
 
 const pictures = process.argv[2];
 if (pictures) mkdirSync(pictures, { recursive: true });
 const server = await serve();
 const { browser, page, problems } = await open(server.url, { query: 'manual&quality=low&vehicle=car', ui: true, before: pads });
-page.setDefaultTimeout(30000);
 
-const { check, is, count } = checks();
 const { press, frames, clear, now, text, line, keysOf, openPage, slot, list, tap, push } = player(page);
 const picture = async (name) => {
   if (!pictures) return;
@@ -105,7 +103,7 @@ await slot('reset').click();
 await press('Backspace');
 await press('Escape');
 let shown = await list('.setup');
-check('the start screen shows the new keys', shown[0] === 'Accelerate: Y or Up arrow' && shown[3] === 'Steer: Num 4 D or Left arrow Right arrow' && shown.at(-1) === 'Back on the road: Backspace', shown);
+check('the start screen shows the new keys', shown[0] === 'Accelerate: Y or Up arrow' && shown[3] === 'Steer: Num 4 D or Left arrow Right arrow' && shown.includes('Back on the road: Backspace'), shown);
 await page.locator('.go .button').first().click();
 await clear();
 await page.keyboard.down('KeyW');
@@ -129,7 +127,7 @@ await page.reload();
 await page.waitForFunction(() => document.body.dataset.state === 'loaded');
 await clear();
 shown = await list('.setup');
-check('after a reload everything is still there', shown[0] === 'Accelerate: Y or Up arrow' && shown.at(-1) === 'Back on the road: Backspace', shown);
+check('after a reload everything is still there', shown[0] === 'Accelerate: Y or Up arrow' && shown.includes('Back on the road: Backspace'), shown);
 await page.evaluate(() => {
   const g = window.pch;
   g.input.controls.bind('keys', 'reset', 0, null);
@@ -146,7 +144,7 @@ const foreign = async (code, key) => {
 };
 await foreign('KeyW', 'z');
 shown = await list('.setup');
-check('one key is enough to know a French keyboard', shown[0] === 'Accelerate: Z or Up arrow' && shown[3] === 'Steer: Q D or Left arrow Right arrow' && shown[5] === 'Shift by hand: E A', shown);
+check('one key is enough to know a French keyboard', shown[0] === 'Accelerate: Z or Up arrow' && shown[3] === 'Steer: Q D or Left arrow Right arrow' && shown.includes('Shift by hand: E A'), shown);
 await page.getByRole('button', { name: 'Change controls' }).click();
 check('the controls screen says so, too', (await slot('throttle').textContent()) === 'Z' && (await slot('map').textContent()) === ',');
 await slot('camera').click();
@@ -341,6 +339,32 @@ await move(page, 0, { b13: 0 });
 await frames(1);
 check('held down, the direction pad goes on by itself', !(await now()).focus.startsWith('start-at little-sur') && !(await now()).focus.startsWith('start-at point-sur'), await now());
 
+/** What time and weather it is, and how fast the clock runs. */
+const outside = () => page.evaluate(() => { const { clock, weather, pace } = window.pch.conditions; return [Math.round(clock * 60), weather, pace]; });
+await page.getByRole('slider', { name: 'Time of day' }).focus();
+const [five] = await outside();
+await tap('b15');
+const walked = [[(await now()).focus, (await outside())[0] - five]];
+for (const [part, times] of [['a0+', 1], ['b14', 3]]) {
+  for (let k = 0; k < times; k++) await (part === 'a0+' ? push('a0', 1) : tap(part));
+  walked.push([(await now()).focus, (await outside())[0] - five]);
+}
+for (const part of ['b13', 'b15', 'b15', 'b12', 'b12', 'b15', 'b14', 'b14']) { await tap(part); walked.push([(await now()).focus, ...(await outside()).slice(1)]); }
+is('left and right move the time by five minutes. Below it are the weathers, and above it the switch for the clock', walked, [
+  ['Time of day', 5], ['Time of day', 10], ['Time of day', -5], ['weather clear', 'clear', 1], ['weather fog', 'fog', 1], ['weather rain', 'rain', 1], ['Time of day', 'rain', 1],
+  ['The clock runs in real time while you drive', 'rain', 1], ['While you drive, an hour goes by in two minutes', 'rain', 30],
+  ['The clock runs in real time while you drive', 'rain', 1], ['The clock stands still', 'rain', 0]]);
+await tap('b13');
+const [began] = await outside();
+await move(page, 0, { b15: 1 });
+await frames(60); // three seconds
+await move(page, 0, { b15: 0 });
+await frames(1);
+const [ended] = await outside();
+check('held down, right goes on to the night', ended - began > 150 && ended - began < 400, { began, ended });
+await picture('time-by-pad');
+await page.evaluate(() => { const { callbacks, built } = window.pch.ui; callbacks.setTime(17); callbacks.setPace('real'); callbacks.setWeather('clear'); built.start.show(window.pch.conditions); });
+
 /** Walks to everything in the menu that lies on top, with nothing but the four directions, and back to where it began. */
 const reach = () => page.evaluate(async () => {
   const { step } = await import('/src/ui/walk.ts');
@@ -374,7 +398,7 @@ const reach = () => page.evaluate(async () => {
 await page.evaluate(() => { const { callbacks } = window.pch.ui; window.real = { ...callbacks }; callbacks.setQuality = () => {}; callbacks.setVehicle = (v) => Promise.resolve(v); });
 const reached = { start: await reach() };
 await press('KeyH');
-for (const tab of ['Controls', 'Dashboard', 'Truck']) { await openPage(tab); reached[tab] = await reach(); }
+for (const tab of ['Controls', 'Dashboard', 'Truck', 'Weather']) { await openPage(tab); reached[tab] = await reach(); }
 await press('Escape');
 await press('KeyM');
 await page.waitForFunction(() => window.pch.ui.built.map.view);
@@ -453,6 +477,10 @@ await picture('paused-by-pad');
 await tap('b8');
 await tap('b8');
 check('the map button opens and closes the map there', (await now()).screen === 'paused' && (await now()).panel === null, await now());
+await page.getByRole('radio', { name: 'Clear' }).focus();
+await tap('b0');
+check('A on a choice that is made already goes on with the drive', (await now()).screen === 'driving', await now());
+await tap('b9');
 await tap('b1');
 check('B goes on with the drive', (await now()).screen === 'driving' && await page.evaluate(() => window.pch.vehicle.dash.selector !== 'M'), await now());
 await tap('b9');
@@ -501,9 +529,17 @@ await clear();
 // ---------------------------------------------------------------- the names follow the gamepad
 await tap('b9');
 shown = await list('.setup');
-is('the start screen shows its buttons', shown.slice(0, 6), ['Accelerate: right trigger', 'Brake: left trigger', 'Reverse: Stop, then brake again', 'Steer: left stick', 'Parking brake: A button', 'Shift by hand: B button X button']);
+/** The first five things on the start screen, and shifting by hand. */
+const mostly = () => [...shown.slice(0, 5), shown.find((row) => row.startsWith('Shift by hand'))];
+is('the start screen shows its buttons', mostly(), ['Accelerate: right trigger', 'Brake: left trigger', 'Reverse: Stop, then brake again', 'Steer: left stick', 'Parking brake: A button', 'Shift by hand: B button X button']);
 await page.evaluate(() => window.pch.ui.toast('Press {reset} to get back on the road, or {fly} to fly'));
-is('messages name its buttons, and a key where it has none', await text('.toast'), 'Press Y buttonY to get back on the road, or F to fly');
+/** Without the spaces at which no line may end. */
+const plainly = async (q) => (await text(q)).replaceAll('\u00a0', ' ');
+is('messages name its buttons, and a key where it has none', await plainly('.toast'), 'Press Y buttonY to get back on the road, or key F to fly');
+await page.evaluate(() => window.pch.ui.toast('{fly} flies. {reset} goes back, {antiLock} does nothing here: {fly}'));
+is('that it is a key is said also at the beginning of a sentence', await plainly('.toast'), 'Key F flies. Y buttonY goes back, key X does nothing here: key F');
+const inTheRain = await page.evaluate(() => [...document.querySelectorAll('.help [data-page=Weather] p')].find((p) => p.textContent.includes('anti-lock')).textContent.replaceAll('\u00a0', ' '));
+check('so nobody takes the X of the keyboard for the button of that name', /Leave the anti-lock brakes on: key X switches them/.test(inTheRain), inTheRain);
 await unplug(page, 0);
 await frames(1);
 check('when it is gone the keys are back', (await list('.setup'))[0] === 'Accelerate: W or Up arrow', await list('.setup'));
@@ -511,7 +547,7 @@ await plug(page, 0, DUALSENSE);
 await frames(1);
 await tap('b12');
 shown = await list('.setup');
-is('another gamepad has its own marks', [shown[0], shown[4], shown[5]], ['Accelerate: right trigger', 'Parking brake: cross button', 'Shift by hand: circle button square button']);
+is('another gamepad has its own marks', [shown[0], ...mostly().slice(4)], ['Accelerate: right trigger', 'Parking brake: cross button', 'Shift by hand: circle button square button']);
 is('in words, because the shapes on them belong to their maker', await page.locator('.setup kbd').filter({ hasText: /^cross button|Cross$/ }).first().evaluate((n) => [n.lastChild.textContent, !!n.querySelector('svg')]), ['Cross', false]);
 await press('KeyH');
 check('the keyboard brings back the keys', (await list('.setup'))[0] === 'Accelerate: W or Up arrow' && (await text('.help .top .button')) === 'CloseH', await text('.help .top .button'));
@@ -572,7 +608,7 @@ await plug(page, 1, G29);
 await frames(1);
 await tap('b3', 1);
 shown = await list('.setup');
-is('with a wheel in hand the page names pedals and paddles', shown.slice(0, 6), ['Accelerate: Gas pedal', 'Brake: Brake pedal', 'Reverse: Stop, then Left paddle', 'Steer: steering wheel', 'Parking brake: cross button', 'Shift by hand: Right paddle Left paddle']);
+is('with a wheel in hand the page names pedals and paddles', mostly(), ['Accelerate: Gas pedal', 'Brake: Brake pedal', 'Reverse: Stop, then Left paddle', 'Steer: steering wheel', 'Parking brake: cross button', 'Shift by hand: Right paddle Left paddle']);
 await press('KeyH');
 await tap('b7', 1);
 shown = await list('.help [data-page=Controls]');
@@ -821,14 +857,11 @@ await page.emulateMedia({ reducedMotion: null });
 await press('Escape');
 
 // ---------------------------------------------------------------- where the browser keeps nothing, and where it hides gamepads
-const strict = await browser.newPage({ viewport: { width: 1280, height: 720 }, locale: 'fr-FR' });
-strict.on('pageerror', (e) => problems.push(`uncaught: ${e.message}`));
-await strict.addInitScript(() => {
+const forbid = () => {
   Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('The document is sandboxed', 'SecurityError'); } });
   Object.defineProperty(navigator, 'getGamepads', { value() { throw new DOMException('Not allowed here', 'SecurityError'); } });
-});
-await strict.goto(`${server.url}?manual&quality=low&vehicle=car`);
-await strict.waitForFunction(() => document.body.dataset.state === 'loaded', null, { timeout: 120000 });
+};
+const { page: strict, problems: complaints } = await open(server.url, { browser, locale: 'fr-FR', query: 'manual&quality=low&vehicle=car', ui: true, before: (p) => p.addInitScript(forbid) });
 const french = await strict.locator('.setup .keys dd').first().textContent();
 check('a browser that speaks French is likely to have a French keyboard', french.startsWith('Zor'), french);
 await strict.getByRole('button', { name: 'Change controls' }).click();
@@ -843,10 +876,6 @@ check('where the browser keeps nothing, keys can be changed all the same, and th
 check('where it hides gamepads, the page says so', /may not see/.test(hidden), hidden);
 await strict.close();
 
-const expected = /ReadPixels|GL Driver/;
-const errors = [...new Set(problems)].filter((p) => !expected.test(p));
-check('no errors or warnings in the console', errors.length === 0, errors.slice(0, 10).join('\n'));
-console.log(count() ? `${count()} failed` : 'all passed');
+checkConsole([...problems, ...complaints]);
 await browser.close();
-server.stop();
-process.exit(count() ? 1 : 0);
+finish(server);

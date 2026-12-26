@@ -7,8 +7,8 @@ import * as THREE from 'three';
 
 /** Brings white paint in full sun to just below pure white. */
 export const EXPOSURE = 2;
-/** Above 1 deepens the shadows. */
-const CONTRAST = 1.4;
+/** Above 1 deepens the shadows. At night there is less of it, or everything beside the road would be black. */
+export const CONTRAST = { day: 1.4, night: 1.15 };
 /** Lifts bright things towards white. */
 const HIGHLIGHTS = 1.165;
 /** 1 leaves colours as they are, 0 is black and white. */
@@ -35,25 +35,25 @@ const list = (numbers: readonly number[]): string => numbers.map((v) => v.toFixe
 const reverse = (matrix: number[]): number[] => new THREE.Matrix3().fromArray(matrix).invert().toArray();
 const GREY = 'vec3(0.2126, 0.7152, 0.0722)';
 
-/** GLSL: vec3 film(vec3 light) gives the colour, without gamma. "AgX" by Troy Sobotka, in the short form by Benjamin Wrensch (MIT). */
+/** GLSL: vec3 film(vec3 light, float contrast) gives the colour, without gamma. "AgX" by Troy Sobotka, in the short form by Benjamin Wrensch (MIT). */
 export const FILM = /* glsl */ `
-vec3 film(vec3 light) {
+vec3 film(vec3 light, float contrast) {
   light *= vec3(${list(WHITE_BALANCE)});
   vec3 v = clamp((log2(max(mat3(${list(INSET)}) * light, 1e-10)) - (${DARKEST})) / ${DOUBLINGS}, 0.0, 1.0);
   vec3 v2 = v * v, v4 = v2 * v2;
   v = 15.5 * v4 * v2 - 40.14 * v4 * v + 31.96 * v4 - 6.868 * v2 * v + 0.4298 * v2 + 0.1191 * v - 0.00232;
-  v = ${HIGHLIGHTS.toFixed(3)} * pow(max(v, 0.0), vec3(${CONTRAST.toFixed(3)}));
+  v = ${HIGHLIGHTS.toFixed(3)} * pow(max(v, 0.0), vec3(contrast));
   v = mix(vec3(dot(v, ${GREY})), v, ${SATURATION.toFixed(3)});
   return pow(clamp(mat3(${list(OUTSET)}) * v, 0.0, 1.0), vec3(2.2));
 }
 `;
 
-/** GLSL: vec3 unfilm(vec3 colour) gives the light that comes out of the film as this colour, at the normal brightness of the picture. */
+/** GLSL: vec3 unfilm(vec3 colour) gives the light that comes out of the film as this colour, at the normal brightness of the picture and with the contrast of the day. */
 export const UNFILM = /* glsl */ `
 vec3 unfilm(vec3 colour) {
   vec3 v = mat3(${list(reverse(OUTSET))}) * pow(colour, vec3(1.0 / 2.2));
   v = mix(vec3(dot(v, ${GREY})), v, ${(1 / SATURATION).toFixed(6)});
-  v = pow(max(v, 0.0) / ${HIGHLIGHTS.toFixed(3)}, vec3(${(1 / CONTRAST).toFixed(6)}));
+  v = pow(max(v, 0.0) / ${HIGHLIGHTS.toFixed(3)}, vec3(${(1 / CONTRAST.day).toFixed(6)}));
   vec3 x = vec3(0.5); // the curve is steep here, and Newton's method finds every other point of it from here in six steps
   for (int k = 0; k < 6; k++) {
     vec3 curve = ((((((15.5 * x - 40.14) * x + 31.96) * x - 6.868) * x + 0.4298) * x + 0.1191) * x - 0.00232);

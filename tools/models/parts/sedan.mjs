@@ -7,7 +7,7 @@ import { addCabin } from '../sedan/cabin/index.mjs';
 import { EYE } from '../sedan/cabin/plan.mjs';
 import { chassis } from '../sedan/chassis.mjs';
 import { covers } from '../sedan/covers.mjs';
-import { fittings, outsideMirror } from '../sedan/fittings.mjs';
+import { fittings, outsideMirror, wipers } from '../sedan/fittings.mjs';
 import { bodyNet } from '../sedan/net.mjs';
 import { AXLE, HUB } from '../sedan/shape.mjs';
 import { mirrored } from '../shared/skin.mjs';
@@ -68,6 +68,7 @@ export function exterior(m, net) {
     ...Object.entries(fit.one).map(([name, list]) => part(welded(list), name)),
     ...mirrors, part(welded(both(chassis())), 'trim'), part(welded(lettering()), 'chrome'), [plates(), material.plate],
   ]);
+  for (const { name, at, list } of wipers()) m.mesh(name, [part(welded(list), 'trim')], { position: at });
   for (const [side, letter] of [[1, 'l'], [-1, 'r']]) {
     const [front, rear] = ['front', 'rear'].map((end) => ({ position: [side * TRACK[end], HUB, AXLE[end]] }));
     const first = m.mesh(`wheel_f${letter}`, wheel(side).map(([list, name]) => [welded(list), material[name]]), front);
@@ -84,7 +85,7 @@ export default [{
     + 'axles. See [Cars](#cars).',
   nodes: [
     'cabin', 'cabin_far', 'steering_wheel', 'needle_speed', 'needle_revs', 'needle_fuel', 'needle_coolant',
-    'wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr', 'caliper_fl', 'caliper_fr', 'caliper_rl', 'caliper_rr',
+    'wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr', 'caliper_fl', 'caliper_fr', 'caliper_rl', 'caliper_rr', 'wiper_left', 'wiper_right',
   ],
   // a little coarser than usual, so that the cabin stays below 70,000 triangles, and much coarser for the plain one
   light: { step: 0.055, shortest: 0.045, far: { step: 0.13, shortest: 0.08 } },

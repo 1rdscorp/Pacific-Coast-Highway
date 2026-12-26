@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { Conditions } from '../../src/conditions/Conditions';
 import { GRAPHICS } from '../../src/config/graphics';
 import { FloatingOrigin } from '../../src/core/origin';
 import { Dust } from '../../src/effects/Dust';
@@ -17,7 +18,7 @@ const DT = 1 / 60;
 const SURFACES: Surface[] = ['asphalt', 'concrete', 'gravel', 'grass', 'dirt', 'sand', 'rock', 'water'];
 
 const world = (quality: 'low' | 'high' = 'high'): WorldContext => ({
-  scene: new THREE.Scene(), origin: new FloatingOrigin(), graphics: GRAPHICS[quality],
+  scene: new THREE.Scene(), origin: new FloatingOrigin(), graphics: GRAPHICS[quality], conditions: new Conditions(),
   atmosphere: { sunDirection: new THREE.Vector3(0, 1, 0), sunlight: new THREE.Color(4, 4, 4), skylight: new THREE.Color(0.5, 0.5, 0.5) },
 }) as unknown as WorldContext;
 
@@ -112,6 +113,19 @@ describe('how much a tyre does to the ground', () => {
     expect(locked(4000)).toBeGreaterThan(locked(4000, 4));
     expect(markStrength(tyre({ touching: false, slide: 20 }))).toBe(0);
     expect(markStrength(tyre({ surface: 'water', slide: 20 }))).toBe(0);
+  });
+
+  it('leaves neither rubber nor smoke nor dust on wet ground, and on damp ground less of them; but it digs ruts into mud', () => {
+    const locked = { speed: 25, slide: 25 };
+    for (const what of [markStrength, smokeAmount]) {
+      expect(what(tyre({ ...locked, wet: 0 }))).toBe(what(tyre(locked)));
+      expect(what(tyre({ ...locked, wet: 0.5 }))).toBeCloseTo(what(tyre(locked)) / 2, 6);
+      expect(what(tyre({ ...locked, wet: 1 }))).toBe(0);
+    }
+    expect(dustAmount(tyre({ surface: 'gravel', wet: 1 }))).toBe(0);
+    expect(dustAmount(tyre({ surface: 'gravel', wet: 0.5 }))).toBeLessThan(0.6 * dustAmount(tyre({ surface: 'gravel' })));
+    expect(markStrength(tyre({ ...locked, surface: 'dirt', wet: 1 }))).toBe(markStrength(tyre({ ...locked, surface: 'dirt' })));
+    expect(brakeSmoke(pair({ heat: 800, wet: 1 }))).toBe(brakeSmoke(pair({ heat: 800 })));
   });
 
   it('raises dust from loose ground only, more with speed and with sliding', () => {

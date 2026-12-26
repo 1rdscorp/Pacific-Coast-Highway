@@ -8,8 +8,8 @@ import { landing, shortcut } from './prompts';
 import { bound, distance, feet, postmile } from './words';
 
 const flyingHint = (): string => `Flying. Move as if driving, and drag to look. Press {${landing()}} to drive again.`;
-/** So many warning lamps can be lit at once. */
-const LAMPS = { car: 4, truck: 6 };
+/** So many lamps can be lit at once. */
+const LAMPS = { car: 5, truck: 7 };
 
 export interface DisplayActions { map(): void; help(): void; menu(): void }
 

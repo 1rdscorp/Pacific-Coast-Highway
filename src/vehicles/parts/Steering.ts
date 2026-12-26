@@ -3,8 +3,9 @@
  *
  * A key is either down or up, so the game has to play the hands: they turn the wheel at a human pace, and full steering
  * means "as sharply as this car can corner at this speed", not the end stop. When the car slides, that range moves along
- * with the way the front wheels travel, so that steering into the slide works as it does in life. The stick of a gamepad is the same, only
- * that it can ask for any part of that, and the hands are quicker. A real steering wheel simply is where it is.
+ * with the way the front wheels travel, so that steering into the slide works as it does in life. On a wet road the hands ask for less, because it holds less;
+ * but they do not see a puddle coming. The stick of a gamepad is the same, only that it can ask for any part of that, and the hands are quicker. A real steering
+ * wheel simply is where it is.
  */
 import { PHYSICS } from '../../config/physics';
 import { clamp, lerp, smoothstep } from '../../core/math';
@@ -52,6 +53,9 @@ export class Steering {
   hands = 0;
   /** Mean angle of the front wheels, radians to the left. */
   angle = 0;
+  /** What a wet road leaves of the grip under the front wheels, and of the slip at which they hold best, compared with a dry one. */
+  private damp = 1;
+  private best = 1;
   /** How far a key that is held has got beyond full steering, 0 to 1. */
   private more = 0;
   /** What has steered last, how far the vehicle's steering wheel was from the real one when that took over, radians, and how much of that is left. */
@@ -70,7 +74,7 @@ export class Steering {
     const { maxAngle } = this.n;
     const { insists, corneringLimit, reversingLimit } = this.n;
     const forwards = insists ? lerp(corneringLimit, insists.limit, this.more * smoothstep(...insists.between, speed)) : corneringLimit;
-    const limit = (speed < 0 ? reversingLimit : forwards) * this.tyres.grip.across * PHYSICS.world.gravity;
+    const limit = (speed < 0 ? reversingLimit : forwards) * this.damp * this.tyres.grip.across * PHYSICS.world.gravity;
     return Math.min(maxAngle, Math.atan((this.wheelbase * limit) / Math.max(speed * speed, 1)) + Math.sign(speed) * this.understeer * limit);
   }
 
@@ -86,12 +90,16 @@ export class Steering {
 
   reset(): void {
     this.hands = this.angle = this.more = this.gap = this.left = 0;
+    this.damp = this.best = 1;
     this.last = null;
   }
 
   /** Once per tick. `steer` is -1 (left) to 1 (right): of what makes sense at this speed, or, with a real wheel, of the full lock. */
   move(dt: number, { steer: wanted, steering = 'keys', quick }: Pick<DriveInput, 'steer' | 'steering' | 'quick'>, chassis: Chassis): void {
     const { n } = this;
+    const [one, other] = chassis.wheels as [typeof chassis.wheels[0], typeof chassis.wheels[0]];
+    this.damp = (one!.water.damp + other!.water.damp) / 2;
+    this.best = (one!.water.best + other!.water.best) / 2;
     if (steering === 'wheel' || steering === 'auto') {
       this.hands = clamp(-this.angle / this.full(chassis.forward), -1, 1); // where hands on the keys would take over
       const angle = -wanted * n.maxAngle;
@@ -117,7 +125,7 @@ export class Steering {
     let angle = -this.hands * this.full(chassis.forward);
     if (chassis.forward > n.slipLimitBetween[0]) {
       const heading = Math.atan2(chassis.leftward + chassis.yawRate * this.axleAhead, chassis.forward);
-      const room = lerp(1.2, this.tyres.peakAngle * n.slipLimit, smoothstep(...n.slipLimitBetween, speed));
+      const room = lerp(1.2, this.tyres.peakAngle * n.slipLimit * this.best, smoothstep(...n.slipLimitBetween, speed));
       angle = clamp(angle, heading - room, heading + room);
     }
     this.turn(dt, clamp(angle, -n.maxAngle, n.maxAngle), chassis);

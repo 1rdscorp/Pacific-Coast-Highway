@@ -1,6 +1,7 @@
 /** The graphics-card side of one terrain tile: shape, photo and material. */
 import * as THREE from 'three';
 import type { TileData } from '../../map/MapSection';
+import { AROUND } from '../../map/openness';
 import { ONLY_MIRRORS } from '../../render/layers';
 import { cullByBox } from '../inView';
 import {
@@ -36,6 +37,9 @@ export class TileView {
   /** Around the quadrants that are drawn. */
   private readonly box: THREE.Box3;
   private mask = 0;
+  /** Its data has every vertex of the map, so every other one can be left out. */
+  private readonly whole: boolean;
+  private sparing = false;
   private sharpShadow = false;
 
   /** `roadside` marks gravel next to the road, see roadside.ts. `reach` is the distance to which this level is drawn. */
@@ -43,6 +47,7 @@ export class TileView {
     const { attributes: a, spacing, grid } = shape;
     this.grid = grid;
     this.size = t.size;
+    this.whole = spacing === t.spacing;
     const u = (this.uniforms = makeTileUniforms());
     u.uSize.value = t.size;
     u.uLow.value = Math.round(a.base / a.unit);
@@ -65,6 +70,10 @@ export class TileView {
     g.setAttribute('aHeight', new THREE.BufferAttribute(a.height, 2));
     g.setAttribute('aNormal', new THREE.BufferAttribute(a.normal, 4, true));
     g.setAttribute('aGround', new THREE.BufferAttribute(a.ground, 4, true));
+    g.setAttribute('aSky', new THREE.BufferAttribute(a.sky, 4, true));
+    const skyline = new THREE.InterleavedBuffer(a.skyline, AROUND);
+    g.setAttribute('aSkylineA', new THREE.InterleavedBufferAttribute(skyline, 4, 0, true));
+    g.setAttribute('aSkylineB', new THREE.InterleavedBufferAttribute(skyline, 4, 4, true));
     if (roadside) g.setAttribute('aRoadside', new THREE.BufferAttribute(roadside, 1, true));
     // blending to the coarser level can lift or lower the ground a little beyond the tile's own range
     const slack = 4 * spacing;
@@ -73,7 +82,7 @@ export class TileView {
     const mesh = (this.mesh = new THREE.Mesh(g, makeGroundMaterial(style.kind, style.uniforms, u)));
     cullByBox(mesh, box, Infinity);
     // Every other vertex will do in the small picture of a mirror. On Low most tiles have no more than that anyway.
-    if (spacing === t.spacing) {
+    if (this.whole) {
       mesh.onBeforeRender = (_gl, _scene, camera) => this.thin(camera.layers.isEnabled(ONLY_MIRRORS));
       mesh.onAfterRender = () => this.thin(false);
     }
@@ -83,10 +92,11 @@ export class TileView {
     mesh.name = `terrain ${t.key}`;
   }
 
-  /** Draws only the quadrants in `mask`; see gridIndices(). 0 hides the tile. */
-  show(mask: number): void {
+  /** Draws only the quadrants in `mask`; see gridIndices(). 0 hides the tile. `sparing` leaves out every other vertex. */
+  show(mask: number, sparing = false): void {
     this.mesh.visible = mask !== 0;
-    if (!mask || mask === this.mask) return;
+    if (!mask || (mask === this.mask && sparing === this.sparing)) return;
+    this.sparing = sparing;
     this.mask = mask;
     this.mesh.geometry.setIndex(this.grid.index[mask]!);
     this.thin(false);
@@ -96,8 +106,9 @@ export class TileView {
     [min.z, max.z] = [mask & NORTH ? 0 : size / 2, mask & SOUTH ? size : size / 2];
   }
 
-  /** Draws all triangles, or the thinned-out copy of them that costs a quarter. */
-  private thin(on: boolean): void {
+  /** Draws the thinned-out copy of all triangles, which costs a quarter, or else what show() asked for. */
+  private thin(always: boolean): void {
+    const on = always || (this.sparing && this.whole);
     const full = this.grid.fullCount[this.mask]!;
     this.mesh.geometry.setDrawRange(on ? full : 0, on ? Infinity : full);
   }

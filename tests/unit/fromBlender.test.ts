@@ -30,6 +30,20 @@ describe('names in a model', () => {
     expect(nameInBlender(needle!), 'for messages').toBe('Needle Speed.003');
   });
 
+  it('of wipers may end in any word, and one is enough', () => {
+    const wanted = ['wiper_left', 'wiper_right'];
+    for (const names of [['Wiper Middle'], ['wiper_single.001'], ['WIPER-LEFT', 'wiper_left.001', 'Wiper_Third']]) {
+      const wipers = names.map((name) => object(name));
+      expect(putRight(new THREE.Group().add(...wipers), wanted), names.join()).toEqual([]);
+      expect(wipers.map((o) => o.name)).toEqual(names.map(plainName));
+    }
+    // a mesh of that name in another object is none, and neither is something that only sounds like one
+    const [other, piece] = [object('Hood'), mesh({})];
+    piece.name = 'wiper_left';
+    expect(putRight(new THREE.Group().add(other.add(piece), object('Wipers')), wanted)).toEqual(wanted);
+    expect(piece.name).toBe('');
+  });
+
   it('are not those of the meshes inside an object, whose pieces are called like them', () => {
     const model = new THREE.Group();
     const wheel = object('Cylinder');

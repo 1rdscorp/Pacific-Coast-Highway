@@ -8,7 +8,8 @@
 .map > :not(.strip) { z-index: 1; grid-area: 1 / 1; }
 .map > .map-land { z-index: 0; position: relative; min-width: 0; overflow: hidden; }
 .map-land.on-road { cursor: pointer; }
-.map-land canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.map-land canvas { position: absolute; inset: 0; width: 100%; height: 100%; transition: filter 0.5s; }
+.night .map-land canvas { filter: brightness(0.76); }
 
 .map-title { place-self: start; max-width: 19rem; margin: 1.45rem 1.7rem; pointer-events: none; }
 .map-title h2 { font-size: 1.95rem; font-weight: 800; line-height: 1; }

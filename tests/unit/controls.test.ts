@@ -1,9 +1,12 @@
 /** What the player can set on the controls screen, and how it is kept. */
 import { describe, expect, it } from 'vitest';
-import { canShare, DEFAULT_KEYS, DEFAULT_PAD, DIALS, meant, suits, type Action, type DialName } from '../../src/config/controls';
+import { canShare, DEFAULT_KEYS, DEFAULT_PAD, DIALS, meant, suits, type Action, type Bindings, type DialName } from '../../src/config/controls';
 import { Controls, MENU_KEY, SLOTS, type Storage } from '../../src/input/Controls';
 
 const ACTIONS = Object.keys(DEFAULT_KEYS) as Action[];
+/** All pairs that have a key in common and must not. One question about the whole list takes a hundredth of the time that one for each pair would take. */
+const clashes = (keys: Bindings): string[] => ACTIONS.flatMap((a) => ACTIONS
+  .filter((b) => a < b && keys[a].some((code) => keys[b].includes(code)) && !canShare(a, b)).map((b) => `${a} and ${b}`));
 /** Stands in for the browser's storage. */
 function shelf(content: string | null = null): Storage & { content: string | null } {
   return {
@@ -13,13 +16,8 @@ function shelf(content: string | null = null): Storage & { content: string | nul
 
 describe('default keys and buttons', () => {
   it.each([['keys', DEFAULT_KEYS], ['pad', DEFAULT_PAD]] as const)('%s: nothing does two things at once', (_name, board) => {
-    for (const a of ACTIONS) {
-      expect(board[a].length, a).toBeLessThanOrEqual(SLOTS);
-      for (const b of ACTIONS) {
-        if (a === b || canShare(a, b)) continue;
-        expect(board[a].filter((c) => board[b].includes(c)), `${a} and ${b}`).toEqual([]);
-      }
-    }
+    for (const a of ACTIONS) expect(board[a].length, a).toBeLessThanOrEqual(SLOTS);
+    expect(clashes(board)).toEqual([]);
   });
 
   it('a gamepad has everything that driving needs', () => {
@@ -126,14 +124,11 @@ describe('changing them', () => {
     const codes = ['KeyW', 'KeyE', 'Space', 'KeyT', 'Digit1', 'KeyQ', 'Escape', 'ShiftLeft'];
     for (let k = 0; k < 2000; k++) {
       c.bind('keys', ACTIONS[(k * 7) % ACTIONS.length]!, k % 3, k % 5 ? codes[(k * 13) % codes.length]! : null);
-      for (const a of ACTIONS) {
-        const own = c.of('keys')[a];
-        expect(new Set(own).size).toBe(own.length);
-        expect(own.length).toBeLessThanOrEqual(SLOTS);
-        for (const b of ACTIONS) if (a < b && !canShare(a, b)) expect(own.some((code) => c.of('keys')[b].includes(code)), `${a} and ${b}`).toBe(false);
-      }
+      const keys = c.of('keys');
+      expect(ACTIONS.filter((a) => new Set(keys[a]).size < keys[a].length || keys[a].length > SLOTS), `step ${k}`).toEqual([]);
+      expect(clashes(keys), `step ${k}`).toEqual([]);
     }
-  }, 60000);
+  });
 });
 
 describe('a later version of the game', () => {
@@ -168,7 +163,7 @@ describe('a later version of the game', () => {
       const pick = (k: number) => actions[(round * 7 + k * 11) % actions.length]!;
       const code = (k: number) => `Key${String.fromCharCode(65 + ((round * 5 + k * 3) % 26))}`;
       const { c } = later((old) => { for (let k = 0; k < 6; k++) old.bind('keys', pick(k), k % 2, code(k)); }, { [pick(9)]: [code(1), code(2)], [pick(10)]: [code(4)] });
-      for (const a of ACTIONS) for (const b of ACTIONS) if (a < b && !canShare(a, b)) expect(c.of('keys')[a].filter((k) => c.of('keys')[b].includes(k)), `${round}: ${a} and ${b}`).toEqual([]);
+      expect(clashes(c.of('keys')), `round ${round}`).toEqual([]);
     }
   });
 });

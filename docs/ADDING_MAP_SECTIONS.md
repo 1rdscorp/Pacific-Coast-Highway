@@ -1,8 +1,9 @@
 # Adding a stretch of coast
 
-The game never mentions Big Sur by name. It reads `public/maps/index.json`, loads the section it is told to, and
-streams the terrain around the car. Adding Monterey or San Simeon means building a new folder of map files and
-switching its entry from `planned` to `ready`.
+The game reads `public/maps/index.json`, loads the section it is told to, and streams the terrain around the car. Adding
+Monterey or San Simeon means building a new folder of map files and switching its entry from `planned` to `ready`.
+Nearly everything that is special about a stretch of coast is in those files. What is not, such as the direction of the
+swell, is listed under [What else goes by Big Sur](#6-what-else-goes-by-big-sur).
 
 You only need this page to build map data. Playing the game needs none of it.
 
@@ -36,9 +37,12 @@ The steps are `fetch`, `route`, `features`, `terrain` and `validate`. Add a step
 are kept in `tools/map/.cache/`, so later runs take two to five minutes. `validate` compares the result with
 OpenStreetMap, the lidar and the official mileposts, and stops with a message if something is off.
 
+If you change the tool itself, `python -m unittest discover tests/map` tells in a few seconds whether the parts that need no downloads still work.
+
 ## 4. Fill in the local knowledge
 
-Edit `tools/map/sections/<id>.json`, then run `features` and `terrain` again:
+Edit `tools/map/sections/<id>.json`, then run `features` and `terrain` again. If you have only changed `towns` or
+`rock_kinds`, one quick step is enough: `python tools/map/build.py san-simeon about`.
 
 | Setting | What it does |
 |---|---|
@@ -46,22 +50,62 @@ Edit `tools/map/sections/<id>.json`, then run `features` and `terrain` again:
 | `bridge_names` | Names and style (`arch`, `arch-pylons`, `girder`) by OpenStreetMap way number |
 | `speed_zones` | Posted limits in mph; each applies from its `from` point onwards |
 | `signs` | Guide signs that cannot be worked out from the road shape |
+| `towns` | Towns whose lights make the sky glow at night: `at` is their middle, `[lat, lon]`, and `people` is how many live there. The glow grows with the number of people and fades with distance. Without it the nights are as dark as far from any town |
+| `rock_kinds` | What the rock beside the road is like, at up to 8 places: `pm` is the postmile, or `at` the place as `[lat, lon]`, and `blocks`, `slabs` and `crumble` are the shares of angular blocks, of large slabs between joints, and of rock that crumbles. Between two places one kind turns into the other. Without it the whole road has the same mixture |
 | `light_station` | Only if there is a lighthouse: the first part of the names of its two models, for example `point-sur` for `point-sur-lighthouse` and `point-sur-station` in `public/models/models.json` |
 | `naip.seam_latitudes` | Latitudes where the aerial photos change flight day and show a line across the hills |
+| `point_cloud` | The laser survey in which rocks in the sea are looked for, see below. The helper fills it in |
+| `sea_rocks` | Only for islets that no plane has measured: the height of their tops in meters, by OpenStreetMap way number |
 
 Curve warnings, advisory speeds, speed limit reminders, bridge signs, pullouts, guardrails and postmiles are worked out
 from the data. Chevrons and rockfall signs are not: add those under `signs`.
+
+### Rocks in the sea
+
+The terrain of the USGS is flattened wherever its makers saw water, and most rocks off the shore were flattened with it. The tool
+finds them again in the laser points that the terrain was made from: it looks at the sea within 350 m of the shore and 1,600 m of
+the road, and whatever stands out of the water at the same height each time the plane came by is rock. What does not is a wave.
+Rocks of less than 20 square meters or lower than 1.6 m are left out. For Big Sur that finds 501 rocks. The tallest stands 28 m out of the sea.
+
+Islets that OpenStreetMap knows but the survey does not reach get a plain shape from their outline, and a rock of a few meters if
+there is only a name. Guess their height from the photo and write it under `sea_rocks`.
+
+Going through the laser points takes a while, so the tool keeps what it has found in its cache. It looks again by itself when you have
+changed `point_cloud` or one of the numbers at the top of `tools/map/pch_map/searocks.py`. A change of `sea_rocks` takes only a moment.
+
+The coarse terrain farther from the road has false land in the sea: where two surveys met at different tides there is a strip of 100 m,
+miles long and less than 1.8 m high. So the tool takes land for sea if it stands by itself and nowhere rises above that.
 
 ## 5. Switch it on
 
 In `public/maps/index.json` set the entry to `"status": "ready"` and add `"path": "san-simeon/section.json"`. The start
 screen then lets you choose it. It also opens directly with `?map=san-simeon` at the end of the address.
-Bridge models are built to fit their canyons, so run `npm run models` as well.
+Bridge models are built to fit their canyons, so run `npm run models` as well. And copy `LICENSE.txt` from `public/maps/big-sur` into the
+new folder, with the new name in its first line: the credit for OpenStreetMap has to go along with the map.
+
+## 6. What else goes by Big Sur
+
+The tool tells the game where on earth the new section is, so the sun, the moon and the stars are right. A few other things are the same for all
+sections and were chosen for Big Sur. For Monterey and San Simeon, which are close and much alike, they can stay as they are. For Malibu and Santa
+Monica they need a look:
+
+| What | Where |
+|---|---|
+| **Where the swell comes from:** the west-northwest, 292 degrees on the compass. All of it reaches a beach that faces west, but only a tenth a beach that faces south, as in Malibu and Santa Monica. They would have hardly any surf | `SWELL_FROM` at the top of `tools/map/pch_map/shoreline.py`; change it before you run `terrain`. The game needs the opposite direction (112) as `SWELL.towards` in `src/world/ocean/seaSettings.ts`. `WIND_WAVES.towards` beside it is for the short waves |
+| Where water full of foam drifts to: southeast | `DRIFT_TO` at the top of `tools/map/pch_map/surf.py` |
+| How high the fog reaches (135 m, so one drives out of it at Hurricane Point), the wind, and the date, June 4 | `src/config/conditions.ts` |
+| The lamps of squid boats on the horizon at night | `BOATS` at the top of `src/world/ocean/SquidBoats.ts` |
+| Which plants grow where, and their colors in June | `src/world/plants/habitats.ts` and `species.ts` |
+
+Each of these is one number or list for the whole game, so a change for Malibu changes Big Sur as well. Before both can be in the game with a sea of
+their own, the direction of the swell has to move into the settings of the section, as `towns` and `rock_kinds` have.
 
 ## What is still limited
 
 - One road, two lanes. Most of Monterey to San Simeon fits. Malibu and Santa Monica have four or more lanes,
   a center turn lane and traffic signals, so the road builder and markings need a multi-lane profile first.
+- The kinds of rock are looked up by how far south a place is. That works for a road that runs north and south. For Malibu, where it runs
+  east and west, `src/world/terrain/rockKinds.ts` has to go by the way along the road instead.
 - One section is loaded at a time. Driving from one into the next without a loading screen needs the neighboring
   section to use the same UTM zone (Monterey, Big Sur and San Simeon all use zone 10; Malibu and Santa Monica use 11).
 - If USGS has no 1 m lidar for an area, download the 1/3 arc-second terrain from
@@ -74,5 +118,6 @@ Bridge models are built to fit their canyons, so run `npm run models` as well.
 | Road, bridges, pullouts, buildings, coastline | [OpenStreetMap](https://www.openstreetmap.org/copyright) | ODbL 1.0, credit required |
 | Terrain near the road, 1 m | [USGS 3DEP](https://www.usgs.gov/3d-elevation-program) | Public domain |
 | Terrain far away, 1/3 arc-second | USGS 3DEP | Public domain |
-| Ground color | [USDA NAIP](https://naip-usdaonline.hub.arcgis.com/) | Public domain |
+| Rocks in the sea | [USGS laser points](https://registry.opendata.aws/usgs-lidar/) as Entwine Point Tiles | Public domain |
+| Ground color, breaking waves | [USDA NAIP](https://naip-usdaonline.hub.arcgis.com/) | Public domain |
 | Sea floor | [NOAA NCEI](https://www.ncei.noaa.gov/) | Public domain |

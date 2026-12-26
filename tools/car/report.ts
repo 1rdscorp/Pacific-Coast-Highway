@@ -1,5 +1,6 @@
 /** The car's test sheet: what it does in each test, next to what real mid-size sedans do. Used by `npm run measure` and the tests. */
 import * as test from './measure';
+import { floats, puddle } from './wet';
 
 export interface Row {
   what: string;
@@ -79,15 +80,63 @@ export const SHEETS: Sheet[] = [
   },
 ];
 
+/** The same car in the rain. */
+export const WET_SHEETS: Sheet[] = [
+  {
+    title: 'Stopping on wet asphalt, pedal on the floor',
+    run: async () => {
+      const [dry, wet] = [await test.braking(60), await test.braking(60, { wet: 1 })];
+      const [locked, slow, film] = [await test.braking(60, { wet: 1, locks: true }), await test.braking(30, { wet: 1 }), await test.braking(60, { wet: 1, water: 1 })];
+      return { thirty: slow.feet, sixty: wet.feet, longer: wet.feet / dry.feet, film: film.feet, locked: locked.feet / wet.feet };
+    },
+    rows: {
+      thirty: ['30 to 0 mph', 'ft', 36, 44, 0, true], sixty: ['60 to 0 mph', 'ft', 145, 175, 0], longer: ['longer than on a dry road by', 'x', 1.15, 1.4, 2],
+      film: ['60 to 0 mph, 1 mm of water on it', 'ft', 185, 235, 0], locked: ['longer still if the wheels lock, by', 'x', 1.3, 1.6, 2],
+    },
+  },
+  {
+    title: 'Wet concrete, as on bridges',
+    run: async () => ({ sixty: (await test.braking(60, { wet: 1, surface: 'concrete' })).feet, circle: (await test.skidpad(120, { wet: 1, water: 0.8, surface: 'concrete' })).g }),
+    rows: { sixty: ['60 to 0 mph', 'ft', 155, 200, 0, true], circle: ['holds on a circle, 0.8 mm of water', 'g', 0.45, 0.58, 2] },
+  },
+  {
+    title: 'Bends on wet asphalt',
+    run: async () => {
+      const hard = (await test.sineWithDwell(true, { wet: 1 })).filter((r) => r.factor >= 5);
+      return { g: (await test.skidpad(61, { wet: 1 })).g, left1: Math.max(...hard.map((r) => r.at1)), left175: Math.max(...hard.map((r) => r.at175)), drift: Math.max(...hard.map((r) => r.drift)) };
+    },
+    rows: {
+      g: ['most it can hold on a circle', 'g', 0.62, 0.76, 2, true], left1: ['swerve test: turning 1 s later', '%', 0, 35, 0, true], left175: ['and 1.75 s later', '%', 0, 20, 0, true],
+      drift: ['the tail swings out by', 'deg', 0, 8, 0, true],
+    },
+  },
+  {
+    title: 'Hydroplaning in 1/4 inch of water',
+    run: async () => {
+      const [bend, left] = [await puddle(55, 6, { bend: 0.25 }), await puddle(55, 6, { left: true })];
+      return { floats: await floats(6), pull: bend.leastPull, aside: left.aside / 0.3048, slows: left.slows };
+    },
+    rows: {
+      floats: ['front tires float altogether at', 'mph', 50, 65, 0], pull: ['left of 0.25 g in a bend at 55 mph', 'g', 0, 0.1, 2, true],
+      aside: ['left wheels in it: pulls aside by', 'ft', 0.7, 3.3, 1, true], slows: ['and slows the car by', 'g', 0.02, 0.05, 2, true], // hands off, a puddle of 66 ft, after 3 s
+    },
+  },
+];
+
 export async function fill(sheet: Sheet): Promise<Row[]> {
   const got = await sheet.run();
   return Object.entries(sheet.rows).map(([key, [what, unit, low, high, digits, ours = false]]) => ({ what, unit, value: got[key]!, real: [low, high] as const, digits, ours }));
 }
 
 /** The whole sheet as text. */
-export const report = (): Promise<string> => print(SHEETS, 'car');
+export const report = (): Promise<string> => print(SHEETS, WET_SHEETS, 'car');
 
-export async function print(sheets: Sheet[], what: 'car' | 'truck'): Promise<string> {
+/** The rain has a page of its own. */
+export async function print(dry: Sheet[], wet: Sheet[], what: 'car' | 'truck'): Promise<string> {
+  return [await page(dry, what), '', '', `${'='.repeat(20)} In the rain ${'='.repeat(20)}`, '', await page(wet, what)].join('\n');
+}
+
+async function page(sheets: Sheet[], what: 'car' | 'truck'): Promise<string> {
   const lines = [`${`This ${what}`.padStart(46)}           ${`Real ${what}s`.padStart(13)}`];
   for (const sheet of sheets) {
     lines.push('', sheet.title);

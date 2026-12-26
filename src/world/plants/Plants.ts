@@ -8,12 +8,16 @@
 import { tileKey, type TileData } from '../../map/MapSection';
 import type { Trunk } from '../../physics/TreeColliders';
 import { ONLY_MAIN_VIEW, ONLY_MIRRORS } from '../../render/layers';
+import type { Vehicle } from '../../vehicles/Vehicle';
+import { LAND_REACH } from '../atmosphere/ShadeMap';
 import type { ViewInfo, WorldContext, WorldPart } from '../context';
+import { makeRoom } from './giveWay';
 import { canvasReader, GroundCover } from './GroundCover';
 import { Keepout } from './Keepout';
 import { GIRTH, Planter, type PlantGroup, type PlantSquare } from './Planter';
 import { PlantView } from './PlantView';
 import { DRAWING, LAYERS, NAMES, SPECIES, type Layer, type LayerName, type SpeciesName } from './species';
+import { blow } from './wind';
 
 interface Wanted { key: number; x0: number; z0: number; distance: number }
 
@@ -26,7 +30,6 @@ interface LayerState {
   scannedX: number; scannedZ: number;
 }
 
-const WAVE_PERIOD = 20 * Math.PI; // every wave in the wind repeats after this many seconds
 const squareKey = (i: number, j: number): number => (i + 32768) * 65536 + (j + 32768);
 
 export class Plants implements WorldPart {
@@ -34,8 +37,6 @@ export class Plants implements WorldPart {
   private readonly main: PlantView;
   private readonly mirrored: PlantView;
   private readonly planter: Planter;
-  /** For the wind, seconds. */
-  private readonly time = { value: 0 };
   private readonly off: () => void;
   private disposed = false;
   private modelsLoading = 0;
@@ -48,23 +49,26 @@ export class Plants implements WorldPart {
   /** Until this time planting may take longer than usual. */
   private hurryUntil = 0;
 
-  constructor(private readonly ctx: WorldContext) {
+  constructor(private readonly ctx: WorldContext, private readonly vehicle: () => Vehicle | null) {
     const { graphics, section } = ctx;
     const cover = new GroundCover(section.manifest.terrain.cells, canvasReader(section));
-    this.planter = new Planter(section, cover, new Keepout(section.road, section.features), graphics.plantDensity, graphics.terrain.vertexStep);
+    this.planter = new Planter(section, cover, new Keepout(section.road, section.features), graphics.plantDensity, graphics.terrain.vertexStep, section.features.buildings);
     this.off = section.events.on('add', () => (this.landChanged = true));
     const { scrub, grass, trees } = LAYERS;
     const reach = ({ reach: own, reachPerView }: Layer) => own + reachPerView * graphics.plantDistance;
     const reaches = { scrub: reach(scrub), grass: reach(grass), trees: reach(trees) };
     const low = graphics.name === 'low';
-    const looks = { wind: !low, softEdges: graphics.msaa > 0, time: this.time };
+    const looks = {
+      shadowReach: graphics.shadows?.distance ?? LAND_REACH, wind: !low, softEdges: graphics.msaa > 0, anisotropy: Math.min(4, graphics.anisotropy), smallPictures: low,
+    };
     const squares = (name: LayerName): Iterable<PlantSquare> => this.layers.find((l) => l.name === name)!.squares.values();
     this.main = new PlantView('plants', ctx.origin, squares, {
-      ...looks, reach: reaches, finest: low ? 1 : 0, layer: ONLY_MAIN_VIEW, shared: false,
+      ...looks, reach: reaches, finest: low ? 1 : 0, layer: ONLY_MAIN_VIEW, shared: false, shows: () => true,
       detail: (name) => {
         const { layer, detail: [middle, far] } = SPECIES[name];
-        // simpler models take over sooner on lower settings; Low never uses the close-up ones
-        const sooner = layer === 'trees' ? 1 : 0.3 + 0.7 * graphics.plantDensity; // a tree changing shape would be noticed
+        // simpler models take over sooner on lower settings, but a tree that changes its shape would be noticed; Low never uses the close-up ones
+        if (low) return [0, far * DRAWING.soonOnLow[layer]];
+        const sooner = layer === 'trees' ? 1 : 0.3 + 0.7 * graphics.plantDensity;
         return [middle * sooner, far * sooner];
       },
       shadows: (name) => (graphics.shadows ? SPECIES[name].shadows : 0),
@@ -72,9 +76,11 @@ export class Plants implements WorldPart {
     const share = DRAWING.mirrorShare;
     this.mirrored = new PlantView('plants in the mirrors', ctx.origin, squares, {
       ...looks, reach: { ...reaches, scrub: reaches.scrub * share }, finest: 1, // a tree that sinks into the ground behind you would be noticed
-      // nothing close-up. Only High uses the far model too: it saves many triangles, but costs a second draw call for each species
-      detail: (name) => [0, graphics.name === 'high' ? SPECIES[name].detail[1] * share : Infinity],
+      // nothing close-up. Only High shows more than the far models: they are pictures of a few triangles, and two models of a species take a second draw call
+      detail: (name) => [0, graphics.name === 'high' ? SPECIES[name].detail[1] * share : 0],
       shadows: () => 0, layer: ONLY_MIRRORS, shared: true,
+      // nobody misses a few flowers in a mirror
+      shows: (name) => SPECIES[name].layer === 'trees' || name === 'grass' || (SPECIES[name].layer === 'scrub' && (graphics.name === 'high' || !SPECIES[name].rare)),
     });
     ctx.root.add(this.main.group, this.mirrored.group);
     if (graphics.plantDensity <= 0) return;
@@ -86,7 +92,7 @@ export class Plants implements WorldPart {
 
   /** True when everything in range has been planted. */
   get ready(): boolean {
-    return this.layers.length === 0 || (this.modelsLoading === 0 && this.main.fresh && this.layers.every((l) => l.waiting.length === 0));
+    return this.layers.length === 0 || (this.modelsLoading === 0 && this.main.complete && this.layers.every((l) => l.waiting.length === 0));
   }
 
   /** The player has only just arrived, and there are plants missing further away. */
@@ -145,14 +151,19 @@ export class Plants implements WorldPart {
 
   update(view: ViewInfo): void {
     if (!this.layers.length) return;
-    this.time.value = view.time % WAVE_PERIOD;
+    blow(this.ctx.conditions, view.dt);
+    makeRoom(this.vehicle()?.bodies ?? []);
     const start = performance.now();
     this.plantMore(view);
     // after a costly bit of planting, gathering waits for the next frame, but never for two
     this.rested = !this.rested && performance.now() - start > DRAWING.budgetMs / 2;
     this.main.clearing = view.clearing;
+    this.main.rest(view.camera, view.dt);
     this.main.gather(view.camera, this.rested);
-    if (view.behind) this.mirrored.gather(view.behind, this.rested);
+    this.mirrored.group.visible = !!view.behind; // or three.js would look at every one of them
+    if (!view.behind) return;
+    this.mirrored.rest(view.behind, view.dt);
+    this.mirrored.gather(view.behind, this.rested);
   }
 
   // ------------------------------------------------------------------ planting

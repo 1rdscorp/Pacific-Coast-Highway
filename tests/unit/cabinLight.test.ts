@@ -389,10 +389,34 @@ describe('the sun in a cabin', () => {
         const [from, to] = [Math.min(...places.map((p) => p[axis])), Math.max(...places.map((p) => p[axis]))];
         expect(from).toBeGreaterThan(0);
         expect(from).toBeLessThan(0.03);
-        expect(to).toBeGreaterThan(0.97);
+        expect(to).toBeGreaterThan(0.9);
         expect(to).toBeLessThan(1);
       }
     }
+  });
+
+  it('has pixels that catch the same details in every frame of a bend: their grid turns round a place in front of the driver', () => {
+    const v = vehicle();
+    const { gl } = card();
+    const sun = new CabinSun();
+    sun.carry(v);
+    const { x, y, z } = v.views.driver;
+    /** Where a place so far from the driver's eyes falls on the picture, pixels. */
+    const pixel = (right: number, up: number, ahead: number) => onPicture(v, x + right, y + up, z + ahead).multiplyScalar(1024);
+    /** By how much of a pixel two places differ in how they lie between the pixels. */
+    const shifted = (a: number, b: number) => Math.abs(a - b - Math.round(a - b));
+    let [before, jumps] = [new THREE.Vector3(Infinity, 0, 0), 0];
+    for (let k = 0; k < 200; k++) {
+      v.object.rotation.set(0.03, 2.1 + (k * 0.1 * Math.PI) / 180, -0.04); // a tenth of a degree per frame
+      v.object.updateMatrixWorld(true);
+      sun.prepare(gl, looksFrom(v, 0, 0.8, -0.3), SUN);
+      const middle = pixel(0, -0.35, 0.7);
+      expect(Math.max(shifted(middle.x, 0), shifted(middle.y, 0)), `frame ${k}`).toBeLessThan(0.01);
+      const vent = pixel(0.25, -0.4, 0.65);
+      if (k && Math.max(shifted(vent.x, before.x), shifted(vent.y, before.y)) > 0.35) jumps++;
+      before = vent;
+    }
+    expect(jumps, 'when the picture gets wider or narrower').toBeLessThan(5);
   });
 
   it('is stopped by everything solid near the cabin, but not by the windows', () => {

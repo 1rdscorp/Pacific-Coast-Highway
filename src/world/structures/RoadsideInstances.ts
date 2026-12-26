@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import type { ViewInfo, WorldContext } from '../context';
 import { cullByCopies, instances } from '../inView';
+import { throwsBack } from '../light/lampPatch';
 import { BEND, bendable, bendableShadow } from './RoadsideBend';
 import { cutModel } from './RoadsideCut';
 
@@ -22,6 +23,8 @@ export interface Placement {
   tint?: THREE.Color;
   /** Only for guardrail panels: see RoadsideBend.ts. */
   bend?: THREE.Vector4;
+  /** A number of its own for a shader: see `marked` in Detail. */
+  mark?: number;
 }
 
 export interface Detail {
@@ -34,13 +37,15 @@ export interface Detail {
   mirror?: boolean;
   /** Bends each copy with its `bend`. */
   bend?: boolean;
-  /** For things sunk into the ground. Shadows are normally drawn from the side away from the sun, which is buried here. */
-  buried?: boolean;
   /** Name of the only material that takes on the `tint` of each copy. Without it the whole model does. */
   tinted?: string;
+  /** Name of the attribute in which a shader finds the `mark` of each copy. */
+  marked?: string;
   /** Draws only the part of the model above or below this height: see RoadsideCut.ts. */
   cut?: { height: number; keep: 'above' | 'below' };
 }
+
+type Drawn = THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
 
 interface Level {
   upTo: number;
@@ -51,6 +56,7 @@ interface Level {
   matrix: THREE.InstancedBufferAttribute;
   tint: THREE.InstancedBufferAttribute;
   bend: THREE.InstancedBufferAttribute | null;
+  mark: THREE.InstancedBufferAttribute | null;
   count: number;
   /** Everything drawn at this level: the nearest copy, and a box and ball around all of them. */
   nearest: number;
@@ -127,7 +133,7 @@ export class RoadsideInstances {
   private async makeLevel(d: Detail, capacity: number): Promise<Level> {
     const buffer = (size: number) => new THREE.InstancedBufferAttribute(new Float32Array(capacity * size), size).setUsage(THREE.DynamicDrawUsage);
     const level: Level = {
-      upTo: d.upTo, shadows: !!d.shadows, meshes: [], size: 0, matrix: buffer(16), tint: buffer(3), bend: d.bend ? buffer(4) : null,
+      upTo: d.upTo, shadows: !!d.shadows, meshes: [], size: 0, matrix: buffer(16), tint: buffer(3), bend: d.bend ? buffer(4) : null, mark: d.marked ? buffer(1) : null,
       count: 0, nearest: Infinity, box: new THREE.Box3(), ball: new THREE.Sphere(),
     };
     for (const part of await this.ctx.models.parts(d.model)) {
@@ -135,7 +141,6 @@ export class RoadsideInstances {
       await dressMaterial(this.ctx, material);
       if (d.mirror) mirror(part.geometry);
       if (d.cut) cutModel(part.geometry, d.cut.height, d.cut.keep);
-      if (d.buried) material.shadowSide = THREE.FrontSide;
       const mesh = new THREE.InstancedMesh(part.geometry, d.bend ? bendable(material) : material, 0);
       mesh.instanceMatrix = level.matrix;
       if (!d.tinted || d.tinted === material.name) mesh.instanceColor = level.tint;
@@ -143,6 +148,7 @@ export class RoadsideInstances {
         part.geometry.setAttribute(BEND, level.bend);
         mesh.customDepthMaterial = bendableShadow(material.name === 'steel');
       }
+      if (level.mark) part.geometry.setAttribute(d.marked!, level.mark);
       mesh.name = `${d.model} ${part.name}`;
       mesh.castShadow = level.shadows;
       mesh.receiveShadow = true;
@@ -170,10 +176,9 @@ export class RoadsideInstances {
     this.at.x = Infinity; // look again at the next update
   }
 
-  /** The material of that name, for things that blink. */
-  material(name: string): THREE.MeshStandardMaterial | undefined {
-    for (const l of this.levels) for (const m of l.meshes) if ((m.material as THREE.Material).name === name) return m.material as THREE.MeshStandardMaterial;
-    return undefined;
+  /** What is made of the material of that name, for things that blink or shine. */
+  made(of: string): Drawn | undefined {
+    return this.levels.flatMap((l) => l.meshes as Drawn[]).find(({ material }) => material.name === of);
   }
 
   update(view: ViewInfo): void {
@@ -221,12 +226,14 @@ export class RoadsideInstances {
       m[n * 16 + 13] = p.y;
       m[n * 16 + 14] = p.z - az;
       (p.tint ?? PLAIN).toArray(level.tint.array, n * 3);
+      if (level.mark) level.mark.array[n] = p.mark ?? 0;
       if (level.bend) (p.bend ?? STRAIGHT).toArray(level.bend.array as unknown as number[], n * 4);
     }
     for (const l of this.levels) {
       upload(l.matrix, l.count);
       upload(l.tint, l.count);
       if (l.bend) upload(l.bend, l.count);
+      if (l.mark) upload(l.mark, l.count);
       l.box.getBoundingSphere(l.ball);
       l.ball.radius += l.size * this.stretch;
       for (const m of l.meshes) {
@@ -279,8 +286,9 @@ export function freeMesh(mesh: THREE.Mesh): void {
   mesh.geometry.dispose();
 }
 
-/** Sharpens a model's own picture, and gives materials called "shared:rock" and the like the game's texture of that name. */
+/** Sharpens a model's own picture, gives materials called "shared:concrete" and the like the game's texture of that name, and lets a "reflector" shine in headlights. */
 export async function dressMaterial(ctx: WorldContext, m: THREE.MeshStandardMaterial): Promise<void> {
+  if (m.name === 'reflector') throwsBack(m);
   if (m.map) m.map.anisotropy = ctx.graphics.anisotropy;
   else if (m.name.startsWith('shared:')) {
     const name = m.name.slice('shared:'.length);

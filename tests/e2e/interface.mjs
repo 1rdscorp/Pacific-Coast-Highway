@@ -1,32 +1,46 @@
-// Works the menus, the choice of a vehicle, the map and the pause screen with real keys and clicks, and checks what the game was
-// told. Then lets the dashboards of the car and the truck follow made-up readings.
+// Works the menus, the choice of a vehicle, the time of day, the weather, the map and the pause screen with real keys and clicks, and checks what the
+// game was told. Then lets the dashboards of the car and the truck follow made-up readings.
 //   node tests/e2e/interface.mjs [folder for pictures]
 import { mkdirSync } from 'node:fs';
-import { open, serve } from './harness.mjs';
+import { move, pads, plug, unplug, XBOX } from './fakePads.mjs';
+import { check, checkConsole, finish, open, serve } from './harness.mjs';
 
 const pictures = process.argv[2];
 if (pictures) mkdirSync(pictures, { recursive: true });
 const server = await serve();
 const { browser, page, problems } = await open(server.url, { query: 'manual&quality=low', ui: true });
-page.setDefaultTimeout(30000);
 
-let failed = 0;
-const check = (what, ok, detail = '') => {
-  if (!ok) failed++;
-  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok || detail === '' ? '' : `: ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`}`);
-};
 const press = async (...keys) => { for (const k of keys) await page.keyboard.press(k); };
-const picture = (name) => (pictures ? page.screenshot({ path: `${pictures}/${name}.png` }) : null);
+const picture = async (name) => {
+  if (!pictures) return;
+  await page.evaluate(() => { const { renderer, scene, camera } = window.pch; renderer.render(scene, camera); });
+  await page.screenshot({ path: `${pictures}/${name}.png` });
+};
+/** Runs frames without drawing them, which is slow without a graphics card. */
 const frames = (count = 1) => page.evaluate(async (n) => {
-  for (let k = 0; k < n; k++) { window.pch.frame(0.11); await new Promise((r) => setTimeout(r)); }
+  const g = window.pch;
+  g.renderer.render = () => {};
+  for (let k = 0; k < n; k++) { g.frame(0.11); await new Promise((r) => setTimeout(r)); }
+  delete g.renderer.render;
 }, count);
-/** Runs frames until the land has arrived and the fog lifts. */
+/** Runs frames until the land has arrived and the fog lifts. The last one is drawn: the console tells if something is wrong with that. */
 const clear = () => page.evaluate(async () => {
-  for (let t = performance.now(); window.pch.ui.fog.up; await new Promise((r) => setTimeout(r, 15))) {
+  const g = window.pch;
+  g.renderer.render = () => {};
+  for (let t = performance.now(); g.ui.fog.up; await new Promise((r) => setTimeout(r, 15))) {
     if (performance.now() - t > 180000) throw new Error('The land has not arrived after three minutes. This computer may be busy with something else.');
-    window.pch.frame(0.11);
+    g.frame(0.11);
   }
+  delete g.renderer.render;
+  g.frame(0.11);
 });
+/** In the page: a colour as red, green and blue from 0 to 255, however the browser writes it. */
+const readColours = () => {
+  const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  window.rgb = (colour) => { pen.fillStyle = colour; pen.fillRect(0, 0, 1, 1); return [...pen.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+};
+await page.addInitScript(readColours); // for when the page is loaded again
+await page.evaluate(readColours);
 /** What the interface asked the game to do since the last call. */
 const orders = () => page.evaluate(() => window.orders.splice(0));
 const now = () => page.evaluate(() => {
@@ -69,22 +83,67 @@ const textSize = async (size) => {
   });
   if (is !== `${size}px`) check(`the text of the browser is ${size} pixels large`, false, is);
 };
-/** Checks the start screen or the pause menu in each of them. A narrow one shows a single column, which scrolls. */
+/** The list of keys on the menu shows as many as there is room for: how many of how many, those of which one sees only a part, and whether what is below it still lies on the plate. */
+const keysShown = () => page.evaluate(() => {
+  const list = document.querySelector('.setup .keys');
+  const box = list.getBoundingClientRect();
+  const rows = [...list.children].map((row) => row.getBoundingClientRect());
+  const seen = rows.filter((r) => r.left < box.right - 1 && r.top < box.bottom - 1);
+  const plate = list.parentElement;
+  const over = plate.lastElementChild.getBoundingClientRect().bottom > plate.getBoundingClientRect().bottom + 1;
+  return { seen: seen.length, all: rows.length, cut: seen.filter((r) => r.bottom > box.bottom + 1 || r.right > box.right + 1).length, over };
+});
+/** By how many pixels the menu is higher and wider than the window. */
+const tooLarge = () => page.evaluate(() => { const { root } = window.pch.ui.built.start; return [root.scrollHeight - root.clientHeight, root.scrollWidth - root.clientWidth]; });
+/** More of them for the menu. 1366 by 590 is what a page inside another one leaves on a laptop. */
+const MENU_WINDOWS = [...WINDOWS, [1366, 590], [2560, 1440], [700, 420], [1280, 720, 24]];
+/**
+ * Checks the start screen or the pause menu in each of them. A narrow one shows a single column, which scrolls. A very low one and one with large text may
+ * scroll as well, but the plates on the right are never longer than the sign on the left, and the way to drive stays in sight.
+ */
 const menuFits = async (what, name) => {
-  for (const [width, height] of [...WINDOWS, [1366, 590]]) { // the last one is what a page inside another one leaves on a laptop
+  for (const [width, height, text = 16] of MENU_WINDOWS) {
     await page.setViewportSize({ width, height });
-    await picture(`${name}-${width}`);
-    const narrow = width <= 680;
-    const scrolls = await page.evaluate(() => { const { root } = window.pch.ui.built.start; return root.scrollHeight - root.clientHeight; });
-    const seen = { scrolls, crowded: await crowded('.journey', '.setup', '.start footer'), cutOff: await cutOff('.start') };
-    const fits = narrow ? scrolls > 0 : scrolls === 0 && seen.crowded.length === 0;
-    check(`${what} fits a window of ${width} by ${height}${narrow ? ', where it scrolls' : ''}`, fits && seen.cutOff.length === 0, seen);
+    await textSize(text);
+    await frames(1);
+    await picture(`${name}-${width}-${height}-${text}`);
+    const [narrow, low] = [width <= 680, height < 500 || text > 16];
+    const [scrolls, slides] = await tooLarge();
+    const ends = await page.evaluate(() => ['.journey', '.setup', '.go .button'].map((q) => Math.round(document.querySelector(q).getBoundingClientRect().bottom)));
+    const seen = {
+      scrolls, slides, crowded: await crowded('.journey', '.conditions', '.setup', '.start footer'), cutOff: await cutOff('.start'), keys: await keysShown(),
+      longer: ends[1] - ends[0], drive: ends[2] > 0 && ends[2] <= height,
+    };
+    const { keys } = seen;
+    const wholeKeys = keys.cut === 0 && !keys.over && (narrow || height > 850 ? keys.seen === keys.all : keys.seen >= 3);
+    const fits = narrow ? scrolls > 0 : low ? scrolls > 0 && seen.longer === 0 && seen.drive : scrolls === 0 && seen.crowded.length === 0;
+    check(`${what} fits a window of ${width} by ${height}${largeText(text)}${narrow || low ? ', where it scrolls' : ''}`, fits && slides === 0 && wholeKeys && seen.cutOff.length === 0, seen);
   }
+  await textSize(16);
+  await page.setViewportSize({ width: 1280, height: 720 });
+};
+/** The same with a gamepad in hand, whose buttons have names for screen readers that nobody sees: the menu cannot be slid to the side. */
+const staysWithPad = async (what) => {
+  await pads(page);
+  await plug(page, 0, XBOX);
+  await frames(1);
+  for (const b13 of [1, 0]) { await move(page, 0, { b13 }); await frames(1); }
+  const seen = [];
+  for (const [width, height] of [[1366, 768], [1280, 580], [960, 540]]) {
+    await page.setViewportSize({ width, height });
+    await frames(1);
+    seen.push([width, height, (await tooLarge())[1]]);
+  }
+  const using = await page.evaluate(() => window.pch.input.using);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await unplug(page, 0);
+  await frames(1);
+  check(`${what} cannot be slid to the side with a gamepad in hand`, using === 'pad' && seen.every(([, , slides]) => slides === 0), { using, seen });
 };
 await page.evaluate(() => {
   window.orders = [];
   const { callbacks } = window.pch.ui;
-  for (const name of ['start', 'resume', 'jump', 'setQuality', 'setVehicle']) {
+  for (const name of ['start', 'resume', 'jump', 'setQuality', 'setVehicle', 'setTime', 'setPace', 'setWeather']) {
     const real = callbacks[name];
     callbacks[name] = (...args) => { window.orders.push([name, ...args]); return real(...args); };
   }
@@ -109,12 +168,142 @@ check('driving is off behind the start screen', u.blocking && u.screen === 'star
 check('the driving display is hidden behind it', await page.locator('.display').isHidden());
 check('the map credit is on it', await page.getByRole('link', { name: 'OpenStreetMap contributors' }).first().isVisible());
 await menuFits('the start screen', 'start');
+await staysWithPad('the start screen');
+await page.locator('.go .button').first().focus();
 await press('Escape');
 check('Escape does nothing before the first drive', (await now()).screen === 'start');
 await page.keyboard.down('KeyW');
 await frames(2);
 check('W gives no throttle behind the menu', await page.evaluate(() => window.pch.input.drive.throttle === 0));
 await page.keyboard.up('KeyW');
+
+// ---------------------------------------------------------------- time of day and weather
+/** What the menu says about them, what it is really like outside, and what the browser remembers. */
+const outside = () => page.evaluate(() => {
+  const { conditions: c, vehicle, ui, world } = window.pch;
+  const text = (q) => document.querySelector(q).textContent;
+  const chosen = (name) => document.querySelector(`input[name=${name}]:checked`)?.value;
+  return {
+    says: `${text('.now b')}, ${text('.now span')}`, aloud: document.querySelector('.day input').getAttribute('aria-valuetext'), weather: chosen('weather'),
+    pace: chosen('pace'), clock: c.clock, sight: Math.round(c.sight(60)), wet: c.wet, runs: c.pace, lamps: vehicle.outside.headlights,
+    night: ui.host.classList.contains('night'), dark: world.ctx.atmosphere.night, kept: ['time', 'weather', 'pace'].map((name) => localStorage.getItem(`pch.${name}`)),
+  };
+});
+const slider = page.getByRole('slider', { name: 'Time of day' });
+let o = await outside();
+check('the first visit begins at five in the afternoon, in clear weather and in real time', o.says === '5:00 PM, Afternoon, real time'
+  && o.aloud === '5:00 PM, afternoon' && o.weather === 'clear' && o.pace === 'real' && Math.abs(o.clock - 17) < 0.01 && o.kept.join('') === '', o);
+const read = await page.locator('.conditions').ariaSnapshot();
+check('screen readers get a name for everything in it', read === `- region "Time and weather":
+  - paragraph: 5:00 PM Afternoon, real time
+  - group "Clock":
+    - text: Clock
+    - radio "The clock stands still"
+    - radio "The clock runs in real time while you drive" [checked]
+    - radio "While you drive, an hour goes by in two minutes"
+  - slider "Time of day": "1020"
+  - group "Weather":
+    - text: Weather
+    - radio "Clear" [checked]
+    - text: Clear
+    - radio "Fog"
+    - text: Fog
+    - radio "Rain"
+    - text: Rain`, read);
+const tabs = [];
+for (let k = 0; k < 7; k++) { await press('Tab'); tabs.push((await now()).focus.replace(/ .*/, '')); }
+check('the Tab key goes from Drive to the map, the clock, the time, the weather, and on to the controls and the picture',
+  tabs.join() === 'BUTTON,INPUT:real,INPUT,INPUT:clear,BUTTON,BUTTON,INPUT:low', tabs);
+await slider.focus();
+await orders();
+await press('ArrowRight', 'ArrowRight', 'ArrowLeft');
+o = await outside();
+let told = (await orders()).map(([name, hours]) => `${name} ${hours.toFixed(2)}`).join();
+check('arrow keys move the time by five minutes', o.says.startsWith('5:05 PM') && Math.abs(o.clock - 17 - 1 / 12) < 1e-6
+  && told === 'setTime 17.08,setTime 17.17,setTime 17.08', { ...o, told });
+
+/** The place of an hour on the band. */
+const band = await page.locator('.sky').boundingBox();
+const placeOf = (hours) => [band.x + (band.width * hours) / 24, band.y + band.height / 2];
+await page.mouse.move(...placeOf(12));
+await page.mouse.down();
+const dragged = [];
+const HOURS = [12, 15, 19.7, 20.75, 22.75];
+for (const hours of HOURS) {
+  await page.mouse.move(...placeOf(hours), { steps: 3 });
+  await frames(2);
+  dragged.push(await outside());
+}
+await picture('dragging');
+await page.mouse.up();
+const off = dragged.map((d, k) => Math.abs(d.clock - HOURS[k]) * 60); // minutes
+check('dragged with the mouse, it follows to a few minutes', off.every((minutes) => minutes < 12), off);
+check('and says what part of the day that is', dragged.map((d) => d.says.split(', ')[1]).join() === 'Noon,Afternoon,Sunset,Dusk,Night', dragged.map((d) => d.says));
+check('the light in the picture changes meanwhile, and the lamps of the car come on',
+  dragged[0].dark === 0 && dragged[4].dark === 1 && dragged.map((d) => d.lamps).join() === 'off,off,off,low,low', dragged);
+check('the signs dim when it is dark outside', dragged.map((d) => d.night).join() === 'false,false,false,true,true', dragged);
+/** How bright the plates are, 0 to 255, and the contrast of the words on them and on the sign, as the standard for web pages counts it. */
+const plates = async () => {
+  await page.waitForTimeout(700); // they dim bit by bit
+  return page.evaluate(() => {
+    const { rgb } = window;
+    const linear = (v) => (v <= 10 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+    const light = (colour) => rgb(colour).reduce((sum, v, k) => sum + linear(v) * [0.2126, 0.7152, 0.0722][k], 0.05);
+    const contrast = (a, b) => Math.max(light(a), light(b)) / Math.min(light(a), light(b));
+    const [plate, sign, name] = ['.conditions', '.journey', '.place b'].map((q) => getComputedStyle(document.querySelector(q)));
+    return { white: rgb(plate.backgroundColor)[0], onPlate: contrast(plate.color, plate.backgroundColor), onSign: contrast(name.color, sign.backgroundColor) };
+  });
+};
+const signs = [await plates()];
+await page.locator('.marks').getByText('Sunrise').click();
+await frames(2);
+o = await outside();
+check('a click on Sunrise goes there', o.says.startsWith('5:50 AM, Sunrise') && Math.abs(o.clock - 5.83) < 0.1, o);
+signs.push(await plates());
+await page.locator('.marks').getByText('Noon').click();
+await frames(2);
+signs.push(await plates());
+check('the plates are dim at night, less so at sunrise and white at noon', signs[0].white < 215 && signs[1].white > 218 && signs[1].white < 245 && signs[2].white > 250, signs);
+check('and one can read them just as well at all times', signs.every(({ onPlate, onSign }) => onPlate > 7 && onSign > 4.5), signs);
+await page.locator('.marks').getByText('Sunrise').click();
+
+await orders();
+await page.locator('.weathers label', { hasText: 'Fog' }).click();
+await frames(2);
+const fog = await outside();
+await press('ArrowRight');
+await frames(2);
+const rain = await outside();
+check('fog and rain are there at once, on the road too', fog.weather === 'fog' && fog.sight < 300 && fog.wet < 0.3 && rain.weather === 'rain' && rain.wet === 1
+  && rain.lamps === 'low' && JSON.stringify(await orders()) === '[["setWeather","fog"],["setWeather","rain"]]', { fog, rain });
+await page.getByRole('radio', { name: 'an hour goes by in two minutes' }).click();
+o = await outside();
+const pace = await page.locator('.toast.shown').textContent();
+check('the switch for the clock says what it does',
+  o.runs === 30 && o.says.endsWith(', running fast') && pace === 'While you drive, an hour goes by in two minutes', { ...o, pace });
+check('all of it is remembered', Math.abs(Number(o.kept[0]) - 5.833) < 0.01 && o.kept.slice(1).join() === 'rain,fast', o.kept);
+const hidden = [];
+for (const [width, height] of [[960, 540], [1024, 768], [1100, 700], [1280, 580]]) {
+  await page.setViewportSize({ width, height });
+  await frames(1);
+  await page.evaluate(() => window.pch.ui.toast('While you drive, an hour goes by in two minutes'));
+  await page.waitForTimeout(300); // it moves a little as it comes up
+  const over = await crowded('.toast', '.now', '.paces', '.day', '.weathers', '.journey h1', '.vehicles', '.place', '.headings', '.setup .keys', '.quality');
+  hidden.push(...over.filter((what) => /^toast (?!outside)/.test(what) || / on toast/.test(what)).map((what) => `${width} by ${height}: ${what}`));
+  await picture(`message-${width}`);
+}
+await page.setViewportSize({ width: 1280, height: 720 });
+await frames(1);
+check('a message in the menu hides none of what one chooses there, in small windows either', hidden.length === 0, hidden);
+await picture('rain');
+await page.getByRole('radio', { name: 'Clear' }).click();
+await page.getByRole('radio', { name: 'The clock runs in real time' }).click();
+await slider.fill(String(17 * 60));
+await frames(2);
+o = await outside();
+check('and back', o.says === '5:00 PM, Afternoon, real time' && o.weather === 'clear' && o.wet === 0 && !o.night, o);
+await page.locator('.go .button').first().focus();
+await orders();
 
 await press('Shift+Tab');
 check('Shift+Tab reaches the direction', (await now()).focus === 'INPUT:south', (await now()).focus);
@@ -173,7 +362,7 @@ await page.locator('.place', { hasText: 'Hurricane Point' }).click();
 await orders();
 await openGate();
 await page.waitForFunction(() => window.pch.ui.screen === 'driving');
-let told = await orders();
+told = await orders();
 v = await garage();
 check('when it is there the drive begins by itself, from the landmark chosen last', JSON.stringify(told) === '[["start",{"landmark":"hurricane-point","direction":1}]]', told);
 check('in the full truck, and nothing else is left standing', v.there === 'Harraven Homeward full' && v.parked === 'tractor,trailer' && v.loading === '' && v.drive === 'Drive', v);
@@ -213,6 +402,8 @@ check('G lets the trailer go, and the gauge says when to wait', letGo.join() ===
 await press('Escape');
 await frames(1);
 await menuFits('the pause menu', 'paused');
+await staysWithPad('the pause menu of the truck');
+await page.locator('.journey > .button').focus();
 const stood = (await now()).s;
 await closeGate();
 await press('Shift+Tab', 'ArrowRight');
@@ -279,11 +470,13 @@ await picture('driving');
 
 // ---------------------------------------------------------------- instruments
 const LAMPS = {
-  parkingBrake: 'Parking brake on', abs: 'Anti-lock brakes working', stability: 'Stability or traction control working',
+  lowBeams: 'Headlights on', highBeams: 'High beams on', parkingBrake: 'Parking brake on', abs: 'Anti-lock brakes working', stability: 'Stability or traction control working',
   stabilityOff: 'Stability control off', antiLockOff: 'Anti-lock and traction control off', lowAir: 'Air for the brakes is low', hotBrakes: 'Brakes are hot and hold less',
 };
 /** What can be lit at once in the car, and in the truck. */
-const LIT = { car: ['parkingBrake', 'abs', 'stability', 'stabilityOff'], truck: ['parkingBrake', 'abs', 'stability', 'antiLockOff', 'lowAir', 'hotBrakes'] };
+const LIT = {
+  car: ['lowBeams', 'parkingBrake', 'abs', 'stability', 'stabilityOff'], truck: ['highBeams', 'parkingBrake', 'abs', 'stability', 'antiLockOff', 'lowAir', 'hotBrakes'],
+};
 /** The dashboard of a truck that rolls along with nothing amiss. */
 const ROLLING = { air: { front: 121, rear: 112, applied: 0 }, lowAir: 60, mostAir: 150, drum: 203, fades: 500, half: 800, engineBrake: 0, engineBrakeSteps: 3, retarding: false, trailer: 'on' };
 /** Readings for the display. `lit` names the lamps, `truck` holds what only a truck has. */
@@ -312,10 +505,10 @@ const gauges = (mph, selector, gear, rpm, { lit, seconds = 1, truck } = {}) => p
       plate: box(truck),
       ...Object.fromEntries([...truck.children].map((row) => {
         const reading = row.querySelector('b');
-        const look = { says: reading.textContent, colour: getComputedStyle(reading).color, name: box(row.firstChild), reading: box(reading) };
+        const look = { says: reading.textContent, colour: window.rgb(getComputedStyle(reading).color).join(), name: box(row.firstChild), reading: box(reading) };
         if (reading.scrollWidth > reading.clientWidth) look.cutOff = true;
         const bars = [...row.querySelectorAll('.bar')];
-        if (bars.length) Object.assign(look, { full: bars.map((bar) => Math.round(stretch(bar.firstChild) * 1000) / 1000), colour: getComputedStyle(bars[0].firstChild).backgroundColor });
+        if (bars.length) Object.assign(look, { full: bars.map((bar) => Math.round(stretch(bar.firstChild) * 1000) / 1000), colour: window.rgb(getComputedStyle(bars[0].firstChild).backgroundColor).join() });
         return [row.className, { ...look, steps: row.querySelectorAll('.on').length }];
       })),
     },
@@ -361,7 +554,7 @@ for (const [name, says] of Object.entries(LAMPS)) {
 }
 await lamps();
 g = await gauges(50, 'D', 5, 2000, { lit: LIT.truck });
-check('all six lamps of the truck fit beside the plates', g.lamps.length === 6 && g.lamps.every(({ box }) => box[0] > g.limit[2] && box[1] >= g.limit[1] - 0.2 && box[3] <= g.limit[3] + 0.2), g);
+check('all seven lamps of the truck fit beside the plates', g.lamps.length === 7 && g.lamps.every(({ box }) => box[0] > g.limit[2] && box[1] >= g.limit[1] - 0.2 && box[3] <= g.limit[3] + 0.2), g);
 await picture('lamps');
 const places = (list) => Object.fromEntries(list.map((l) => [l.says, String(l.box)]));
 const all = places(g.lamps);
@@ -374,10 +567,10 @@ for (const seconds of [0.5, 0.5]) flash.push((await gauges(50, 'D', 5, 2000, { s
 check('ABS that works for one frame can be seen, the parking brake goes out at once', flash.join('/') === '2/Anti-lock brakes working/', flash);
 
 // ---------------------------------------------------------------- the truck's gauges
-const WHITE = 'rgb(252, 253, 251)';
-const YELLOW = 'rgb(252, 204, 45)';
-const RED = 'rgb(255, 95, 76)';
-const GREEN = 'rgb(111, 224, 172)';
+const WHITE = '252,253,251';
+const YELLOW = '252,204,45';
+const RED = '255,95,76';
+const GREEN = '111,224,172';
 const near = (list, ...wanted) => list.length === wanted.length && list.every((v, i) => Math.abs(v - wanted[i]) < 0.002);
 /** What the gauges show with these readings instead of the usual ones, after so many seconds. */
 const truck = async (other = {}, seconds = 1) => (await gauges(50, 'D', 5, 1500, { seconds, truck: { ...ROLLING, ...other } })).truck;
@@ -442,7 +635,7 @@ const fast = (tooFast) => page.evaluate((tooFast) => {
   ui.hud({ ...ui.last, tooFast });
   const [speed, limit] = ['.dials .mph', '.limit'].map((q) => document.querySelector(q));
   for (const node of [speed, limit]) for (const change of node.getAnimations()) change.finish();
-  return [getComputedStyle(speed).color, getComputedStyle(limit).backgroundColor];
+  return [getComputedStyle(speed).color, getComputedStyle(limit).backgroundColor].map((colour) => window.rgb(colour).join());
 }, tooFast);
 const paint = [await fast(false), await fast(true), await fast(false)];
 check('faster than allowed, the speed and the sign with the limit turn yellow together',
@@ -560,6 +753,86 @@ check('no key is stuck afterwards', await page.evaluate(() => {
 }));
 await press('Escape', 'Escape');
 check('Escape twice goes back to driving', (await now()).screen === 'driving');
+// ---------------------------------------------------------------- another weather in the middle of a drive
+/** The weather of this moment, whether the chosen one is still on its way, what the menu and the last message say about that, and what is on at the vehicle. */
+const sky = () => page.evaluate(() => {
+  const { conditions: { weather, coming, now, wet, clock }, vehicle } = window.pch;
+  const [note, message] = ['.soon', '.toast.shown'].map((q) => document.querySelector(q)).map((n) => (n?.checkVisibility() ? n.textContent : null));
+  return { weather, coming, rain: +now.rain.toFixed(3), fog: +now.fog.toFixed(5), wet: +wet.toFixed(3), clock, ...vehicle.outside, note, message };
+});
+const choose = (name) => page.getByRole('radio', { name }).click();
+await press('Escape');
+let w = [await sky()];
+check('in the pause menu nothing is said about the weather as long as it is the one outside', w[0].note === '' && !w[0].coming, w);
+const lies = () => page.locator('.weathers label').first().evaluate((n) => n.getBoundingClientRect().top);
+const place = await lies();
+await choose('Rain');
+await choose('an hour goes by in two minutes');
+await page.getByRole('radio', { name: 'Rain' }).focus();
+await frames(36); // four seconds
+w.push(await sky());
+check('another one is only announced there, and no card moves for that',
+  w[1].weather === 'rain' && w[1].note === 'Moves in as you drive on' && w[1].coming && w[1].rain === 0 && w[1].wet === 0 && w[1].headlights === 'off' && await lies() === place, w);
+await picture('announced');
+await choose('Clear');
+await frames(1);
+w = [await sky()];
+await choose('Rain');
+await frames(1);
+w.push(await sky());
+check('whoever changes his mind before driving on has chosen nothing', w[0].note === '' && !w[0].coming && w[1].coming, w);
+await orders();
+await press('Enter');
+told = await orders();
+w = [await sky()];
+check('Enter goes on with the drive, and a message says that the rain is on its way',
+  JSON.stringify(told) === '[["resume"]]' && (await now()).screen === 'driving' && w[0].message === 'Rain is moving in' && w[0].rain === 0, { w, told });
+await frames(36);
+w.push(await sky());
+check('after four seconds the first drops fall, the wipers move and the headlights are on', w[1].rain > 1 && w[1].rain < 3 && w[1].wipers === 1 && w[1].headlights === 'low' && w[1].wet < 0.1, w[1]);
+const minutes = (w[1].clock - w[0].clock) * 60;
+await press('Escape');
+await frames(1);
+w = [await sky()];
+await frames(18);
+w.push(await sky());
+check('the menu stops the weather half way, and says that it is still coming', w[1].note === 'Moves in as you drive on' && w[1].rain === w[0].rain && w[1].coming, w);
+check('the clock stands still while the menu is open. On the road it runs as fast as it was told: two minutes in four seconds', w[1].clock === w[0].clock && Math.abs(minutes - 2) < 0.05, { w, minutes });
+await press('Escape');
+await frames(1);
+w = [await sky()];
+await frames(210);
+w.push(await sky());
+check('nobody is told the same twice, and in the end it rains as it always does', w[0].message === null && !w[1].coming && w[1].rain === 6 && w[1].wet > 0.2, w);
+await press('Escape');
+await choose('Clear');
+await choose('The clock runs in real time');
+await press('Escape');
+const clears = (await sky()).message;
+await frames(90); // ten seconds
+w = [await sky()];
+await press('Escape');
+await choose('Fog');
+await press('Escape');
+await frames(2);
+w.push(await sky());
+check('half way back to clear weather the player takes fog: the rain goes on ending, and the fog begins',
+  clears === 'Clearing up' && w[0].rain > 1.5 && w[0].rain < 4 && w[1].message === 'Fog is rolling in' && Math.abs(w[1].rain - w[0].rain) < 0.2 && w[1].fog > 0 && w[1].fog < 0.001, { clears, w });
+await press('Escape');
+await page.locator('.place', { hasText: 'Hurricane Point' }).click();
+await press('Enter');
+await frames(2);
+w = [await sky()];
+check('a new drive begins with the chosen weather at once', !w[0].coming && w[0].fog === 0.015 && w[0].rain === 0 && w[0].wet === 0.15 && w[0].message === null, w);
+await clear();
+await press('Escape');
+await choose('Clear');
+await page.locator('.place', { hasText: 'Bixby Creek Bridge' }).click();
+await press('Enter');
+await clear();
+await frames(1);
+w = [await sky()];
+check('and so does the next one', !w[0].coming && w[0].fog === 0 && w[0].wet === 0 && w[0].headlights === 'off', w);
 await orders();
 
 // ---------------------------------------------------------------- route map
@@ -609,8 +882,9 @@ for (const [width, height, text = 16] of [...WINDOWS, [320, 568], ...LARGE]) {
   await page.setViewportSize({ width, height });
   await textSize(text);
   const seen = [];
-  for (let k = 0; k < 3; k++) {
+  for (let k = 0; k < 4; k++) {
     await picture(`help-${k}-${width}-${text}`);
+    if (k === 2 && width === 1280 && text === 16) help.push(await helpPage());
     const { sideways, down } = await page.evaluate(() => {
       const sheet = document.querySelector('.pages');
       return { sideways: sheet.scrollWidth - sheet.clientWidth, down: sheet.scrollHeight - sheet.clientHeight };
@@ -619,7 +893,7 @@ for (const [width, height, text = 16] of [...WINDOWS, [320, 568], ...LARGE]) {
     await press('ArrowRight');
   }
   if (width === 1280 && text === 16) help.push(await helpPage());
-  await press('ArrowLeft', 'ArrowLeft', 'ArrowLeft');
+  await press('ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft');
   const narrow = width <= 680 || text > 16;
   const fits = seen.every((q) => q.sideways === 0 && (narrow || q.down === 0) && q.outside.length === 0 && q.cutOff.length === 0);
   check(`the help pages fit a window of ${width} by ${height}${largeText(text)}${narrow ? ', where they scroll' : ''}`, fits, seen);
@@ -627,17 +901,24 @@ for (const [width, height, text = 16] of [...WINDOWS, [320, 568], ...LARGE]) {
 await textSize(16);
 await page.setViewportSize({ width: 1280, height: 720 });
 await page.getByRole('tab', { name: 'Dashboard' }).click();
-const tab = await page.getByRole('tab', { name: 'Dashboard' }).evaluate((n) => { const { color, backgroundColor } = getComputedStyle(n); return `${color} on ${backgroundColor}`; });
-check('the name of the chosen page can be read while the mouse is on it', tab === 'rgb(252, 253, 251) on rgb(20, 25, 27)', tab);
+const tab = await page.getByRole('tab', { name: 'Dashboard' }).evaluate((n) => { const { color, backgroundColor } = getComputedStyle(n); return `${window.rgb(color)} on ${window.rgb(backgroundColor)}`; });
+check('the name of the chosen page can be read while the mouse is on it', tab === `${WHITE} on 20,25,27`, tab);
 help.splice(1, 0, await helpPage());
-check('it has three pages, for arrow keys and for the mouse', help.map((p) => `${p.pages} ${p.tab}`).join() === '1 Controls,1 Dashboard,1 Truck', help);
+check('it has four pages, for arrow keys and for the mouse', help.map((p) => `${p.pages} ${p.tab}`).join() === '1 Controls,1 Dashboard,1 Truck,1 Weather', help);
 check('they explain the gauges, also those in the cabin, bends, going downhill, coupling and backing up',
   /In the driver's seat.*Truck gauges/.test(help[1].parts) && help[2].parts === 'Taking bends,Going downhill,Uncoupling the trailer,Backing up,Coupling the trailer', help);
+check('and how to drive on wet roads, in fog and in the dark', help[3].parts === 'Time and weather,Wet roads,Deep puddles,Auto-drive,The truck in the rain,Fog and darkness,Lights and wipers', help[3]);
 await press('Escape', 'KeyH');
 check('the page that was open is still open the next time', (await helpPage()).tab === 'Dashboard' && (await now()).focus.startsWith('BUTTON Close'), await helpPage());
 await press('Escape');
 u = await now();
 check('Escape closes them and gives the focus back', u.panel === null && u.screen === 'paused' && u.focus === before, u);
+await choose('Rain');
+await press('Escape');
+await frames(60); // while the scenery is made anew the rain is on its way
+const under = await sky();
+await press('Escape');
+await orders();
 await page.locator('input[name=quality]:checked').focus();
 await press('ArrowRight', 'ArrowRight', 'ArrowLeft');
 await page.waitForTimeout(700);
@@ -650,6 +931,14 @@ await page.waitForTimeout(700);
 // ---------------------------------------------------------------- trouble with the map
 await press('Escape');
 await clear();
+w = [await sky()];
+await frames(230);
+w.push(await sky());
+check('with another picture quality the weather goes on coming from where it was', under.coming && under.rain > 2 && under.rain < 4 && w[0].rain >= under.rain && !w[1].coming && w[1].rain === 6, { under, w });
+await press('Escape');
+await choose('Clear');
+await press('Escape');
+await page.evaluate(() => { window.pch.conditions.begin(); });
 await page.evaluate(() => Object.defineProperty(window.pch.section, 'stats', { configurable: true, get: () => ({ packs: 1, loading: 0, failed: 1, tiles: 1 }) }));
 await page.waitForTimeout(2100);
 await frames(2);
@@ -722,11 +1011,20 @@ await clear();
 u = await now();
 check('R goes to the nearest road from there', Math.abs(u.s - far.s) < 30 && u.state === 'driving', { ...u, far });
 
-// apart from what the graphics driver of this test says, and the downloads that it has cut off itself
-const expected = /ReadPixels|GL Driver|vehicles\/(tractor|trailer)\.glb|ERR_FAILED/;
-const errors = [...new Set(problems)].filter((p) => !expected.test(p));
-check('no errors or warnings in the console', errors.length === 0, errors.slice(0, 10).join('\n'));
-console.log(failed ? `${failed} failed` : 'all passed');
+// ---------------------------------------------------------------- the next visit
+await press('Escape');
+await page.getByRole('radio', { name: 'Fog' }).click();
+await page.getByRole('radio', { name: 'The clock stands still' }).click();
+await slider.fill(String(22.5 * 60));
+await page.reload({ waitUntil: 'domcontentloaded' });
+const dimmed = await page.evaluate(() => [document.querySelector('#ui').classList.contains('night'), window.rgb(getComputedStyle(document.querySelector('.loading')).color).join()]);
+await page.waitForFunction(() => document.body.dataset.state === 'loaded');
+await frames(1);
+o = await outside();
+check('the next visit begins with the time, the clock and the weather that were chosen',
+  o.says === '10:30 PM, Night, clock stopped' && o.weather === 'fog' && o.sight < 300 && o.runs === 0 && o.night, o);
+check('and at night already the first page is a dark one', dimmed.join('; ') === 'true; 205,210,204', dimmed);
+
+checkConsole(problems, /vehicles\/(tractor|trailer)\.glb|ERR_FAILED/); // these downloads were cut off by the test
 await browser.close();
-server.stop();
-process.exit(failed ? 1 : 0);
+finish(server);

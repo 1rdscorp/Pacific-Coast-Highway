@@ -6,7 +6,6 @@ import type { TileData } from '../map/MapSection';
 import type { RoadPath } from '../map/RoadPath';
 import type { BridgeInfo, BuildingInfo, Features } from '../map/types';
 import { buildRoadStrip } from '../world/road/RoadMesher';
-import type { Boulder } from '../world/structures/RoadsideBoulders';
 import { railLine, railSpans, type RailPoint } from '../world/structures/RoadsideRail';
 import { COLLIDES, type PhysicsWorld } from './PhysicsWorld';
 
@@ -198,22 +197,3 @@ export function addClosure(physics: PhysicsWorld, road: RoadPath, s: number): RA
   const shape = RAPIER.ColliderDesc.cuboid(width / 2, height / 2, thickness / 2).setRotation({ x: 0, y: Math.sin(turn / 2), z: 0, w: Math.cos(turn / 2) }).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
   return addFixed(physics, p.x, p.y + height / 2, p.z, shape, COLLIDES.barrier, PHYSICS.scenery.guardrailFriction);
 }
-
-/** The boulders of one pullout, as the flattened balls they are drawn as. */
-export function addBoulders(physics: PhysicsWorld, boulders: Boulder[]): RAPIER.RigidBody {
-  const [x0, z0] = [Math.round(boulders[0]?.x ?? 0), Math.round(boulders[0]?.z ?? 0)];
-  const body = physics.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(physics.toLocalX(x0), 0, physics.toLocalZ(z0)));
-  for (const b of boulders) {
-    const points = new Float32Array(BALL.map((v, k) => v * (k % 3 === 1 ? b.height : b.radius)));
-    const shape = RAPIER.ColliderDesc.convexHull(points);
-    if (!shape) continue;
-    physics.world.createCollider(shape.setTranslation(b.x - x0, b.y, b.z - z0).setDensity(0).setFriction(PHYSICS.scenery.groundFriction).setCollisionGroups(COLLIDES.barrier), body);
-  }
-  return body;
-}
-
-/** Points on a ball one metre in radius: x, y, z, x, y, z... */
-const BALL = [-0.7, 0, 0.7].flatMap((tilt) => [0, 1, 2, 3, 4, 5, 6, 7].flatMap((k) => {
-  const turn = (k * Math.PI) / 4;
-  return [Math.cos(tilt) * Math.cos(turn), Math.sin(tilt), Math.cos(tilt) * Math.sin(turn)];
-})).concat(0, 1, 0, 0, -1, 0);

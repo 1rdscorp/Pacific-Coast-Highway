@@ -212,6 +212,20 @@ lifts off the plate), and a brake against turning (grease).
 
 The truck costs 0.41 ms for one frame at 60 fps (two ticks), the car 0.27 ms, on the test track in Node.
 
+## Rock faces that are solid where they are drawn (Stage 5)
+
+On Medium and High a skin of fine triangles stands up to 1.6 m in front of the smooth land (`src/world/rocks/crag.ts`). The worker that shapes it for the picture
+also cuts it into pieces of 3 by 3 m, and `CragColliders.ts` makes those within 16 m of the car, the tractor or the trailer solid.
+
+- **Cost:** a trimesh of 1,000 triangles takes 1 to 2 ms, and there are two million around the camera at Hurricane Point. So one frame makes 400 of them solid, or one
+  piece if that has more, the nearest first. Driving past rock at 65 mph takes 0.1 to 0.2 ms per frame on average.
+- **Accuracy:** seen from the edge of the gravel, 0.3 to 4 m above it, the drawn rock stood up to 1.0 m in front of the smooth land (in 99 of 100 places). It stands
+  nowhere in front of the pieces, at 30,000 places all along the route. The ground under the wheels, on the road and up to 0.9 m past the gravel, is as it was: rock begins
+  2 m past the gravel.
+- **Crashes:** at 35 degrees into a road cut, 29 times at each of 15, 30, 45 and 60 mph, cars used to ride up the smooth wall by up to 6.3 m. On the real shape it is 3.8 m. They
+  end up on their side or roof in 42 of 116 crashes, and did in 30 before.
+- **Wheels feel these pieces too.** It makes no difference to those numbers, because the body meets the rock first.
+
 ## Recommended timestep and solver settings
 
 world.timestep = 1/120 fixed, with everything else at its default (numSolverIterations 4, maxCcdSubsteps 1, lengthUnit 1).

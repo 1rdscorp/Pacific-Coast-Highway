@@ -4,3 +4,4 @@ scipy>=1.14
 rasterio>=1.4
 pyproj>=3.6
 pillow>=11
+laspy[lazrs]>=2.6

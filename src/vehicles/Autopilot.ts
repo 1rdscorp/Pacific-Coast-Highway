@@ -1,13 +1,15 @@
 /**
  * Drives any vehicle along the road, in either direction, in the right-hand lane. Used by auto-drive
- * and by the full-route test. It only sees what a driver would: position, heading, speed and the road.
+ * and by the full-route test. It only sees what a driver would: position, heading, speed, the road and the weather.
  */
+import type { Conditions } from '../conditions/Conditions';
 import { PHYSICS } from '../config/physics';
 import { clamp, lerp, wrapAngle } from '../core/math';
 import type { DriveInput } from '../input/Input';
 import type { RoadPath, RoadPoint } from '../map/RoadPath';
+import { Caution } from './Caution';
 import { planSpeeds } from './speedPlan';
-import type { Handling } from './Vehicle';
+import type { Handling, Outside } from './Vehicle';
 
 /** How a vehicle is driven: the settings under `autopilot` in config/physics.ts, and for the truck its own. */
 export type Manner = typeof PHYSICS.autopilot;
@@ -19,9 +21,25 @@ export class Autopilot {
   /** +1 heads along the route, -1 back. */
   direction: 1 | -1 = 1;
   private readonly speeds: Record<1 | -1, Float32Array>;
+  private readonly caution: Caution;
 
   constructor(readonly road: RoadPath, private readonly handling: Handling) {
+    this.caution = new Caution(handling.manner);
     this.speeds = { [1]: planSpeeds(road, 1, handling.manner), [-1]: planSpeeds(road, -1, handling.manner) };
+  }
+
+  /** Call it whenever it takes the wheel from somebody else, with the way to go: +1 along the route, -1 back. It slows down from the speed that it finds. */
+  begin(direction: 1 | -1): void {
+    this.direction = direction;
+    this.caution.begin();
+  }
+
+  /**
+   * Call it once per frame, before `drive`: the weather, how high the vehicle is above the sea, how fast it goes, and which lamps are on. Without this the road is
+   * dry and the day is clear.
+   */
+  look(dt: number, conditions: Conditions, height: number, speed: number, headlights: Outside['headlights']): void {
+    this.caution.look(dt, conditions, height, speed, headlights);
   }
 
   /** Map position, heading and speed in; pedal and wheel positions out. */
@@ -55,7 +73,7 @@ export class Autopilot {
     const curvature = coming / (1 - coming * laneCenter) + 2 * firm * (aim - turned);
     out.steer = this.handling.steerFor(curvature, speed * speed * curvature + banking);
 
-    const allowed = Math.min(this.speedAt(at.s), this.speedAt(at.s + way * speed * lookAhead));
+    const allowed = this.caution.most(Math.min(this.speedAt(at.s), this.speedAt(at.s + way * speed * lookAhead)));
     const target = Math.abs(off) > 2.5 || Math.abs(turned) > 0.6 ? Math.min(allowed, returnSpeed) : allowed;
     const slack = target - speed;
     if (retarder && slack < 0) out.retarder = clamp(-slack * retarder, 0, 1);
@@ -64,7 +82,7 @@ export class Autopilot {
     else if (out.retarder === 0) out.throttle = clamp(pedal.steady + pedal.uphill * Math.max(0, here.grade * way) + pedal.catchUp * slack, 0, pedal.most);
   }
 
-  /** Planned speed at `s` for the current direction, m/s. */
+  /** Planned speed at `s` for the current direction on a dry road on a clear day, m/s. */
   speedAt(s: number): number {
     const v = this.speeds[this.direction];
     const f = clamp(s / this.road.spacing, 0, v.length - 1);

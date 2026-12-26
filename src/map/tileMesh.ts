@@ -8,6 +8,8 @@
  * Within a cell the diagonal runs from the north-east corner to the south-west corner. Physics and
  * height lookups use the same split, so wheels touch exactly what is drawn.
  */
+import { AROUND, lookAround, type Storey } from './openness';
+
 export interface GridLayout {
   cells: number;
   /** Vertices including skirts. */
@@ -101,6 +103,10 @@ export interface TileAttributes {
   normal: Int8Array;
   /** Per vertex, normalised bytes: rock, sand, bare earth, green cover. */
   ground: Uint8Array;
+  /** Per vertex, normalised bytes: open sky here and on the parent level, then the bulge on both, 0 in a hollow, 1/2 on level ground, 1 on a ridge. See openness.ts. */
+  sky: Uint8Array;
+  /** Per vertex, normalised bytes: how high the land around stands against the sky in eight directions, as the sine of the angle. */
+  skyline: Uint8Array;
   base: number;
   unit: number;
   min: number;
@@ -116,9 +122,10 @@ export interface ParentHeights {
   south: 0 | 1;
 }
 
-/** Builds the vertex data of one tile from its bordered heights. */
+/** Builds the vertex data of one tile from its bordered heights. `storeys` are the tile itself and all that are known above it, finer ones first. */
 export function buildTileAttributes(
   cells: number, spacing: number, heights: Float32Array, materials: Uint8Array, base: number, unit: number, parent: ParentHeights | null,
+  storeys: readonly Storey[] = [{ heights, level: Math.log2(spacing), i: 0, j: 0 }],
 ): TileAttributes {
   const g = gridLayout(cells);
   const n = cells + 1;
@@ -154,17 +161,13 @@ export function buildTileAttributes(
     }
     for (let r = 0; r < n; r++) {
       for (let c = 0; c < n; c++) {
-        const r0 = r >> 1;
-        const c0 = c >> 1;
-        // even samples coincide with the parent's; odd ones lie on its edges or its NE-SW diagonal
-        const a = (r0 * m + c0 + (r & 1 && c & 1 ? 1 : 0)) * 3;
-        const b = ((r0 + (r & 1)) * m + c0 + (r & 1 && c & 1 ? 0 : c & 1)) * 3;
+        const a = parentBefore(r, c, m) * 3;
+        const b = parentAfter(r, c, m) * 3;
         const o = (r * n + c) * 3;
         for (let k = 0; k < 3; k++) far[o + k] = (p[a + k]! + p[b + k]!) / 2;
       }
     }
   } else far.set(own);
-
   const v = g.vertexCount;
   const height = new Int16Array(v * 2);
   const normal = new Int8Array(v * 4);
@@ -179,10 +182,53 @@ export function buildTileAttributes(
     normal[k * 4 + 1] = Math.round(own[o + 2]! * 127);
     normal[k * 4 + 2] = Math.round(far[o + 1]! * 127);
     normal[k * 4 + 3] = Math.round(far[o + 2]! * 127);
-    for (let m = 0; m < 4; m++) ground[k * 4 + m] = materials[m * plane + i]! * 17;
+    for (let q = 0; q < 4; q++) ground[k * 4 + q] = materials[q * plane + i]! * 17;
   }
-  return { height, normal, ground, base, unit, min, max };
+  return { height, normal, ground, ...openness(g, max > 0 ? storeys : null, parent), base, unit, min, max };
 }
+
+/** What the shader wants to know about open sky, for every vertex. Without storeys it is all open: the floor of the sea is as light as the water above it. */
+function openness(g: GridLayout, storeys: readonly Storey[] | null, parent: ParentHeights | null): Pick<TileAttributes, 'sky' | 'skyline'> {
+  const { cells, vertexCount } = g;
+  const n = cells + 1;
+  const points = n * n;
+  const sky = new Uint8Array(vertexCount * 4);
+  const skyline = new Uint8Array(vertexCount * AROUND);
+  if (!storeys) {
+    for (let k = 0; k < vertexCount * 4; k++) sky[k] = (k & 2) === 0 ? 255 : 128;
+    return { sky, skyline };
+  }
+  const seen = lookAround(cells, storeys, { row: 0, column: 0, count: n });
+  const m = cells / 2 + 1;
+  const above = parent && storeys.length > 1 ? lookAround(cells, storeys.slice(1), { row: (parent.south * cells) / 2, column: (parent.east * cells) / 2, count: m }) : null;
+  const upper = above ?? seen;
+  // the grid points come first, and in the same order
+  for (let r = 0, k = 0; r < n; r++) {
+    for (let c = 0; c < n; c++, k++) {
+      const a = above ? parentBefore(r, c, m) : k;
+      const b = above ? parentAfter(r, c, m) : k;
+      sky[k * 4] = seen.open[k]! * 255 + 0.5;
+      sky[k * 4 + 1] = (upper.open[a]! + upper.open[b]!) * 127.5 + 0.5;
+      sky[k * 4 + 2] = seen.bulge[k]! * 127.5 + 128;
+      sky[k * 4 + 3] = (upper.bulge[a]! + upper.bulge[b]!) * 63.75 + 128;
+    }
+  }
+  for (const [d, high] of seen.skyline.entries()) for (let k = 0, at = d; k < points; k++, at += AROUND) skyline[at] = high[k]! * 255 + 0.5;
+  // then the lower rims, which look like the edges above them
+  for (let k = points; k < vertexCount; k++) {
+    const top = g.row[k]! * n + g.col[k]!;
+    for (let q = 0; q < 4; q++) sky[k * 4 + q] = sky[top * 4 + q]!;
+    for (let d = 0; d < AROUND; d++) skyline[k * AROUND + d] = skyline[top * AROUND + d]!;
+  }
+  return { sky, skyline };
+}
+
+/**
+ * Where a grid point lies on the coarser grid of the parent, `m` points wide: in the middle between these two points, which are one and the same for even samples. Odd
+ * ones lie on the parent's edges or on its diagonal from north-east to south-west.
+ */
+const parentBefore = (r: number, c: number, m: number): number => (r >> 1) * m + (c >> 1) + (r & c & 1);
+const parentAfter = (r: number, c: number, m: number): number => ((r >> 1) + (r & 1)) * m + (c >> 1) + (~r & c & 1);
 
 /** Height and slope inside a tile from its bordered heights. u and v are in cells from the north-west corner. */
 export function sampleTile(cells: number, spacing: number, heights: Float32Array, u: number, v: number): { height: number; gx: number; gz: number } {

@@ -1,4 +1,5 @@
 /** Where plants must not stand: on the road, through rails, under bridges, in houses or in front of signs. */
+import { growsFrom } from '../../map/roadEdge';
 import type { RoadPath, RoadPoint } from '../../map/RoadPath';
 import type { BuildingInfo, Features, SignInfo } from '../../map/types';
 import { GROWING } from './species';
@@ -14,6 +15,8 @@ interface House { x: number; z: number; cos: number; sin: number; halfW: number;
 
 /** How a spot relates to the road. */
 export interface RoadSide {
+  /** Metres from the middle of the road. Infinity when no road is near. */
+  across: number;
   /** Metres beyond the gravel edge, or beyond the clear strip behind a guardrail. Infinity when no road is near. */
   gap: number;
   /** Metres beyond the gravel edge where the strip that joins it to the ground covers the terrain. Else Infinity. */
@@ -21,6 +24,8 @@ export interface RoadSide {
   /** Heights at the two edges of that strip. */
   inner: number;
   outer: number;
+  /** Metres beyond the bare strip along the asphalt, for weeds that grow on the shoulder. Then `gap` is less than 0, and `inner` the height of the ground there. */
+  grown?: number;
 }
 
 export class Keepout {
@@ -56,10 +61,21 @@ export class Keepout {
     this.nearHouses = this.houses.filter((q) => Math.hypot(q.x - cx, q.z - cz) < r + Math.hypot(q.halfW, q.halfL) + 4);
   }
 
-  /** Room between a spot and the road, or null where nothing may stand at all. */
-  roadside(x: number, z: number, radius: number, out: RoadSide): RoadSide | null {
-    out.gap = out.past = Infinity;
-    const { road } = this;
+  /** Whether the road comes near the current square. */
+  get nearRoad(): boolean {
+    return this.stations.length > 0;
+  }
+
+  /** Metres from a spot to the edge of the gravel beside the road, less than 0 on it. Infinity where no road is near. */
+  beyond(x: number, z: number): number {
+    const at = this.locate(x, z);
+    return at ? Math.abs(at.d) - this.road.edge(at.s, at.d) : Infinity;
+  }
+
+  private readonly place = { s: 0, d: 0, station: 0 };
+  /** Position along and across the road, or null where none of it is near. */
+  private locate(x: number, z: number): { s: number; d: number; station: number } | null {
+    const { road, place } = this;
     const { x: px, z: pz } = road.ch;
     let nearest = -1;
     let least = ROAD_REACH * ROAD_REACH;
@@ -70,8 +86,8 @@ export class Keepout {
         nearest = i;
       }
     }
-    if (nearest < 0) return out;
-    // position along and across the road, measured from the nearest station
+    if (nearest < 0) return null;
+    // measured from the nearest station
     const a = Math.max(0, nearest - 1);
     const b = Math.min(road.count - 1, nearest + 1);
     const length = Math.hypot(px[b]! - px[a]!, pz[b]! - pz[a]!);
@@ -79,19 +95,38 @@ export class Keepout {
     const tz = (pz[b]! - pz[a]!) / length;
     const dx = x - px[nearest]!;
     const dz = z - pz[nearest]!;
-    const s = nearest * road.spacing + dx * tx + dz * tz;
-    const d = dz * tx - dx * tz;
-    const across = Math.abs(d);
+    place.s = nearest * road.spacing + dx * tx + dz * tz;
+    place.d = dz * tx - dx * tz;
+    place.station = nearest;
+    return place;
+  }
+
+  /** Room between a spot and the road, or null where nothing may stand at all. `creeps` is for weeds: they also grow on shoulders where nobody stops. */
+  roadside(x: number, z: number, radius: number, out: RoadSide, creeps = false): RoadSide | null {
+    out.across = out.gap = out.past = Infinity;
+    out.grown = 0;
+    const { road } = this;
+    const at = this.locate(x, z);
+    if (!at) return out;
+    const { s, d, station } = at;
+    const across = (out.across = Math.abs(d));
     if (road.isBridge(s)) return across < GROWING.bridgeHalfWidth + radius ? null : out;
     const edge = road.edge(s, d);
     out.gap = across - edge;
-    if (out.gap < 0) return null;
+    const open = s > 0 && s < road.length && !road.isBridge(s - GROWING.offBridge) && !road.isBridge(s + GROWING.offBridge);
+    const weeds = creeps && open ? across - growsFrom(road, s, d) : 0;
+    if (out.gap < 0) {
+      if (weeds <= 0) return null;
+      out.grown = weeds;
+      out.inner = road.height(s, d);
+      return out;
+    }
     if (out.gap < road.verge) {
       out.past = out.gap;
       out.inner = road.height(s, Math.sign(d) * edge);
       out.outer = road.value(d < 0 ? 'verge_l' : 'verge_r', s);
     }
-    if (this.railed[nearest]! & (d < 0 ? 1 : 2)) {
+    if (weeds <= 0 && this.railed[station]! & (d < 0 ? 1 : 2)) {
       out.gap -= GROWING.railGap;
       if (out.gap < 0) return null;
     }

@@ -4,7 +4,7 @@
  */
 export class Switch {
   /** What the player has asked for, or null to leave it to the game. */
-  private wish: boolean | null = null;
+  protected wish: boolean | null = null;
 
   /** `useful` is what the game would do by itself, as of the last update. */
   constructor(protected useful: boolean) {}
@@ -18,5 +18,10 @@ export class Switch {
     const now = !this.on;
     this.wish = now === this.useful ? null : now;
     return now;
+  }
+
+  /** From now on the game decides again. */
+  forget(): void {
+    this.wish = null;
   }
 }

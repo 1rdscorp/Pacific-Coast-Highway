@@ -2,6 +2,7 @@
 """Builds one map section:  python tools/map/build.py big-sur [step ...]
 
 Steps, in order: fetch route features terrain validate   (default: all)
+For changes of the settings `towns` and `rock_kinds` alone there is the quick step: about
 """
 import sys
 import time
@@ -11,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pch_map import config  # noqa: E402
 
 STEPS = ["fetch", "route", "features", "terrain", "validate"]
+QUICK = ["about"]           # a part of terrain
 
 
 def main():
@@ -19,8 +21,8 @@ def main():
     sec = config.load(sys.argv[1])
     steps = sys.argv[2:] or STEPS
     for s in steps:
-        if s not in STEPS:
-            raise SystemExit(f"Unknown step '{s}'. Steps: {' '.join(STEPS)}")
+        if s not in STEPS + QUICK:
+            raise SystemExit(f"Unknown step '{s}'. Steps: {' '.join(STEPS + QUICK)}")
         t = time.time()
         print(f"== {s}")
         if s == "fetch":
@@ -34,11 +36,14 @@ def main():
             features.build(sec)
         elif s == "terrain":
             from pch_map import fetch, terrain
-            fetch.naip_along_road(sec)
+            fetch.naip_squares(sec, "road05", fetch.road_squares(sec))
             terrain.build(sec)
         elif s == "validate":
             from pch_map import validate
             validate.run(sec)
+        elif s == "about":
+            from pch_map import about
+            about.write(sec)
         print(f"   {time.time() - t:.1f}s")
 
 

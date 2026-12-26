@@ -3,6 +3,7 @@ import { PHYSICS } from '../../src/config/physics';
 import { random } from '../../src/core/math';
 import { Ground } from '../../src/map/Ground';
 import type { MapSection } from '../../src/map/MapSection';
+import { bareBeside } from '../../src/map/roadEdge';
 import type { PackInfo } from '../../src/map/types';
 import { GRAVEL } from '../../src/map/vergeShape';
 import { idle, LANE, LONG_MS, report, Rig, SETUP_MS, TestSection } from './physicsRig';
@@ -17,28 +18,42 @@ function finish(rig: Rig): void {
   for (let k = 0; k < 400; k++) rig.colliders.update(rig.x, rig.z);
   rig.physics.step();
 }
+const count = () => new Map<string, number>();
 const packs = (ring: PackInfo['ring']) => map.manifest.terrain.packs.filter((p) => p.ring === ring);
 
 describe('solid ground', () => {
-  it('feels like gravel as far beyond the shoulder as gravel is drawn', () => {
+  it('feels like what one sees beside the asphalt: gravel where people stop, and else a strip of dirt and then grass', () => {
     map.loadAll();
     const ground = new Ground(map as unknown as MapSection);
     const { road } = map;
-    const seen = { near: new Map<string, number>(), past: new Map<string, number>() };
+    const seen = { stops: { shoulder: count(), near: count(), past: count() }, grown: { strip: count(), shoulder: count(), near: count(), past: count() } };
+    const add = (list: Map<string, number>, s: number, d: number) => {
+      const p = road.offset(s, d);
+      const { surface } = ground.sample(p.x, p.z)!;
+      list.set(surface, (list.get(surface) ?? 0) + 1);
+    };
     for (let s = 40; s < road.length - 40; s += 25) {
       if (road.isBridge(s)) continue;
       for (const side of [-1, 1]) {
-        for (const [where, out] of [['near', 0.9], ['past', GRAVEL.edge + 0.1]] as const) {
-          const p = road.offset(s, side * (road.edge(s, side) + out));
-          const { surface } = ground.sample(p.x, p.z)!;
-          seen[where].set(surface, (seen[where].get(surface) ?? 0) + 1);
-        }
+        const [paved, edge] = [road.value(side < 0 ? 'paved_l' : 'paved_r', s), road.edge(s, side)];
+        if (road.value(side < 0 ? 'hard_l' : 'hard_r', s) > 0) continue; // asphalt all the way
+        const bare = bareBeside(road, s, side);
+        if (Math.abs(bare - 0.5) < 0.05) continue;
+        const { shoulder, near, past } = bare > 0.5 ? seen.stops : seen.grown;
+        if (bare < 0.5) add(seen.grown.strip, s, side * (paved + 0.2));
+        if (edge > paved + 0.7) add(shoulder, s, side * (edge - 0.1));
+        add(near, s, side * (edge + 0.9));
+        add(past, s, side * (edge + GRAVEL.edge + 0.1));
       }
     }
-    report(`beside the shoulder: ${JSON.stringify(Object.fromEntries(seen.near))}, beyond the gravel: ${JSON.stringify(Object.fromEntries(seen.past))}`);
-    const total = [...seen.near.values()].reduce((a, b) => a + b, 0);
-    expect(seen.near.get('gravel')! / total).toBeGreaterThan(0.98);
-    expect((seen.past.get('gravel') ?? 0) / total).toBeLessThan(0.02);
+    const share = (list: Map<string, number>, surface: string) => (list.get(surface) ?? 0) / [...list.values()].reduce((a, b) => a + b, 0);
+    const told = (all: Record<string, Map<string, number>>) => Object.entries(all).map(([where, list]) => `${where} ${JSON.stringify(Object.fromEntries(list))}`).join(', ');
+    report(`where people stop: ${told(seen.stops)}; where plants grow up to the asphalt: ${told(seen.grown)}`);
+    for (const list of [seen.stops.shoulder, seen.stops.near]) expect(share(list, 'gravel')).toBeGreaterThan(0.98);
+    expect(share(seen.grown.strip, 'dirt')).toBeGreaterThan(0.98);
+    for (const list of [seen.grown.shoulder, seen.grown.near]) expect(share(list, 'grass')).toBeGreaterThan(0.98);
+    for (const list of [seen.stops.past, seen.grown.past]) expect(share(list, 'gravel')).toBeLessThan(0.02);
+    expect(Math.min(...[seen.stops, seen.grown].flatMap((all) => Object.values(all).map((list) => [...list.values()].reduce((a, b) => a + b, 0)))), 'places').toBeGreaterThan(100);
   });
 
   it('has the same height whether only that is asked for or everything', () => {

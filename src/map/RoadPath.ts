@@ -31,7 +31,8 @@ export interface RoadSurface {
   height: number;
   /** Unit normal. */
   nx: number; ny: number; nz: number;
-  kind: 'asphalt' | 'concrete' | 'gravel';
+  /** Null on a shoulder that is not paved: see roadEdge.ts. */
+  kind: 'asphalt' | 'concrete' | null;
   bridge: boolean;
 }
 
@@ -212,7 +213,7 @@ export class RoadPath {
     const len = Math.hypot(gx, 1, gz);
     const bridge = this.isBridge(s);
     const hard = this.value(left ? 'hard_l' : 'hard_r', s) > 0.5;
-    return { height, nx: -gx / len, ny: 1 / len, nz: -gz / len, kind: bridge ? 'concrete' : onPaved || hard ? 'asphalt' : 'gravel', bridge };
+    return { height, nx: -gx / len, ny: 1 / len, nz: -gz / len, kind: bridge ? 'concrete' : onPaved || hard ? 'asphalt' : null, bridge };
   }
 }
 

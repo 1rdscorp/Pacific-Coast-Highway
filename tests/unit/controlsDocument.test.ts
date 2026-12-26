@@ -28,6 +28,7 @@ const KEYS: Row[] = [
   ['Z', 'mirrors'],
   ['P', 'autodrive'],
   ['R', 'reset'],
+  ['5, 6, 7', 'headlights', 'highBeams', 'wipers'],
   ['C', 'camera'],
   ['1, 2, 3, 4', 'viewSeat', 'viewHood', 'viewChase', 'viewOrbit'],
   ['J, L, I, K', 'lookLeft', 'lookRight', 'lookUp', 'lookDown'],

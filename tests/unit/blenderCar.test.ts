@@ -170,16 +170,19 @@ describe('a car from Blender', () => {
   });
 
   it('has lamps that wait for the brakes and for reverse gear, although one shines all the time in Blender and the other has no shade', () => {
-    const { looks } = car as unknown as { looks: { light(name: string, on: boolean): void } };
-    for (const [object, name, colour] of [['Brake lamp', 'brakelight', [0.8, 0.01, 0.01]], ['Reversing lamp', 'reverselight', [0.5, 0.5, 0.5]]] as const) {
+    const lamps = car.bodies[0]!.lamps!;
+    for (const [object, name, does, colour] of [['Brake lamp', 'brakelight', 'brake', [1, 0.0125, 0.0125]], ['Reversing lamp', 'reverselight', 'reverse', [1, 1, 1]]] as const) {
       const { material } = named(object);
       const shines = () => material.emissive.toArray().map((v) => v * material.emissiveIntensity);
       expect(shines(), name).toEqual([0, 0, 0]);
       expect(material.color.r, 'its glass is not black').toBeGreaterThan(0.1);
-      looks.light(name, true);
+      lamps[does] = true;
+      lamps.shine(1, 'off', false, 1);
       expect(shines()[0], name).toBeGreaterThan(1.5);
       expect(material.emissive.toArray()).toEqual(colour.map((v) => expect.closeTo(v, 4)));
-      looks.light(name, false);
+      lamps[does] = false;
+      lamps.shine(1, 'off', false, 1);
+      expect(shines(), name).toEqual([0, 0, 0]);
     }
   });
 

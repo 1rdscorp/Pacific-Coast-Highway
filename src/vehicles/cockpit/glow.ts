@@ -3,10 +3,23 @@
  * So these do not depend on the light around them: they show the colours that they were drawn in.
  */
 import * as THREE from 'three';
+import { clamp } from '../../core/math';
 import { UNFILM } from '../../render/film';
 
 /** One number for all of them: 1 by day. At night, when eyes are used to the dark, less is enough. */
 export const dashLight = { value: 1 };
+/** 0 by day, and 1 when they are as dim as they get: for pictures that have other colours at night, and for the light that they throw into the cabin. */
+export const dashNight = { value: 0 };
+/** In less light than the first number, lux, they are as dim as they get, and above the second one as bright. */
+const DIMS = { from: 3, to: 3000, least: 0.16 };
+
+/** Call once per frame with the light outside, lux. */
+export function dimDashboards(lux: number): void {
+  const { from, to, least } = DIMS;
+  const dusk = clamp(Math.log(Math.max(lux, from) / from) / Math.log(to / from), 0, 1);
+  dashNight.value = 1 - dusk;
+  dashLight.value = least ** dashNight.value;
+}
 
 /** For shaders of screens: `vec3 glow(vec3 colour)` gives the light to paint, for a colour as it should be seen (without gamma). */
 export const GLOW = /* glsl */ `

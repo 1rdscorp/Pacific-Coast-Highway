@@ -2,11 +2,13 @@
 import type * as THREE from 'three';
 import type { ModelLibrary } from '../assets/ModelLibrary';
 import type { TextureLibrary } from '../assets/TextureLibrary';
+import type { Conditions } from '../conditions/Conditions';
 import type { GraphicsPreset } from '../config/graphics';
 import type { FloatingOrigin } from '../core/origin';
 import type { Ground } from '../map/Ground';
 import type { MapSection } from '../map/MapSection';
 import type { Atmosphere } from './atmosphere/Atmosphere';
+import type { Lamps } from './light/Lamps';
 
 export interface WorldContext {
   gl: THREE.WebGLRenderer;
@@ -18,11 +20,15 @@ export interface WorldContext {
   section: MapSection;
   ground: Ground;
   graphics: GraphicsPreset;
+  /** Clock, sun, moon, weather, and how wet the road is. */
+  conditions: Conditions;
   /** Address of the folder with maps/, models/, textures/ and signs/. */
   assets: string;
   models: ModelLibrary;
   textures: TextureLibrary;
   atmosphere: Atmosphere;
+  /** Everything that shines at night. A part of the world that has a lamp hands it in at every update. */
+  lamps: Lamps;
 }
 
 export interface ViewInfo {

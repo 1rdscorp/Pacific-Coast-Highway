@@ -1,18 +1,11 @@
 // What the tests of the menus do again and again: press keys and buttons, let frames pass, and read what is on the page.
-//   const { check, is, count } = checks();
+//   is('what is said', await said(), 'Resume');
 //   const { press, tap, line } = player(page);
 import { move } from './fakePads.mjs';
+import { check } from './harness.mjs';
 
-/** `check` prints whether something is true, `is` whether two things are the same. `count()` is how many were not. */
-export function checks() {
-  let failed = 0;
-  const check = (what, ok, detail = '') => {
-    if (!ok) failed++;
-    console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok || detail === '' ? '' : `: ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`}`);
-  };
-  const is = (what, got, wanted) => check(what, JSON.stringify(got) === JSON.stringify(wanted), { got, wanted });
-  return { check, is, count: () => failed };
-}
+/** Two things have to be the same. */
+export const is = (what, got, wanted) => check(what, JSON.stringify(got) === JSON.stringify(wanted), { got, wanted });
 
 export function player(page) {
   /** Runs frames without drawing them, which is slow without a graphics card. */

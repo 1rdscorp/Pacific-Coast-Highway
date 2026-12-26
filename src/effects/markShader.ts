@@ -5,11 +5,14 @@
 import * as THREE from 'three';
 import { clamp } from '../core/math';
 import { hazeUniforms, HAZE_GLSL } from '../world/atmosphere/haze';
+import { WET_GLSL } from '../world/atmosphere/wet';
 import type { WorldContext } from '../world/context';
 import { cloud, CLOUD_SIZE } from '../world/terrain/noise';
 
 /** Share of its brightness that the ground keeps under a thick layer of rubber: dark grey, never black. */
 const RUBBER = [0.4, 0.4, 0.41];
+/** Share of a dark mark that is left to be seen on a wet road, which is dark itself, and mirrors the sky over it. */
+const UNDER_WATER = 0.25;
 /** Metres of mark per repeat of the streaks. */
 const STREAKS = 4;
 /** A rut is a little darker in the middle, where damper ground shows, and lighter where crumbs are pushed up at the sides. */
@@ -23,6 +26,7 @@ const NUDGE = 0.004;
 
 const vertexShader = (stretches: number): string => /* glsl */ `
 ${HAZE_GLSL}
+${WET_GLSL}
 attribute vec4 aFrom;     // middle of the start of this piece, and how strong the mark is there; below 0 it is a rut
 attribute vec4 aTo;       // the same at its end
 attribute vec4 aSideFrom; // from the middle to the right-hand edge at the start, and metres since the mark began
@@ -40,10 +44,11 @@ void main() {
 
   // the oldest stretch of the ring is out of sight before it is written over
   float age = mod(ring.x - float(gl_InstanceID) + ring.y, ring.y) / ring.y * ${stretches.toFixed(1)};
-  float seen = smoothstep(${(stretches - 1).toFixed(1)}, ${(stretches - 2).toFixed(1)}, age);
-  seen *= smoothstep(${FADES[1].toFixed(1)}, ${FADES[0].toFixed(1)}, length(at.xyz));
+  float seen = 1.0 - smoothstep(${(stretches - 2).toFixed(1)}, ${(stretches - 1).toFixed(1)}, age);
+  seen *= 1.0 - smoothstep(${FADES[0].toFixed(1)}, ${FADES[1].toFixed(1)}, length(at.xyz));
   vec3 ray = (vec4(at.xyz, 0.0) * viewMatrix).xyz;
   seen *= throughHaze(vec3(1.0), ray).g - throughHaze(vec3(0.0), ray).g; // a mark cannot darken the haze in front of it
+  if (middle.w > 0.0) seen *= mix(1.0, ${UNDER_WATER.toFixed(2)}, wetNow.x);
   vMark = vec3(position.x, side.w, middle.w * seen);
   vWalls = dot(normalize(side.xyz), sun) / max(sun.y, 0.2);
 }`;
@@ -63,15 +68,15 @@ void main() {
   float strength = abs(vMark.z);
   if (vMark.z >= 0.0) {
     float rubbed = 0.7 * grain.r + 0.3 * patchy;
-    float cover = strength * mix(smoothstep(1.0, 0.8, edge), 0.9, thin);
+    float cover = strength * mix(1.0 - smoothstep(0.8, 1.0, edge), 0.9, thin);
     // a faint mark is a few streaks, a strong one nearly solid
     cover *= 1.0 + mix(1.0, 0.45, strength) * (2.0 * rubbed - 1.0);
     vec3 rubber = vec3(${RUBBER.map((v) => v.toFixed(3)).join(', ')});
     gl_FragColor = vec4(mix(vec3(1.0), rubber, clamp(cover, 0.0, 1.0)), 1.0);
   } else {
-    float within = smoothstep(1.0, 0.85, edge);
+    float within = 1.0 - smoothstep(0.85, 1.0, edge);
     float walls = ${RUT_WALLS.toFixed(2)} * sin(3.14159 * vMark.x) * vWalls;
-    float shade = ${RUT.middle.toFixed(2)} * smoothstep(0.75, 0.25, edge);
+    float shade = ${RUT.middle.toFixed(2)} * (1.0 - smoothstep(0.25, 0.75, edge));
     shade += within * (${RUT.sides.toFixed(2)} * smoothstep(0.55, 0.8, edge) - walls);
     float crumbs = 0.4 + 0.8 * grain.g + 0.4 * (patchy - 0.5);
     gl_FragColor = vec4(vec3(1.0 + strength * crumbs * mix(shade, 0.4 * ${RUT.middle.toFixed(2)}, thin)), 1.0);

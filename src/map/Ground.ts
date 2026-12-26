@@ -1,6 +1,7 @@
 /** "What is under this point?" for physics, cameras and placing things. Map coordinates. */
 import { lerp, smoothstep } from '../core/math';
 import type { MapSection } from './MapSection';
+import { besideAsphalt } from './roadEdge';
 import type { RoadLocation } from './RoadPath';
 import { sampleTile } from './tileMesh';
 import type { Surface } from './types';
@@ -43,7 +44,8 @@ export class Ground {
     if (at) {
       const top = road.surface(at.s, at.d);
       if (top && (!top.bridge || y > top.height - UNDER_DECK)) {
-        return { height: top.height, nx: top.nx, ny: top.ny, nz: top.nz, surface: top.kind, onRoad: true, bridge: top.bridge, s: at.s, d: at.d };
+        const surface = top.kind ?? besideAsphalt(road, at.s, at.d);
+        return { height: top.height, nx: top.nx, ny: top.ny, nz: top.nz, surface, onRoad: true, bridge: top.bridge, s: at.s, d: at.d };
       }
     }
     const land = this.terrain(x, z);
@@ -51,16 +53,14 @@ export class Ground {
     const len = Math.hypot(land.gx, 1, land.gz);
     const over = at ? this.overEdge(at) : Infinity;
     const height = this.withVerge(at, over, land.height);
-    let gravel = false;
+    let surface: Surface | null = null;
     if (at && over < road.verge) {
       const p = road.at(at.s);
       const rise = (land.gz * p.tx - land.gx * p.tz) * Math.sign(at.d); // of the ground away from the road
-      gravel = over < lerp(GRAVEL.edge, GRAVEL.atBank, smoothstep(GRAVEL.bank[0], GRAVEL.bank[1], rise));
+      if (over < lerp(GRAVEL.edge, GRAVEL.atBank, smoothstep(GRAVEL.bank[0], GRAVEL.bank[1], rise))) surface = besideAsphalt(road, at.s, at.d);
     }
-    return {
-      height, nx: -land.gx / len, ny: 1 / len, nz: -land.gz / len, surface: gravel ? 'gravel' : this.surfaceAt(x, z, Math.hypot(land.gx, land.gz), height),
-      onRoad: false, bridge: false, s: at?.s ?? null, d: at?.d ?? null,
-    };
+    surface ??= this.surfaceAt(x, z, Math.hypot(land.gx, land.gz), height);
+    return { height, nx: -land.gx / len, ny: 1 / len, nz: -land.gz / len, surface, onRoad: false, bridge: false, s: at?.s ?? null, d: at?.d ?? null };
   }
 
   /** Only the height of that, for a third of the work. 0 where nothing is loaded. */

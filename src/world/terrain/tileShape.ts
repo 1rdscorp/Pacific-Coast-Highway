@@ -1,5 +1,6 @@
 /** The grid all tiles share, and thinning out a tile's vertex data for Low. */
 import * as THREE from 'three';
+import { AROUND } from '../../map/openness';
 import { gridIndices, gridLayout, type TileAttributes } from '../../map/tileMesh';
 
 /** Vertex data of one tile as it is drawn. */
@@ -13,14 +14,24 @@ export interface TileShape {
 
 /** Grid data that is the same for every tile with that many vertices, uploaded once. */
 export class TileGrid {
+  private static readonly made = new Map<number, TileGrid>();
   readonly position: THREE.BufferAttribute;
   readonly rim: THREE.BufferAttribute;
   /** Triangles for each of the 16 combinations of quadrants: first at full detail, then thinned out for shadows. */
   readonly index: THREE.BufferAttribute[] = [];
   readonly fullCount: number[] = [];
 
-  /** `cells` is the number of squares along one side of a drawn tile. */
-  constructor(readonly cells: number) {
+  /**
+   * `cells` is the number of squares along one side of a drawn tile. There are only two such grids in the game, and three.js offers no way of taking one off the graphics card. So
+   * each is made once and kept, and when the land is built anew, as after a change of the picture quality, it finds them there.
+   */
+  static of(cells: number): TileGrid {
+    const grid = TileGrid.made.get(cells) ?? new TileGrid(cells);
+    TileGrid.made.set(cells, grid);
+    return grid;
+  }
+
+  private constructor(readonly cells: number) {
     const g = gridLayout(cells);
     this.position = new THREE.BufferAttribute(g.position, 3);
     this.rim = new THREE.BufferAttribute(rimDirections(cells, g.vertexCount), 2);
@@ -64,13 +75,19 @@ export function halve(own: TileAttributes, parent: TileAttributes | null, cells:
   const height = new Int16Array(vertexCount * 2);
   const normal = new Int8Array(vertexCount * 4);
   const ground = new Uint8Array(vertexCount * 4);
+  const sky = new Uint8Array(vertexCount * 4);
+  const skyline = new Uint8Array(vertexCount * AROUND);
   const top = south ? half : 0;
   const left = east ? half : 0;
   for (let v = 0; v < vertexCount; v++) {
     const r = row[v]!;
     const c = col[v]!;
     const k = (r * n + c) * 2;
-    for (let m = 0; m < 4; m++) ground[v * 4 + m] = own.ground[k * 4 + m]!;
+    for (let m = 0; m < 4; m++) {
+      ground[v * 4 + m] = own.ground[k * 4 + m]!;
+      sky[v * 4 + m] = own.sky[k * 4 + m]!;
+    }
+    for (let m = 0; m < AROUND; m++) skyline[v * AROUND + m] = own.skyline[k * AROUND + m]!;
     height[v * 2] = height[v * 2 + 1] = own.height[k * 2]!;
     for (let m = 0; m < 2; m++) normal[v * 4 + m] = normal[v * 4 + 2 + m] = own.normal[k * 4 + m]!;
     if (!parent) continue;
@@ -85,7 +102,7 @@ export function halve(own: TileAttributes, parent: TileAttributes | null, cells:
     height[v * 2 + 1] = Math.max(-32768, Math.min(32767, Math.round((metres - own.base) / own.unit)));
     for (let m = 0; m < 2; m++) normal[v * 4 + 2 + m] = Math.round((parent.normal[a * 4 + m]! + parent.normal[b * 4 + m]!) / 2);
   }
-  return { ...own, height, normal, ground };
+  return { ...own, height, normal, ground, sky, skyline };
 }
 
 /**

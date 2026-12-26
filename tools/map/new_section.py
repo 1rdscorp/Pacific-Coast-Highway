@@ -18,6 +18,7 @@ from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import numpy as np  # noqa: E402
 from pyproj import Transformer  # noqa: E402
 
 from pch_map.config import TOOLS, tile_size  # noqa: E402
@@ -41,6 +42,37 @@ def lidar_tiles(box, zone):
             cells[m.group(2)].append((it["publicationDate"], it["downloadURL"]))
     # oldest first: later files overwrite earlier ones where they overlap
     return [u for c in sorted(cells) for _, u in sorted(cells[c])]
+
+
+def inside(ring, x, y):
+    """Which points lie inside a closed line: those from which a ray to the east crosses it an odd number of times."""
+    a, b = np.asarray(ring, float)[:-1, :2], np.asarray(ring, float)[1:, :2]
+    odd = np.zeros(x.shape, bool)
+    for (x0, y0), (x1, y1) in zip(a, b):
+        if y0 != y1:
+            odd ^= ((y0 > y) != (y1 > y)) & (x < x0 + (y - y0) * (x1 - x0) / (y1 - y0))
+    return odd
+
+
+def point_cloud(box, ends):
+    """The newest public laser survey that covers both ends and at least half as much of the box as any other."""
+    x, y = (a.ravel() for a in np.meshgrid(np.linspace(box[0], box[2], 25), np.linspace(box[1], box[3], 25)))
+    x, y = np.append(x, [p[1] for p in ends]), np.append(y, [p[0] for p in ends])
+    found = []
+    for f in json.loads(_get("https://usgs.entwine.io/boundaries/resources.geojson"))["features"]:
+        shape = f["geometry"]
+        parts = shape["coordinates"] if shape["type"] == "MultiPolygon" else [shape["coordinates"]]
+        hit = np.zeros(x.shape, bool)
+        for rings in parts:
+            line = np.asarray(rings[0], float)
+            if line[:, 0].max() < box[0] or line[:, 0].min() > box[2] or line[:, 1].max() < box[1] or line[:, 1].min() > box[3]:
+                continue
+            hit |= inside(rings[0], x, y)
+        if hit[-2:].all():
+            year = max([int(v) for v in re.findall(r"(?<!\d)(20\d\d)(?!\d)", f["properties"]["name"])] or [0])
+            found.append((year, float(hit.mean()), f["properties"]["url"]))
+    most = max((share for _, share, _ in found), default=0)
+    return max((f for f in found if f[1] >= most / 2), default=(0, 0, ""))[2]
 
 
 def main():
@@ -92,11 +124,13 @@ def main():
     found = json.loads(_get("https://planetarycomputer.microsoft.com/api/stac/v1/search", body, {"Content-Type": "application/json"}))
     year = max(int(f["properties"]["datetime"][:4]) for f in found["features"])
 
+    cloud = point_cloud(road, (a.start, a.end))
+
     config = {
         "id": a.id, "name": a.name, "subtitle": a.subtitle, "crs": crs, "origin": {"e": e0, "n": n0}, "sea_level_navd88": 0.9,
         "corridor": {"e0": ce[0], "n0": cn[0], "e1": ce[1], "n1": cn[1]}, "full_tiles": {"i": ti, "j": tj},
         "osm_bbox": [round(v, 4) for v in road], "route_ref": a.ref, "route_direction": a.direction,
-        "route_start": list(a.start), "route_end": list(a.end), "lidar_1m": tiles, "dem_13": dem,
+        "route_start": list(a.start), "route_end": list(a.end), "lidar_1m": tiles, "point_cloud": cloud, "dem_13": dem,
         "bathymetry": "https://gis.ngdc.noaa.gov/arcgis/rest/services/DEM_mosaics/DEM_all/ImageServer",
         "naip": {"stac": "https://planetarycomputer.microsoft.com/api/stac/v1/search",
                  "sas": "https://planetarycomputer.microsoft.com/api/sas/v1/token/naip", "year": year, "seam_latitudes": []},
@@ -108,7 +142,8 @@ def main():
     if path.exists():
         raise SystemExit(f"{path} already exists")
     path.write_text(json.dumps(config, indent=1))
-    print(f"Wrote {path.relative_to(TOOLS.parents[1])}: UTM zone {zone}, {len(tiles)} lidar tiles, {len(dem)} coarse tiles, photos from {year}")
+    print(f"Wrote {path.relative_to(TOOLS.parents[1])}: UTM zone {zone}, {len(tiles)} lidar tiles, {len(dem)} coarse tiles, photos from {year}, "
+          f"laser points {cloud.split('/')[-2] if cloud else 'not found: rocks in the sea may be missing'}")
 
 
 if __name__ == "__main__":

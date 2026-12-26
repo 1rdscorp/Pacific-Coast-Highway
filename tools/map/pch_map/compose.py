@@ -10,7 +10,7 @@ import numpy as np
 from scipy.ndimage import binary_closing, binary_opening, distance_transform_edt, label, map_coordinates, maximum, uniform_filter
 from scipy.spatial import cKDTree
 
-from . import fetch
+from . import fetch, searocks
 from .config import LEVELS, STATION, tile_size
 
 ROAD_DROP = 0.40            # terrain is pushed this far below the road so it can never show through
@@ -93,6 +93,7 @@ class FineSurface:
         self._cache = {}
         self.sea_levels = self._find_sea_levels()
         self.near_sea = self._open_water()
+        self.rocks = searocks.load(sec, self)
 
     def contains(self, x0, z0, x1, z1):
         return x0 >= self.x0 and z0 >= self.z0 and x1 <= self.x1 and z1 <= self.z1
@@ -120,22 +121,24 @@ class FineSurface:
         return distance_transform_edt(~(big > 4000)[lab]) < 4
 
     def sea_pixels(self, r0, r1, c0, c1):
-        """Which 1 m samples are open sea. Rows and columns near the edge of the window are less certain."""
-        raw = np.asarray(self.raw[r0:r1, c0:c1])
+        """Which 1 m samples are open sea."""
+        m = 6                          # closing gaps is unsure this close to the edge of what it is given
+        a, c = max(r0 - m, 0), max(c0 - m, 0)
+        raw = np.asarray(self.raw[a:r1 + m, c:c1 + m])
         sea = self._flat_sea(raw)
         if len(self.sea_levels) > 1:
             # where two survey flights met at different tides, a strip a few metres wide slopes from one level to the other
             sea |= binary_closing(sea, iterations=4) & (raw < max(self.sea_levels) + 0.02)
+        sea = sea[r0 - a:r1 - a, c0 - c:c1 - c]
         rr, cc = np.arange(r0, r1) // 4, np.arange(c0, c1) // 4
         return sea & self.near_sea[np.ix_(rr, cc)]
 
-    def natural(self, x0, z0, nx, nz):
-        """Ground heights at lattice points (x0.., z0..), sea floor included."""
-        pad = 44
+    def measured(self, x0, z0, nx, nz):
+        """Ground heights of the elevation model at lattice points (x0.., z0..), and which of them it shows as open sea."""
         h, w = self.raw.shape
-        r0, c0 = z0 - self.z0 - pad, x0 - self.x0 - pad
-        rows = np.clip(np.arange(r0 - 1, r0 + nz + 2 * pad), 0, h - 1)
-        cols = np.clip(np.arange(c0 - 1, c0 + nx + 2 * pad), 0, w - 1)
+        r0, c0 = z0 - self.z0, x0 - self.x0
+        rows = np.clip(np.arange(r0 - 1, r0 + nz), 0, h - 1)
+        cols = np.clip(np.arange(c0 - 1, c0 + nx), 0, w - 1)
         a, b, c, d = rows[0], rows[-1] + 1, cols[0], cols[-1] + 1
         raw = np.asarray(self.raw[a:b, c:d])[np.ix_(rows - a, cols - c)]
         sea = self.sea_pixels(a, b, c, d)[np.ix_(rows - a, cols - c)]
@@ -143,8 +146,12 @@ class FineSurface:
         z = np.where(sea, 0, np.nan_to_num(raw)).astype(np.float32)
         four = lambda q: q[1:, 1:] + q[1:, :-1] + q[:-1, 1:] + q[:-1, :-1]
         cnt = four(land)
-        ground = four(z) / np.maximum(cnt, 1) - self.sec.sea
-        is_sea = cnt < 2
+        return four(z) / np.maximum(cnt, 1) - self.sec.sea, cnt < 2
+
+    def natural(self, x0, z0, nx, nz):
+        """Ground heights at lattice points (x0.., z0..), rocks in the sea and sea floor included."""
+        pad = 44
+        ground, is_sea = self.measured(x0 - pad, z0 - pad, nx + 2 * pad, nz + 2 * pad)
         if not is_sea.any():
             return ground[pad:-pad, pad:-pad]
         x = x0 - pad + np.arange(nx + 2 * pad)
@@ -157,7 +164,9 @@ class FineSurface:
         # soften the survey's step at the water line so waves meet a slope, not a kerb
         edge = ((distance_transform_edt(~is_sea) < 5) | (fine < 9)) & (out < 1.2)
         out = np.where(edge, uniform_filter(out, 5), out)
-        return out[pad:-pad, pad:-pad].astype(np.float32)
+        out = out[pad:-pad, pad:-pad].astype(np.float32)
+        self.rocks.lay_on(out, x0, z0)
+        return out
 
     def window(self, x0, z0, count_x, count_z):
         w = self.natural(int(x0), int(z0), count_x, count_z)
@@ -180,6 +189,21 @@ class FineSurface:
         return out
 
 
+def sea_cells(far):
+    """Which samples of the coarse terrain are sea. It carries strips of sea frozen at the tide level of each survey, and gentle slopes where two of these levels meet."""
+    low = far[np.isfinite(far) & (far > -1) & (far < 1.8)]
+    values, count = np.unique(np.round(low, 3), return_counts=True)
+    sea = ~np.isfinite(far) | (far < 0.35)
+    for v in values[count > 2500]:
+        sea |= np.abs(far - v) < 0.012
+    sea |= binary_closing(sea, iterations=3) & (far < 1.8)        # hairlines where two strips meet
+    # land by itself that nowhere rises above the tides is a leftover too, however large: such a slope runs along the coast for miles
+    pieces, many = label(~sea)
+    awash = np.asarray(maximum(np.nan_to_num(far, nan=-9), pieces, np.arange(many + 1))) < 1.8
+    awash[0] = False
+    return sea | awash[pieces]
+
+
 def base_surface(sec):
     """An 8 m surface for everything and a lazy 1 m surface near the road, before the road is added."""
     full = _full_lattice(sec)
@@ -192,17 +216,7 @@ def base_surface(sec):
     ce, cn = sec.to_utm(fx0 + np.arange(fnx) * 8, fz0 + np.arange(fnz) * 8)
     in_x = np.where((ce > fine.e0 + 8) & (ce < fine.e1 - 8))[0]
     in_z = np.where((cn > fine.n0 + 8) & (cn < fine.n1 - 8))[0]
-    # the coarse terrain also carries strips of sea frozen at the tide level of each survey
-    low = far[np.isfinite(far) & (far > -1) & (far < 1.8)]
-    values, count = np.unique(np.round(low, 3), return_counts=True)
-    sea8 = ~np.isfinite(far) | (far < 0.35)
-    for v in values[count > 2500]:
-        sea8 |= np.abs(far - v) < 0.012
-    sea8 |= binary_closing(sea8, iterations=3) & (far < 1.8)      # hairlines where two strips meet
-    islets, _ = label(~sea8)                                      # small, almost awash patches are leftovers too
-    small = np.bincount(islets.ravel()) < 200
-    low_top = np.asarray(maximum(np.nan_to_num(far, nan=-9), islets, np.arange(len(small)))) < 1.8
-    sea8 |= (small & low_top)[islets] & (islets > 0)
+    sea8 = sea_cells(far)
     sr, sc = (fine.n1 - cn[in_z]).astype(int) // 4, (ce[in_x] - fine.e0).astype(int) // 4
     sea8[np.ix_(in_z, in_x)] = fine.near_sea[np.ix_(sr, sc)]
     lab, _ = label(sea8)
@@ -228,7 +242,7 @@ def _strip(job):
 def halve_fine(fine):
     """2 m lattice of the whole corridor, built from the 1 m surface in strips and cached."""
     path = fine.sec.cache / "natural_2m.npy"
-    if path.exists():
+    if path.exists() and path.stat().st_mtime > searocks.cache_file(fine.sec).stat().st_mtime:
         return Lattice(np.load(path), fine.x0, fine.z0, 2)
     nx, nz = fine.x1 - fine.x0 + 1, fine.z1 - fine.z0 + 1
     out = np.empty(((nz + 1) // 2, (nx + 1) // 2), np.float32)
@@ -362,7 +376,7 @@ def halve(lat):
 
 
 def build_levels(sec, r, bridges):
-    """Returns the seven height lattices, finest first, plus signed distance to shore."""
+    """Returns the seven height lattices, finest first, plus signed distance to the mainland and the road."""
     road = RoadField(r)
     mask = np.zeros(len(r["x"]), bool)
     for b in bridges:

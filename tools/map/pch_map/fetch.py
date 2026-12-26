@@ -28,7 +28,7 @@ from rasterio.enums import Resampling  # noqa: E402
 from rasterio.vrt import WarpedVRT  # noqa: E402
 from rasterio.windows import from_bounds  # noqa: E402
 
-UA = "pch-map-pipeline/1.0"
+UA = "map-tool/1.0"
 
 
 def _get(url, data=None, headers=None, tries=5, timeout=120):
@@ -259,18 +259,21 @@ def naip(sec, name, bounds, px, only=None):
     return load_grid(path)
 
 
-def naip_along_road(sec, px=0.5):
-    """Full-resolution photo of the 256 m tiles the road touches (needs the route step first)."""
+def road_squares(sec):
+    """Squares (i, j) of 256 m, the terrain tiles of level 1, that the road touches or passes closely."""
     from .config import tile_size
     p = np.load(sec.cache / "route.npz")
     size, reach = tile_size(1), 170
-    boxes = set()
-    for x, z in zip(p["x"][::8], p["z"][::8]):
-        for dx in (-reach, 0, reach):
-            for dz in (-reach, 0, reach):
-                boxes.add((int((x + dx) // size), int((z + dz) // size)))
-    only = [(sec.e0 + i * size, sec.n0 - (j + 1) * size, sec.e0 + (i + 1) * size, sec.n0 - j * size) for i, j in sorted(boxes)]
-    return naip(sec, "road05", corridor_bounds(sec), px, only)
+    return {(int((x + dx) // size), int((z + dz) // size)) for x, z in zip(p["x"][::8], p["z"][::8])
+            for dx in (-reach, 0, reach) for dz in (-reach, 0, reach)}
+
+
+def naip_squares(sec, name, squares, px=0.5):
+    """Full-resolution photo of some squares of 256 m."""
+    from .config import tile_size
+    size = tile_size(1)
+    only = [(sec.e0 + i * size, sec.n0 - (j + 1) * size, sec.e0 + (i + 1) * size, sec.n0 - j * size) for i, j in sorted(squares)]
+    return naip(sec, name, corridor_bounds(sec), px, only)
 
 
 # -------------------------------------------------------------------- extents

@@ -1,4 +1,6 @@
-/** Where a drive begins: pick a vehicle, a landmark, a direction and the picture quality. Also the pause menu. */
+/** Where a drive begins: pick a vehicle, a landmark, a direction, the time of day, the weather and the picture quality. Also the pause menu. */
+import { onTheDay } from '../conditions/Conditions';
+import type { PaceName, WeatherName } from '../config/conditions';
 import { GRAPHICS, type QualityName } from '../config/graphics';
 import { METRES_PER_MILE } from '../core/math';
 import type { MapSection } from '../map/MapSection';
@@ -9,7 +11,9 @@ import { el } from './dom';
 import { ControlsList, firstControls } from './keyList';
 import { shortcut } from './prompts';
 import shieldUrl from './shield.svg';
+import { TimePicker, type Outside } from './TimePicker';
 import { VehiclePicker } from './VehiclePicker';
+import { WeatherPicker } from './WeatherPicker';
 import { approach, bound, course, vehicleWord } from './words';
 
 /** The two buttons that lead from here to the road. */
@@ -25,6 +29,9 @@ export interface StartActions {
   help(): void;
   quality(name: QualityName): void;
   vehicle(id: VehicleId): void;
+  time(hours: number): void;
+  pace(name: PaceName): void;
+  weather(name: WeatherName): void;
 }
 
 export class StartScreen {
@@ -37,6 +44,8 @@ export class StartScreen {
   /** The button that has been pressed while the vehicle is still on its way. */
   private pressed: WayOut | null = null;
   private readonly listTitle = el('legend');
+  private readonly time: TimePicker;
+  private readonly weather: WeatherPicker;
   private readonly controls: ControlsList;
 
   constructor(private readonly section: MapSection, catalog: Catalog, quality: QualityName, vehicle: VehicleId, private readonly actions: StartActions) {
@@ -45,6 +54,8 @@ export class StartScreen {
       this.controls.write();
       actions.vehicle(id);
     });
+    this.time = new TimePicker(actions, onTheDay(section.manifest.place));
+    this.weather = new WeatherPicker((name) => actions.weather(name));
     this.controls = new ControlsList(() => firstControls(this.vehicles.chosen));
     const button = (way: WayOut, go: () => void) =>
       el('button', { class: 'button primary', type: 'button', onclick: go }, el('span', {}, WAYS_OUT[way]), el('i', { class: 'road' }));
@@ -81,6 +92,8 @@ export class StartScreen {
         el('button', { class: 'button outline', type: 'button', onclick: () => actions.map() }, 'Map', shortcut('map')),
       ),
     );
+    const conditions = el('section', { class: 'plate conditions', 'aria-label': 'Time and weather', onkeydown: (e) => this.enterLeaves(e as KeyboardEvent) },
+      this.time.root, this.weather.root);
     const setup = el('aside', { class: 'plate setup', 'aria-label': 'Controls and picture quality' },
       el('h2', {}, 'Controls'), this.controls.node,
       el('div', { class: 'more' },
@@ -88,13 +101,15 @@ export class StartScreen {
         el('button', { class: 'button outline small', type: 'button', onclick: () => actions.help() }, 'Help', shortcut('help')),
       ),
       el('fieldset', { class: 'quality' }, el('legend', {}, 'Picture quality'),
-        ...Object.values(GRAPHICS).map((g) => el('label', {},
-          el('input', { type: 'radio', name: 'quality', value: g.name, checked: g.name === quality, onchange: () => actions.quality(g.name) }),
-          el('span', {}, g.label.replace(/\(.*\)/, (note) => note.replaceAll(' ', '\u00a0'))), // the note in brackets stays on one line
-        )),
+        ...Object.values(GRAPHICS).map(({ name: setting, label }) => {
+          const [title, suits] = label.split(/ \(|\)/);
+          return el('label', {},
+            el('input', { type: 'radio', name: 'quality', value: setting, checked: setting === quality, onchange: () => actions.quality(setting) }),
+            el('b', {}, title!), el('span', {}, suits!));
+        }),
       ),
     );
-    this.root = el('section', { class: 'start', 'aria-label': 'Start', hidden: true }, journey, setup,
+    this.root = el('section', { class: 'start', 'aria-label': 'Start', hidden: true }, journey, el('div', { class: 'beside' }, conditions, setup),
       el('footer', {}, creditLine(),
         later.length ? el('p', {}, `Coming later: ${new Intl.ListFormat('en').format(later)}`) : null,
       ),
@@ -120,6 +135,12 @@ export class StartScreen {
     resume.hidden = !paused;
     this.listTitle.textContent = paused ? 'Or start again at' : 'Start at';
     drive.className = paused ? 'button outline' : 'button primary';
+  }
+
+  /** Call it regularly while the menu is open: it shows the time and the weather that there are. */
+  show(outside: Outside): void {
+    this.time.show(outside);
+    this.weather.show(outside.weather, outside.coming);
   }
 
   /** The button for the controls screen gets the focus. */
@@ -176,10 +197,10 @@ export class StartScreen {
     });
   }
 
-  /** Enter on a choice does what the next button below it does. */
+  /** Enter on a choice drives off. In the pause menu that goes on with the drive, unless a place to start again has been chosen. */
   private enterLeaves(e: KeyboardEvent): void {
     if (e.key !== 'Enter' || !(e.target instanceof HTMLInputElement)) return;
-    if (e.target.name === 'vehicle' && !this.buttons.resume.hidden) this.actions.resume();
-    else this.actions.drive();
+    if (this.buttons.resume.hidden || e.target.name === 'start-at' || e.target.name === 'heading') this.actions.drive();
+    else this.actions.resume();
   }
 }

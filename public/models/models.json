@@ -81,10 +81,15 @@
       "about": "The same guardrail panel with very few triangles, for the distance. Same size and origin as guardrail-panel.",
       "made": "d325f2182a08fad7"
     },
+    "rail-reflector": {
+      "file": "roadside/rail-reflector.glb",
+      "about": "Small reflector in the hollow of a guardrail, about 11 cm tall. Its two faces look along the rail, to +X and -X. Same origin as guardrail-panel. The material called \"reflector\" shines in headlights.",
+      "made": "86cf26fc2ad979f5"
+    },
     "guardrail-end": {
       "file": "roadside/guardrail-end.glb",
-      "about": "Crash terminal for the end of a guardrail. The rail meets it at x = 0 and it reaches to x = 1.6, where a striped plate faces oncoming traffic (+X). Traffic side faces +Z, ground at y = 0. The game mirrors it for the other end.",
-      "made": "17d42c74d595f134"
+      "about": "Crash terminal for the end of a guardrail. The rail meets it at x = 0 and it reaches to x = 1.6, where a striped plate faces oncoming traffic (+X). Traffic side faces +Z, ground at y = 0. The game mirrors it for the other end. The material called \"reflector\" shines in headlights.",
+      "made": "89c723cac2c78295"
     },
     "guardrail-shoe": {
       "file": "roadside/guardrail-shoe.glb",
@@ -106,60 +111,113 @@
     },
     "plant-coyote-brush": {
       "file": "plants/coyote-brush.glb",
-      "about": "Dense rounded evergreen shrub, 1.1 m tall and 1.9 m wide.",
+      "about": "Dense rounded evergreen shrub, 1.1 m tall and 2 m wide.",
       "nodes": [
         "lod0",
         "lod1",
         "lod2"
       ],
-      "made": "dcbebd30129da651"
+      "made": "b002bc6436e13e18"
     },
     "plant-sagebrush": {
       "file": "plants/sagebrush.glb",
-      "about": "Loose gray-green shrub with thread-like leaves, 0.85 m tall and 1.4 m wide.",
+      "about": "Loose gray-green shrub with thread-like leaves, 0.95 m tall and 1.5 m wide.",
       "nodes": [
         "lod0",
         "lod1",
         "lod2"
       ],
-      "made": "26077e355308842a"
+      "made": "f82952656082f6f5"
     },
     "plant-coffeeberry": {
       "file": "plants/coffeeberry.glb",
-      "about": "Tall leafy shrub, 1.9 m tall and 2.3 m wide. Also stands in for willow thickets.",
+      "about": "Tall leafy shrub, 2 m tall and 2.4 m wide. Also stands in for poison oak, blueblossom and willow thickets.",
       "nodes": [
         "lod0",
         "lod1",
         "lod2"
       ],
-      "made": "e89da4cb072945a7"
+      "made": "2b8f0185f83bdf19"
+    },
+    "plant-lizard-tail": {
+      "file": "plants/lizard-tail.glb",
+      "about": "Low dome with narrow leaves and flat golden flower heads, 0.6 m tall and 1.2 m wide.",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2"
+      ],
+      "made": "e5b085ff37a205d5"
+    },
+    "plant-lupine": {
+      "file": "plants/lupine.glb",
+      "about": "Bush lupine: gray-green, with upright spikes of yellow flowers, 1.3 m tall and 1.7 m wide.",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2"
+      ],
+      "made": "75ddc8a07163d15d"
+    },
+    "plant-monkeyflower": {
+      "file": "plants/monkeyflower.glb",
+      "about": "Sticky monkeyflower: dark narrow leaves and orange flowers, 0.8 m tall and 1.1 m wide.",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2"
+      ],
+      "made": "2872fc7772962f88"
     },
     "plant-grass": {
       "file": "plants/grass.glb",
-      "about": "Tuft of dry grass, 0.5 m tall.",
+      "about": "Tuft of grass, 0.5 m tall. Its picture shows four kinds below one another: dry, half dry, short and green, and weeds.",
       "nodes": [
         "lod0",
         "lod1"
       ],
-      "made": "b4adc50e1ee740ee"
+      "made": "a09c61339085bb43"
     },
     "plant-bunchgrass": {
       "file": "plants/bunchgrass.glb",
       "about": "Dense clump of tall grass, 0.95 m tall.",
       "nodes": [
-        "lod0",
-        "lod1"
+        "lod0"
       ],
-      "made": "c377842bf4b0af90"
+      "made": "462da28c358f7ff5"
+    },
+    "plant-wildflowers": {
+      "file": "plants/wildflowers.glb",
+      "about": "Low flowers, 0.3 m tall. The picture shows four kinds below one another: poppies, paintbrush, seaside daisies and yellow daisies.",
+      "nodes": [
+        "lod0"
+      ],
+      "made": "e1737fcd0924b5fb"
+    },
+    "plant-mustard": {
+      "file": "plants/mustard.glb",
+      "about": "Wild mustard: thin branching stalks with a haze of small yellow flowers, 0.95 m tall. The picture shows two of them below one another.",
+      "nodes": [
+        "lod0"
+      ],
+      "made": "b9cfc38d0667b37a"
+    },
+    "plant-pampas": {
+      "file": "plants/pampas.glb",
+      "about": "Pampas grass: a fountain of narrow leaves with tattered plumes, 2.5 m tall. The picture shows two of them below one another.",
+      "nodes": [
+        "lod0"
+      ],
+      "made": "e13ce3aab8433a97"
     },
     "plant-ice-plant": {
       "file": "plants/ice-plant.glb",
-      "about": "Low flowering mat, 2.4 m across and 0.16 m high.",
+      "about": "Mat of ice plant, 1.9 m across and 0.2 m high, with fat leaves and large flowers.",
       "nodes": [
         "lod0",
         "lod1"
       ],
-      "made": "70e7a8e2d249bb39"
+      "made": "53d7899a381568e7"
     },
     "plant-cypress": {
       "file": "plants/cypress.glb",
@@ -169,7 +227,7 @@
         "lod1",
         "lod2"
       ],
-      "made": "65027443d28b8b35"
+      "made": "65dbe1c58a9e81a1"
     },
     "plant-pine": {
       "file": "plants/pine.glb",
@@ -179,7 +237,7 @@
         "lod1",
         "lod2"
       ],
-      "made": "713780411fc2f0a1"
+      "made": "b7e77e54b53c255b"
     },
     "plant-alder": {
       "file": "plants/alder.glb",
@@ -189,27 +247,17 @@
         "lod1",
         "lod2"
       ],
-      "made": "bfb89b0a21183af2"
+      "made": "b6e090a496b925cf"
     },
     "delineator": {
       "file": "roadside/delineator.glb",
       "about": "Flexible white marker post for the outside of bends. 1.2 m tall, front faces +Z, ground at y = 0. The material called \"reflector\" is the part that shines in headlights.",
       "made": "7e35e62683cc99d6"
     },
-    "boulder": {
-      "file": "roadside/boulder.glb",
-      "about": "Boulder, near version. About 2 m across and centered on the origin; the game turns, shrinks and half-buries copies of it. The material name \"shared:rock\" makes the game use the cliff texture.",
-      "made": "bdfad705691c013d"
-    },
-    "boulder-far": {
-      "file": "roadside/boulder-far.glb",
-      "about": "Boulder, distant version. About 2 m across and centered on the origin; the game turns, shrinks and half-buries copies of it. The material name \"shared:rock\" makes the game use the cliff texture.",
-      "made": "58a94d3ccaadaa0d"
-    },
     "barricade": {
       "file": "roadside/barricade.glb",
-      "about": "Type III road closure barricade. 2.44 m wide, 1.52 m tall, front faces +Z, ground at y = 0. The material called \"lamp\" flashes.",
-      "made": "42f7dfb5b6f45cc8"
+      "about": "Type III road closure barricade. 2.44 m wide, 1.52 m tall, front faces +Z, ground at y = 0. The material called \"lamp\" flashes, and \"reflector\" shines in headlights.",
+      "made": "301759c96dfa0b7d"
     },
     "concrete-barrier": {
       "file": "roadside/concrete-barrier.glb",
@@ -218,13 +266,73 @@
     },
     "sign-road-closed": {
       "file": "roadside/sign-road-closed.glb",
-      "about": "White ROAD CLOSED sign on two posts, 1.52 x 0.76 m plate. Front faces +Z, ground at y = 0.",
-      "made": "4eb9d19425b7fee2"
+      "about": "White ROAD CLOSED sign on two posts, 1.52 x 0.76 m plate. Front faces +Z, ground at y = 0. The material called \"reflector\" shines in headlights.",
+      "made": "64564172d1894d5d"
     },
     "sign-road-closed-ahead": {
       "file": "roadside/sign-road-closed-ahead.glb",
-      "about": "Orange ROAD CLOSED AHEAD diamond on two posts, 1.22 m along each edge. Front faces +Z, ground at y = 0.",
-      "made": "b65fc99f60238d3d"
+      "about": "Orange ROAD CLOSED AHEAD diamond on two posts, 1.22 m along each edge. Front faces +Z, ground at y = 0. The material called \"reflector\" shines in headlights.",
+      "made": "1e72459076a29944"
+    },
+    "rock-1": {
+      "file": "rocks/rock-1.glb",
+      "about": "Loose rock, about 2 m across, with its middle on the origin. The game turns it any way it likes, makes it larger or smaller, and buries a part of it, and paints it like the cliff behind it, whatever its material is. `lod2` is also its solid shape.",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2"
+      ],
+      "made": "88103c1bf7a6ce6e"
+    },
+    "rock-2": {
+      "file": "rocks/rock-2.glb",
+      "about": "Loose rock, about 2 m across, with its middle on the origin. The game turns it any way it likes, makes it larger or smaller, and buries a part of it, and paints it like the cliff behind it, whatever its material is. `lod2` is also its solid shape.",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2"
+      ],
+      "made": "39afc78051c29d57"
+    },
+    "rock-3": {
+      "file": "rocks/rock-3.glb",
+      "about": "Loose rock, about 2 m across, with its middle on the origin. The game turns it any way it likes, makes it larger or smaller, and buries a part of it, and paints it like the cliff behind it, whatever its material is. `lod2` is also its solid shape.",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2"
+      ],
+      "made": "a6b35d9ce57dc6f5"
+    },
+    "rock-4": {
+      "file": "rocks/rock-4.glb",
+      "about": "Loose rock, about 2 m across, with its middle on the origin. The game turns it any way it likes, makes it larger or smaller, and buries a part of it, and paints it like the cliff behind it, whatever its material is. `lod2` is also its solid shape.",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2"
+      ],
+      "made": "001db85ca9325852"
+    },
+    "rock-5": {
+      "file": "rocks/rock-5.glb",
+      "about": "Loose rock, about 2 m across, with its middle on the origin. The game turns it any way it likes, makes it larger or smaller, and buries a part of it, and paints it like the cliff behind it, whatever its material is. `lod2` is also its solid shape.",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2"
+      ],
+      "made": "a524cc7f2342ef38"
+    },
+    "rock-6": {
+      "file": "rocks/rock-6.glb",
+      "about": "Loose rock, about 2 m across, with its middle on the origin. The game turns it any way it likes, makes it larger or smaller, and buries a part of it, and paints it like the cliff behind it, whatever its material is. `lod2` is also its solid shape.",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2"
+      ],
+      "made": "44199cf369bace75"
     },
     "sedan": {
       "file": "vehicles/sedan.glb",
@@ -244,9 +352,11 @@
         "caliper_fl",
         "caliper_fr",
         "caliper_rl",
-        "caliper_rr"
+        "caliper_rr",
+        "wiper_left",
+        "wiper_right"
       ],
-      "made": "c713499f7f775690"
+      "made": "d68ec5ad586abc22"
     },
     "sign-panel": {
       "file": "signs/panel.glb",
@@ -302,6 +412,8 @@
         "fifth_wheel",
         "lines_cab",
         "lines_hook",
+        "wiper_left",
+        "wiper_right",
         "wheel_fl",
         "wheel_fr",
         "wheel_ml",
@@ -309,7 +421,7 @@
         "wheel_rl",
         "wheel_rr"
       ],
-      "made": "b4c803447e6b40dc"
+      "made": "469dbc3c9c0cc140"
     },
     "trailer": {
       "file": "vehicles/trailer.glb",

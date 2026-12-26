@@ -19,10 +19,10 @@
 }
 
 :root {
-  /* sign colours, from the Caltrans sign drawings */
-  --green: #006747;
-  --yellow: #fccc2d;
-  --white: #fcfdfb;
+  /* sign colours, from the Caltrans sign drawings, as they are by day */
+  --day-green: #006747;
+  --day-yellow: #fccc2d;
+  --day-white: #fcfdfb;
   --ink: #14191b;
   /* the road and the marine layer */
   --asphalt: #20282b;
@@ -30,7 +30,20 @@
   --hairline: #14191b26;
   --lift: 0 1px 2px #0b181d40, 0 10px 30px #0b181d38;
   /* ring around whatever the keyboard is on; screens override it where yellow would not show */
-  --focus: var(--yellow);
+  --focus: var(--day-yellow);
+}
+
+/*
+ * Signs in the dark. The darker it is outside, the darker are all white plates, green signs and yellow buttons: --dark goes from 0 by day to 1 at night
+ * (dimming.ts). On the road they get still darker than in the menus. That is the light of signs at the edge of the headlights.
+ */
+@property --dark { syntax: '<number>'; inherits: true; initial-value: 0; }
+#ui { --night-green: #00563b; --night-yellow: #dcb026; --night-white: #cdd2cc; transition: --dark 0.5s; }
+#ui :is(.display, .toast) { --night-green: #004c36; --night-yellow: #c99d1c; --night-white: #b4b9b4; }
+#ui, #ui :is(.display, .toast) {
+  --green: color-mix(in srgb, var(--day-green), var(--night-green) calc(var(--dark) * 100%));
+  --yellow: color-mix(in srgb, var(--day-yellow), var(--night-yellow) calc(var(--dark) * 100%));
+  --white: color-mix(in srgb, var(--day-white), var(--night-white) calc(var(--dark) * 100%));
 }
 
 /* Everything is sized in rem, so the interface grows gently with the window. */
@@ -115,5 +128,5 @@ kbd.none { border-style: dashed; font-weight: 400; white-space: normal; }
   #ui label:has(:checked), #ui label:has(:checked) * { color: HighlightText; }
 }
 @media (prefers-reduced-motion: reduce) {
-  #ui *, #ui *::before, #ui *::after { transition: none !important; animation: none !important; }
+  #ui, #ui *, #ui *::before, #ui *::after { transition: none !important; animation: none !important; }
 }

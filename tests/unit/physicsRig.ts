@@ -5,9 +5,12 @@
 import { resolve } from 'node:path';
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
+import type { Conditions } from '../../src/conditions/Conditions';
+import { WetRoad } from '../../src/conditions/Wetness';
 import { PHYSICS } from '../../src/config/physics';
 import { Emitter } from '../../src/core/events';
 import { FloatingOrigin } from '../../src/core/origin';
+import { Outdoors } from '../../src/game/Outdoors';
 import type { DriveInput } from '../../src/input/Input';
 import { decodeHeights, decodeMaterials, openPack } from '../../src/map/decode';
 import { Ground } from '../../src/map/Ground';
@@ -134,15 +137,22 @@ export class Rig {
   /** Called after every physics tick. */
   onTick: (() => void) | null = null;
   private spare = 0;
+  /** Nobody is ahead whom the high beams would dazzle, so they come on by themselves at night. */
+  alone = true;
+  private readonly outdoors = new Outdoors();
 
   private constructor(readonly section: TestSection, readonly origin: FloatingOrigin, readonly physics: PhysicsWorld, readonly ctx: WorldContext) {}
 
-  static async create(section: TestSection, make: (physics: PhysicsWorld, ctx: WorldContext) => Promise<Vehicle> | Vehicle = createSedan): Promise<Rig> {
+  /** Without `conditions` the road is dry and the day is clear. */
+  static async create(
+    section: TestSection, make: (physics: PhysicsWorld, ctx: WorldContext) => Promise<Vehicle> | Vehicle = createSedan, conditions?: Conditions,
+  ): Promise<Rig> {
     const origin = new FloatingOrigin();
     const physics = await PhysicsWorld.create(origin);
     const map = section as unknown as MapSection;
     const ctx = {
       scene: new THREE.Scene(), origin, section: map, ground: new Ground(map), models: { get: async () => placeholderModel(), complain: () => {} },
+      ...(conditions ? { conditions, wetness: new WetRoad(conditions, section.road) } : {}),
     } as unknown as WorldContext;
     const rig = new Rig(section, origin, physics, ctx);
     rig.colliders = new StaticColliders(physics, ctx);
@@ -214,6 +224,12 @@ export class Rig {
 
   /** One frame of auto-drive. */
   autodrive(dt: number, input: DriveInput): void {
+    const { car, ctx: { conditions } } = this;
+    if (conditions) {
+      conditions.update(dt);
+      this.outdoors.update(dt, conditions, car, this.alone);
+      this.autopilot.look(dt, conditions, this.y, car.speed, car.outside.headlights);
+    }
     this.autopilot.drive(this.x, this.z, this.heading, this.car.speed, input);
     this.frame(dt, input);
   }

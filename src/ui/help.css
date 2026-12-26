@@ -7,8 +7,11 @@
 .help .keys dt { flex: 1 1 7rem; } /* rather this goes on in a second line than the keys */
 .help .keys + .button { margin-top: 0.7rem; }
 .help :is(p, li, dd) { font-size: 0.92rem; text-wrap: pretty; }
-[data-page='Truck'] :is(p, li) { font-size: 1rem; }
+[data-page='Truck'] :is(p, li), [data-page='Weather'] :is(p, li, th, td) { font-size: 1rem; }
 .help ul { display: grid; gap: 0.18rem; }
+/* Whom the map is from, in small print under all columns */
+.help .sources { column-span: all; margin: 0; }
+.sources :is(h3, p) { display: inline; margin-right: 0.5em; font-size: 0.8rem; line-height: 1.25; }
 .legend li { display: flex; align-items: center; gap: 0.6rem; }
 .legend .lamp { flex: none; width: 1.9rem; height: 1.9rem; border-radius: 0.35rem; }
 
@@ -33,12 +36,32 @@
 .scene .dashes { stroke: var(--yellow); stroke-width: 1.8; stroke-dasharray: 14 10; }
 .scene :is(.arrow, .kingpin) { fill: var(--green); }
 .scene .here { fill: none; stroke: var(--green); stroke-width: 1.7; }
+.scene .rain { fill: none; stroke: #5d7f8d; stroke-width: 0.8; }
+.scene .water { fill: #3f86a3; }
+.scene .tyre { fill: var(--asphalt); }
+/* A few keys with what they do, side by side under a text */
+.help .in-a-row { display: flex; flex-wrap: wrap; gap: 0.35rem 1.1rem; margin-top: 0.5rem; }
+.help .in-a-row div { gap: 0.4rem; min-height: 0; padding: 0; border: 0; }
+.help .in-a-row dt { flex: none; }
+/* How far it takes to stop */
+.stops { width: 100%; margin-top: 0.8rem; border-collapse: collapse; }
+.stops :is(th, td) { padding: 0.25rem 0; text-align: right; border-bottom: 1px solid rgb(20 25 27 / 0.16); }
+.stops th:first-child { text-align: left; font-weight: 700; }
+.stops small { display: inline-block; min-width: 2.4rem; margin-left: 0.2rem; font-size: 0.85em; }
+.stops :is(th, td):last-child { padding-left: 0.6rem; }
 .help ol { display: grid; gap: 0.4rem; margin: 0; padding-left: 1.4em; }
 .help p + ol { margin-top: 0.6rem; }
 .help li::marker { font-weight: 800; }
 .help :is(p, li) kbd:not(.bare) { height: 1.4em; min-width: 1.4em; margin: -0.2em 0; }
 
-@media (min-width: 60.0625em) { [data-page='Truck'] section:is(:nth-child(3), :nth-child(5)) { break-before: column; } } /* what belongs together */
+@media (min-width: 60.0625em) { /* what belongs together */
+  :is([data-page='Truck'], [data-page='Weather']) section:is(:nth-child(3), :nth-child(5)) { break-before: column; }
+}
+@media (min-width: 60.0625em) and (max-height: 43.75em) {
+  .help .keys div { min-height: 1.8rem; }
+  .help section { margin-bottom: 0.95rem; }
+  [data-page='Weather'] :is(p, li, th, td) { font-size: 0.95rem; }
+}
 @media (max-width: 60em) { .help .page { columns: 2; } }
 @media (max-width: 42.5em) {
   .help .page { columns: 1; }

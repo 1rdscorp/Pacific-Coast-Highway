@@ -10,7 +10,7 @@ import type { TextureLibrary } from '../../assets/TextureLibrary';
 import type { ScanName } from './groundLook';
 import { cloud, CLOUD_SIZE } from './noise';
 
-const CHANNELS: ScanName[] = ['rock', 'drygrass', 'gravel'];
+const CHANNELS: ScanName[] = ['blocks', 'drygrass', 'gravel'];
 const FADE_IN_SECONDS = 0.8;
 
 export class GrainTexture {

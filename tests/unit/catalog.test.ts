@@ -1,7 +1,9 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { sectionFor } from '../../src/map/MapSection';
 import type { Catalog, Features, SectionManifest } from '../../src/map/types';
+import { MOST_STOPS } from '../../src/world/terrain/rockKinds';
 import { MAPS } from './helpers';
 
 const catalog = JSON.parse(readFileSync(resolve(MAPS, 'index.json'), 'utf8')) as Catalog;
@@ -14,6 +16,16 @@ describe('map catalogue', () => {
     expect(catalog.sections.some((s) => s.id === catalog.default && s.status === 'ready')).toBe(true);
   });
 
+  it('gives the map that the address of the page asks for, and otherwise the usual one with a word about that', () => {
+    const ask = (id?: string) => { const { entry, instead } = sectionFor(catalog, id); return [entry.id, instead]; };
+    expect(ask()).toEqual(['big-sur', null]);
+    expect(ask('big-sur')).toEqual(['big-sur', null]);
+    expect(ask('monterey')).toEqual(['big-sur', 'Monterey is coming later. This is Big Sur.']);
+    expect(ask('xyz')).toEqual(['big-sur', 'There is no such map. This is Big Sur.']);
+    const later = { ...catalog, sections: catalog.sections.map((s) => (s.id === 'monterey' ? { ...s, status: 'ready' as const } : s)) };
+    expect(sectionFor(later, 'monterey').entry.id).toBe('monterey');
+  });
+
   it('every ready section has a complete set of files and credits its data', () => {
     for (const s of catalog.sections.filter((q) => q.status === 'ready')) {
       const manifestPath = resolve(MAPS, s.path!);
@@ -24,6 +36,11 @@ describe('map catalogue', () => {
         expect(existsSync(resolve(dir, f)), `${s.id}/${f}`).toBe(true);
       }
       expect(m.attribution.join(' ')).toContain('OpenStreetMap contributors');
+      const { place: { latitude, longitude, towns }, rocks = [] } = m;
+      expect(latitude > 32 && latitude < 42 && longitude > -125 && longitude < -117, `${s.id} lies in California`).toBe(true);
+      expect(towns?.people ?? 1).toBeGreaterThan(0);
+      expect(rocks.length).toBeLessThanOrEqual(MOST_STOPS);
+      for (const { s: at, kind } of rocks) expect(kind.reduce((a, b) => a + b), `rock at ${at} m`).toBeCloseTo(1, 2);
       const f = JSON.parse(readFileSync(resolve(dir, m.features), 'utf8')) as Features;
       expect(f.landmarks.length).toBeGreaterThan(0);
       const length = (m.road.stations - 1) * m.road.spacing;
@@ -33,6 +50,12 @@ describe('map catalogue', () => {
       }
     }
   });
+});
+
+it('what is special about a section stands in its files, and not in the game', () => {
+  const src = resolve(MAPS, '../../src');
+  const code = readdirSync(src, { recursive: true }).map(String).filter((f) => f.endsWith('.ts')).map((f) => [f, readFileSync(resolve(src, f), 'utf8')] as const);
+  for (const { id } of catalog.sections) expect(code.filter(([, text]) => new RegExp(`['"\`/]${id}['"\`/]`).test(text)).map(([f]) => f), id).toEqual([]);
 });
 
 describe('road signs', () => {

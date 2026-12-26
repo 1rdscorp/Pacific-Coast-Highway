@@ -34,6 +34,64 @@
  "route_direction": "south",
  "light_station": "point-sur",
  "county": "MON",
+ "towns": {
+  "at": [
+   36.6026,
+   -121.8896
+  ],
+  "people": 150000
+ },
+ "rock_kinds": [
+  {
+   "pm": 67.757,
+   "blocks": 0.45,
+   "slabs": 0.55,
+   "crumble": 0
+  },
+  {
+   "pm": 64.339,
+   "blocks": 0.5,
+   "slabs": 0.45,
+   "crumble": 0.05
+  },
+  {
+   "pm": 63.575,
+   "blocks": 0.4,
+   "slabs": 0.15,
+   "crumble": 0.45
+  },
+  {
+   "pm": 59.783,
+   "blocks": 0.45,
+   "slabs": 0.15,
+   "crumble": 0.4
+  },
+  {
+   "pm": 59.404,
+   "blocks": 0.6,
+   "slabs": 0.35,
+   "crumble": 0.05
+  },
+  {
+   "pm": 58.713,
+   "blocks": 0.55,
+   "slabs": 0.35,
+   "crumble": 0.1
+  },
+  {
+   "pm": 58.34,
+   "blocks": 0.45,
+   "slabs": 0.15,
+   "crumble": 0.4
+  },
+  {
+   "pm": 53.058,
+   "blocks": 0.4,
+   "slabs": 0.15,
+   "crumble": 0.45
+  }
+ ],
+ "rock_kinds_about": "What the rock beside the road is like. From north to south: jointed granite, rough lumps and crumbling cuts, pale walls at Bixby Creek, the slides of Hurricane Point. Between two places one kind turns into the other.",
  "route_start": [
   36.479297,
   -121.936751
@@ -50,6 +108,11 @@
   "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/CA_AZ_FEMA_R9_Lidar_2017_D18/TIFF/USGS_1M_10_x60y403_CA_AZ_FEMA_R9_Lidar_2017_D18.tif",
   "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/CA_AZ_FEMA_R9_Lidar_2017_D18/TIFF/USGS_1M_10_x60y404_CA_AZ_FEMA_R9_Lidar_2017_D18.tif"
  ],
+ "point_cloud": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_FEMA_Z4_B1_2018/ept.json",
+ "sea_rocks": {
+  "1068296334": 7,
+  "1068296335": 8.5
+ },
  "dem_13": [
   "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/current/n37w122/USGS_13_n37w122.tif"
  ],

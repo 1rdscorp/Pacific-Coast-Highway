@@ -6,10 +6,15 @@
  */
 import * as THREE from 'three';
 import { tileKey, type TileData } from '../../map/MapSection';
+import { AROUND } from '../../map/openness';
+import { LAND_REACH } from '../atmosphere/ShadeMap';
 import type { ViewInfo, WorldContext, WorldPart } from '../context';
 import { GrainTexture } from './GrainTexture';
 import { Roadside } from './roadside';
+import { eyeAndSun, rockStops, sunWay } from './landNumbers';
+import { kindAt, kindsOf, writeStops, type KindStop } from './rockKinds';
 import { ScanTextures } from './ScanTextures';
+import type { TileUniforms } from './TerrainMaterial';
 import { halve, meetThinParent, TileGrid, type TileShape } from './tileShape';
 import { TileView, type TileStyle } from './TileView';
 
@@ -26,6 +31,8 @@ const FORGET_AFTER = 25;
 const SHADOWS = { cast: 2, receive: 1.5 };
 /** Tiles this close cast their shadow in full detail, metres per 1000 pixels of shadow map. */
 const SHARP_SHADOW_REACH = 35;
+/** On Low tiles that keep every vertex are drawn with all of them up to this distance, metres. Beyond it nobody sees a few centimetres more or less. */
+const WHOLE = 60;
 
 /** One place in the quadtree, whether or not its data has been downloaded yet. */
 interface TileNode {
@@ -48,9 +55,12 @@ export class Terrain implements WorldPart {
   private readonly roots: TileNode[] = [];
   /** Close-up textures: all the scans, or the single one used on Low. */
   private readonly scans: ScanTextures | GrainTexture;
-  private readonly style: TileStyle;
+  /** What all of the ground has in common, for everything that is painted like it. */
+  readonly style: TileStyle;
+  /** Which kind of rock is where, from north to south. */
+  readonly rocks: KindStop[];
   private readonly grid: TileGrid;
-  /** On Low, all but the finest level draw every other vertex, on this grid. */
+  /** On Low most tiles draw every other vertex, on this grid. */
   private readonly thin: TileGrid | null;
   private readonly roadside: Roadside;
   /** How far each level is drawn. */
@@ -61,6 +71,8 @@ export class Terrain implements WorldPart {
   private time = 0;
   private budget = 0;
   private eye: { x: number; y: number; z: number } = { x: 0, y: 0, z: 0 };
+  /** Where the origin of the scene was when the shaders were told which kind of rock is where. */
+  private originZ = NaN;
 
   constructor(private readonly ctx: WorldContext) {
     const { graphics, section } = ctx;
@@ -69,10 +81,13 @@ export class Terrain implements WorldPart {
     this.scans = kind === 'full' ? new ScanTextures(ctx.gl, ctx.textures, textureSize) : new GrainTexture(ctx.textures, textureSize);
     this.style = {
       kind, anisotropy: graphics.anisotropy,
-      uniforms: { ...this.scans.uniforms, uEye: { value: new THREE.Vector3() } },
+      uniforms: {
+        ...this.scans.uniforms, uShadowReach: { value: graphics.shadows?.distance ?? LAND_REACH },
+      },
     };
-    this.grid = new TileGrid(cells);
-    this.thin = vertexStep === 2 ? new TileGrid(cells / 2) : null;
+    this.rocks = kindsOf(section.manifest, section.road);
+    this.grid = TileGrid.of(cells);
+    this.thin = vertexStep === 2 ? TileGrid.of(cells / 2) : null;
     this.roadside = new Roadside(section.road);
     const { distance, mapSize } = graphics.shadows ?? { distance: 0, mapSize: 0 };
     this.shadowReach = { cast: distance * SHADOWS.cast, receive: distance * SHADOWS.receive, sharp: (mapSize / 1000) * SHARP_SHADOW_REACH };
@@ -114,13 +129,26 @@ export class Terrain implements WorldPart {
     this.waitingTiles = 0;
     this.drawnTiles = 0;
     this.eye = view;
-    this.style.uniforms.uEye.value.copy(view.camera.position);
+    view.camera.position.toArray(eyeAndSun);
+    this.followSun();
+    if (this.originZ !== this.ctx.origin.z) writeStops(this.rocks, (this.originZ = this.ctx.origin.z), rockStops);
     for (const n of this.roots) this.select(n, null);
     for (const n of this.nodes.values()) {
       if (!n.view || n.view.usedInFrame === this.frame) continue;
       n.view.show(0);
       if (view.time - n.view.usedAt > FORGET_AFTER) this.forget(n);
     }
+  }
+
+  /** Tells the shaders between which two of the directions of openness.ts the sun stands, or the moon, and how high. */
+  private followSun(): void {
+    const { x, y, z } = this.ctx.atmosphere.sunDirection;
+    const at = ((Math.atan2(z, x) / (2 * Math.PI) + 1) % 1) * AROUND;
+    for (let k = 0; k < AROUND; k++) {
+      const off = Math.abs(k - at);
+      sunWay[k] = Math.max(0, 1 - Math.min(off, AROUND - off));
+    }
+    eyeAndSun[3] = y;
   }
 
   /** Draws the part of the world this tile is responsible for. False means "not my job, let my parent draw it". */
@@ -143,7 +171,7 @@ export class Terrain implements WorldPart {
         if (c && this.select(c, v)) mask &= ~(1 << q);
       }
     }
-    v.show(mask);
+    v.show(mask, !!this.thin && away > WHOLE);
     if (!mask) return true;
     this.drawnTiles++;
     v.mesh.renderOrder = this.order(n, mask);
@@ -181,21 +209,37 @@ export class Terrain implements WorldPart {
     const shape = this.shapeOf(n);
     const gravel = n.level <= 1 ? this.roadside.mark(n, shape.grid.cells) : null;
     n.view = new TileView(this.style, n.data!, shape, gravel, this.reach[n.level]!);
+    const [north, south] = [kindAt(this.rocks, n.z0), kindAt(this.rocks, n.z0 + n.size)];
+    n.view.uniforms.uKinds.value.set(north[1], north[2], south[1], south[2]);
     this.group.add(n.view.mesh);
     return n.view;
   }
 
-  /** The tile's vertex data, thinned out if the settings ask for half the vertices (Low). */
+  /**
+   * The tile's vertex data, thinned out if the settings ask for half the vertices (Low). Where a vehicle can get to, the ground keeps all of them, or its tires would
+   * sink into what is drawn: on the finest level, and on the next one where that ends.
+   */
   private shapeOf(n: TileNode): TileShape {
     const { attributes, spacing } = n.data!;
     const { grid, thin } = this;
-    if (!thin) return { attributes, spacing, grid };
     const up = n.parent;
+    const whole = (t: TileNode): boolean => t.level === 0 || (t.level === 1 && t.children.includes(null));
+    if (!thin || (whole(n) && up && whole(up))) return { attributes, spacing, grid };
     const parent = up?.data?.attributes ?? null;
     const south = !!up && n.z0 > up.z0;
     const east = !!up && n.x0 > up.x0;
-    if (n.level === 0) return { attributes: parent ? meetThinParent(attributes, parent, grid.cells, south, east) : attributes, spacing, grid };
+    if (whole(n)) return { attributes: parent ? meetThinParent(attributes, parent, grid.cells, south, east) : attributes, spacing, grid };
     return { attributes: halve(attributes, parent, grid.cells, south, east), spacing: spacing * 2, grid: thin };
+  }
+
+  /** Where vehicles drive on a tile, and what lies right beside that: one byte per corner; null where the road is far. See roadside.ts. */
+  gravelOf(t: TileData): Uint8Array | null {
+    return this.roadside.mark(t, this.grid.cells, true);
+  }
+
+  /** What belongs to one tile only, such as its photo, for things that lie on it. Null while it is not drawn. */
+  uniformsOf(t: TileData): TileUniforms | null {
+    return this.nodes.get(t.key)?.view?.uniforms ?? null;
   }
 
   private forget(n: TileNode): void {

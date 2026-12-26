@@ -5,13 +5,12 @@
 import { mkdirSync } from 'node:fs';
 import { APEX, BASE, CSL_ELITE, driver, G29, G29_SAFARI, MENU, NO_PADDLES, PADDLES, PEDALS, SMALL, TS_XW, UNKNOWN } from './atTheWheel.mjs';
 import { move, pads, plug, UNKNOWN_PAD, unplug, WITHOUT_DRIVER, WITHOUT_G_HUB, XBOX } from './fakePads.mjs';
-import { open, serve } from './harness.mjs';
-import { checks, player } from './player.mjs';
+import { check, checkConsole, finish, open, serve } from './harness.mjs';
+import { is, player } from './player.mjs';
 
 const pictures = process.argv[2];
 if (pictures) mkdirSync(pictures, { recursive: true });
 const server = await serve();
-const { check, is, count } = checks();
 const problems = [];
 const READY = 'Your wheel is ready. Give its other buttons something to do in the list.';
 
@@ -19,7 +18,6 @@ const READY = 'Your wheel is ready. Give its other buttons something to do in th
 async function begin(system) {
   const game = await open(server.url, { query: 'manual&quality=low&vehicle=car', ui: true, before: (page) => pads(page, system) });
   const { page } = game;
-  page.setDefaultTimeout(30000);
   const me = player(page);
   const { frames, now, press, text, openPage } = me;
   await me.clear();
@@ -390,9 +388,5 @@ const truth = ({ turns, gas, brake, right, left }) => ({
   await game.end();
 }
 
-const expected = /ReadPixels|GL Driver/;
-const errors = [...new Set(problems)].filter((p) => !expected.test(p));
-check('no errors or warnings in the console', errors.length === 0, errors.slice(0, 10).join('\n'));
-console.log(count() ? `${count()} failed` : 'all passed');
-server.stop();
-process.exit(count() ? 1 : 0);
+checkConsole(problems);
+finish(server);

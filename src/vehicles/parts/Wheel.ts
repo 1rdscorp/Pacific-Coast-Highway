@@ -2,7 +2,7 @@
 import { Vector3 } from 'three';
 import { clamp } from '../../core/math';
 import type { Surface } from '../../map/types';
-import type { Tyre } from './Tyre';
+import { dry, type Tyre, type Wetted } from './Tyre';
 
 export interface WheelSpec {
   /** Middle of the hub when the vehicle stands at rest, from the centre of mass: +x left, +y up, +z forward. */
@@ -80,6 +80,9 @@ export class Wheel {
   /** Ticks since the ray last found it. */
   missed = 0;
   surface: Surface = 'asphalt';
+  /** Water that stands on it, millimetres, and what that and the wet road do to the tyre. */
+  depth = 0;
+  readonly water: Wetted = dry();
   /** World directions: the ground's normal, and along the ground the way the wheel rolls and to its left. */
   readonly normal = new Vector3(0, 1, 0);
   readonly ahead = new Vector3(0, 0, 1);
@@ -146,7 +149,8 @@ export class Wheel {
     this.spin = speed / this.rolling;
     this.vx = speed;
     this.vy = this.lift = this.climb = this.aside = this.shift = this.along = this.across = this.slip = 0;
-    this.missed = this.fx = this.fy = this.steer = this.brake = this.angle = 0;
+    this.missed = this.fx = this.fy = this.steer = this.brake = this.angle = this.depth = 0;
+    Object.assign(this.water, dry());
   }
 
   /** Metres it rolls forward per radian: a little less than the radius, because the tread is squashed. */

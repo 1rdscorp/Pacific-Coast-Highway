@@ -10,11 +10,13 @@
  */
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Quaternion, Vector3 } from 'three';
+import { DRY, type Wetness } from '../../conditions/Wetness';
 import { PHYSICS } from '../../config/physics';
-import { clamp, smoothstep } from '../../core/math';
+import { clamp, lerp, smoothstep } from '../../core/math';
 import type { Ground } from '../../map/Ground';
 import type { Surface } from '../../map/types';
 import { COLLIDES, type PhysicsWorld } from '../../physics/PhysicsWorld';
+import { isSealed } from './Tyre';
 import { Wheel, type WheelSpec } from './Wheel';
 
 /** The ray starts this far above the hub, so it still finds the ground when the wheel is pushed up into the body, metres. */
@@ -52,6 +54,8 @@ export class Chassis {
   forward = 0;
   leftward = 0;
   yawRate = 0;
+  /** How wet the ground is, 0 to 1. */
+  private wet = 0;
   /** What a loose object inside would feel: the push of road and air in the last tick, forwards and to the left, m/s^2. */
   accelerating = 0;
   cornering = 0;
@@ -168,9 +172,10 @@ export class Chassis {
   }
 
   /** Finds the ground under every wheel. Call it once per tick, before anything that wants to know speeds and loads. */
-  feel(ground: Ground): void {
+  feel(ground: Ground, wetness: Wetness = DRY): void {
     this.feelPull();
     this.look();
+    this.wet = wetness.wet;
     const { at, up, ray, physics } = this;
     ray.dir = down.copy(up).negate();
     for (const w of this.wheels) {
@@ -189,7 +194,9 @@ export class Chassis {
       w.aside = (w.spec.jack * (w.twin.lift - w.lift)) / 2;
       w.contact.copy(w.place).addScaledVector(up, -w.gap).addScaledVector(this.left, w.aside);
       const [x, z] = [physics.toMapX(at.x + w.contact.x), physics.toMapZ(at.z + w.contact.z)];
-      w.surface = ground.sample(x, z, at.y + w.contact.y + 0.5)?.surface ?? w.surface;
+      const under = ground.sample(x, z, at.y + w.contact.y + 0.5);
+      w.surface = under?.surface ?? w.surface;
+      w.depth = under ? wetness.depth(under, x, z) : 0;
       if (found) w.gap -= PHYSICS.surfaces[w.surface].bumps * bumps(x, z);
     }
   }
@@ -323,15 +330,17 @@ export class Chassis {
 
     // the tread is dragged along by the slip, and lets go again as fresh rubber rolls onto the road
     const { tyre, carcass } = spec;
+    const { water } = w;
+    tyre.wetted(load, surface, w.vx, this.wet, w.depth, water);
     const r = w.rolling;
     const [slipX, slipY] = [w.spin * r - w.vx, -w.vy];
     // share of the old deformation lost per second, which is speed over the way it takes to build up
-    const lossX = Math.abs(w.vx) * (carcass.along / tyre.stiffAlong(load, surface));
-    const lossY = Math.abs(w.vx) * (carcass.across / tyre.stiffAcross(load, surface));
+    const lossX = Math.abs(w.vx) * (carcass.along / (tyre.stiffAlong(load, surface) * water.stiffness));
+    const lossY = Math.abs(w.vx) * (carcass.across / (tyre.stiffAcross(load, surface) * water.stiffness));
     w.fresh = 1 + lossX * h;
     w.along = (w.along + slipX * h) / w.fresh;
     w.across = (w.across + slipY * h) / (1 + lossY * h);
-    const [mostX, mostY] = [tyre.mostAlong(load, surface), tyre.mostAcross(load, surface)];
+    const [mostX, mostY] = [tyre.mostAlong(load, surface) * water.grip, tyre.mostAcross(load, surface) * water.grip];
     const [kx, ky] = [carcass.along / mostX, carcass.across / mostY];
     const calm = TREAD_DAMPING / (1 + Math.abs(w.vx) / WALKING);
     let x = kx * (w.along + calm * (slipX - lossX * w.along));
@@ -358,7 +367,7 @@ export class Chassis {
         y += (slipY / sliding - y) * k;
       }
     }
-    tyre.curve(slip, surface, curve);
+    tyre.curve(slip, surface, curve, water.wet);
     w.most = mostX;
     w.pull = mostX * curve.force * x;
     w.fy = mostY * curve.force * y;
@@ -369,7 +378,18 @@ export class Chassis {
 
   /** Torque with which brake and ground hold a turning wheel back, N m. */
   drag(w: Wheel): number {
-    return w.brake + (PHYSICS.surfaces[w.surface].rolling - (w.spec.easier ?? 0)) * w.load * w.rolling;
+    const rolling = PHYSICS.surfaces[w.surface].rolling * lerp(1, PHYSICS.water.rolling, w.water.wet);
+    return w.brake + (rolling - (w.spec.easier ?? 0)) * w.load * w.rolling;
+  }
+
+  /**
+   * Force with which the water that a wheel pushes aside holds it back, N. A wheel behind another one finds less of it. A layer of one millimetre
+   * weighs a kilogram per square metre.
+   */
+  private plough({ spec, depth, water, vx, surface }: Wheel): number {
+    const { drag, behind, layer } = PHYSICS.water;
+    const film = depth + (isSealed(surface) ? layer * water.wet : 0);
+    return drag * (spec.steered ? 1 : behind) * film * spec.width * (spec.dual ? 2 : 1) * vx * Math.abs(vx);
   }
 
   /** Changes the spin of one wheel by a torque (N m), against its tyre, its brake and the drag of the ground. */
@@ -397,7 +417,7 @@ export class Chassis {
     if (w.load <= 0) return;
     // everything else goes through the links at road level
     f.copy(w.normal).addScaledVector(up, -w.normal.dot(up)).multiplyScalar(w.load);
-    f.addScaledVector(w.ahead, w.fx).addScaledVector(w.left, w.fy);
+    f.addScaledVector(w.ahead, w.fx - this.plough(w)).addScaledVector(w.left, w.fy);
     force.add(f);
     torque.add(cross.crossVectors(spec.dual ? from.copy(w.contact).addScaledVector(this.left, w.shift) : w.contact, f));
     const trail = spec.trail * Math.max(0, 1 - w.slip / 3) * clamp(w.vx, -1, 1);

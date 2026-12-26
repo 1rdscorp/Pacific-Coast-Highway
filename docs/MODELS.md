@@ -25,7 +25,7 @@ Contents: [Exporting](#exporting-from-blender), [Cars](#cars), [The dashboard](#
    leave them out, such as the cutters of Boolean modifiers, tick **Visible Objects** under Include. Leave the rest as it is, with **+Y Up** on and
    compression off.
 6. Save over the file in `public/models`. `npm run models` notices that the file is yours and leaves it alone. To get the placeholder back,
-   delete your file and run it.
+   delete your file and run it. `npm run models -- sedan` makes only the car, which is quicker.
 
 You need not apply rotation and scale, with one exception: what hangs at an angle on an object that is stretched in one direction gets bent.
 Apply the scale of that object first (Ctrl+A, Scale). The game moves no bones: what is bound to an armature comes in its rest position, unless you
@@ -54,10 +54,14 @@ wheels stand on Z = 0.
 | `cabin` | Everything inside, as the driver sees it. Add an empty of this name and hang the parts on it (select them, the empty last, Ctrl+P, Object). It is drawn only while the camera is near: from the driver's seat, up to about 5 m from the car, and over the hood once the player looks round to a window. So it may have a lot of detail |
 | `cabin_far` | The same with little detail, for the view from further away. The game shows one or the other, never both. Without it `cabin` is always drawn |
 | `steering_wheel` | Turns with the steering. Place and lean it as it should be in the car, by about 21 degrees |
+| `wiper_left`, `wiper_right` | The windshield wipers: see [Wipers](#wipers) |
 | `needle_speed` and others | See [The dashboard](#the-dashboard) |
 
+At speed the spokes of a rim melt into a blur by themselves, and so do its holes and nuts. For that, give the tire and the rim different materials. Spokes
+that are only painted on a flat disc stay sharp and seem to turn slowly or backward.
+
 What belongs together, such as the rim, spokes and pad of the steering wheel, is one object (Ctrl+J), or hangs on one (Ctrl+P, Object). Linked and
-mirrored copies are fine, and origins do not matter, except those of the needles.
+mirrored copies are fine, and origins do not matter, except those of the needles and of the wipers.
 
 **Lamps** glow if their material has the right name, such as `brakelight`: see [Names with a meaning](#names-with-a-meaning). They glow in the
 color that they have in your model. Those for braking and reversing may be lit there or not: the game switches them on and off.
@@ -65,6 +69,14 @@ color that they have in your model. Those for braking and reversing may be lit t
 **Windows.** Give them a material with an Alpha below 1 or some Transmission, and only them: the sun shines into the cabin through whatever has one.
 They may face either way and have a thickness. The driver looks out through clear glass. Stickers and paint whose picture has an Alpha are no windows:
 they count as solid.
+
+<a id="wipers"></a>
+**Wipers.** Model each one with its arm and blade as one object, the way it lies at rest at the foot of the windshield. Then set its origin to the axle
+that it turns about: put the 3D cursor there, then Object, Set Origin, Origin to 3D Cursor. The game finds out by itself which way each one wipes and how
+far there is glass for it, and it bends the blade to the shape of the windshield at every angle. They may wipe side by side or in opposite directions,
+and there may be one or three of them, as long as their names begin with `wiper_`, such as `wiper_middle`. Keep the lower edge of the rubber within 2 millimeters of the
+glass: the game takes the lowest part of each wiper for what clears the water away. How fast they go is in `src/config/wipers.ts`. A car without
+wipers has a windshield that stays wet.
 
 **Mirrors.** Give the glass of all three a material called `mirror`. The game sees by its place which one it is, and shows on it what the driver
 would see there. Each glass is one flat piece and needs no UV map. Place them where nothing hides them from the driver's eyes, as the front
@@ -193,6 +205,7 @@ is then 5.61 m ahead of it (toward -Y), the first drive axle 0.38 m ahead and th
 | `wheel_ml`, `wheel_mr` | The pairs of tires at the left and right end of the first drive axle (m for middle). Each pair is one object |
 | `wheel_rl`, `wheel_rr` | The same for the second drive axle |
 | `cabin`, `cabin_far`, `steering_wheel`, needles | As in the car. The steering wheel leans by about 39 degrees |
+| `wiper_left`, `wiper_right` | The windshield wipers, as in the car: see [Wipers](#wipers) |
 | `fifth_wheel` | The plate that carries the trailer. Model it level. It tips with the trailer that lies on it; without one its ramps hang down behind by 11 degrees. The brackets under it belong to the frame |
 | `lines_cab`, `lines_hook` | Two empties for the lines to the trailer, which the game draws because they have to stretch: where the electric cable comes out behind the cab, and the socket on the back wall that it is plugged into while there is no trailer. The air hoses are 12.5 cm to the left and right of it in both places. Without the two, the lines come out of a small plate on the back wall of the sleeper |
 
@@ -273,6 +286,7 @@ the same numbers: `trailerShells` in `src/vehicles/truckSpec.ts`.
 | Your trailer | 30,000 to 60,000: it is long, but plain |
 | A bridge | up to 60,000 |
 | A tree or bush | 300 to 2,000: hundreds are on screen |
+| A rock | 900 in `lod0`, 240 in `lod1`, 60 in `lod2`: hundreds are on screen |
 | Guardrail panel, sign, post | under 500: thousands are on screen |
 
 Every object takes time to draw, and one with three materials takes as much as three. The car that is there now has 35 such pieces, the truck 47. So when you
@@ -284,28 +298,62 @@ Most names are up to you. These do something, besides those of the objects of a 
 
 | Name | Used on | Effect |
 |---|---|---|
-| Objects `lod0`, `lod1`, `lod2` | Plants | The close, middle and distant version. A model without them is used whole at every distance |
+| Objects `lod0`, `lod1`, `lod2` | Plants, rocks | The close, middle and distant version. A model without them is used whole at every distance |
 | Object `railing_distant` | Bridges | A plain band shown instead of the small railing windows far away: see [BRIDGES.md](BRIDGES.md) |
 | Material `concrete` | Bridges | Gets the game's weathered concrete, if it has no texture of its own |
-| Material `shared:rock`, `shared:concrete` | Boulders, barriers and other roadside models | Gets the game's texture of that name |
+| Material `shared:concrete` | Barriers and other roadside models | Gets the game's texture of that name |
+| Any material | Rocks | Is not used: the game paints rocks like the cliff behind them. A rock may be made of several objects and materials. What you hit is as large as all of `lod2` together, without its hollows |
+| Material `petals`, `petals_...` | Plants | Flowers. They keep their colors, and some plants show more of them than others. See [Plants](#plants) |
 | Material `steel` | Guardrail panel | The sheet that bends around corners |
 | Material `siding` | Houses | Painted a different color on each house |
-| Material `lamp` | Road closure | Flashes |
+| Material `lamp` | Road closure | Flashes, and at night lights what is near |
+| Material `headlight` | Cars, truck | Headlights: see [Lamps](#lamps) |
+| Material `taillight` | Cars, truck, trailer | Tail lamps. They glow while the lights are on |
+| Material `markerlight` | Truck, trailer | The small amber lamps on the roof, in front and on the sides. They glow while the lights are on |
 | Material `brakelight` | Cars, truck, trailer | Glows while braking: left, right and high brake lamp |
-| Material `reverselight` | Cars, truck | Glows in reverse gear |
-| Material `taillight`, `headlight` | Cars, truck, trailer | Glow while the lights are on, from Stage 5 |
-| Material `markerlight` | Truck, trailer | The small amber lamps on the roof, in front and on the sides. They glow while the lights are on, from Stage 5 |
-| Material `reflector` | Marker posts, truck, trailer | Reflecting sheet and tape: shines in headlights, from Stage 5 |
+| Material `reverselight` | Cars, truck, trailer | Glows in reverse gear, and lights the ground behind |
+| Material `reflector` | Marker posts, guardrails, road closure, truck, trailer | Reflecting sheet and tape. By day it looks like paint, in headlights it shines in its own colors |
 | Material `indicator_left`, `indicator_right` | Cars, truck, trailer | Turn signals, front, rear and in the mirrors, from Stage 6. Left and right as seen by the driver |
-| Material `plate` | Trailer | License plate and its holder. Whatever has this material is left out of the mirrors, like the lamps on the back |
+| Material `plate` | Cars, truck, trailer | License plate and its holder. It shines in headlights, and while the lights are on, a small lamp above the one at the back lights it. In the truck's mirrors it is left out, like the lamps on the back |
 | Material `mirror`, `mirror_wide`, `mirror_hood` | Cars, truck | The game draws what is behind on them: see [Cars](#cars) and [The truck](#the-truck). They may also be called by their side, such as `mirror_left` or `mirror_right_wide`, and the one under the windshield `mirror_inside` |
 | Material `interior`, `interior_...` | Cars, truck | Lit like the inside of a cabin: see [Inside a cabin](#inside-a-cabin) |
 | Material `gauge`, `gauge_...`, `display`, `screen` | Cars, truck | Dials and screens that work: see [The dashboard](#the-dashboard) |
 
-Leaves need a picture with see-through parts. In Blender 4.2 or newer, put a Math node set to **Round** between the picture's Alpha and
-the material's Alpha, so the edges are cut out cleanly; a smooth connection also works, because the game cuts it out itself. Plants
-stand on their origin; if you change their size, change `radius` and `height` in `src/world/plants/species.ts` too, or they may grow
-over the road.
+### Lamps
+
+The game finds the lamps of a vehicle by these materials. It takes from the model where they are, how large they are and which way they face, so the
+faces of a lens must look the way that the lamp shines. The rest it knows: how bright each kind is, and when it is lit. How strongly the material glows
+in Blender does not matter.
+
+- The light on the road comes from the largest `headlight` on the left and the largest one on the right. Smaller ones, such as fog lamps in the
+  bumper, only glow. A model without any lights the road all the same, from the usual places.
+- The same goes for the red light of `taillight` and `brakelight` on the road behind, and for `reverselight`: the largest on each side counts. A lamp that goes
+  all the way across the back is fine.
+- Pieces of a lens less than 12 cm apart are one lamp.
+- Whatever is less than 60 cm in front of the headlights gets none of their light, so the bumper around them stays dark. The bodywork throws no shadow in it.
+- The body of a car or truck needs nothing else. A trailer has its own lamps, which go out when it stands alone.
+
+### Plants
+
+There is one file for each kind of plant, and the game draws thousands of copies of it. It turns them, makes them larger and smaller, bends them in the wind, and
+mixes the color of the leaves with that of the ground on the aerial photo, more so with distance.
+
+- Leaves need a picture with see-through parts. In Blender 4.2 or newer, put a Math node set to **Round** between the picture's Alpha and
+  the material's Alpha, so the edges are cut out cleanly; a smooth connection also works, because the game cuts it out itself.
+- Plants stand on their origin. If you change their size, change `radius` and `height` in `src/world/plants/species.ts` too, or they may grow
+  over the road.
+- On High, `lod0` of a bush is drawn up to about 70 ft away, `lod1` up to 200 ft, `lod2` beyond; for trees it is 260 and 720 ft. 300 triangles are plenty for a bush close up, 130 at middle
+  distance, 12 far away. Best is one picture for all of a plant: each more is one more thing to draw for every kind and distance.
+- A photograph of a whole tree in `lod2` loses its thin trunk when it is seen from far away, and the crown hangs in the air. So give `lod2` a trunk of a few triangles as well. Let it begin 10 ft
+  below the ground: far away the land is drawn more simply, and may lie a little lower.
+- Whatever wears a material called `petals` keeps its colors. Everything else counts as leaves.
+- On bushes, single flat pieces of up to four triangles are twigs, unless they are nearly as large as the whole plant. Each copy leaves out some of them, so that no two bushes look the same.
+- The pictures of grass, bunchgrass, pampas grass, mustard and small flowers show several plants of their kind below one another, all of the same size. The model wears the
+  topmost, and each copy in the game another one. If your picture has more or fewer of them, change `rows` in `src/world/plants/species.ts`. It may also show a single plant:
+  if the model wears more of the picture than the topmost row, the game uses it as it is, and all copies look the same.
+
+The leaves on the plants that are there now are photographs of scanned plants, put together by the scripts in `tools/plants`. Where each plant grows is told in
+`src/world/plants/habitats.ts`.
 
 ## Changing the placeholders
 
@@ -322,6 +370,9 @@ The car, the truck and the trailer that are there now are drawn by the scripts i
 The files called `far.mjs` make `cabin_far` out of `cabin`. Leather, soft plastic, wood and stitches are drawn by `shared/surfaces.mjs`, rivets,
 streaks and the tread of the trailer's tires by `trailer/pictures.mjs`. The names are also written in `src/vehicles/Sedan.ts` and `Truck.ts` (`name`)
 and in the descriptions in `parts`; players see neither.
+
+Everything else, from bridges to plants, is drawn by the other files in `parts`. If you change a plant there, you also need
+[Python 3](https://www.python.org/) with Pillow (`python -m pip install pillow`), which packs its picture.
 
 ## The models
 
@@ -341,32 +392,43 @@ and in the descriptions in `parts`; players see neither.
 | `buildings/house-base.glb` | Foundation: a 1 m cube with its top at y = 0. The game stretches it to the size of a house and down into the slope. |  |
 | `roadside/guardrail-panel.glb` | One guardrail panel with its two posts, near version. 3.81 m along X and centered on it, traffic side faces +Z with the front of the steel at z = 0, top of the steel 0.79 m above the ground (y = 0), posts reach 1.35 m into the ground. The game bends copies of it round corners, so keep a few cuts along the length, and call the material of the sheet "steel". |  |
 | `roadside/guardrail-panel-far.glb` | The same guardrail panel with very few triangles, for the distance. Same size and origin as guardrail-panel. |  |
-| `roadside/guardrail-end.glb` | Crash terminal for the end of a guardrail. The rail meets it at x = 0 and it reaches to x = 1.6, where a striped plate faces oncoming traffic (+X). Traffic side faces +Z, ground at y = 0. The game mirrors it for the other end. |  |
+| `roadside/rail-reflector.glb` | Small reflector in the hollow of a guardrail, about 11 cm tall. Its two faces look along the rail, to +X and -X. Same origin as guardrail-panel. The material called "reflector" shines in headlights. |  |
+| `roadside/guardrail-end.glb` | Crash terminal for the end of a guardrail. The rail meets it at x = 0 and it reaches to x = 1.6, where a striped plate faces oncoming traffic (+X). Traffic side faces +Z, ground at y = 0. The game mirrors it for the other end. The material called "reflector" shines in headlights. |  |
 | `roadside/guardrail-shoe.glb` | Where a guardrail meets a bridge: the rail flattens into a plate with five bolts. The rail meets it at x = 0 and it reaches to x = 0.85. Traffic side faces +Z, ground at y = 0. The game mirrors it for the other end. |  |
 | `landmarks/point-sur-lighthouse.glb` | Point Sur Lighthouse: square sandstone tower with a black iron lantern between two low wings. 24 x 17 m terrace, 15 m from terrace to the ball on the lantern, front (+Z) faces the sea, terrace at y = 0 with a retaining wall 15 m deep. The empty node "focus" marks the light. | `focus` |
 | `landmarks/point-sur-station.glb` | The keepers' buildings on top of Point Sur rock, all in one model. Placed without turning: +X is east, +Z is south, y = 0 is sea level, and the origin is below the lighthouse. Foundations reach 9 m down so nothing floats when the rock is drawn coarsely. |  |
-| `plants/coyote-brush.glb` | Dense rounded evergreen shrub, 1.1 m tall and 1.9 m wide. | `lod0`, `lod1`, `lod2` |
-| `plants/sagebrush.glb` | Loose gray-green shrub with thread-like leaves, 0.85 m tall and 1.4 m wide. | `lod0`, `lod1`, `lod2` |
-| `plants/coffeeberry.glb` | Tall leafy shrub, 1.9 m tall and 2.3 m wide. Also stands in for willow thickets. | `lod0`, `lod1`, `lod2` |
-| `plants/grass.glb` | Tuft of dry grass, 0.5 m tall. | `lod0`, `lod1` |
-| `plants/bunchgrass.glb` | Dense clump of tall grass, 0.95 m tall. | `lod0`, `lod1` |
-| `plants/ice-plant.glb` | Low flowering mat, 2.4 m across and 0.16 m high. | `lod0`, `lod1` |
+| `plants/coyote-brush.glb` | Dense rounded evergreen shrub, 1.1 m tall and 2 m wide. | `lod0`, `lod1`, `lod2` |
+| `plants/sagebrush.glb` | Loose gray-green shrub with thread-like leaves, 0.95 m tall and 1.5 m wide. | `lod0`, `lod1`, `lod2` |
+| `plants/coffeeberry.glb` | Tall leafy shrub, 2 m tall and 2.4 m wide. Also stands in for poison oak, blueblossom and willow thickets. | `lod0`, `lod1`, `lod2` |
+| `plants/lizard-tail.glb` | Low dome with narrow leaves and flat golden flower heads, 0.6 m tall and 1.2 m wide. | `lod0`, `lod1`, `lod2` |
+| `plants/lupine.glb` | Bush lupine: gray-green, with upright spikes of yellow flowers, 1.3 m tall and 1.7 m wide. | `lod0`, `lod1`, `lod2` |
+| `plants/monkeyflower.glb` | Sticky monkeyflower: dark narrow leaves and orange flowers, 0.8 m tall and 1.1 m wide. | `lod0`, `lod1`, `lod2` |
+| `plants/grass.glb` | Tuft of grass, 0.5 m tall. Its picture shows four kinds below one another: dry, half dry, short and green, and weeds. | `lod0`, `lod1` |
+| `plants/bunchgrass.glb` | Dense clump of tall grass, 0.95 m tall. | `lod0` |
+| `plants/wildflowers.glb` | Low flowers, 0.3 m tall. The picture shows four kinds below one another: poppies, paintbrush, seaside daisies and yellow daisies. | `lod0` |
+| `plants/mustard.glb` | Wild mustard: thin branching stalks with a haze of small yellow flowers, 0.95 m tall. The picture shows two of them below one another. | `lod0` |
+| `plants/pampas.glb` | Pampas grass: a fountain of narrow leaves with tattered plumes, 2.5 m tall. The picture shows two of them below one another. | `lod0` |
+| `plants/ice-plant.glb` | Mat of ice plant, 1.9 m across and 0.2 m high, with fat leaves and large flowers. | `lod0`, `lod1` |
 | `plants/cypress.glb` | Wind-swept Monterey cypress with a flat top, 9 m tall. It leans toward +Z, away from the wind. | `lod0`, `lod1`, `lod2` |
 | `plants/pine.glb` | Monterey pine with an open rounded crown, 14 m tall. | `lod0`, `lod1`, `lod2` |
 | `plants/alder.glb` | Broadleaf creek tree with a rounded crown, 9.5 m tall. | `lod0`, `lod1`, `lod2` |
 | `roadside/delineator.glb` | Flexible white marker post for the outside of bends. 1.2 m tall, front faces +Z, ground at y = 0. The material called "reflector" is the part that shines in headlights. |  |
-| `roadside/boulder.glb` | Boulder, near version. About 2 m across and centered on the origin; the game turns, shrinks and half-buries copies of it. The material name "shared:rock" makes the game use the cliff texture. |  |
-| `roadside/boulder-far.glb` | Boulder, distant version. About 2 m across and centered on the origin; the game turns, shrinks and half-buries copies of it. The material name "shared:rock" makes the game use the cliff texture. |  |
-| `roadside/barricade.glb` | Type III road closure barricade. 2.44 m wide, 1.52 m tall, front faces +Z, ground at y = 0. The material called "lamp" flashes. |  |
+| `roadside/barricade.glb` | Type III road closure barricade. 2.44 m wide, 1.52 m tall, front faces +Z, ground at y = 0. The material called "lamp" flashes, and "reflector" shines in headlights. |  |
 | `roadside/concrete-barrier.glb` | Movable concrete barrier. 3.05 m long along X, 0.81 m tall, ground at y = 0. The material name "shared:concrete" makes the game use the concrete texture. |  |
-| `roadside/sign-road-closed.glb` | White ROAD CLOSED sign on two posts, 1.52 x 0.76 m plate. Front faces +Z, ground at y = 0. |  |
-| `roadside/sign-road-closed-ahead.glb` | Orange ROAD CLOSED AHEAD diamond on two posts, 1.22 m along each edge. Front faces +Z, ground at y = 0. |  |
-| `vehicles/sedan.glb` | The car: Dovemont Whimbrel, a mid-size sedan 4.90 m long. Front faces +Z, ground at y = 0, origin half way between the axles. See [Cars](#cars). | `cabin`, `cabin_far`, `steering_wheel`, `needle_speed`, `needle_revs`, `needle_fuel`, `needle_coolant`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr`, `caliper_fl`, `caliper_fr`, `caliper_rl`, `caliper_rr` |
+| `roadside/sign-road-closed.glb` | White ROAD CLOSED sign on two posts, 1.52 x 0.76 m plate. Front faces +Z, ground at y = 0. The material called "reflector" shines in headlights. |  |
+| `roadside/sign-road-closed-ahead.glb` | Orange ROAD CLOSED AHEAD diamond on two posts, 1.22 m along each edge. Front faces +Z, ground at y = 0. The material called "reflector" shines in headlights. |  |
+| `rocks/rock-1.glb` | Loose rock, about 2 m across, with its middle on the origin. The game turns it any way it likes, makes it larger or smaller, and buries a part of it, and paints it like the cliff behind it, whatever its material is. `lod2` is also its solid shape. | `lod0`, `lod1`, `lod2` |
+| `rocks/rock-2.glb` | Loose rock, about 2 m across, with its middle on the origin. The game turns it any way it likes, makes it larger or smaller, and buries a part of it, and paints it like the cliff behind it, whatever its material is. `lod2` is also its solid shape. | `lod0`, `lod1`, `lod2` |
+| `rocks/rock-3.glb` | Loose rock, about 2 m across, with its middle on the origin. The game turns it any way it likes, makes it larger or smaller, and buries a part of it, and paints it like the cliff behind it, whatever its material is. `lod2` is also its solid shape. | `lod0`, `lod1`, `lod2` |
+| `rocks/rock-4.glb` | Loose rock, about 2 m across, with its middle on the origin. The game turns it any way it likes, makes it larger or smaller, and buries a part of it, and paints it like the cliff behind it, whatever its material is. `lod2` is also its solid shape. | `lod0`, `lod1`, `lod2` |
+| `rocks/rock-5.glb` | Loose rock, about 2 m across, with its middle on the origin. The game turns it any way it likes, makes it larger or smaller, and buries a part of it, and paints it like the cliff behind it, whatever its material is. `lod2` is also its solid shape. | `lod0`, `lod1`, `lod2` |
+| `rocks/rock-6.glb` | Loose rock, about 2 m across, with its middle on the origin. The game turns it any way it likes, makes it larger or smaller, and buries a part of it, and paints it like the cliff behind it, whatever its material is. `lod2` is also its solid shape. | `lod0`, `lod1`, `lod2` |
+| `vehicles/sedan.glb` | The car: Dovemont Whimbrel, a mid-size sedan 4.90 m long. Front faces +Z, ground at y = 0, origin half way between the axles. See [Cars](#cars). | `cabin`, `cabin_far`, `steering_wheel`, `needle_speed`, `needle_revs`, `needle_fuel`, `needle_coolant`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr`, `caliper_fl`, `caliper_fr`, `caliper_rl`, `caliper_rr`, `wiper_left`, `wiper_right` |
 | `signs/panel.glb` | Rectangular sign blank, 1 x 1 m, centered, front faces +Z. Stretched to each sign size; "face" receives the printed legend. | `face`, `back` |
 | `signs/diamond.glb` | Diamond warning sign blank, 1 m corner to corner, centered, front faces +Z. | `face`, `back` |
 | `signs/post.glb` | Timber sign post, 89 mm square and 1 m tall from y = 0. Stretched to the height needed. | `post` |
 | `signs/postmile.glb` | Caltrans-style postmile paddle: narrow plate on a slim steel post. The plate is 1 x 1 m and is stretched; the post is 1 m tall. | `face`, `post` |
-| `vehicles/tractor.glb` | The truck: Harraven Homeward, a sleeper-cab tractor 8.65 m long. Front faces +Z, ground at y = 0, origin under the kingpin of the trailer, 5.61 m behind the front axle. See [The truck](#the-truck). | `cabin`, `cabin_far`, `steering_wheel`, `needle_speed`, `needle_revs`, `needle_fuel`, `needle_coolant`, `needle_oil`, `needle_boost`, `needle_air_front`, `needle_air_rear`, `needle_braking`, `fifth_wheel`, `lines_cab`, `lines_hook`, `wheel_fl`, `wheel_fr`, `wheel_ml`, `wheel_mr`, `wheel_rl`, `wheel_rr` |
+| `vehicles/tractor.glb` | The truck: Harraven Homeward, a sleeper-cab tractor 8.65 m long. Front faces +Z, ground at y = 0, origin under the kingpin of the trailer, 5.61 m behind the front axle. See [The truck](#the-truck). | `cabin`, `cabin_far`, `steering_wheel`, `needle_speed`, `needle_revs`, `needle_fuel`, `needle_coolant`, `needle_oil`, `needle_boost`, `needle_air_front`, `needle_air_rear`, `needle_braking`, `fifth_wheel`, `lines_cab`, `lines_hook`, `wiper_left`, `wiper_right`, `wheel_fl`, `wheel_fr`, `wheel_ml`, `wheel_mr`, `wheel_rl`, `wheel_rr` |
 | `vehicles/trailer.glb` | The trailer of the semi truck: a 53 ft dry van, 16.15 m long, with a sliding tandem axle. Front faces +Z, ground at y = 0, origin under the kingpin, which is 0.914 m behind the front wall. See [The trailer](#the-trailer). | `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr`, `landing_gear`, `lines_trailer` |
 <!-- models:end -->
 

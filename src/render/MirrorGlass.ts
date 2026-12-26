@@ -6,7 +6,9 @@ import * as THREE from 'three';
 import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
 import { TO_DRIVER, turnFaces } from '../vehicles/faces';
 import type { MirrorView } from '../vehicles/Vehicle';
+import { WETTEN_GLSL } from '../world/atmosphere/wet';
 import { inPicture } from './couldSee';
+import { DROP_GLSL, dropTexture, SHEET } from './dropTexture';
 import { ONLY_MAIN_VIEW } from './layers';
 
 /** Share of the light that the glass gives back. */
@@ -20,6 +22,30 @@ const DIVIDED = 12;
 
 /** As soon as this share of the width of the glass is on the page it counts fully, and less if there is only its rim. */
 const ENOUGH = 0.2;
+
+/**
+ * Drops on the glass of the mirrors outside, in the rain. A drop shows the whole picture, small and upside down. `size` is that of the picture on the glass,
+ * metres. No wiper gets there, but it faces back: so there are only some, of the numbers up to MANY on the sheet.
+ */
+const MANY = 0.4;
+function letDrop(material: THREE.MeshBasicMaterial, size: THREE.Vector2): void {
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { dropSheet: { value: dropTexture() }, glassSize: { value: size } });
+    const own = `${WETTEN_GLSL}\n${DROP_GLSL}\nuniform sampler2D dropSheet;\nuniform vec2 glassSize;\n`;
+    shader.fragmentShader = own + shader.fragmentShader.replace('#include <map_fragment>', /* glsl */ `
+      #include <map_fragment>
+      float many = ${MANY.toFixed(2)} * dropsNow();
+      if (many > 0.0) {
+        vec4 drop = texture2D(dropSheet, vMapUv * glassSize / ${SHEET.toFixed(3)});
+        float there = smoothstep(0.36, 0.6, drop.a) * dropThere(drop.b, many);
+        vec2 slope = drop.rg * 2.0 - 1.0;
+        vec3 lens = textureLod(map, clamp(vMapUv - slope * vec2(0.32, 0.45), 0.02, 0.98), 2.0).rgb;
+        lens *= mix(1.05, 0.55, smoothstep(0.45, 1.0, dot(slope, slope))); // dark towards its rim
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * lens, there);
+      }`);
+  };
+  material.customProgramCacheKey = () => 'mirror in the rain';
+}
 
 /** How far behind its glass one sees one's own eyes in a mirror, metres: as far as they are in front of a flat one, nearer in a curved one. */
 export function behindGlass({ curve }: MirrorView, middle: THREE.Vector3, eyes: THREE.Vector3): number {
@@ -77,6 +103,7 @@ export class MirrorGlass {
     const fill = seen.flat().reduce((most, { x, y }) => Math.max(most, Math.abs(x), Math.abs(y) * view.shape), 0);
     const wide = 2 * Math.max(fill, behind * Math.tan(view.across / 2));
     const high = wide / view.shape;
+    if (name !== 'mirror_inside') letDrop(this.material, new THREE.Vector2(wide, high));
     meshes.forEach((mesh, i) => {
       mesh.geometry.setAttribute('uv', new THREE.Float32BufferAttribute(seen[i]!.flatMap((p) => [0.5 + p.x / wide, 0.5 + p.y / high]), 2));
       mesh.material = this.material;

@@ -7,9 +7,10 @@ import { axles } from '../tractor/axles.mjs';
 import { bumperNet, bumperPanels } from '../tractor/bumperPanels.mjs';
 import { cabin } from '../tractor/cabin/cabin.mjs';
 import { cabNet, cabPanels, fairingLining } from '../tractor/cabPanels.mjs';
+import { HEX } from '../tractor/colours.mjs';
 import { fairingNet, fairingPanels } from '../tractor/fairingPanels.mjs';
 import { fifthWheel, fifthWheelMount, PIVOT } from '../tractor/fifthWheel.mjs';
-import { fittings, NAMES } from '../tractor/fittings.mjs';
+import { fittings, NAMES, wipers } from '../tractor/fittings.mjs';
 import { frame } from '../tractor/frame.mjs';
 import { hoodNet, hoodPanels, lampCovers } from '../tractor/hoodPanels.mjs';
 import { lamps } from '../tractor/lamps.mjs';
@@ -18,7 +19,7 @@ import { AXLES, KINGPIN, TRACK, WHEEL } from '../tractor/plan.mjs';
 import { reflectorPicture } from '../tractor/reflectors.mjs';
 import { LINES, wallParts } from '../tractor/wall.mjs';
 import { wheel } from '../tractor/wheels.mjs';
-import { picture } from './roadside.mjs';
+import { paint, picture } from './roadside.mjs';
 
 /**
  * Color and finish of everything on the truck. The names of lamps and mirrors have a meaning in the game: see docs/MODELS.md.
@@ -85,6 +86,7 @@ async function assemble(m, { left, right }) {
   /** What a node is made of, from { material name: [geometry, ...] }. */
   const looks = (list) => Object.entries(list).map(([name, geometries]) => [welded(geometries), material[name]]);
   m.mesh('fifth_wheel', looks(fifthWheel()), place(PIVOT));
+  for (const { name, at, list } of wipers()) m.mesh(name, looks({ dull: paint(HEX.rubber, ...list) }), place(at));
   for (const [name, at] of Object.entries(LINES)) m.node(`lines_${name}`, place(at));
   // each kind of wheel is stored once; on the right it stands turned round
   const drives = [['m', AXLES.drive[0]], ['r', AXLES.drive[1]]];
@@ -109,7 +111,7 @@ export default [{
   about: 'The truck: Harraven Homeward, a sleeper-cab tractor 8.65 m long. Front faces +Z, ground at y = 0, origin under the kingpin of the '
     + 'trailer, 5.61 m behind the front axle. See [The truck](#the-truck).',
   nodes: [
-    'cabin', 'cabin_far', 'steering_wheel', ...NEEDLES, 'fifth_wheel', 'lines_cab', 'lines_hook',
+    'cabin', 'cabin_far', 'steering_wheel', ...NEEDLES, 'fifth_wheel', 'lines_cab', 'lines_hook', 'wiper_left', 'wiper_right',
     'wheel_fl', 'wheel_fr', 'wheel_ml', 'wheel_mr', 'wheel_rl', 'wheel_rr',
   ],
   // a little coarser than usual, so that the cabin stays below 70,000 triangles, and much coarser for the plain one

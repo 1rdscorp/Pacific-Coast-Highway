@@ -2,7 +2,7 @@
 // In every model here the traffic side faces +Z, the front of the steel is at z = 0, the rail runs along X and the
 // ground is at y = 0. Keep the sizes in step with RAIL in src/world/structures/RoadsideRail.ts.
 import { box, cylinder, put, THREE } from '../lib.mjs';
-import { boxFaces, noise, paint, paintwork, picture, stripedBoard } from './roadside.mjs';
+import { boxFaces, noise, paint, paintwork, picture, sheeting, stripedBoard } from './roadside.mjs';
 
 const PANEL = 3.81;              // joint to joint
 const MIDDLE = 0.79 - 0.156;     // height of the middle of the steel; its top is at 0.79
@@ -164,9 +164,24 @@ export default [{
       paintwork(m, { roughness: 0.6, metallic: 0.15 })]]);
   },
 }, {
+  id: 'rail-reflector',
+  file: 'roadside/rail-reflector.glb',
+  about: 'Small reflector in the hollow of a guardrail, about 11 cm tall. Its two faces look along the rail, to +X and -X. Same origin as guardrail-panel. The material called "reflector" shines in headlights.',
+  build(m) {
+    // the hollow is this wide at the back and in front: [behind the front of the steel, half the height]
+    const outline = [[-0.078, 0.018], [-0.012, 0.056]];
+    const shape = new THREE.Shape([...outline, ...outline.toReversed().map(([z, h]) => [z, -h])].map(([z, h]) => new THREE.Vector2(-z, h)));
+    const face = (side) => {
+      const g = new THREE.ShapeGeometry(shape);
+      if (side < 0) g.scale(-1, 1, 1).setIndex([...g.index.array].reverse());
+      return put(g, side * 0.001, MIDDLE, 0, 0, (side * Math.PI) / 2, 0);
+    };
+    m.mesh('reflector', [[[face(1), face(-1)], m.material('reflector', 0xdcdcd6, { roughness: 0.25 })]]);
+  },
+}, {
   id: 'guardrail-end',
   file: 'roadside/guardrail-end.glb',
-  about: 'Crash terminal for the end of a guardrail. The rail meets it at x = 0 and it reaches to x = 1.6, where a striped plate faces oncoming traffic (+X). Traffic side faces +Z, ground at y = 0. The game mirrors it for the other end.',
+  about: 'Crash terminal for the end of a guardrail. The rail meets it at x = 0 and it reaches to x = 1.6, where a striped plate faces oncoming traffic (+X). Traffic side faces +Z, ground at y = 0. The game mirrors it for the other end. The material called "reflector" shines in headlights.',
   build(m) {
     const z = -DEPTH / 2;
     // a box that widens from the rail to the head: [x, half height, half depth]
@@ -183,8 +198,7 @@ export default [{
     m.mesh('terminal', [[[
       ...paint(0xa3a5a1, beam([0, 0.45]), put(chute, 0, MIDDLE, z), box(0.3, 0.5, 0.4, 1.4, MIDDLE, z), box(0.05, 0.54, 0.47, 1.574, MIDDLE, z)),
       ...paint(0x868a88, box(0.1, 1.7, 0.15, 0.3, -0.39, z), box(0.1, 1.55, 0.15, 1.15, -0.34, z), box(0.85, 0.07, 0.07, 0.72, 0.05, z), cable),
-      ...stripes,
-    ], paintwork(m, { roughness: 0.55, metallic: 0.15 })]]);
+    ], paintwork(m, { roughness: 0.55, metallic: 0.15 })], [stripes, sheeting(m, { roughness: 0.55, metallic: 0.15 })]]);
   },
 }, {
   id: 'guardrail-shoe',

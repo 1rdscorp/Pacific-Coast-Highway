@@ -2,7 +2,7 @@
 // cost, and whether they survive a change of picture quality, window, vehicle and graphics card. Takes pictures.
 //   node tests/e2e/mirrors.mjs out-dir
 import { mkdirSync } from 'node:fs';
-import { open, serve } from './harness.mjs';
+import { check, checkConsole, finish, open, serve } from './harness.mjs';
 
 const [out] = process.argv.slice(2);
 if (!out) throw new Error('Usage: node tests/e2e/mirrors.mjs out-dir');
@@ -11,12 +11,6 @@ const server = await serve();
 const { browser, page, problems } = await open(server.url, {
   width: 1280, height: 720, query: `manual&quality=${process.env.Q ?? 'low'}&vehicle=truck-full`, ui: true,
 });
-page.setDefaultTimeout(60000);
-let failed = 0;
-const check = (what, ok, detail = '') => {
-  if (!ok) failed++;
-  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok || detail === '' ? '' : `: ${JSON.stringify(detail)}`}`);
-};
 const picture = (name) => page.screenshot({ path: `${out}/${name}.png` });
 /** Without the panels only the small mirrors on the hood are left, which show the wide pictures. */
 const onlyForHood = (frames) => frames.every((f) => f.painted.length <= 1 && f.painted.every((name) => name.endsWith('_wide')));
@@ -28,18 +22,12 @@ await page.evaluate(async () => {
   const THREE = await import(three);
   const g = window.pch;
   const { gl } = g.renderer;
-  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const { arrive, wait } = window.inPage;
   const t = (window.trial = { THREE });
 
-  /** Runs frames without drawing until the land is there and nothing covers the view, then draws a few. */
+  /** Waits until the land is there, then draws a few frames. */
   t.settle = async (draw = 6) => {
-    g.renderer.render = () => {}; // drawing is slow here
-    for (let k = 0, since = performance.now(); k < 25 || g.state !== 'driving' || g.ui.blocking || !g.world.built; k++) {
-      if (performance.now() - since > 180000) throw new Error('The land has not arrived after three minutes');
-      g.frame(1 / 60);
-      await wait(4);
-    }
-    delete g.renderer.render;
+    await arrive();
     for (let k = 0; k < draw; k++) g.frame(1 / 60);
   };
   t.go = async (s, way, view = 'hood') => {
@@ -241,7 +229,7 @@ await page.evaluate(async () => {
     const blocks = 24;
     const read = (shown) => {
       gl.setRenderTarget(null);
-      finalPass.drawMirrored(gl, shown, 1, { x: 0, y: 0, width: 1, height: 1 });
+      finalPass.drawMirrored(gl, shown, { x: 0, y: 0, width: 1, height: 1 });
       const px = new Uint8Array(w * h * 4);
       c.readPixels(0, 0, w, h, c.RGBA, c.UNSIGNED_BYTE, px);
       const sums = new Float64Array(blocks * blocks * 3);
@@ -591,9 +579,6 @@ await trial("await g.setVehicle('truck-empty'); await t.settle(6); g.cameras.mod
 await alive('back in the truck');
 
 // the browser remarks on it when three.js throws away what a lost graphics card held
-const errors = [...new Set(problems)].filter((p) => !/ReadPixels|GL Driver|belong to this context|too many errors/.test(p));
-check('no errors or warnings in the console', errors.length === 0, errors.slice(0, 10));
-console.log(failed ? `${failed} failed` : 'all passed');
+checkConsole(problems, /belong to this context|too many errors/);
 await browser.close();
-server.stop();
-process.exit(failed ? 1 : 0);
+finish(server);

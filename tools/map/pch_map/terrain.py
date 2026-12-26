@@ -16,13 +16,18 @@ from PIL import Image
 from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinates, minimum_filter1d, uniform_filter
 from scipy.spatial import cKDTree
 
-from . import fetch
+from . import fetch, surf
+from .about import about
 from .compose import VERGE, build_levels
 from .config import LEVELS, PACK_RINGS, STATION, TILE_CELLS, TILE_VERTS, tile_size
+from .rockpaint import RockPaint
 
 VERSION = 1
 HEIGHT_STEP = [0.01, 0.02, 0.03, 0.06, 0.12, 0.25, 0.5]     # metres per stored unit, by level
 REACH = [52, 170, 620, 1800, 4600, 9500, 1e9]              # a tile exists if the road passes this close
+# Rocks in the sea are small and stand alone, so they get finer tiles than the land at their distance. By level: how close the
+# road must pass, and the least area (square metres) and height (metres) of a rock that is worth it
+ROCK_REACH = {0: (260, 400, 4), 1: (620, 60, 2), 2: (1800, 60, 2)}
 PHOTO_PX = 512
 SEA_BED = np.array([84, 80, 66], np.float32)
 PHOTO_QUALITY = [0, 76, 76, 74, 74, 74, 74]                 # level 0 borrows its parent's photo
@@ -34,7 +39,7 @@ class Photos:
 
     def __init__(self, sec):
         self.sec = sec
-        self.src = [fetch.load_grid(sec.cache / f"naip_{k}.npy") for k in ("road05", "near1", "mid4", "full16")]
+        self.src = [fetch.load_grid(sec.cache / f"naip_{k}.npy") for k in ("road05", "rocks05", "near1", "mid4", "full16")]
         self.seams = [self._seam(lat) for lat in sec.raw["naip"].get("seam_latitudes", [])]
 
     def _seam(self, latitude):
@@ -43,7 +48,7 @@ class Photos:
         Compares the land just north and south of the line and returns the gain that hides it.
         """
         from pyproj import Transformer
-        g = self.src[2]
+        g = self.src[3]
         e0, _, e1, _ = g.bounds
         lon, _ = Transformer.from_crs(self.sec.crs, 4326, always_xy=True).transform([e0, e1], [g.n1, g.n1])
         e, n = Transformer.from_crs(4326, self.sec.crs, always_xy=True).transform(lon, [latitude] * 2)
@@ -156,8 +161,8 @@ def deflate(raw):
     return c.compress(raw) + c.flush()
 
 
-def materials(h, step, im, shore):
-    """Weights per height sample: rock, sand, bare earth, and how green and bushy the cover is."""
+def materials(h, step, im, sea_rock):
+    """Weights per height sample: rock, sand, bare earth, and how green and bushy the cover is. `sea_rock` marks samples on rocks in the sea."""
     gy, gx = np.gradient(h, step)
     slope = np.hypot(gx, gy)[1:-1, 1:-1]
     z = h[1:-1, 1:-1]
@@ -174,6 +179,8 @@ def materials(h, step, im, shore):
     sand = sand * (1 - rock)
     rock = np.maximum(rock, low * (1 - sand) * np.clip(1.2 - green * 1.5, 0, 1) * (z < 4))
     earth = bare * (1 - rock) * (1 - sand)
+    if sea_rock.any():                      # the photo shows them in foam or in their own shadow
+        rock, sand, earth, green = np.where(sea_rock, 1, rock), *(np.where(sea_rock, 0, v) for v in (sand, earth, green))
     q = np.stack([rock, sand, earth, green], -1)
     return np.round(np.clip(q, 0, 1) * 15).astype(np.uint8)
 
@@ -221,16 +228,15 @@ def final_heights(lv, i, j):
 
 def _tile(job):
     lv, i, j, has_photo = job
-    lat, shore, photos = _W["levels"][lv], _W["shore"], _W["photos"]
+    lat, photos = _W["levels"][lv], _W["photos"]
     size, step = tile_size(lv), 1 << lv
     x0, z0 = i * size, j * size
     h = final_heights(lv, i, j)
     base, hb = encode_heights(h, HEIGHT_STEP[lv])
     q = (np.arange(TILE_VERTS)) * step
     zz, xx = np.meshgrid(z0 + q, x0 + q, indexing="ij")
-    sd = shore.at(xx, zz)
     im = photos.read(x0 - step / 2, z0 - step / 2, TILE_VERTS * step, TILE_VERTS)
-    mb = deflate(np.moveaxis(materials(h, step, im, sd), 2, 0).tobytes())
+    mb = deflate(np.moveaxis(materials(h, step, im, _W["rocks"].bare(xx, zz)), 2, 0).tobytes())
     pb = b""
     if has_photo:
         px = PHOTO_PX
@@ -239,6 +245,8 @@ def _tile(job):
         zz, xx = np.meshgrid(z0 + q, x0 + q, indexing="ij")
         sea = lat.at(xx, zz) < 0.25
         rgb = tidy_photo(im, sea)
+        if lv <= 4:
+            rgb = _W["rock_paint"](rgb, xx, zz)
         if lv <= 2:
             rgb = _W["paint"](rgb, xx, zz)
         buf = io.BytesIO()
@@ -288,7 +296,7 @@ class RoadPaint:
 
 def _sample_photo(self, x, z):
     e, n = self.sec.to_utm(x, z)
-    g = self.src[1]
+    g = self.src[2]
     rr, cc = g.rc(e, n)
     out = np.empty((len(rr), 4), np.float32)
     for a in range(0, len(rr), 100):
@@ -304,6 +312,20 @@ Photos.sample = _sample_photo
 
 
 # ------------------------------------------------------------------ main step
+def _rock_tiles(rocks, road):
+    """Tiles (level, i, j) that exist for the sake of rocks in the sea, and those above them."""
+    tiles = set()
+    for lv, (reach, area, top) in ROCK_REACH.items():
+        size = tile_size(lv)
+        for x0, z0, x1, z1 in rocks.extents(area, top):
+            if road.query([(x0 + x1) / 2, (z0 + z1) / 2])[0] > reach:
+                continue
+            for i in range(int(x0 // size), int(x1 // size) + 1):
+                for j in range(int(z0 // size), int(z1 // size) + 1):
+                    tiles.update((up, i >> (up - lv), j >> (up - lv)) for up in range(lv, LEVELS))
+    return tiles
+
+
 def build(sec):
     r = dict(np.load(sec.cache / "route.npz"))
     f = dict(np.load(sec.cache / "features.npz"))
@@ -311,14 +333,17 @@ def build(sec):
     r["paved_l"] = r["paved_r"] = f["paved"]
     for k in ("gravel_l", "gravel_r", "gslope_l", "gslope_r"):
         r[k] = f[k]
-    levels, shore, road = build_levels(sec, r, feats["bridges"])
-    photos = Photos(sec)
+    levels, mainland, road = build_levels(sec, r, feats["bridges"])
 
     # which tiles exist
     e0, n0, e1, n1 = fetch.sec_full_bounds(sec)
     x0, z1 = sec.to_game(e0, n0)
     x1, z0 = sec.to_game(e1, n1)
     tree = cKDTree(road.p[::4])
+    rocks = levels[0].rocks
+    rock_tiles = _rock_tiles(rocks, tree)
+    fetch.naip_squares(sec, "rocks05", {(i, j) for lv, i, j in rock_tiles if lv == 1} - fetch.road_squares(sec))
+    photos = Photos(sec)
     have = set()
     for lv in range(LEVELS - 1, -1, -1):
         size = tile_size(lv)
@@ -328,13 +353,14 @@ def build(sec):
                 if lv < LEVELS - 1 and (lv + 1, i >> 1, j >> 1) not in have:
                     continue
                 cx, cz = (i + 0.5) * size, (j + 0.5) * size
-                near = tree.query([cx, cz], distance_upper_bound=REACH[lv] + size * 0.75 if REACH[lv] < 1e8 else np.inf)[1]
-                if near >= len(tree.data):
-                    continue
-                q = tree.data[near]
-                gap = np.hypot(max(abs(q[0] - cx) - size / 2, 0), max(abs(q[1] - cz) - size / 2, 0))
-                if gap > REACH[lv]:
-                    continue
+                if (lv, i, j) not in rock_tiles:
+                    near = tree.query([cx, cz], distance_upper_bound=REACH[lv] + size * 0.75 if REACH[lv] < 1e8 else np.inf)[1]
+                    if near >= len(tree.data):
+                        continue
+                    q = tree.data[near]
+                    gap = np.hypot(max(abs(q[0] - cx) - size / 2, 0), max(abs(q[1] - cz) - size / 2, 0))
+                    if gap > REACH[lv]:
+                        continue
                 if lv < 3 and not lat.contains(i * size, j * size, (i + 1) * size, (j + 1) * size):
                     continue
                 w = lat.window(i * size, j * size, TILE_VERTS, TILE_VERTS)
@@ -343,8 +369,9 @@ def build(sec):
                 have.add((lv, i, j))
     print("  tiles per level:", [sum(1 for t in have if t[0] == lv) for lv in range(LEVELS)])
 
-    paint = RoadPaint(road, photos, f["on_bridge"])
-    shared = {"sec": sec, "levels": levels, "shore": shore, "photos": photos, "have": have, "paint": paint}
+    shared = {"sec": sec, "levels": levels, "rocks": rocks, "photos": photos, "have": have,
+              "paint": RoadPaint(road, photos, f["on_bridge"]),
+              "rock_paint": RockPaint(rocks, lambda x, z: tidy_photo(photos.sample(x, z)[None], None)[0])}
     jobs = sorted((lv, i, j, lv > 0) for lv, i, j in have)
     _init(shared)                                             # forked workers inherit this without copying
     import multiprocessing as mp
@@ -399,10 +426,11 @@ def build(sec):
     for old in packs_dir.glob("*.bin"):
         if f"packs/{old.name}" not in {p["file"] for p in packs}:
             old.unlink()
-    write_road(sec, r, f, feats, levels, road, packs, shore)
+    sea = surf.write(sec, mainland, levels[1], fetch.load_grid(sec.cache / "naip_near1.npy"), road.p)
+    write_road(sec, r, f, feats, levels, road, packs, sea)
 
 
-def write_road(sec, r, f, feats, levels, road, packs, shore):
+def write_road(sec, r, f, feats, levels, road, packs, sea):
     n = len(r["x"])
     # terrain height where the road mesh ends, so its skirt lands exactly on the ground
     verge = {}
@@ -422,17 +450,6 @@ def write_road(sec, r, f, feats, levels, road, packs, shore):
     raw = np.concatenate([np.asarray(c, np.float32) for c in cols])
     # split bytes by significance: neighbouring floats share their high bytes, which deflates well
     (sec.out / "road.bin").write_bytes(deflate(np.frombuffer(raw.tobytes(), np.uint8).reshape(-1, 4).T.tobytes()))
-
-    # signed distance to shore for the ocean shader, one byte per 8 m
-    pts = road.p
-    ex0 = int(np.floor((pts[:, 0].min() - 3600) / 512) * 512)
-    ex1 = int(np.ceil((pts[:, 0].max() + 1200) / 512) * 512)
-    ez0 = int(np.floor((pts[:, 1].min() - 4000) / 512) * 512)
-    ez1 = int(np.ceil((pts[:, 1].max() + 4000) / 512) * 512)
-    w = shore.window(ex0, ez0, (ex1 - ex0) // 8, (ez1 - ez0) // 8)
-    sdf = np.clip(np.sign(w) * np.sqrt(np.abs(w)) * 5 + 90, 0, 255).astype(np.uint8)
-    pred = np.diff(sdf.astype(np.int16), axis=1, prepend=0).astype(np.uint8)
-    (sec.out / "shore.bin").write_bytes(deflate(pred.tobytes()))
 
     def pos(i, side, d):
         sgn = -1 if side == "l" else 1
@@ -484,13 +501,13 @@ def write_road(sec, r, f, feats, levels, road, packs, shore):
     section = {
         "format": VERSION, "id": sec.id, "name": sec.raw["name"], "subtitle": sec.raw["subtitle"], "direction": sec.raw["route_direction"],
         "origin": {"epsg": sec.crs, "e": sec.e0, "n": sec.n0, "note": "x = east - e, z = n - north, y = metres above mean sea level"},
+        **about(sec, r["x"], r["z"], f["postmile"]),
         "road": {"file": "road.bin", "stations": n, "spacing": STATION, "channels": names, "verge": VERGE},
-        "shore": {"file": "shore.bin", "x0": ex0, "z0": ez0, "step": 8, "w": (ex1 - ex0) // 8, "h": (ez1 - ez0) // 8},
+        **sea,
         "features": "features.json",
         "terrain": {"cells": TILE_CELLS, "levels": LEVELS, "photo_px": PHOTO_PX, "packs": packs},
         "attribution": ["Map data (c) OpenStreetMap contributors, ODbL 1.0", "Terrain: U.S. Geological Survey 3D Elevation Program",
                         "Aerial imagery: USDA National Agriculture Imagery Program", "Sea floor: NOAA NCEI"],
     }
     (sec.out / "section.json").write_text(json.dumps(section, separators=(",", ":")))
-    print("  road.bin", (sec.out / "road.bin").stat().st_size // 1024, "KB, shore.bin", (sec.out / "shore.bin").stat().st_size // 1024,
-          "KB, features.json", (sec.out / "features.json").stat().st_size // 1024, "KB")
+    print("  road.bin", (sec.out / "road.bin").stat().st_size // 1024, "KB, features.json", (sec.out / "features.json").stat().st_size // 1024, "KB")

@@ -11,7 +11,7 @@ export const MPS_TO_MPH = 2.2369362920544;
 export const M_TO_FT = 3.280839895;
 export const METRES_PER_MILE = 1609.344;
 
-/** Small, fast, repeatable random numbers (mulberry32). */
+/** Small, fast, repeatable random numbers (Mulberry32 by Tommy Ettinger, public domain). For those that belong to a place or a thing see dice.ts. */
 export function random(seed: number): () => number {
   let a = seed >>> 0;
   return () => {

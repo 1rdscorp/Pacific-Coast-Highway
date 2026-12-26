@@ -31,6 +31,23 @@ export interface PackInfo {
   tiles: TileRef[];
 }
 
+/** A map of square cells in a file of its own. Its first value belongs to the point (x0, z0), the next ones to points `step` metres on. */
+export interface MapFrame { file: string; x0: number; z0: number; step: number; w: number; h: number }
+
+/** Where on earth a section is, degrees: sun, moon and stars go by that. */
+export interface Place {
+  latitude: number;
+  longitude: number;
+  /** Towns whose lamps light up the sky at night: where their middle is on the map, metres, and how many people live there. A lonely coast does without. */
+  towns?: { x: number; z: number; people: number };
+}
+/** What the rock is like so many metres along the road. Between two places one kind turns into the other. */
+export interface RockStop {
+  s: number;
+  /** Shares of one whole: angular blocks, large slabs between joints, and rock that crumbles. */
+  kind: readonly [blocks: number, slabs: number, crumble: number];
+}
+
 export interface SectionManifest {
   format: number;
   id: string;
@@ -39,9 +56,14 @@ export interface SectionManifest {
   /** The way you travel from the start of the route to its end. On this coast the ocean is on the right going south or east. */
   direction: Compass;
   origin: { epsg: number; e: number; n: number; note: string };
+  place: Place;
+  /** From the start of the road to its end. A section of which nobody has said anything has the same mixture everywhere. */
+  rocks?: readonly RockStop[];
   road: { file: string; stations: number; spacing: number; channels: RoadChannel[]; verge: number };
-  /** Distance to shore, one byte per cell. metres = sign(v) * (v / 5)^2 with v = byte - 90; positive is sea. */
-  shore: { file: string; x0: number; z0: number; step: number; w: number; h: number };
+  /** Distance to the shore of the mainland, one byte per cell. metres = sign(v) * (v / 5)^2 with v = byte - 90; positive is sea. */
+  shore: MapFrame;
+  /** Where waves break and more about the water near the shore; surf.ts reads it. Sections may do without. */
+  surf?: MapFrame;
   features: string;
   terrain: { cells: number; levels: number; photo_px: number; packs: PackInfo[] };
   attribution: string[];

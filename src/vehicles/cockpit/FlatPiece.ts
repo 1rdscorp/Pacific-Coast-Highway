@@ -8,6 +8,8 @@ export class FlatPiece {
   /** Metres. */
   readonly width: number;
   readonly height: number;
+  /** In the frame of the model. */
+  readonly middle = new THREE.Vector3();
 
   /** Null if the model has none. */
   static find(model: THREE.Object3D, name: string): FlatPiece | null {
@@ -21,12 +23,16 @@ export class FlatPiece {
   private constructor(model: THREE.Object3D, private readonly meshes: THREE.Mesh[]) {
     model.updateWorldMatrix(true, true);
     const toModel = new THREE.Matrix4().copy(model.matrixWorld).invert();
+    const box = new THREE.Box3();
     const { width, height, uv } = lieFlat(meshes.map((mesh) => {
       const into = new THREE.Matrix4().multiplyMatrices(toModel, mesh.matrixWorld);
       mesh.geometry = turnFaces(mesh.geometry, into, () => TO_DRIVER);
       const at = mesh.geometry.getAttribute('position');
-      return { corners: Array.from({ length: at.count }, (_, k) => new THREE.Vector3().fromBufferAttribute(at, k).applyMatrix4(into)), triangles: mesh.geometry.getIndex()!.array };
+      const corners = Array.from({ length: at.count }, (_, k) => new THREE.Vector3().fromBufferAttribute(at, k).applyMatrix4(into));
+      for (const p of corners) box.expandByPoint(p);
+      return { corners, triangles: mesh.geometry.getIndex()!.array };
     }));
+    box.getCenter(this.middle);
     this.width = width;
     this.height = height;
     meshes.forEach((mesh, i) => {

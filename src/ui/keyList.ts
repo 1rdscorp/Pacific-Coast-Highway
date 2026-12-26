@@ -27,20 +27,29 @@ const pedalsAndWheel = (): Row[] => {
   ];
 };
 
-/** What a new player needs with this vehicle, for the start screen. The map and help have buttons there, and the menu has one on the driving display. */
-export const firstControls = (vehicle: VehicleId): Row[] => [
-  ...pedalsAndWheel(),
-  { does: 'Shift by hand', actions: ['shiftUp', 'shiftDown'] },
-  ...(vehicle === 'car' ? [
-    { does: 'Stability control', actions: ['stability'] },
-  ] satisfies Row[] : [
-    { does: 'Engine brake', actions: ['engineBrake'] },
-    { does: 'Uncouple the trailer', actions: ['trailer'] },
-    { does: 'Mirrors', actions: ['mirrors'] },
-  ] satisfies Row[]),
-  { does: 'Auto-drive', actions: ['autodrive'] },
-  { does: 'Change view', actions: ['camera'] },
-  { does: 'Back on the road', actions: ['reset'] },
+/**
+ * What a new player needs with this vehicle, for the start screen, the most important things first: a low window has no room for the last ones. The map and
+ * help have buttons there, and the menu has one on the driving display.
+ */
+export const firstControls = (vehicle: VehicleId): Row[] => {
+  const truck = vehicle !== 'car';
+  return [
+    ...pedalsAndWheel(),
+    ...(truck ? [{ does: 'Engine brake', actions: ['engineBrake'] }] satisfies Row[] : []),
+    { does: 'Change view', actions: ['camera'] },
+    { does: 'Back on the road', actions: ['reset'] },
+    { does: 'Auto-drive', actions: ['autodrive'] },
+    ...(truck ? [{ does: 'Mirrors', actions: ['mirrors'] }, { does: 'Uncouple the trailer', actions: ['trailer'] }] satisfies Row[] : []),
+    { does: 'Shift by hand', actions: ['shiftUp', 'shiftDown'] },
+    ...(truck ? [] : [{ does: 'Stability control', actions: ['stability'] }] satisfies Row[]),
+  ];
+};
+
+/** What is switched on at the outside of a vehicle. */
+export const outsideControls = (): Row[] => [
+  { does: 'Headlights', actions: ['headlights'] },
+  { does: 'High beams', actions: ['highBeams'] },
+  { does: 'Windshield wipers', actions: ['wipers'] },
 ];
 
 /** Everything, for the help panel. The controls screen has the same groups. */
@@ -87,6 +96,7 @@ export const allControls = (): Group[] => [
       { does: 'Set the speed', how: 'Scroll' },
     ],
   },
+  { title: 'Lights and wipers', rows: outsideControls() },
   {
     title: 'Getting around',
     rows: [

@@ -5,8 +5,10 @@
  * its own file: LoadingScreen, StartScreen, DrivingDisplay, map/RouteMap, HelpPanel, controls/ControlsPanel, ErrorScreen.
  */
 import type { CameraMode } from '../cameras/CameraRig';
+import type { PaceName, WeatherName } from '../config/conditions';
 import type { Action } from '../config/controls';
 import type { QualityName } from '../config/graphics';
+import { remember } from '../core/remember';
 import type { Cabin } from '../game/DisplaySwitch';
 import type { Device } from '../input/Devices';
 import type { Input } from '../input/Input';
@@ -27,8 +29,10 @@ import { PadMenu } from './PadMenu';
 import { codesOf } from './prompts';
 import { RouteMap } from './map/RouteMap';
 import { StartScreen, type WayOut } from './StartScreen';
+import { PACE_TEXTS, type Outside } from './TimePicker';
 import { Toasts } from './Toasts';
 import { enter, focused } from './walk';
+import { WEATHER_TEXTS } from './WeatherPicker';
 
 export interface UiCallbacks {
   /** Start (or restart) driving at a landmark. `direction` is +1 along the route, -1 back. */
@@ -39,6 +43,10 @@ export interface UiCallbacks {
   setQuality(quality: QualityName): void;
   /** Brings another vehicle. Tells which one is there when that is done: the old one if the new one could not be loaded. */
   setVehicle(vehicle: VehicleId): Promise<VehicleId>;
+  /** The time of day in hours, how fast the clock runs from now on, and the weather. In the middle of a drive that comes when the drive goes on; all else is there at once. */
+  setTime(hours: number): void;
+  setPace(pace: PaceName): void;
+  setWeather(weather: WeatherName): void;
   /** Shows the view from the driver's seat behind the controls screen, or what was there before. Tells whether that can be seen now. */
   seat(on: boolean): boolean;
 }
@@ -72,6 +80,8 @@ export interface HudState {
   hint: string | null;
   /** The land, road and plants close by have been built, not just downloaded. */
   built: boolean;
+  /** How dark it is outside, 0 by day and 1 at night: nothing on the screen should dazzle then. */
+  dark: number;
 }
 
 /** Fog hides the scenery while a new picture quality is built, seconds. */
@@ -79,8 +89,6 @@ const REBUILD_SECONDS = 1.6;
 /** Arrow keys can run through the quality choices; only the one they stop on is built. */
 const QUALITY_DELAY_MS = 300;
 const DOWNLOAD_CHECK_MS = 2000;
-const QUALITY_KEY = 'pch.quality'; // main.ts reads them back
-const VEHICLE_KEY = 'pch.vehicle';
 
 export class Ui {
   private screen: 'loading' | 'start' | 'driving' | 'paused' = 'loading';
@@ -103,16 +111,24 @@ export class Ui {
   private built: { section: MapSection; start: StartScreen; map: RouteMap; help: HelpPanel; controls: ControlsPanel } | null = null;
   private readonly padMenu: PadMenu;
   private last: HudState | null = null;
+  /** How far everything on the screen is dimmed, 0 to 1. */
+  private dark = NaN;
   /** Had the keyboard before a panel opened, and gets it back afterwards. */
   private focusBefore: HTMLElement | null = null;
   private readonly departure = new Departure<VehicleId>();
+  /** Another weather was chosen in the pause menu, and the player is to be told when it sets out. */
+  private forecast = false;
   private qualityTimer = 0;
   private downloadWarning: string | null = null;
   private downloadCheckAt = 0;
   /** When a download was last found to have failed, by performance.now(). */
   private downloadFailedAt = 0;
 
-  constructor(readonly host: HTMLElement, readonly callbacks: UiCallbacks, readonly quality: QualityName, readonly vehicle: VehicleId, private readonly input: Input) {
+  /** `outside` is what the menu shows of time and weather. Only the game changes it. */
+  constructor(
+    readonly host: HTMLElement, readonly callbacks: UiCallbacks, readonly quality: QualityName, readonly vehicle: VehicleId, private readonly input: Input,
+    private readonly outside: Outside,
+  ) {
     this.fog = new Fog(host.querySelector('.fog')!);
     this.loading = new LoadingScreen(host.querySelector('.loading')!);
     this.display = new DrivingDisplay({ map: () => this.toggleMap(), help: () => this.toggleHelp(), menu: () => this.showMenu() });
@@ -152,6 +168,15 @@ export class Ui {
       help: () => this.toggleHelp(),
       quality: (name) => this.changeQuality(name),
       vehicle: (id) => this.changeVehicle(id),
+      time: (hours) => this.changeOutside(() => this.callbacks.setTime(hours), 'time', hours.toFixed(3)),
+      pace: (name) => {
+        this.changeOutside(() => this.callbacks.setPace(name), 'pace', name);
+        this.toast(PACE_TEXTS[name].says); // the clock stands still in the menus, so nobody would see what has changed
+      },
+      weather: (name) => {
+        this.changeOutside(() => this.callbacks.setWeather(name), 'weather', name);
+        this.forecast = true;
+      },
     });
     const map = new RouteMap(section, {
       visit: (landmark) => this.driveTo(landmark),
@@ -185,14 +210,16 @@ export class Ui {
   hud(state: HudState): void {
     this.last = state;
     if (!this.built) return;
-    const { section, map } = this.built;
+    const { section, map, start } = this.built;
     const trouble = this.checkDownloads(section);
     if (this.fog.watch(section, state, trouble)) {
       this.refresh();
       map.prepare();
     }
+    this.dim(state.dark);
     this.display.update(state, trouble);
     this.arrange();
+    if (this.screen !== 'driving') start.show(this.outside);
     map.update(state);
   }
 
@@ -299,7 +326,12 @@ export class Ui {
   }
 
   private resume(): void {
-    this.leave('resume', () => this.callbacks.resume());
+    this.leave('resume', () => {
+      this.callbacks.resume();
+      const { weather, coming } = this.outside;
+      if (this.forecast && coming) this.toast(WEATHER_TEXTS[weather].comes);
+      this.forecast = false;
+    });
   }
 
   private driveTo(landmark: Landmark): void {
@@ -324,9 +356,7 @@ export class Ui {
 
   /** Remembers the choice and rebuilds the scenery behind fog. */
   private changeQuality(name: QualityName): void {
-    try {
-      localStorage.setItem(QUALITY_KEY, name);
-    } catch { /* private window or sandboxed frame: the choice lasts until the page is reloaded */ }
+    remember('quality', name);
     this.fog.raise(REBUILD_SECONDS);
     clearTimeout(this.qualityTimer);
     this.qualityTimer = window.setTimeout(() => this.callbacks.setQuality(name), QUALITY_DELAY_MS);
@@ -337,12 +367,17 @@ export class Ui {
     const { start } = this.built!;
     start.expect(id);
     this.departure.expect(this.callbacks.setVehicle(id), (there) => {
-      try {
-        localStorage.setItem(VEHICLE_KEY, there);
-      } catch { /* as above */ }
+      remember('vehicle', there);
       start.arrived(there);
       return there === id;
     });
+  }
+
+  /** The menu shows at once what was chosen of time and weather. */
+  private changeOutside(change: () => void, choice: 'time' | 'pace' | 'weather', value: string): void {
+    change();
+    remember(choice, value);
+    this.built!.start.show(this.outside);
   }
 
   /** Lost map downloads are retried by themselves; this tells the player why the land ahead is missing. */
@@ -414,7 +449,10 @@ export class Ui {
 
     if (screen !== screenBefore) {
       if (screen === 'driving') start.close();
-      else start.open(screen === 'paused');
+      else {
+        start.show(this.outside);
+        start.open(screen === 'paused');
+      }
     }
     if (panel === 'map' && panelBefore !== 'map') map.open();
     else if (panel === 'help' && panelBefore !== 'help') {
@@ -434,6 +472,14 @@ export class Ui {
     const now = top ? focused(top) : this.canvas;
     if (now) now.focus({ preventScroll: true });
     else enter(top!);
+  }
+
+  /** The colours of plates and signs follow the light outside. From about sunset to sunrise it counts as night, for what knows only the two. */
+  private dim(dark: number): void {
+    if (dark === this.dark) return;
+    this.dark = dark;
+    this.host.style.setProperty('--dark', String(dark));
+    this.host.classList.toggle('night', dark > 0.5);
   }
 
   /** Every sign on the picture gets its place. */

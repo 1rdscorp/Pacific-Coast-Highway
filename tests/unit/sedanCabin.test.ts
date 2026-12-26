@@ -199,8 +199,11 @@ describe.runIf(placeholder)('the cabin of the sedan', () => {
 
   it('is cheap from afar, and near by costs no more than it may', () => {
     const cabin = under(named(root, 'cabin')).map((n) => n.getName());
-    const others = root.listNodes().map((n) => n.getName()).filter((n) => !cabin.includes(n) && !/^(wheel|caliper)_/.test(n));
-    expect(triangles(others), 'body and plain inside').toBeLessThanOrEqual(40_600); // as many as before there was a cabin to sit in
+    const others = root.listNodes().map((n) => n.getName()).filter((n) => !cabin.includes(n) && !/^(wheel|caliper|wiper)_/.test(n));
+    const wipers = ['wiper_left', 'wiper_right']; // the game makes one draw of them (Wipers.ts), and they need corners all along to bend with the glass
+    expect(triangles(wipers), 'wipers').toBeLessThanOrEqual(700);
+    expect(partsOf(wipers).length, 'materials of the wipers').toBe(2);
+    expect(triangles(others), 'body and plain inside').toBeLessThanOrEqual(40_200);
     expect(triangles(cabin), 'cabin').toBeLessThanOrEqual(70_000);
     expect(partsOf(others).length, 'draws').toBeLessThanOrEqual(13);
     expect(partsOf([...cabin, 'body']).length, 'draws from the seat').toBeLessThanOrEqual(22);

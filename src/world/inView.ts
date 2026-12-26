@@ -13,11 +13,18 @@ export function paintingMirror(near: Near | null): void {
   mirror = near;
 }
 
+/** Tells whether fog hides a box in the scene. Fog is the same for all cameras: those of the mirrors are close to the driver's eyes. */
+let inFog: ((box: THREE.Box3) => boolean) | null = null;
+
+export function hideInFog(hides: typeof inFog): void {
+  inFog = hides;
+}
+
 /** Draws a mesh only while this box, in the mesh's own frame, is in view. `further` is how many times further than other things a mirror shows it. */
 export function cullByBox(mesh: THREE.Mesh, box: THREE.Box3, further = 1): void {
   mesh.intersectsFrustum = (view) => {
     placed.copy(box).applyMatrix4(mesh.matrixWorld);
-    return (!mirror || placed.distanceToPoint(mirror.eye) < mirror.reach * further) && view.intersectsBox(placed);
+    return (!mirror || placed.distanceToPoint(mirror.eye) < mirror.reach * further) && view.intersectsBox(placed) && !inFog?.(placed);
   };
 }
 

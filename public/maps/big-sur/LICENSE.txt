@@ -12,7 +12,9 @@ If you publish a changed version of these two files you must offer it under the
 ODbL as well. Pictures and videos of the game only need the credit line
 "Map data (c) OpenStreetMap contributors".
 
-Terrain heights and shoreline: U.S. Geological Survey, 3D Elevation Program, and
-NOAA National Centers for Environmental Information. Public domain.
-Ground colour: USDA Farm Service Agency, National Agriculture Imagery Program,
-2024. Public domain.
+Terrain heights, rocks in the sea and shoreline: U.S. Geological Survey, 3D
+Elevation Program, and NOAA National Centers for Environmental Information.
+Public domain. Three islets that the survey does not reach have their outlines
+from OpenStreetMap.
+Ground colour and breaking waves: USDA Farm Service Agency, National Agriculture
+Imagery Program, 2024. Public domain.

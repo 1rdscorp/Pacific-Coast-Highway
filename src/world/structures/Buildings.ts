@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { random } from '../../core/math';
 import type { BuildingInfo } from '../../map/types';
 import type { ViewInfo, WorldContext, WorldPart } from '../context';
+import { HOME, HouseLights } from './HouseLights';
 import { HOUSE_MODELS, houseWings, MOST_WINGS, type HouseModel } from './RoadsideHouses';
 import { RoadsidePools, type Placement, type RoadsideInstances } from './RoadsideInstances';
 import { inLightStation, LightStation } from './RoadsideLightStation';
@@ -18,6 +19,7 @@ type Pool = HouseModel | 'house-base';
 export class Buildings implements WorldPart {
   private readonly pools: RoadsidePools;
   private readonly station: LightStation;
+  private readonly lights: HouseLights;
   private readonly models = new Map<Pool, RoadsideInstances>();
   private readonly queue: SiteQueue<BuildingInfo>;
   private ready = false;
@@ -26,13 +28,17 @@ export class Buildings implements WorldPart {
     this.pools = new RoadsidePools(ctx);
     this.station = new LightStation(ctx);
     const { buildings } = ctx.section.features;
+    this.lights = new HouseLights(ctx.root, ctx.conditions, ctx.lamps, buildings);
     const houses = buildings.filter((b) => !inLightStation(buildings, b));
     this.queue = new SiteQueue(ctx.section, houses.map((item) => ({ item, x: item.x, z: item.z, reach: ctx.graphics.propDistance + 100, ground: corners(item) })));
     const capacity = houses.length * MOST_WINGS;
     const names: Pool[] = [...(Object.keys(HOUSE_MODELS) as HouseModel[]), 'house-base'];
     void Promise.all(names.map(async (model) => {
-      const pool = await this.pools.add(model, [{ model, upTo: ctx.graphics.propDistance, shadows: true, tinted: 'siding' }], [], capacity);
-      if (pool) this.models.set(model, pool);
+      const pool = await this.pools.add(model, [{ model, upTo: ctx.graphics.propDistance, shadows: true, tinted: 'siding', marked: HOME }], [], capacity);
+      if (!pool) return;
+      this.models.set(model, pool);
+      const panes = pool.made('glass');
+      if (panes) this.lights.dress(panes);
     })).then(() => (this.ready = true));
   }
 
@@ -41,6 +47,7 @@ export class Buildings implements WorldPart {
     if (b) this.build(b);
     this.pools.update(view);
     this.station.update(view);
+    this.lights.update(view);
   }
 
   private build(b: BuildingInfo): void {
@@ -49,11 +56,14 @@ export class Buildings implements WorldPart {
     const palette = [near(), near(), near()].map((r) => SIDINGS[Math.floor(r * SIDINGS.length)]!);
     const own = random(Math.round(b.x * 3 + b.z));
     const colour = palette[Math.floor(own() * palette.length)]!.clone().multiplyScalar(0.9 + 0.2 * own());
-    for (const w of houseWings(b, (x, z) => ground.terrain(x, z)?.height ?? b.foot)) {
+    const home = this.lights.home(b);
+    houseWings(b, (x, z) => ground.terrain(x, z)?.height ?? b.foot).forEach((w, k) => {
       const [nominalW, nominalL] = HOUSE_MODELS[w.model];
-      this.models.get(w.model)?.add([stretched(w.x, w.floor, w.z, w.turn, w.w / nominalW, 1, w.l / nominalL, colour)]);
+      const wing: Placement = { ...stretched(w.x, w.floor, w.z, w.turn, w.w / nominalW, 1, w.l / nominalL, colour), mark: home };
+      this.models.get(w.model)?.add([wing]);
+      if (!k) this.lights.add(home, w, wing.turn.clone().setPosition(w.x, w.floor, w.z));
       this.models.get('house-base')?.add([stretched(w.x, w.floor, w.z, w.turn, w.w * 0.985, w.floor - w.foot, w.l * 0.985)]);
-    }
+    });
   }
 
   dispose(): void {

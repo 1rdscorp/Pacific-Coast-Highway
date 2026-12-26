@@ -3,8 +3,9 @@ import { lattice, PATTERN_PERIOD } from './groundLook';
 
 export const num = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);
 export const vec3 = (c: readonly number[]): string => `vec3(${c.map(num).join(', ')})`;
-/** 0 at the first distance, 1 at the second. */
-export const ramp = ([from, to]: readonly [number, number], v = 'away'): string => `smoothstep(${num(from)}, ${num(to)}, ${v})`;
+/** 0 at the first distance, 1 at the second, which may be the smaller one: smoothstep() alone promises nothing about edges that run backwards. */
+export const ramp = ([from, to]: readonly [number, number], v = 'away'): string =>
+  (from < to ? `smoothstep(${num(from)}, ${num(to)}, ${v})` : `(1.0 - smoothstep(${num(to)}, ${num(from)}, ${v}))`);
 /** Matrix that turns metres into repeats of a pattern. */
 export const repeats = (tile: number, turn: number): string => {
   const [a, b] = lattice(tile, turn);

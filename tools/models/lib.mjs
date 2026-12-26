@@ -1,7 +1,7 @@
 // Small toolkit for generating placeholder GLB models in Node (no browser, no Blender).
 // Conventions, the same as a Blender export with "+Y Up": metres, +Y up, front faces +Z, the model's left is +X.
 import { Document, NodeIO } from '@gltf-transform/core';
-import { EXTMeshGPUInstancing, KHRMaterialsClearcoat, KHRMaterialsSpecular, KHRMeshQuantization, KHRTextureTransform } from '@gltf-transform/extensions';
+import { EXTMeshGPUInstancing, EXTTextureWebP, KHRMaterialsClearcoat, KHRMaterialsSpecular, KHRMeshQuantization, KHRTextureTransform } from '@gltf-transform/extensions';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -122,7 +122,7 @@ export class Model {
   }
 
   async write(path) {
-    await new NodeIO().registerExtensions([EXTMeshGPUInstancing, KHRMaterialsClearcoat, KHRMaterialsSpecular, KHRMeshQuantization, KHRTextureTransform]).write(path, this.doc);
+    await new NodeIO().registerExtensions([EXTMeshGPUInstancing, EXTTextureWebP, KHRMaterialsClearcoat, KHRMaterialsSpecular, KHRMeshQuantization, KHRTextureTransform]).write(path, this.doc);
   }
 }
 

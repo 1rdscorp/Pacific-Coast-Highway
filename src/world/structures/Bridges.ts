@@ -1,6 +1,8 @@
 /** Bridge structures and railings. Each bridge is one GLB, placed by its origin on the road. */
 import * as THREE from 'three';
 import type { BridgeInfo } from '../../map/types';
+import { shadersFor } from '../../render/stages';
+import { standStill } from '../../render/still';
 import type { ViewInfo, WorldContext, WorldPart } from '../context';
 import { cullByBox } from '../inView';
 import { LateArrival } from '../LateArrival';
@@ -65,6 +67,9 @@ export class Bridges implements WorldPart {
       }
     });
     model.updateMatrixWorld(true);
+    standStill(model);
+    await shadersFor(model, this.ctx);
+    if (this.closed) return free(model);
     this.ctx.root.add(model);
     // the origin is the middle of the main arch, not of the bridge
     this.placed.push({ model, windows, x: p.x, z: p.z, reach: Math.max(origin - s0, s1 - origin) + 5 });
@@ -136,13 +141,17 @@ export class Bridges implements WorldPart {
     this.closed = true;
     for (const { model } of this.placed) {
       this.ctx.root.remove(model);
-      model.traverse((o) => {
-        if (!(o instanceof THREE.Mesh)) return;
-        (o.geometry as THREE.BufferGeometry).dispose();
-        (o.material as THREE.Material).dispose();
-        if (o instanceof THREE.InstancedMesh) o.dispose();
-      });
+      free(model);
     }
     void this.shared?.then((all) => Object.values(all).forEach((m) => m.dispose()));
   }
+}
+
+function free(model: THREE.Object3D): void {
+  model.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    (o.geometry as THREE.BufferGeometry).dispose();
+    (o.material as THREE.Material).dispose();
+    if (o instanceof THREE.InstancedMesh) o.dispose();
+  });
 }

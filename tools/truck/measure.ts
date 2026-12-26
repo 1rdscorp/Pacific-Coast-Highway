@@ -3,7 +3,7 @@ import { PHYSICS } from '../../src/config/physics';
 import { table } from '../../src/vehicles/parts/Engine';
 import type { Truck } from '../../src/vehicles/Truck';
 import type { LoadName } from '../../src/vehicles/truckSpec';
-import { REAL, TestTrack } from '../car/TestTrack';
+import { REAL, TestTrack, type TrackOptions } from '../car/TestTrack';
 
 const MPH = 0.44704;
 const FT = 0.3048;
@@ -44,14 +44,14 @@ export async function climb(grade: number, load: LoadName = 'full') {
   return mean;
 }
 
-interface Stop { bobtail?: boolean; psi?: number; heat?: number }
+interface Stop extends TrackOptions { bobtail?: boolean; psi?: number; heat?: number }
 
 /**
  * Stops from a speed with the pedal on the floor, or at a constant pressure: how many feet does it take? `heat` is the temperature of all
  * drums before that, degrees Celsius.
  */
-export async function braking(mph: number, load: LoadName, { bobtail = false, psi, heat }: Stop = {}) {
-  const t = await TestTrack.truck(load);
+export async function braking(mph: number, load: LoadName, { bobtail = false, psi, heat, ...road }: Stop = {}) {
+  const t = await TestTrack.truck(load, road);
   if (bobtail) leaveTrailer(t);
   if (!bobtail) t.put(mph * MPH);
   Object.assign(t.input, REAL);
@@ -98,8 +98,8 @@ export async function brakeTiming() {
 }
 
 /** Constant speed, and the wheel turned ever further very slowly: lean at 0.2 g and when wheels lift off, and the most sideways pull. */
-export async function ramp(load: LoadName, mph: number, degreesPerSecond = 0.4) {
-  const t = await TestTrack.truck(load);
+export async function ramp(load: LoadName, mph: number, degreesPerSecond = 0.4, road: TrackOptions = {}) {
+  const t = await TestTrack.truck(load, road);
   const { car } = t;
   t.put(mph * MPH);
   Object.assign(t.input, REAL);
@@ -222,8 +222,8 @@ export async function air(rpm: number) {
 }
 
 /** Brakes in a bend at a pressure: how much further does it fold, degrees? */
-export async function brakeInBend(load: LoadName, mph: number, radius: number, psi: number, aids = true) {
-  const t = await TestTrack.truck(load);
+export async function brakeInBend(load: LoadName, mph: number, radius: number, psi: number, aids = true, road: TrackOptions = {}) {
+  const t = await TestTrack.truck(load, road);
   const { car } = t;
   t.put(mph * MPH);
   Object.assign(t.input, REAL);
@@ -246,6 +246,12 @@ export async function brakeInBend(load: LoadName, mph: number, radius: number, p
     fold = Math.max(fold, Math.abs(car.hitch.angle) - steady);
   });
   return fold * DEG;
+}
+
+/** The pressure from which on the empty truck folds up in a bend of 720 ft radius at 50 mph without its anti-lock control, psi. */
+export async function foldsFrom(road: TrackOptions): Promise<number> {
+  for (let psi = 18; psi < 60; psi += 2) if ((await brakeInBend('empty', 50, 220, psi, false, road)) > 45) return psi;
+  return Infinity;
 }
 
 /** Engine speed at a steady speed on the level, rpm. */

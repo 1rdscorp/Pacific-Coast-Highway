@@ -10,8 +10,12 @@ const RAGGED = 0.5;
 /** Pixels over which the slope of the density is measured: bigger is rounder, smaller shows finer folds. */
 const FOLD = 5;
 
+/** One picture for all: dust, smoke and the mist of a wet road are drawn with it. */
+let made: THREE.DataTexture | null = null;
+
 /** Alpha: density, 0 at the rim. Red and green: which way the outside of the cloud faces, right and up (0.5 = towards us). */
 export function makePuffs(): THREE.DataTexture {
+  if (made) return made;
   const data = new Uint8Array(4 * SIZE * SIZE * 4);
   for (let n = 0; n < 4; n++) {
     const wisp = density(cloud(1200 + n), cloud(3400 + n));
@@ -31,7 +35,7 @@ export function makePuffs(): THREE.DataTexture {
   t.minFilter = THREE.LinearMipmapLinearFilter;
   t.generateMipmaps = true;
   t.needsUpdate = true;
-  return t;
+  return (made = t);
 }
 
 /** A ball that gets thinner outwards, made uneven by one cloud pattern and pulled out of shape by another. */

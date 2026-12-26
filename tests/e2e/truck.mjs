@@ -2,7 +2,7 @@
 // again, changes vehicle and picture quality on the move, stands at both ends of the road, and rolls over. Takes pictures.
 //   node tests/e2e/truck.mjs out-dir
 import { mkdirSync } from 'node:fs';
-import { open, serve } from './harness.mjs';
+import { check, checkConsole, finish, open, serve } from './harness.mjs';
 
 const [out] = process.argv.slice(2);
 if (!out) throw new Error('Usage: node tests/e2e/truck.mjs out-dir');
@@ -11,26 +11,13 @@ const server = await serve();
 const { browser, page, problems } = await open(server.url, {
   width: Number(process.env.W ?? 960), height: Number(process.env.H ?? 540), query: `manual&quality=${process.env.Q ?? 'low'}&vehicle=truck-full`,
 });
-const failures = [];
-const expect = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) failures.push(text); };
 
 /** Waits until the vehicle stands on solid ground, after `go` has sent it somewhere. */
 const arrive = (go, ...args) => page.evaluate(async ({ go, args }) => {
   const g = window.pch;
-  const t0 = performance.now();
   if (go) g[go](...args);
   g.ui.playing();
-  do {
-    g.simulate(1 / 60);
-    g.cameras.update(1 / 60, g.vehicle);
-    g.world.update(g.camera, 1 / 60);
-    if (performance.now() - t0 > 180000) throw new Error('The land has not arrived after three minutes');
-    await new Promise((r) => setTimeout(r, 5));
-  } while (g.state !== 'driving');
-  for (let k = 0; k < 60 && g.ui.blocking; k++) {
-    g.frame(0.1);
-    await new Promise((r) => setTimeout(r, 5));
-  }
+  await window.inPage.arrive();
 }, { go, args });
 
 /** What the truck is doing. */
@@ -107,8 +94,8 @@ const beside = ([right, up, ahead, at]) => {
 // ---- the truck stands on the road, whole
 await arrive('start', 'bixby', 1);
 let v = await play(3);
-expect(v.load === 'full' && Math.abs(v.pounds / 80000 - 1) < 0.01, `the full truck weighs ${v.pounds.toFixed(0)} lb`);
-expect(v.down === 10 && !v.upset && v.bodies === 2 && v.tractors === 1 && v.trailers === 1, `it stands on ${v.down} wheels; ${v.bodies} bodies, ${v.tractors} tractor and ${v.trailers} trailer in the picture`);
+check(`the full truck weighs ${v.pounds.toFixed(0)} lb`, v.load === 'full' && Math.abs(v.pounds / 80000 - 1) < 0.01);
+check(`it stands on ${v.down} wheels; ${v.bodies} bodies, ${v.tractors} tractor and ${v.trailers} trailer in the picture`, v.down === 10 && !v.upset && v.bodies === 2 && v.tractors === 1 && v.trailers === 1);
 await photo('1-chase');
 await photo('2-side', beside, [14, 2.2, -4, -5]);
 await photo('3-front', beside, [6, 1.6, 12, 0]);
@@ -116,45 +103,46 @@ await photo('4-rear', beside, [-8, 2.6, -24, -8]);
 await photo('5-hood', () => { window.pch.cameras.mode = 'hood'; window.pch.cameras.update(1 / 60, window.pch.vehicle); });
 await page.evaluate(() => { window.pch.cameras.mode = 'chase'; });
 
-// ---- keys
+// ---- keys. Nobody steers, so the road has to be straight
+await arrive('goTo', 21000, 1);
 v = await hold(['KeyW'], 12);
-expect(v.mph > 14 && v.gear === 'D' && v.number >= 4, `W for 12 s: ${v.mph.toFixed(0)} mph in ${v.gear}${v.number}`);
+check(`W for 12 s: ${v.mph.toFixed(0)} mph in ${v.gear}${v.number}`, v.mph > 14 && v.gear === 'D' && v.number >= 4);
 v = await hold(['KeyW'], 20, 'v.speed > 13');
 v = await press('KeyG');
-expect(v.truck.trailer === 'on' && /Stop/.test(v.said), `G on the move leaves the trailer alone: "${v.said}"`);
+check(`G on the move leaves the trailer alone: "${v.said}"`, v.truck.trailer === 'on' && /Stop/.test(v.said));
 v = await press('KeyV');
-expect(v.truck.engineBrake === 1 && /Engine brake/.test(v.said), `V switches the engine brake on: "${v.said}"`);
+check(`V switches the engine brake on: "${v.said}"`, v.truck.engineBrake === 1 && /Engine brake/.test(v.said));
 await press('KeyV');
 await press('KeyV');
 v = await play(4, 'v.dash.truck.retarding'); // it lets go for a moment while a gear is changed, and on loose ground
-expect(v.truck.engineBrake === 3 && v.truck.retarding, `V twice more: highest step, and it holds back after ${v.took.toFixed(1)} s`);
+check(`V twice more: highest step, and it holds back after ${v.took.toFixed(1)} s`, v.truck.engineBrake === 3 && v.truck.retarding);
 v = await press('KeyV');
-expect(v.truck.engineBrake === 0, 'V once more: off');
+check('V once more: off', v.truck.engineBrake === 0);
 v = await hold(['KeyS'], 8, 'Math.abs(v.speed) < 0.05');
-expect(Math.abs(v.mph) < 0.2 && v.truck.air.front < 124, `S stops it after ${v.took.toFixed(1)} s, ${v.truck.air.front.toFixed(0)} psi left`);
+check(`S stops it after ${v.took.toFixed(1)} s, ${v.truck.air.front.toFixed(0)} psi left`, Math.abs(v.mph) < 0.2 && v.truck.air.front < 124);
 await play(1);
 
 // ---- on the level, away from the traffic of the hills: leave the trailer, drive off, come back
 await arrive('goTo', 4980, 1);
 await play(2);
 const before = await press('KeyG', 4);
-expect(before.truck.trailer === 'off' && /Uncoupled/.test(before.said), `G lets the trailer go: "${before.said}"`);
+check(`G lets the trailer go: "${before.said}"`, before.truck.trailer === 'off' && /Uncoupled/.test(before.said));
 await photo('6-uncoupling', beside, [9, 1.4, -6, -5]);
 v = await hold(['KeyW'], 20, 'v.trailer.object.position.distanceTo(v.object.position) > 19');
-expect(v.took < 19, `the tractor drives off alone, ${v.mph.toFixed(0)} mph`);
+check(`the tractor drives off alone, ${v.mph.toFixed(0)} mph`, v.took < 19);
 v = await hold(['KeyS'], 5, 'Math.abs(v.speed) < 0.05');
 await play(0.5);
 v = await look();
-expect(Math.hypot(v.trailer.x - before.trailer.x, v.trailer.z - before.trailer.z) < 0.05, 'the trailer stays where it is');
+check('the trailer stays where it is', Math.hypot(v.trailer.x - before.trailer.x, v.trailer.z - before.trailer.z) < 0.05);
 await photo('7-apart', beside, [12, 3, -2, -7]);
 v = await hold(['KeyS'], 1.5);
-expect(/Kingpin \d+ (ft|in) back/.test(v.hint), `backing up, the display helps: "${v.hint}"`);
+check(`backing up, the display helps: "${v.hint}"`, /Kingpin \d+ (ft|in) back/.test(v.hint));
 v = await hold(['KeyS'], 20, "v.dash.truck.trailer !== 'off'");
-expect(v.truck.trailer === 'busy', `the kingpin locks after ${v.took.toFixed(0)} s: "${v.said}"`);
+check(`the kingpin locks after ${v.took.toFixed(0)} s: "${v.said}"`, v.truck.trailer === 'busy');
 v = await play(4);
-expect(v.truck.trailer === 'on' && /Coupled/.test(v.said), `coupled: "${v.said}"`);
+check(`coupled: "${v.said}"`, v.truck.trailer === 'on' && /Coupled/.test(v.said));
 v = await hold(['KeyW'], 10);
-expect(v.mph > 10 && Math.abs(v.fold) < 4, `and it comes along at ${v.mph.toFixed(0)} mph`);
+check(`and it comes along at ${v.mph.toFixed(0)} mph`, v.mph > 10 && Math.abs(v.fold) < 4);
 
 // ---- auto-drive over a winding stretch
 await arrive('goTo', 14900, 1);
@@ -184,21 +172,21 @@ const ride = await page.evaluate(async () => {
   }
   return r;
 });
-expect(!ride.problem, `P drives it 1.2 km through the bends in ${ride.seconds.toFixed(0)} s${ride.problem ? `: ${ride.problem}` : ''}`);
-expect(ride.across < 0.6 && ride.lateral < 1.2, `its trailer reaches over the centreline by ${ride.across.toFixed(2)} m at most`);
-expect(ride.wheels === 10, `${ride.wheels} of its 10 wheels on the road all the time; slowest step ${ride.slowest.toFixed(1)} ms`);
+check(`P drives it 1.2 km through the bends in ${ride.seconds.toFixed(0)} s${ride.problem ? `: ${ride.problem}` : ''}`, !ride.problem);
+check(`its trailer reaches over the centreline by ${ride.across.toFixed(2)} m at most`, ride.across < 0.6 && ride.lateral < 1.2);
+check(`${ride.wheels} of its 10 wheels on the road all the time; slowest step ${ride.slowest.toFixed(1)} ms`, ride.wheels === 10);
 await photo('8-bend');
 
 // ---- V after auto-drive, and V while it drives
 v = await press('KeyV');
-expect(v.truck.engineBrake === 0 && /by itself/.test(v.said), `V while auto-drive is on: "${v.said}"`);
+check(`V while auto-drive is on: "${v.said}"`, v.truck.engineBrake === 0 && /by itself/.test(v.said));
 await press('KeyP');
 await arrive('goTo', 17050, 1);
 await hold(['KeyW'], 30, 'v.speed > 9');
 for (const step of [1, 2, 3]) v = await press('KeyV', step === 3 ? 2.5 : 0.1);
-expect(v.truck.engineBrake === 3 && v.truck.retarding, 'after auto-drive V works the engine brake as before');
+check('after auto-drive V works the engine brake as before', v.truck.engineBrake === 3 && v.truck.retarding);
 v = await press('KeyV', 1.5);
-expect(v.truck.engineBrake === 0 && !v.truck.retarding, 'and switches it off again');
+check('and switches it off again', v.truck.engineBrake === 0 && !v.truck.retarding);
 
 // ---- nobody at the wheel: while the camera flies the truck stops in its lane
 await arrive('goTo', 17350, 1);
@@ -207,41 +195,43 @@ await play(60, 'v.speed > 11');
 await press('KeyP');
 const { mph: rolling } = await press('KeyF');
 v = await play(25, 'Math.abs(v.speed) < 0.05');
-expect(rolling > 20 && v.took < 20 && Math.abs(v.d - 1.8) < 1 && v.down === 10,
-  `F at ${rolling.toFixed(0)} mph: it stands after ${v.took.toFixed(0)} s, ${Math.abs(v.d - 1.8).toFixed(1)} m from the middle of its lane`);
+check(`F at ${rolling.toFixed(0)} mph: it stands after ${v.took.toFixed(0)} s, ${Math.abs(v.d - 1.8).toFixed(1)} m from the middle of its lane`,
+  rolling > 20 && v.took < 20 && Math.abs(v.d - 1.8) < 1 && v.down === 10);
 await press('KeyF');
 await arrive('goTo', 17470, -1); // a climb of 7%
 await play(0.5); // a player needs a moment too
 const { mph: backwards } = await hold(['KeyS'], 4);
 await press('KeyF');
 v = await play(8);
-expect(backwards < -2 && Math.abs(v.mph) < 0.1 && v.gear === 'P', `F while it backs down a hill of 7% at ${-backwards.toFixed(1)} mph: it is parked (${v.mph.toFixed(2)} mph, ${v.gear})`);
+check(`F while it backs down a hill of 7% at ${-backwards.toFixed(1)} mph: it is parked (${v.mph.toFixed(2)} mph, ${v.gear})`, backwards < -2 && Math.abs(v.mph) < 0.1 && v.gear === 'P');
 await press('KeyF');
 
 // ---- another picture quality and other vehicles, on the move
 await page.evaluate(() => window.pch.setQuality('medium'));
 await arrive();
 v = await play(1);
-expect(v.load === 'full' && v.truck.trailer === 'on' && v.down === 10 && v.trailers === 1, 'a new picture quality leaves the truck as it was');
+check('a new picture quality leaves the truck as it was', v.load === 'full' && v.truck.trailer === 'on' && v.down === 10 && v.trailers === 1);
 await page.evaluate(() => window.pch.setQuality('low'));
 await arrive();
 const s = v.s;
 await page.evaluate(() => { for (const id of ['car', 'truck-empty', 'car', 'truck-empty']) void window.pch.setVehicle(id); return window.pch.setVehicle('truck-empty'); });
 await arrive();
 v = await play(3);
-expect(v.load === 'empty' && Math.abs(v.pounds / 35000 - 1) < 0.01 && Math.abs(v.s - s) < 60, `changing vehicle four times in a row ends with the last one, in the same place: ${v.pounds.toFixed(0)} lb`);
-expect(v.bodies === 2 && v.tractors === 1 && v.trailers === 1, `nothing is left of the others (${v.bodies} bodies, ${v.trailers} trailer)`);
+check(`changing vehicle four times in a row ends with the last one, in the same place: ${v.pounds.toFixed(0)} lb`, v.load === 'empty' && Math.abs(v.pounds / 35000 - 1) < 0.01 && Math.abs(v.s - s) < 60);
+check(`nothing is left of the others (${v.bodies} bodies, ${v.trailers} trailer)`, v.bodies === 2 && v.tractors === 1 && v.trailers === 1);
 await page.evaluate(() => window.pch.setVehicle('car'));
 await arrive();
 v = await play(1);
-expect(v.truck === null && v.bodies === 1 && v.trailers === 0, `and the car comes alone: ${v.name}`);
+check(`and the car comes alone: ${v.name}`, v.truck === null && v.bodies === 1 && v.trailers === 0);
 await page.evaluate(() => window.pch.setVehicle('truck-full'));
 await arrive();
 
 // ---- the new truck does not have the lamps of the old one on
 const lamps = () => page.evaluate(() => {
+  const g = window.pch;
+  for (let k = 0; k < 10; k++) g.world.update(g.camera, 1 / 60); // they take a moment to come on and to go out
   const lit = new Set();
-  for (const { object } of window.pch.vehicle.bodies) object.traverse((o) => { if (o.isMesh && /^(brakelight|reverselight)$/.test(o.material.name) && o.material.emissiveIntensity > 2) lit.add(o.material.name); });
+  for (const { object } of g.vehicle.bodies) object.traverse((o) => { if (o.isMesh && /^(brakelight|reverselight)$/.test(o.material.name) && o.material.emissiveIntensity > 0) lit.add(o.material.name); });
   return [...lit].join();
 });
 await hold(['KeyW'], 4);
@@ -250,7 +240,7 @@ const braking = await lamps();
 await page.evaluate(() => { window.pch.input.held.delete('KeyS'); return window.pch.setVehicle('truck-empty'); });
 await arrive();
 await hold(['KeyW'], 3);
-expect(braking === 'brakelight' && (await lamps()) === '', `brake lamps on while braking (${braking}), and off on the next truck`);
+check(`brake lamps on while braking (${braking}), and off on the next truck`, braking === 'brakelight' && (await lamps()) === '');
 await page.evaluate(() => window.pch.setVehicle('truck-full'));
 await arrive();
 
@@ -264,10 +254,10 @@ for (const [at, way, alone] of [[0, 1], [0, -1], [long, 1], [long, -1], [0, 1, t
   }
   await arrive('goTo', at, way);
   v = await play(3);
-  expect(!v.upset && v.down === 10 && v.truck.trailer === 'on', `stands at the ${at ? 'south' : 'north'} end facing ${way > 0 ? 'south' : 'north'}, s ${v.s.toFixed(0)}, on ${v.down} wheels`);
+  check(`stands at the ${at ? 'south' : 'north'} end facing ${way > 0 ? 'south' : 'north'}, s ${v.s.toFixed(0)}, on ${v.down} wheels`, !v.upset && v.down === 10 && v.truck.trailer === 'on');
   if (!alone) continue;
   v = await hold(['KeyW'], 8);
-  expect(v.mph > 8, `and drives off from there at ${v.mph.toFixed(0)} mph`);
+  check(`and drives off from there at ${v.mph.toFixed(0)} mph`, v.mph > 8);
 }
 
 // ---- driven too fast
@@ -285,19 +275,16 @@ await page.evaluate(() => { // the bend before Little Sur at 50 mph: auto-drive 
   };
 });
 v = await play(12, 'v.upset');
-expect(v.upset, `the full truck tips over in a bend at 50 mph (s ${v.s.toFixed(0)})`);
+check(`the full truck tips over in a bend at 50 mph (s ${v.s.toFixed(0)})`, v.upset);
 await press('KeyP');
 v = await play(6);
-expect(/Press R/.test(v.hint), `and the display says what to do: "${v.hint}"`);
+check(`and the display says what to do: "${v.hint}"`, /Press R/.test(v.hint));
 await photo('9-over', beside, [12, 4, 6, -5]);
 await page.keyboard.press('KeyR');
 await arrive();
 v = await play(2);
-expect(!v.upset && v.down === 10 && v.truck.trailer === 'on', `R puts the whole rig back on its ${v.down} wheels`);
+check(`R puts the whole rig back on its ${v.down} wheels`, !v.upset && v.down === 10 && v.truck.trailer === 'on');
 
-const real = problems.filter((p) => !/GPU stall due to ReadPixels|GL Driver Message/.test(p));
-expect(real.length === 0, `no errors or warnings in the console${real.length ? `:\n  ${real.slice(0, 8).join('\n  ')}` : ''}`);
+checkConsole(problems);
 await browser.close();
-server.stop();
-console.log(failures.length ? `\n${failures.length} FAILED:\n${failures.join('\n')}` : '\nAll good');
-process.exit(failures.length ? 1 : 0);
+finish(server);

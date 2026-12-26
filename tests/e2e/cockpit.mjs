@@ -6,7 +6,7 @@
 //   node tests/e2e/cockpit.mjs out-dir
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { open, serve } from './harness.mjs';
+import { check, checkConsole, finish, open, serve } from './harness.mjs';
 
 const [out] = process.argv.slice(2);
 if (!out) throw new Error('Usage: node tests/e2e/cockpit.mjs out-dir');
@@ -16,11 +16,6 @@ const MODELS = (process.env.MODELS ?? '').split(':').filter(Boolean);
 /** Where the sea is well in view on the map: on the right going south. */
 const PLACE = 16250;
 const server = await serve();
-let failed = 0;
-const check = (what, ok, detail = '') => {
-  if (!ok) failed++;
-  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok || detail === '' ? '' : `: ${JSON.stringify(detail)}`}`);
-};
 
 /**
  * Opens the game with a vehicle on the road and the player in its seat. `poor` takes away what some computers and browsers lack: the precise depth
@@ -43,7 +38,6 @@ async function drive(vehicle, { poor = false, car = null } = {}) {
     },
   });
   const { page } = game;
-  page.setDefaultTimeout(60000);
   await page.evaluate(async (place) => {
     const g = window.pch;
     const { gl } = g.renderer;
@@ -51,18 +45,12 @@ async function drive(vehicle, { poor = false, car = null } = {}) {
     const V = THREE.Vector3;
     const { GAUGES } = await import('/src/config/gauges.ts');
     const { dashLight } = await import('/src/vehicles/cockpit/glow.ts');
-    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const { arrive, pixels } = window.inPage;
     const t = (window.trial = { dashLight });
 
-    /** Runs frames without painting them until the land is there and nothing covers the view, then paints a few. */
+    /** Waits until the land is there, then paints a few frames. */
     t.settle = async (paint = 3) => {
-      g.renderer.render = () => {}; // painting is slow here
-      for (let k = 0, since = performance.now(); k < 25 || g.state !== 'driving' || g.ui.blocking || !g.world.built; k++) {
-        if (performance.now() - since > 180000) throw new Error('The land has not arrived after three minutes');
-        g.frame(1 / 60);
-        await wait(4);
-      }
-      delete g.renderer.render;
+      await arrive();
       for (let k = 0; k < paint; k++) g.frame(1 / 60);
     };
     t.go = async (s, way) => {
@@ -98,8 +86,7 @@ async function drive(vehicle, { poor = false, car = null } = {}) {
       g.renderer.render(g.scene, c);
       const context = gl.getContext();
       const [w, h] = [context.drawingBufferWidth, context.drawingBufferHeight];
-      const px = new Uint8Array(w * h * 4);
-      context.readPixels(0, 0, w, h, context.RGBA, context.UNSIGNED_BYTE, px);
+      const px = pixels();
       const view = c.clone();
       c.fov = was;
       c.updateProjectionMatrix();
@@ -125,13 +112,22 @@ async function drive(vehicle, { poor = false, car = null } = {}) {
         return null;
       };
     };
+    /** From Medium on, by day, bright things throw a little of their light over all that is around them (Glare.ts). Colours are compared without that. */
+    const withoutGlare = t.withoutGlare = (look) => {
+      const { glare } = g.renderer;
+      const { preset } = glare;
+      glare.preset = { ...preset, byDay: false };
+      const seen = look();
+      glare.preset = preset;
+      return seen;
+    };
     /**
      * Compares what is seen on the display with what was drawn for it, at many places where the picture is plain for some millimetres around:
      * the differences in colour, 0 to 255. If it were upside down, mirrored or shifted, hardly any place would agree.
      */
     t.compare = () => {
       const { mesh, sheet } = t.sheets().display;
-      const { place, colour } = t.zoom(middle(mesh), 9);
+      const { place, colour } = withoutGlare(() => t.zoom(middle(mesh), 9));
       const { canvas } = sheet;
       const copy = new OffscreenCanvas(canvas.width, canvas.height).getContext('2d', { willReadFrequently: true });
       copy.drawImage(canvas, 0, 0);
@@ -257,10 +253,7 @@ async function drive(vehicle, { poor = false, car = null } = {}) {
       const look = () => {
         if (at) t.zoom(middle(at), 9);
         else for (let k = 0; k < 2; k++) g.renderer.render(g.scene, g.camera); // the first one paints the shadows
-        const context = gl.getContext();
-        const px = new Uint8Array(context.drawingBufferWidth * context.drawingBufferHeight * 4);
-        context.readPixels(0, 0, context.drawingBufferWidth, context.drawingBufferHeight, context.RGBA, context.UNSIGNED_BYTE, px);
-        return px;
+        return pixels();
       };
       const all = look();
       for (const mesh of meshes) mesh.visible = false;
@@ -391,7 +384,7 @@ for (const vehicle of ['car', 'truck-full']) {
       r.count > 50000 && r.off < 10 && Math.abs(r.brighter) < 5, r);
   };
   await alike('Low');
-  await trial('await t.go(arg, -1);', PLACE);
+  await trial('g.setAutodrive(false); await t.go(arg, -1);', PLACE); // from here on it stands: in a bend the steering wheel hides a part of the display
   r = await trial('return t.map();');
   check(`${what}: going north the sea is on the left`, sea(r.left) && land(r.right), r);
 
@@ -420,8 +413,7 @@ for (const vehicle of ['car', 'truck-full']) {
   check(`${what}: also after the graphics card stopped (off by ${r.typical}, at most ${r.nearlyAll})`, good(r), r);
   r = await trial('return t.map();');
   check(`${what}: and so does the map`, sea(r.left) && land(r.right), r);
-  const bad = [...new Set(problems)].filter((p) => !/GPU stall|GL Driver|context.lost|context.restored|belong to this context|too many errors/i.test(p));
-  check(`${what}: nothing in the console`, bad.length === 0, bad.slice(0, 3));
+  checkConsole(problems, /context.lost|context.restored|belong to this context|too many errors/i, `${what}: `);
   await browser.close();
 }
 
@@ -474,26 +466,29 @@ for (const vehicle of ['car', 'truck-full']) {
   }
   r = await trial(`
     t.stand([0.2, 3, 3.6], [0.2, 0.3, 1.7]);
-    const above = { sticker: t.hidden([t.object('Number')]), hood: t.hidden([t.object('Hood')]), wheels: t.hidden(['Wheel FL', 'wheel_fr.001'].map(t.object)) };
+    const wheels = ['Wheel FL', 'wheel_fr.001'].map(t.object);
+    for (const wheel of wheels) wheel.castShadow = false; // that lies beside the car, where one may see it
+    const above = { sticker: t.hidden([t.object('Number')]), hood: t.hidden([t.object('Hood')]), wheels: t.hidden(wheels) };
     t.stand([0, 2.5, -4.5], [0, 0.3, -1.9]);
     return { ...above, trunk: t.hidden([t.object('Trunk')]) };`);
   check('car from Blender: its hood with a sticker on it is there, one does not look through it at the wheels, and the trunk is where its armature has it',
     r.sticker > 1000 && r.hood > 10000 && r.wheels === 0 && r.trunk > 10000, r);
   r = await trial(`
     t.stand([0.4, 0.9, -4], [0.3, 0.3, -2]);
-    const lamp = (on) => { g.vehicle.looks.light('brakelight', on); return t.part([t.object('Brake lamp')]).colour; };
+    const lamp = (on) => {
+      g.vehicle.looks.lamps.brake = on;
+      for (let k = 0; k < 10; k++) g.world.update(g.camera, 1 / 60); // it takes a moment to come on and to go out
+      return t.withoutGlare(() => t.part([t.object('Brake lamp')]).colour);
+    };
     return [lamp(false), lamp(true)];`);
   check(`car from Blender: its brake lamps, which Blender lights all the time, are dark red until it brakes (${r.map((colour) => colour.join(', ')).join(' and then ')})`,
-    r[0][0] > 1.5 * r[0][1] && r[0][0] < 140 && r[1][0] > 230, r);
+    r[0][0] > 1.5 * r[0][1] && r[0][0] < 205 && r[1][0] > 235, r); // by day, in the sun
   for (const [name, from] of [['front', [2.4, 1.7, 4.4]], ['back', [2.4, 1.7, -4.6]]]) {
     await trial('t.stand(arg, [0, 0.3, 0]); for (let k = 0; k < 2; k++) g.renderer.render(g.scene, g.camera);', from);
     await page.screenshot({ path: `${out}/blender-${name}.png` });
   }
-  const bad = [...new Set(problems)].filter((p) => !/GPU stall|GL Driver|no object called cabin_far or caliper_/i.test(p));
-  check('car from Blender: nothing in the console but what is optional', bad.length === 0, bad.slice(0, 3));
+  checkConsole(problems, /no object called cabin_far or caliper_/, 'car from Blender: '); // those are optional
   await browser.close();
 }
 
-server.stop();
-console.log(failed ? `${failed} failed` : 'All good');
-process.exit(failed ? 1 : 0);
+finish(server);

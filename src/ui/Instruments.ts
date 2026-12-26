@@ -32,8 +32,8 @@ export class Instruments {
     name, glow: new Afterglow(LEAST_LIT[name] ?? 0),
     node: el('span', { title: LAMPS[name].says }, lampPlate(name), el('span', { class: 'visually-hidden' }, LAMPS[name].says)),
   }));
-  /** Where lamps can stand: one place for each that a vehicle can have lit at once. `stabilityOff` is the car's and `antiLockOff` the truck's. */
-  private readonly places = LAMP_NAMES.slice(1).map(() => el('li'));
+  /** Where lamps can stand: one place for each that a vehicle can have lit at once. It has low or high beams, and `stabilityOff` is the car's and `antiLockOff` the truck's. */
+  private readonly places = LAMP_NAMES.slice(2).map(() => el('li'));
   private mph = 0;
   private shift = false;
   private rpm = 0;
@@ -43,7 +43,7 @@ export class Instruments {
   constructor() {
     this.plate = el('div', { class: 'dials' }, this.scale,
       this.speed.node, el('span', { class: 'unit' }, 'mph'), el('span', { class: 'gear' }, this.selector.node, this.gear.node));
-    this.lamps = el('ul', { class: 'lamps', 'aria-label': 'Warning lamps' }, ...this.places);
+    this.lamps = el('ul', { class: 'lamps', 'aria-label': 'Lamps' }, ...this.places);
   }
 
   update(dt: number, speedMph: number, dash: Dash): void {

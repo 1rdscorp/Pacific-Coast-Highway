@@ -11,10 +11,8 @@ import { PHYSICS } from '../config/physics';
 import { tileKey } from '../map/MapSection';
 import type { WorldContext } from '../world/context';
 import type { PhysicsWorld } from './PhysicsWorld';
-import { boulderGround, pulloutBoulders } from '../world/structures/RoadsideBoulders';
 import { roadClosures } from '../world/structures/RoadsideClosures';
-import { groundReady } from '../world/structures/RoadsideSites';
-import { addBoulders, addBuilding, addClosure, addRail, addRoadPiece, addTerrainSquare, allRails, deckLimits, type DeckLimits } from './solidGround';
+import { addBuilding, addClosure, addRail, addRoadPiece, addTerrainSquare, allRails, deckLimits, type DeckLimits } from './solidGround';
 
 /** Milliseconds per frame spent on new shapes: normally, and while the car waits for solid ground. */
 const WORK_MS = 1.5;
@@ -31,11 +29,8 @@ const COARSEST_NEAR_ROAD = 3;
 /** Stop waiting for better terrain after this long, in case a download has failed. */
 const PATIENCE_MS = 12000;
 
-/**
- * A road piece, rail, building or row of boulders: always in the same place. `r` is the radius around (x, z) it fits in.
- * Things that stand on bare ground wait until `ready` says that ground has been downloaded.
- */
-interface Fixture { x: number; z: number; r: number; make: () => RAPIER.RigidBody; body: RAPIER.RigidBody | null; ready?: () => boolean }
+/** A road piece, rail or building: always in the same place. `r` is the radius around (x, z) it fits in. */
+interface Fixture { x: number; z: number; r: number; make: () => RAPIER.RigidBody; body: RAPIER.RigidBody | null }
 interface Square { i: number; j: number; level: number; body: RAPIER.RigidBody }
 interface Job { distance: number; run: () => void }
 
@@ -52,13 +47,13 @@ export class StaticColliders {
   private waitingAt = Infinity;
   private waitingSince = 0;
 
-  constructor(readonly physics: PhysicsWorld, readonly ctx: Pick<WorldContext, 'section' | 'ground'>) {
+  constructor(readonly physics: PhysicsWorld, readonly ctx: Pick<WorldContext, 'section'>) {
     const { road, features, manifest, events } = ctx.section;
     this.size = manifest.terrain.cells;
     this.limits = deckLimits(road, features.bridges);
-    const along = (s0: number, s1: number, make: () => RAPIER.RigidBody, ready?: () => boolean) => {
+    const along = (s0: number, s1: number, make: () => RAPIER.RigidBody) => {
       const p = road.at((s0 + s1) / 2);
-      this.fixtures.push({ x: p.x, z: p.z, r: (s1 - s0) / 2 + 20, make, body: null, ...(ready && { ready }) });
+      this.fixtures.push({ x: p.x, z: p.z, r: (s1 - s0) / 2 + 20, make, body: null });
     };
     for (let s0 = 0; s0 < road.length - 1; s0 += ROAD_PIECE) {
       const s1 = Math.min(s0 + ROAD_PIECE, road.length);
@@ -66,11 +61,6 @@ export class StaticColliders {
     }
     for (const rail of allRails(road, features)) along(rail.s0, rail.s1, () => addRail(physics, rail));
     for (const { barrier } of roadClosures(road)) along(barrier, barrier, () => addClosure(physics, road, barrier));
-    for (const q of features.pullouts) {
-      const ground = (x: number, z: number) => ctx.ground.terrain(x, z)?.height ?? Infinity;
-      const needs = boulderGround(road, q);
-      along(q.s0, q.s1, () => addBoulders(physics, pulloutBoulders(road, q, ground)), () => groundReady(ctx.section, needs));
-    }
     for (const b of features.buildings) {
       this.fixtures.push({ x: b.x, z: b.z, r: Math.hypot(b.w, b.l) / 2, make: () => addBuilding(physics, b), body: null });
     }
@@ -101,7 +91,7 @@ export class StaticColliders {
     this.jobs = [];
     for (const f of this.fixtures) {
       const distance = Math.hypot(f.x - x, f.z - z) - f.r;
-      if (!f.body && distance < reach && (f.ready?.() ?? true)) this.jobs.push({ distance, run: () => { f.body = f.make(); } });
+      if (!f.body && distance < reach) this.jobs.push({ distance, run: () => { f.body = f.make(); } });
       else if (f.body && distance > reach + KEEP) {
         this.physics.removeAtNextStep(f.body);
         f.body = null;

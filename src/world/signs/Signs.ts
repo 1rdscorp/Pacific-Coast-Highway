@@ -7,6 +7,7 @@ import { loadJson, MANY } from '../../core/files';
 import type { Breakable } from '../../physics/Breakable';
 import type { ViewInfo, WorldContext, WorldPart } from '../context';
 import { cullByCopies, instances } from '../inView';
+import { throwsBack } from '../light/lampPatch';
 import { BreakableSign, Copies, THICK, type SignCopies } from './BreakableSign';
 import { FaceAtlas } from './FaceAtlas';
 import { platesOf, type SignFile } from './faces';
@@ -86,6 +87,7 @@ export class Signs implements WorldPart {
             { float away = distance((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz, cameraPosition);
               transformed *= 1.0 - smoothstep(uReach * 0.92, uReach, away); }`);
       };
+      if (printed) throwsBack(material);
       const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
       matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
       mesh.castShadow = !!this.ctx.graphics.shadows && !printed;

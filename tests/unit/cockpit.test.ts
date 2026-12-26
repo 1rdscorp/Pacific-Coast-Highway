@@ -11,7 +11,7 @@ import type { Dash, Vehicle } from '../../src/vehicles/Vehicle';
 
 const DASH: Dash = {
   selector: 'D', gear: 3, rpm: 2000, redline: 6600, maxRpm: 7000,
-  lamps: { parkingBrake: false, abs: false, stability: false, stabilityOff: false, antiLockOff: false, lowAir: false, hotBrakes: false },
+  lamps: { lowBeams: false, highBeams: false, parkingBrake: false, abs: false, stability: false, stabilityOff: false, antiLockOff: false, lowAir: false, hotBrakes: false },
   fuel: 0.5, coolant: 195, odometer: 100,
 };
 /** A dashboard with nothing but needles that point straight up, each 5 cm long, and leaning away from the driver. */

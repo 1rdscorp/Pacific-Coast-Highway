@@ -1,12 +1,12 @@
-// What is bolted onto the shells: grille, cowl and wipers, handles, steps, fuel caps, the rubber skirt, badges and the plate.
+// What is bolted onto the shells: grille, cowl, wipers, handles, steps, fuel caps, the rubber skirt, badges and the plate.
 import { box, put } from '../lib.mjs';
 import { paint } from '../parts/roadside.mjs';
 import { tube } from '../shared/bars.mjs';
 import { ease, evenly, lerp } from '../shared/curves.mjs';
 import { letters } from '../shared/letters.mjs';
 import { onto } from '../shared/onto.mjs';
-import { vec } from '../shared/skin.mjs';
 import { cushion, sheet, towards, turned } from '../shared/solids.mjs';
+import { wiper } from '../shared/wiper.mjs';
 import { bumper } from './bumperShape.mjs';
 import { cab } from './cabShape.mjs';
 import { HEX } from './colours.mjs';
@@ -16,8 +16,6 @@ import { rearEdge } from './hoodPanels.mjs';
 import { deck, hood } from './hoodShape.mjs';
 import { SLEEPER } from './plan.mjs';
 import { licensePlate } from './reflectors.mjs';
-
-const { cross, minus, unit } = vec;
 
 /** Invented names. Change them here and run `npm run models -- tractor`. The plate has room for 7 characters. */
 export const NAMES = { brand: 'HARRAVEN', model: 'Homeward', plate: 'PCH1932', slogan: 'THE COAST ROAD' };
@@ -57,31 +55,20 @@ function cowl() {
   return sheet(rows, towards(0, 1, 0.3), 0.7);
 }
 
-/** Two wipers at rest along the foot of the windshield, their arms coming up out of the cowl. */
-function wipers() {
-  /** A place on the glass, `off` metres clear of it. */
-  const over = (x, y, off) => {
-    const { p, n } = onScreen(Math.abs(x), y);
-    const s = Math.sign(x) || 1;
-    return { p: [s * (p[0] + n[0] * off), p[1] + n[1] * off, p[2] + n[2] * off], up: [s * n[0], n[1], n[2]] };
-  };
-  const rod = (points, wide, tall) => {
-    const rows = points.map(({ p, up }, k) => {
-      const [a, b] = [points[Math.max(0, k - 1)].p, points[Math.min(points.length - 1, k + 1)].p];
-      const side = unit(cross(up, minus(b, a)));
-      return [[-1, 0], [-0.7, 1], [0.7, 1], [1, 0]].map(([s, h]) => p.map((v, i) => v + side[i] * s * (wide / 2) + up[i] * h * tall));
-    });
-    return sheet(rows, towards(...points[Math.floor(points.length / 2)].up), 0.4);
-  };
-  return [[0.80, 0.10], [-0.06, -0.76]].flatMap(([outer, inner]) => {
-    const [pivot, end] = [outer, lerp(outer, inner, 0.52)];
-    const y = (x) => 2.118 + 0.02 * ((outer - x) / 0.7);
-    return [
-      rod(evenly(outer - 0.02, inner, 6).map((x) => over(x, y(x), 0.003)), 0.016, 0.018),
-      rod(evenly(0, 1, 5).map((t) => over(lerp(pivot, end, t), lerp(2.045, y(end), ease(0, 1, t)), 0.012 + 0.016 * Math.sin(Math.PI * t))), 0.022, 0.012),
-    ];
-  });
+/** The windshield rolled out flat: its middle, and the ways up on it and straight out of it. */
+const SCREEN = { middle: [0, 2.384, -0.544], up: [0, 0.881, -0.473], out: [0, 0.473, 0.881] };
+/** A place `u` metres to the left and `v` up from the middle of the windshield, `off` metres clear of it. Below its foot the glass goes on as if there were no hood. */
+function onGlass(u, v, off) {
+  const flat = SCREEN.middle.map((m, k) => m + SCREEN.up[k] * v + (k ? 0 : u));
+  const { p, n } = onto(cab, ...[0.25, -0.25].map((d) => flat.map((q, k) => q + SCREEN.out[k] * d)));
+  return { p: p.map((q, k) => q + n[k] * off) };
 }
+/** Two wipers, 22 inches long, one for each half of the windshield. Both lie with their tips to the right and turn the same way. */
+const WIPERS = {
+  wiper_left: { pivot: [0.72, -0.328], turned: 0.09, from: 0.075, to: 0.635 },
+  wiper_right: { pivot: [-0.06, -0.378], turned: 0.245, from: 0.075, to: 0.635 },
+};
+export const wipers = () => Object.entries(WIPERS).map(([name, spec]) => ({ name, ...wiper(onGlass, spec) }));
 
 /** A bow handle over the side at a height: two feet and a grip that stands clear. `at` finds the place on the shell. */
 function pull(at, y, z0, z1, clear, high) {
@@ -194,7 +181,7 @@ export function fittings() {
     },
     one: {
       metal: [...paint(0x54595c, ...grille()), ...paint(0xffffff, ...lettering())],
-      dull: [...paint(HEX.plastic, cowl(), bracket), ...paint(HEX.rubber, ...wipers())],
+      dull: paint(HEX.plastic, cowl(), bracket),
       reflector: [plate],
     },
   };

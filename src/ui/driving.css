@@ -5,6 +5,7 @@
 .display > *, .signs > * { position: absolute; }
 .signs { display: contents; }
 .next, .tools, .hint, .signs, .car, .where { transition: opacity 0.2s; }
+.night .lamp { filter: brightness(0.78); }
 .display .faint, .toast.shown.faint { opacity: 0.15; } /* in front of the mirror that the driver is looking at */
 
 .next {
@@ -69,9 +70,13 @@
   opacity: 0; visibility: hidden; transition: opacity 0.25s, translate 0.25s, visibility 0s 0.25s;
 }
 .toast.shown { opacity: 1; visibility: visible; translate: -50% 0; transition: opacity 0.18s, translate 0.18s; }
-/* While a menu is open: between its two signs, or in a small window above them. Over a panel, at the lower edge. */
+/*
+ * While a menu is open: between its two signs. In a small window these touch, and it goes to the lower edge, over the credits. Where the menu scrolls the way
+ * to drive is there, and it goes to the upper edge. Over a panel, at the lower edge.
+ */
 .start:not([hidden]) ~ .toast { left: calc((100% + 8.5rem) / 2); top: 1.1rem; max-width: calc(100% - 56rem); }
-@media (max-width: 66em) { .start:not([hidden]) ~ .toast { left: 50%; top: 0.5rem; max-width: 88%; } }
+@media (max-width: 66em) { .start:not([hidden]) ~ .toast { left: 50%; top: auto; bottom: 0.5rem; max-width: 88%; } }
+@media (max-width: 42.5em), (max-width: 66em) and (max-height: 31.25em) { .start:not([hidden]) ~ .toast { top: 0.5rem; bottom: auto; } }
 .cover:not([hidden]) ~ .toast { left: 50%; top: auto; bottom: 0.5rem; max-width: 88%; }
 
 .stats {
@@ -112,7 +117,10 @@
   .display[data-view='fly'] .hint { bottom: 5.6rem; }
 }
 @media (max-width: 47.5em) {
-  .hint { bottom: 10.2rem; } /* above the warning lamps, which move up here */
+  .hint { bottom: 10.2rem; } /* above the lamps, which move up here */
+}
+@media (max-width: 27.5em) {
+  .hint { bottom: 12.75rem; } /* where they stand in two rows */
 }
 @media (max-width: 42.5em) {
   .display { inset: 0.7rem; }

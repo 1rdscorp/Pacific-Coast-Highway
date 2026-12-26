@@ -7,6 +7,7 @@
 export type Action =
   | 'throttle' | 'brake' | 'left' | 'right' | 'handbrake' | 'shiftUp' | 'shiftDown' | 'gearbox' | 'stability'
   | 'engineBrake' | 'trailer' | 'mirrors' | 'antiLock' | 'autodrive' | 'reset'
+  | 'headlights' | 'highBeams' | 'wipers'
   | 'camera' | 'viewSeat' | 'viewHood' | 'viewChase' | 'viewOrbit' | 'instruments'
   | 'lookLeft' | 'lookRight' | 'lookUp' | 'lookDown' | 'lookBack' | 'zoomIn' | 'zoomOut'
   | 'fly' | 'flyUp' | 'flyDown' | 'flyFast'
@@ -32,6 +33,9 @@ export const DEFAULT_KEYS: Bindings = {
   antiLock: ['KeyX'], // the truck has no stability control, so there X is for its anti-lock brakes
   autodrive: ['KeyP'],
   reset: ['KeyR'],
+  headlights: ['Digit5'],
+  highBeams: ['Digit6'],
+  wipers: ['Digit7'],
   camera: ['KeyC'],
   viewSeat: ['Digit1'],
   viewHood: ['Digit2'],
@@ -77,6 +81,9 @@ export const DEFAULT_PAD: Bindings = {
   antiLock: [],
   autodrive: ['b12'], // up on the direction pad
   reset: ['b3'], // Y
+  headlights: [], // these three look after themselves, and there is no button left for them
+  highBeams: [],
+  wipers: [],
   camera: ['b5'], // right bumper
   viewSeat: [],
   viewHood: [],
@@ -110,7 +117,7 @@ export const DEFAULT_PAD: Bindings = {
 type Group = 'driving' | 'aside' | 'car' | 'truck' | 'flying' | 'around';
 const ONLY: Partial<Record<Action, Group>> = {
   handbrake: 'driving', shiftUp: 'driving', shiftDown: 'driving', gearbox: 'driving', stability: 'car', engineBrake: 'truck', trailer: 'truck', mirrors: 'truck',
-  antiLock: 'truck', autodrive: 'aside', instruments: 'aside', lookBack: 'aside', flyUp: 'flying', flyDown: 'flying', flyFast: 'flying', zoomIn: 'around', zoomOut: 'around',
+  antiLock: 'truck', autodrive: 'aside', headlights: 'aside', highBeams: 'aside', wipers: 'aside', instruments: 'aside', lookBack: 'aside', flyUp: 'flying', flyDown: 'flying', flyFast: 'flying', zoomIn: 'around', zoomOut: 'around',
 };
 const APART: Record<Group, readonly Group[]> = {
   driving: ['flying'], aside: ['flying', 'around'], car: ['truck', 'flying', 'around'], truck: ['car', 'flying', 'around'],

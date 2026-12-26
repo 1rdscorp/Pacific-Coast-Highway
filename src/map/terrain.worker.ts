@@ -1,6 +1,7 @@
 /** Downloads and unpacks terrain packs off the main thread, so driving never stutters while the map streams in. */
 import { loadBytes } from '../core/files';
 import { blockBytes, decodeHeights, decodeMaterials, openPack } from './decode';
+import type { Storey } from './openness';
 import { buildTileAttributes, type ParentHeights, type TileAttributes } from './tileMesh';
 
 export interface WorkerRequest {
@@ -9,8 +10,8 @@ export interface WorkerRequest {
   url: string;
   size: number;
   cells: number;
-  /** Heights of tiles one level above this pack, needed to blend its coarsest tiles into them. */
-  parents: { key: string; heights: Float32Array }[];
+  /** Heights of the tiles above those of this pack, up to the coarsest: its own coarsest tiles blend into them, and all of them tell what stands around a place. */
+  above: { key: string; heights: Float32Array }[];
   /** How often to try the download before giving up. */
   attempts: number;
 }
@@ -30,7 +31,7 @@ const REPORT_EVERY = 250;
 
 async function unpack(req: WorkerRequest, report: (share: number) => void): Promise<WorkerTile[]> {
   const pack = openPack((await loadBytes(req.url, req.attempts, report, req.size)).buffer);
-  const known = new Map(req.parents.map((p) => [p.key, p.heights]));
+  const known = new Map(req.above.map((p) => [p.key, p.heights]));
   const heights = await Promise.all(pack.tiles.map((t) => decodeHeights(pack, t, req.cells)));
   pack.tiles.forEach((t, k) => known.set(`${t.l}/${t.i}/${t.j}`, heights[k]!));
   return Promise.all(pack.tiles.map(async (t, k) => {
@@ -39,12 +40,13 @@ async function unpack(req: WorkerRequest, report: (share: number) => void): Prom
       t.c ? createImageBitmap(new Blob([blockBytes(pack, t.c) as Uint8Array<ArrayBuffer>], { type: 'image/webp' }),
         { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }) : null,
     ]);
-    const above = known.get(`${t.l + 1}/${t.i >> 1}/${t.j >> 1}`);
-    const parent: ParentHeights | null = above
-      ? { heights: above, spacing: 2 << t.l, east: (t.i & 1) as 0 | 1, south: (t.j & 1) as 0 | 1 } : null;
+    const storeys: Storey[] = [];
+    for (let level = t.l, [i, j] = [t.i, t.j]; known.has(`${level}/${i}/${j}`); level++, i >>= 1, j >>= 1) storeys.push({ heights: known.get(`${level}/${i}/${j}`)!, level, i, j });
+    const parent: ParentHeights | null = storeys[1]
+      ? { heights: storeys[1].heights, spacing: 2 << t.l, east: (t.i & 1) as 0 | 1, south: (t.j & 1) as 0 | 1 } : null;
     return {
       l: t.l, i: t.i, j: t.j, heights: heights[k]!, photo,
-      attributes: buildTileAttributes(req.cells, 1 << t.l, heights[k]!, materials, t.base, t.step, parent),
+      attributes: buildTileAttributes(req.cells, 1 << t.l, heights[k]!, materials, t.base, t.step, parent, storeys),
     };
   }));
 }
@@ -61,7 +63,8 @@ self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
     });
     const move: Transferable[] = [];
     for (const t of tiles) {
-      move.push(t.heights.buffer, t.attributes.height.buffer, t.attributes.normal.buffer, t.attributes.ground.buffer);
+      const { height, normal, ground, sky, skyline } = t.attributes;
+      move.push(t.heights.buffer, height.buffer, normal.buffer, ground.buffer, sky.buffer, skyline.buffer);
       if (t.photo) move.push(t.photo);
     }
     post({ id: e.data.id, tiles }, move);

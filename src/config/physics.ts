@@ -18,17 +18,58 @@ export const PHYSICS = {
    * What each kind of ground does to a tire, dry. `grip` compares it with clean dry asphalt (1.0). `slide` is what is left of
    * that when the wheel locks or spins: asphalt grips best just before, loose ground has no such peak. `stiffness` is how
    * directly the tire answers. `rolling` is the drag of a freely rolling wheel, as a share of the weight on it. `bumps` is how
-   * far small bumps rise and dip, meters.
+   * far small bumps rise and dip, meters. `wet` is what is left of `grip` and of `slide` when the ground is as wet as it gets.
    */
   surfaces: {
-    asphalt: { grip: 1.0, slide: 0.74, stiffness: 1.0, rolling: 0.0095, bumps: 0.0012 },
-    concrete: { grip: 0.97, slide: 0.74, stiffness: 1.0, rolling: 0.0095, bumps: 0.001 },
-    gravel: { grip: 0.6, slide: 1.0, stiffness: 0.42, rolling: 0.05, bumps: 0.008 },
-    dirt: { grip: 0.68, slide: 0.95, stiffness: 0.55, rolling: 0.045, bumps: 0.012 },
-    grass: { grip: 0.45, slide: 0.85, stiffness: 0.45, rolling: 0.07, bumps: 0.014 },
-    sand: { grip: 0.5, slide: 1.0, stiffness: 0.3, rolling: 0.2, bumps: 0.01 },
-    rock: { grip: 0.75, slide: 0.85, stiffness: 0.9, rolling: 0.04, bumps: 0.02 },
-    water: { grip: 0.1, slide: 1.0, stiffness: 0.2, rolling: 0.6, bumps: 0 },
+    asphalt: { grip: 1.0, slide: 0.74, stiffness: 1.0, rolling: 0.0095, bumps: 0.0012, wet: { grip: 0.87, slide: 0.86 } },
+    concrete: { grip: 0.97, slide: 0.74, stiffness: 1.0, rolling: 0.0095, bumps: 0.001, wet: { grip: 0.83, slide: 0.76 } },
+    gravel: { grip: 0.6, slide: 1.0, stiffness: 0.42, rolling: 0.05, bumps: 0.008, wet: { grip: 0.92, slide: 1.0 } },
+    dirt: { grip: 0.68, slide: 0.95, stiffness: 0.55, rolling: 0.045, bumps: 0.012, wet: { grip: 0.72, slide: 0.9 } },
+    grass: { grip: 0.45, slide: 0.85, stiffness: 0.45, rolling: 0.07, bumps: 0.014, wet: { grip: 0.65, slide: 0.95 } },
+    sand: { grip: 0.5, slide: 1.0, stiffness: 0.3, rolling: 0.2, bumps: 0.01, wet: { grip: 1.15, slide: 1.0 } }, // damp sand is firmer
+    rock: { grip: 0.75, slide: 0.85, stiffness: 0.9, rolling: 0.04, bumps: 0.02, wet: { grip: 0.7, slide: 0.9 } },
+    water: { grip: 0.1, slide: 1.0, stiffness: 0.2, rolling: 0.6, bumps: 0, wet: { grip: 1.0, slide: 1.0 } }, // the sea
+  },
+
+  /**
+   * What rain does to the road and to tires. How hard it rains, how soon the road gets wet and when it is dry again stands in conditions.ts. After changing
+   * something, `npm run measure` compares the car on wet roads with real ones, and `npm run measure -- truck` the truck.
+   */
+  water: {
+    /** The first tenth of a millimeter makes a road slippery: it has lost all that `wet` above takes away when it is this wet, 0 to 1. */
+    soon: 0.5,
+    /** Wet asphalt and concrete hold less the faster you drive: this share of the dry grip is gone for every m/s. */
+    perSpeed: 0.0035,
+    /** How directly a tire answers on wet ground, compared with dry. */
+    stiffness: 0.95,
+    /** A cold wet tire rolls this much harder. */
+    rolling: 1.07,
+    /**
+     * Puddles: the deepest there are on the asphalt, millimeters, and how much water gathers. 1 is the road as delivered, 0 one without puddles. On the gravel
+     * beside the road they are `onGravel` times as deep. Bridges have drains, so nothing but a film of `onBridge` millimeters stands there. Where puddles are
+     * goes by the shape of the road: src/map/puddles.ts works it out.
+     */
+    puddles: { deepest: 6, many: 1, onGravel: 4, onBridge: 0.3 },
+    /** Height of the stones in the asphalt, millimeters. Together with the tread they give the water under a tire a way out. */
+    texture: 0.8,
+    /**
+     * Hydroplaning: water that stands lifts a part of the tire off the road. At any speed that is up to the share `film`, half of it where the water is
+     * `from` mm deep. The rest grows with the square of the speed, until all of the tire floats. That speed is `floats` of the tire. It is higher with a
+     * heavier load (to the power of `load`), and with tread and stones that are deep compared with the water (to the power of `tread`).
+     */
+    film: 0.12,
+    from: 0.3,
+    load: 0.2,
+    tread: 1 / 3,
+    /** Whatever the water does, a tire keeps this share of its grip. */
+    least: 0.05,
+    /**
+     * Pushing the water aside holds a wheel back: this share of what it would take to bring that water to the speed of the car. The wheels behind run in
+     * the track of the front ones and meet the share `behind` of it. A wet road without puddles counts like a layer of `layer` millimeters, for the spray too.
+     */
+    drag: 0.35,
+    behind: 0.3,
+    layer: 0.25,
   },
 
   /** Things you can hit. */
@@ -37,6 +78,8 @@ export const PHYSICS = {
     guardrailFriction: 0.3,
     treeFriction: 0.7,
     guardrailHeight: 0.81,
+    /** Loose rocks smaller than this are pushed aside or driven over without a word: half their width, meters. */
+    smallestRock: 0.24,
     /** The concrete barriers across each end of the road. */
     closure: { width: 12.2, height: 0.81, thickness: 0.6 },
     bridgeRailHeight: 1.05,
@@ -167,6 +210,13 @@ export const PHYSICS = {
       carcass: { along: 400000, across: 125000 },
       /** The side force acts this far behind the middle of the tire. It is what pulls the steering straight. */
       trail: 0.03,
+      /** Depth of the tread, millimeters: 8 when it is new, 1.6 (2/32 inch) when it is worn out. A worn tire floats sooner. */
+      tread: 6.5,
+      /**
+       * Speed at which a tire that carries `nominalLoad` floats in water as deep as its tread, m/s: 26 is 58 mph. It grows with the square root of the
+       * pressure (33 psi).
+       */
+      floats: 26,
     },
 
     suspension: {
@@ -499,6 +549,9 @@ export const PHYSICS = {
       trail: 0.045,
       /** Truck tires roll more easily than car tires: this is taken off `rolling` of the ground. */
       easier: 0.0025,
+      tread: 10,
+      /** 40 m/s is 90 mph. The rear tires of an empty truck carry a quarter of `nominalLoad`, and float at 69. */
+      floats: 40,
     },
 
     suspension: {
@@ -759,6 +812,12 @@ export const PHYSICS = {
     autopilot: {
       cornering: 1.15, withBank: 1.7, braking: 0.6, coasting: 1, brake: 0.12, retarder: 0.8, lookAhead: 1.5, steerResponse: 1, steerAhead: 0.35, returnAngle: 0.15, returnSpeed: 6,
       pedal: { steady: 0.25, uphill: 9, catchUp: 0.25, most: 1 },
+      /**
+       * California's handbook for truck drivers wants a third less on a wet road, 35 mph instead of 55. This is a little more, because the bends here slow it
+       * down anyway.
+       */
+      wet: { slow: 0.9, fast: 0.72, notices: 12 },
+      sight: { reacts: 2, brakes: { dry: 2.8, wet: 2.4 }, low: 76, high: 130, murky: 0.8 },
       /** Air brakes need a firmer foot. */
       alone: 0.6,
       /** It keeps to the outside of a bend by no more than this, meters. */
@@ -845,6 +904,16 @@ export const PHYSICS = {
     returnAngle: 0.3,
     /** Speed while it is well outside its lane, m/s. */
     returnSpeed: 9,
+    /**
+     * On a wet road: the share of its dry speed that it drives, where that is 20 mph and where it is 50 mph. It `notices` that a road has become wet, or dry
+     * again, in so many seconds.
+     */
+    wet: { slow: 0.92, fast: 0.88, notices: 12 },
+    /**
+     * It never drives faster than it can see and stop. It takes so many seconds to react and then brakes this hard, m/s^2. `low` and `high` is how far the
+     * headlights reach, meters: 250 and 430 ft, as in California's handbook for drivers. On a wet road and in fog this share of that is left: `murky`.
+     */
+    sight: { reacts: 1.5, brakes: { dry: 3.4, wet: 3 }, low: 76, high: 130, murky: 0.8 },
     /** It stops this far before the end of the map. */
     stopBeforeEnd: 20,
     /** While the player flies the camera around it steers the vehicle until that stands, with the brake pedal this far down, 0 to 1. */

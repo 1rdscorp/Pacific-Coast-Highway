@@ -1,4 +1,4 @@
-/* Start screen and pause menu: a guide sign for the journey, a white plate for the controls, the view in between. */
+/* Start screen and pause menu: a guide sign for the journey, white plates for time and weather and for the controls, the view in between. */
 
 .start {
   position: absolute; inset: 0; overflow: auto; display: grid; gap: 0.8rem 1.5rem;
@@ -7,16 +7,17 @@
 .start { scroll-padding-bottom: 6rem; } /* the way to drive stays at the lower edge and must not cover what has the focus */
 .start.paused { background: #0f1b2066; }
 .start[inert] { visibility: hidden; } /* the map or controls are open on top */
-.start > * { pointer-events: auto; }
+.start > :not(.beside), .beside > * { pointer-events: auto; }
 
-/* Both signs come up once, when the game has loaded. The pause menu is simply there. */
-.start:not(.paused) > * { animation: arrive 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+/* The signs come up once, when the game has loaded. The pause menu is simply there. */
+.start:not(.paused) > :not(.beside), .start:not(.paused) > .beside > * { animation: arrive 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
 @keyframes arrive { from { opacity: 0; translate: 0 1.5rem; } }
 
 /* The journey */
 .journey { --side: 1.35rem; align-self: end; padding: 1.05rem var(--side) 0; }
 .journey header { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 0.95rem; padding-bottom: 0.85rem; }
-.shield { grid-row: span 2; width: 3.5rem; }
+.shield { grid-row: span 2; width: 3.5rem; transition: filter 0.5s; }
+.night .shield { filter: brightness(0.82); }
 .journey h1 { align-self: end; font-size: 1.95rem; font-weight: 800; line-height: 1.05; }
 .journey header p { align-self: start; margin-top: 0.3rem; font-size: 1rem; }
 .journey > .button { width: 100%; margin-bottom: 0.8rem; }
@@ -39,7 +40,7 @@
 }
 @keyframes roll { to { translate: -1.8rem; } }
 
-.places { position: relative; padding-top: 0.6rem; border-top: 0.13rem solid #ffffff80; }
+.places { position: relative; padding-top: 0.6rem; border-top: 0.13rem solid color-mix(in srgb, var(--white) 50%, transparent); }
 .places legend { float: left; font-weight: 800; }
 .places-miles { position: absolute; right: 0.7rem; top: 0.65rem; font-size: 0.85rem; }
 .place {
@@ -59,7 +60,7 @@
 }
 .place input:checked { background: var(--yellow); scale: 1.25; }
 .place b { font-size: 1.08rem; font-weight: 800; line-height: 1.15; }
-.place-blurb { grid-column: 2 / -1; font-size: 0.92rem; line-height: 1.2; color: #ffffffd9; }
+.place-blurb { grid-column: 2 / -1; font-size: 0.92rem; line-height: 1.2; color: color-mix(in srgb, var(--white) 85%, transparent); }
 .place-miles { grid-area: 1 / 3; font-size: 1.2rem; line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums; }
 .place:hover { background: #ffffff1a; }
 .place:has(input:checked) { background: #ffffff2b; }
@@ -71,7 +72,10 @@
 .headings label { align-content: center; padding: 0.42rem 0.9rem 0.38rem; }
 
 /* Cards on the green sign, of which one is chosen */
-:is(.vehicles, .headings) label { position: relative; display: grid; border-radius: 0.5rem; box-shadow: inset 0 0 0 0.11rem #ffffffa6; line-height: 1.2; cursor: pointer; }
+:is(.vehicles, .headings) label {
+  position: relative; display: grid; border-radius: 0.5rem; box-shadow: inset 0 0 0 0.11rem color-mix(in srgb, var(--white) 65%, transparent);
+  line-height: 1.2; cursor: pointer;
+}
 :is(.vehicles, .headings) b { font-size: 1.08rem; font-weight: 800; }
 :is(.vehicles, .headings) span { font-size: 0.92rem; }
 :is(.vehicles, .headings) label:hover { background: #ffffff1a; }
@@ -86,8 +90,15 @@
 .go .button:first-child { flex: 1; }
 .start.paused .go .button:first-child { font-size: 1.1rem; }
 
+/* On the right. This column never makes the page any longer than the journey does: the list of keys shows as many of them as there is room for. */
+.beside { grid-column: 3; display: flex; flex-direction: column; justify-content: flex-end; gap: 0.8rem; height: 0; min-height: 100%; min-width: 0; }
+
 /* Controls and picture quality */
-.setup { grid-column: 3; align-self: end; padding: 1.15rem 1.3rem 1.2rem; }
+.setup { display: flex; flex-direction: column; min-height: 0; padding: 1.15rem 1.3rem 1.2rem; }
+.setup > * { flex: none; }
+/* What does not fit goes into a second column, and that is cut off. So are the words for screen readers in it, if the list is what their places count from. */
+.setup .keys { position: relative; flex: 0 1 auto; display: flex; flex-flow: column wrap; min-height: 0; overflow: hidden; }
+.setup .keys div { width: 100%; }
 .setup h2, .quality legend { font-size: 1rem; font-weight: 800; }
 .keys { font-size: 0.97rem; }
 .keys div { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.2rem 0; }
@@ -101,9 +112,11 @@
 .quality { display: grid; grid-template-columns: repeat(3, auto); gap: 0.4rem; }
 .quality legend { margin-bottom: 0.4rem; }
 .quality label {
-  position: relative; display: grid; place-items: center; min-height: 2.75rem; padding: 0.2rem 0.55rem; border-radius: 0.4rem;
-  box-shadow: inset 0 0 0 0.09rem var(--ink); font-size: 0.92rem; font-weight: 600; line-height: 1.15; text-align: center;
+  position: relative; display: grid; place-content: center; justify-items: center; min-height: 2.75rem; padding: 0.2rem 0.5rem; border-radius: 0.4rem;
+  box-shadow: inset 0 0 0 0.09rem var(--ink); line-height: 1.2; text-align: center;
 }
+.quality b { font-size: 0.95rem; font-weight: 600; }
+.quality span { font-size: 0.8rem; }
 .quality label:hover { background: #14191b14; }
 .quality label:has(:checked) { background: var(--ink); color: var(--white); }
 
@@ -117,9 +130,11 @@
   .journey { --side: 0.95rem; padding-top: 1rem; }
   .journey h1 { font-size: 1.6rem; }
   .headings label { padding-inline: 0.7rem; }
-  .setup { grid-column: 2; padding: 1.05rem 1rem; }
+  .beside { grid-column: 2; }
+  .setup { padding: 1.05rem 1rem; }
+  .conditions { padding: 0.95rem 1rem 1rem; }
   .quality { gap: 0.3rem; }
-  .quality label { padding-inline: 0.35rem; font-size: 0.86rem; }
+  .quality label { padding-inline: 0.35rem; }
   .start footer { margin: 0 -0.9rem; padding-inline: 0.9rem; }
 }
 /* Shallow panes: just the names. The pause menu has one more button, so there it happens sooner. */
@@ -150,9 +165,12 @@
 @media (max-width: 42.5em) {
   .start { grid-template: auto auto auto / minmax(0, 1fr); padding-top: 16vh; }
   .start.paused { padding-top: 0.9rem; }
-  .setup { grid-column: 1; }
+  .beside { grid-column: 1; height: auto; min-height: auto; }
 }
 @media (max-width: 26.25em) {
   .vehicles { gap: 0.4rem; }
   .vehicles label { padding-inline: 0.5rem; }
+}
+@media (forced-colors: active) {
+  :is(.vehicles, .headings, .quality) label { border: 1px solid; }
 }

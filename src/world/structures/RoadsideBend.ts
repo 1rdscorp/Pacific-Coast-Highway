@@ -37,10 +37,14 @@ const POSITION = /* glsl */ `{
 
 /**
  * Shadow maps are too coarse for the 8 cm wave in the steel: it would cover itself in dots of its own shadow. So the
- * steel casts the shadow of a flat strip instead, held just behind whichever side the sun is on.
+ * steel casts the shadow of a flat strip instead, held just behind whichever side the light is on. The rays of the sun are
+ * all parallel. Those of headlights are not, and which side they fall on depends on where the panel is.
  */
-const FLAT = /* glsl */ `transformed.z = (modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 1.0, 0.0)).z > 0.0 ? -0.1 : 0.1;
-`;
+const FLAT = /* glsl */ `{
+  mat4 seen = modelViewMatrix * instanceMatrix;
+  bool rays = projectionMatrix[2][3] == 0.0;
+  transformed.z = dot(seen[2].xyz, rays ? vec3(0.0, 0.0, 1.0) : -seen[3].xyz) > 0.0 ? -0.1 : 0.1;
+}`;
 
 /** Adds the bending to a material of the panel. `flat` is for the shadow of the steel only. */
 export function bendable<T extends THREE.Material>(material: T, flat = false): T {

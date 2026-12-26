@@ -1,5 +1,5 @@
 /**
- * The warning lamps on a display, in a row. A lamp takes the first free place and keeps it while others come and go. Once all of them have been calm for
+ * The lamps on a display, in a row. A lamp takes the first free place and keeps it while others come and go. Once all of them have been calm for
  * a moment they move up, so that what stands beside them gets its room back.
  */
 import { LAMP_NAMES, LAMPS, LEAST_LIT } from '../../ui/lamps';
@@ -9,11 +9,10 @@ import { INK, symbol, type Pen } from './pen';
 
 /** The symbols fill a square of so many units. */
 const UNITS = 32;
-/** As on the screen: stability control blinks so often, seconds, and two lamps are red. */
+/** As on the screen, stability control blinks so often, seconds. */
 const BLINK = 0.36;
 /** Lamps move up when nothing has changed for so many seconds. */
 const CALM = 1;
-const RED: readonly Lamp[] = ['parkingBrake', 'lowAir'];
 
 export class Telltales {
   private readonly glow = LAMP_NAMES.map((name) => ({ name, light: new Afterglow(LEAST_LIT[name] ?? 0) }));
@@ -54,7 +53,7 @@ export class Telltales {
   draw(pen: Pen, x: number, y: number, size: number, step: number): void {
     this.row.forEach((name, place) => {
       if (!name || (name === 'stability' && this.dark)) return;
-      symbol(pen, LAMPS[name].symbol, x + place * step - size / 2, y - size / 2, size / UNITS, RED.includes(name) ? INK.red : INK.yellow);
+      symbol(pen, LAMPS[name].symbol, x + place * step - size / 2, y - size / 2, size / UNITS, INK[LAMPS[name].tone]);
     });
   }
 }

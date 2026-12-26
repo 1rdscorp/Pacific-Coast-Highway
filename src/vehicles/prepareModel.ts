@@ -15,7 +15,7 @@ const GLASS = /^mirror(?:_left|_right)?(_wide|_hood)?$/;
 /** Without a side in its name it is the one under the windshield if it hangs no further from the middle than this, metres. */
 const MIDDLE = 0.4;
 /** The lamps that the game lights. */
-const LAMP = /^(brake|reverse)light$/;
+const LAMP = /^(brake|reverse|tail|head|marker)light$/;
 /** One whose glass is darker than this is made of light alone, and gets a glass that has this share of the colour of that light. */
 const DARK = 0.05;
 const LENS = 0.3;
@@ -78,6 +78,8 @@ function asLamp(made: THREE.Material): THREE.MeshStandardMaterial {
     lamp.map = lamp.emissiveMap;
     lamp.metalness = 0;
   }
+  const { r, g, b } = lamp.emissive;
+  lamp.emissive.multiplyScalar(1 / Math.max(r, g, b, DARK)); // how bright it is comes from the game (BodyLamps.ts), and only the colour from the model
   lamp.emissiveIntensity = 0;
   return lamp;
 }

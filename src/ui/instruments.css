@@ -1,4 +1,4 @@
-/* The car's instruments: a dark plate with revs, speed and gear, and small plates for the warning lamps. */
+/* The car's instruments: a dark plate with revs, speed and gear, and small plates for the lamps. */
 
 .dials {
   /* Nothing on the plate can change its size, so the browser leaves the rest of the page alone when a number changes. */
@@ -38,17 +38,19 @@
     #0000 0 calc(var(--thousand) - var(--gap)), #20282b calc(var(--thousand) - var(--gap)) var(--thousand));
 }
 
-/* Warning lamps */
+/* Lamps, in the colour of what they mean */
 .lamp {
   display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 0.45rem; background: #20282bf0; color: var(--yellow);
 }
-:is(.parkingBrake, .lowAir) { color: #ff5f4c; }
+.lamp.red { color: #ff5f4c; }
+.lamp.green { color: #6fe0ac; }
+.lamp.blue { color: #7db4ff; }
 .lamp svg { width: 86%; height: 86%; overflow: visible; fill: currentColor; }
 .lamp .line { fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; }
 .lamp text { font-weight: 800; text-anchor: middle; }
 
-/* While driving. Two lamps are as high as the plates beside them. A place without a lamp stays free. */
-.lamps { display: grid; grid-template-rows: repeat(2, 2.25rem); grid-auto-columns: 2.25rem; grid-auto-flow: column; gap: 0.3rem; }
+/* While driving. Two lamps are as high as the plates beside them, and seven side by side as wide as those of the truck below. A place without a lamp stays free. */
+.lamps { display: grid; grid-template-rows: repeat(2, 2.25rem); grid-auto-columns: 2.25rem; grid-auto-flow: column; gap: 0.3rem 0.25rem; }
 .lamps li:empty { visibility: hidden; }
 .lamps .lamp { box-shadow: var(--lift); pointer-events: auto; }
 /* Stability control blinks while it works, a little less than three times a second. */
@@ -59,6 +61,10 @@
 @media (max-width: 47.5em) {
   .car { grid-template: 'lamps lamps' 'tag tag' 'truck truck' 'dials limit'; }
   .lamps { grid-template-rows: 2.25rem; margin-bottom: 0.45rem; }
+}
+/* Too narrow for one row of them beside the name of the place. */
+@media (max-width: 27.5em) {
+  .lamps { grid-template-rows: repeat(2, 2.25rem); }
 }
 .display[data-plates~='stacked'] .car { grid-template: 'lamps lamps' 'tag tag' 'truck truck' 'dials limit'; }
 .display[data-plates~='stacked'] .lamps { grid-template-rows: 2.25rem; margin-bottom: 0.45rem; }

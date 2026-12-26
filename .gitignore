@@ -5,5 +5,8 @@ dist-share/
 *.log
 tests/output/
 tools/map/.cache/
+tools/textures/.cache/
+tools/models/.cache/
+tools/plants/.cache/
 __pycache__/
 .claude/worktrees/

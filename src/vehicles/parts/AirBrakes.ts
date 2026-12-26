@@ -274,10 +274,11 @@ export class AirBrakes {
       return;
     }
     const slip = 1 - Math.abs(wheel.spin * wheel.rolling) / pace;
-    if (slip > abs.release) {
+    const { best } = wheel.water;
+    if (slip > abs.release * best) {
       if (u.most > u.pressure) u.locked = u.most = u.pressure;
       u.most = Math.max(2, u.most - abs.letGo * dt);
-    } else if (slip < abs.apply && u.most < MOST) u.most += (u.most < abs.upTo * u.locked ? abs.quick : abs.slow) * dt;
+    } else if (slip < abs.apply * best && u.most < MOST) u.most += (u.most < abs.upTo * u.locked ? abs.quick : abs.slow) * dt;
   }
 
   /** Moves the pressures of one brake on and sets its wheel's holding torque. Returns the air it took, as litres times psi. */

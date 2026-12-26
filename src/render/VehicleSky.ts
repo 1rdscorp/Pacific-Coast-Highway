@@ -26,8 +26,11 @@ export class VehicleSky {
     }
   }
 
-  /** Call before anything is painted. */
-  wear(sky: THREE.Texture | null): void {
-    for (const material of this.materials) material.envMap = sky;
+  /** Call before anything is painted. `brightness` is what the light in the picture has to be multiplied by. */
+  wear(sky: THREE.Texture | null, brightness: number): void {
+    for (const material of this.materials) {
+      material.envMap = sky;
+      material.envMapIntensity = brightness;
+    }
   }
 }

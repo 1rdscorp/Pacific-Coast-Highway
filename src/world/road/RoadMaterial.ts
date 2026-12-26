@@ -1,45 +1,67 @@
 /** Builds the road's material: three.js's standard lighting with our own painted surface (roadShader.ts). */
 import * as THREE from 'three';
 import type { WorldContext } from '../context';
+import type { Terrain } from '../terrain/Terrain';
 import { makeNoiseTexture } from './noiseTexture';
 import { LOOK } from './roadLook';
-import { ROAD_COLOUR, ROAD_FRAGMENT_HEAD, ROAD_NORMAL, ROAD_ROUGHNESS, ROAD_SHINE, ROAD_VERTEX, ROAD_VERTEX_HEAD } from './roadShader';
+import { ROAD_COLOUR, ROAD_FRAGMENT_HEAD, ROAD_MIRROR, ROAD_NORMAL, ROAD_ROUGHNESS, ROAD_SHINE, ROAD_VERTEX, ROAD_VERTEX_HEAD } from './roadShader';
 
 /**
  * Terrain tiles of 2048 m and up are too coarse to have the road cut into them. They start to blend in at
  * `from` and take over at `to`, both times detail x 1024 m; from then on the road is drawn this much higher.
  */
 const FAR_LIFT = { from: 0.68, to: 0.96, metres: 3 };
+/**
+ * A shutter that is open for this share of a frame, or of the longest one in seconds. How long a streak a pixel can hold depends on how many looks the graphics
+ * card takes along it (anisotropy): metres for each. With more everything would be blurred, across the road too.
+ */
+const SHUTTER = { share: 0.3, longest: 1 / 30, perLook: 0.006 };
+/** Until the pictures of bumps have arrived: level ground of middling height. */
+const LEVEL = [0.5, 0.5, 0.64];
 
-export interface RoadMaterial { material: THREE.MeshStandardMaterial; dispose(): void }
+export interface RoadMaterial {
+  material: THREE.MeshStandardMaterial;
+  uniforms: Record<string, THREE.IUniform>;
+  /** 1 while the main view is painted, in which WetMirror.ts puts a second coat on the wet road, and 0 for the mirrors of the vehicle. */
+  mirrored: { value: number };
+  /** Call once per frame: how fast the eye moves over the road, m/s. */
+  rush(speed: number, dt: number): void;
+  dispose(): void;
+}
 
-export function makeRoadMaterial(ctx: WorldContext): RoadMaterial {
+/** `ground` lends its scans of gravel and grass, or the grain that it has in their place on Low, which the land beside the road is painted with. */
+export function makeRoadMaterial(ctx: WorldContext, ground: Pick<Terrain, 'style'>): RoadMaterial {
   // Low leaves out bumps, cracks and repairs and reads each texture once
   const simple = ctx.graphics.name === 'low';
-  const noise = makeNoiseTexture(ctx.graphics.anisotropy);
+  const noise = makeNoiseTexture(simple ? 1 : ctx.graphics.anisotropy);
   const spare: THREE.Texture[] = [];
   /** A plain texture with the right average until the real one has downloaded. */
-  const surface = (file: string, mean: readonly number[], colour: boolean) => {
+  const surface = (file: string, mean: readonly number[], colour: boolean, format?: THREE.PixelFormat) => {
     const plain = onePixel(mean);
     spare.push(plain);
     const uniform: THREE.IUniform<THREE.Texture> = { value: plain };
-    ctx.textures.load(file, colour).then((t) => (uniform.value = t)).catch((e: unknown) => console.warn(`Road texture ${file} is missing:`, e));
+    ctx.textures.load(file, colour).then((t) => {
+      if (format) t.format = format;
+      uniform.value = t;
+    }).catch((e: unknown) => console.warn(`Road texture ${file} is missing:`, e));
     return uniform;
   };
-  const flat = (rough: number) => [0.5, 0.5, rough];
+  const mirrored = { value: 0 }, rush = { value: 0 };
   const uniforms: Record<string, THREE.IUniform> = {
+    uMirrored: mirrored, uRush: rush,
     uNoise: { value: noise },
     uAsphalt: surface('asphalt_c.webp', LOOK.asphalt.mean, true),
-    uGravel: surface('gravel_c.webp', LOOK.gravel.mean, true),
     uConcrete: surface('concrete_c.webp', LOOK.concrete.mean, true),
   };
   const coarse = ctx.graphics.terrain.detail * 1024;
   uniforms.uFarLift = { value: new THREE.Vector3(FAR_LIFT.from * coarse, 1 / ((FAR_LIFT.to - FAR_LIFT.from) * coarse), FAR_LIFT.metres) };
-  if (!simple) {
-    uniforms.uAsphaltN = surface('asphalt_n.webp', flat(LOOK.asphalt.mapRough), false);
-    uniforms.uGravelN = surface('gravel_n.webp', flat(LOOK.gravel.mapRough), false);
-    uniforms.uConcreteN = surface('concrete_n.webp', flat(LOOK.concrete.mapRough), false);
+  if (simple) Object.assign(uniforms, ctx.atmosphere.map.uniforms, { uGravel: surface('gravel_c.webp', LOOK.gravel.mean, true) });
+  else {
+    uniforms.uAsphaltN = surface('asphalt_n.webp', LEVEL, false);
+    uniforms.uConcreteN = surface('concrete_n.webp', [0.5, 0.5, LOOK.concrete.mapRough], false);
+    uniforms.uCracks = surface('cracks.webp', [0, 0, 0], false, THREE.RGFormat);
   }
+  for (const name of simple ? ['uGrain', 'uDetail'] : ['uScanColor', 'uScanNormal', 'uDetail']) uniforms[name] = ground.style.uniforms[name]!;
 
   const material = new THREE.MeshStandardMaterial({ metalness: 0 });
   material.name = 'road';
@@ -54,12 +76,14 @@ export function makeRoadMaterial(ctx: WorldContext): RoadMaterial {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <clipping_planes_pars_fragment>', `#include <clipping_planes_pars_fragment>\n${ROAD_FRAGMENT_HEAD}`)
       .replace('#include <lights_physical_fragment>', ROAD_SHINE)
+      .replace('#include <lights_fragment_maps>', ROAD_MIRROR)
       .replace('#include <map_fragment>', ROAD_COLOUR)
       .replace('#include <roughnessmap_fragment>', ROAD_ROUGHNESS)
       .replace('#include <normal_fragment_maps>', simple ? '' : ROAD_NORMAL);
   };
   return {
-    material,
+    material, uniforms, mirrored,
+    rush: (speed, dt) => { rush.value = Math.min(speed * Math.min(dt, SHUTTER.longest) * SHUTTER.share, ctx.graphics.anisotropy * SHUTTER.perLook); },
     dispose: () => {
       material.dispose();
       noise.dispose();

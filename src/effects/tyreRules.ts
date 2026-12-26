@@ -3,7 +3,7 @@
  *
  * What matters most is `slide`, the speed at which the rubber slides over the ground, m/s. A rolling tyre stays below 0.1
  * and below 0.5 in ordinary bends. Braking hard with ABS makes short bursts of 1 to 4. For a locked wheel it is the speed
- * of the car.
+ * of the car. On wet ground there is neither rubber nor smoke nor dust: water cools the tyre and carries the rest away. Ruts there are all the same.
  */
 import { clamp, lerp, smoothstep } from '../core/math';
 import type { Surface } from '../map/types';
@@ -52,6 +52,9 @@ const NORMAL_LOAD = 4000;
 /** A brake begins to smoke when its drum is this hot, and smokes as much as it ever does at the second temperature, degrees Fahrenheit. */
 const BRAKE_SMOKES = [600, 900] as const;
 
+/** What is left of dust, smoke and dark rubber on ground that is getting wet. */
+const dryness = (t: TyreContact): number => 1 - (t.wet ?? 0);
+
 /** Newtons on a single tyre: a pair of them shares the load. */
 const onOne = (t: TyreContact): number => (t.dual ? t.load / 2 : t.load);
 
@@ -61,7 +64,7 @@ export function markStrength(t: TyreContact): number {
   const loose = LOOSE[t.surface];
   if (loose) return loose.ruts * smoothstep(DIGS_IN[0], DIGS_IN[1], t.slide);
   const rubber = Math.min(MOST_PRESS, onOne(t) / (t.width * NORMAL_PRESS)) * (t.slide / Math.max(t.speed, 0.5));
-  return (HARD[t.surface] ?? 0) * smoothstep(RUBS_OFF[0], RUBS_OFF[1], t.slide) * (1 - Math.exp(-DEPOSIT * rubber ** SHOWS));
+  return dryness(t) * (HARD[t.surface] ?? 0) * smoothstep(RUBS_OFF[0], RUBS_OFF[1], t.slide) * (1 - Math.exp(-DEPOSIT * rubber ** SHOWS));
 }
 
 /** How much dust the tyre raises: 1 is a car's tyre rolling over gravel at 45 mph. */
@@ -69,13 +72,13 @@ export function dustAmount(t: TyreContact): number {
   const loose = LOOSE[t.surface];
   if (!t.touching || !loose) return 0;
   const sliding = SLIDING.perMetre * Math.max(0, t.slide - SLIDING.from);
-  return Math.min(MOST_DUST, loose.dusty * ((t.speed / 20) ** ROLLING_POWER + sliding) * press(t));
+  return dryness(t) * Math.min(MOST_DUST, loose.dusty * ((t.speed / 20) ** ROLLING_POWER + sliding) * press(t));
 }
 
 /** How much smoke the tyre gives off once it is hot. */
 export function smokeAmount(t: TyreContact): number {
   if (!t.touching || !HARD[t.surface]) return 0;
-  return smoothstep(SMOKES[0], SMOKES[1], t.slide) * press(t);
+  return dryness(t) * smoothstep(SMOKES[0], SMOKES[1], t.slide) * press(t);
 }
 
 const press = (t: TyreContact): number => clamp(Math.sqrt(onOne(t) / NORMAL_LOAD), 0.3, 1.6);

@@ -12,6 +12,7 @@
  */
 import { clamp, smoothstep } from '../../core/math';
 import type { MapSection, TileData } from '../../map/MapSection';
+import { LOOK } from '../terrain/groundLook';
 
 /** What one spot is like. Weights run from 0 to 1. */
 export interface Spot {
@@ -122,7 +123,9 @@ export class GroundCover {
     const leaves = ground[k + 3]! / 255;
 
     const paved = smoothstep(0.15, 0.09, colourful) * smoothstep(120, 150, light);
-    out.bare = Math.max(smoothstep(0.35, 0.8, rock) * smoothstep(100, 150, light), sand, smoothstep(0.3, 0.9, earth) * smoothstep(135, 165, light), paved);
+    // the map marks dry pasture as bare too: on gentle ground it is grass, and the ground is painted so
+    const soil = smoothstep(0.3, 0.9, earth) * smoothstep(135, 165, light) * smoothstep(...LOOK.bareSoilSlope, slope);
+    out.bare = Math.max(smoothstep(0.35, 0.8, rock) * smoothstep(100, 150, light), sand, soil, paved);
     const dark = smoothstep(102, 86, around) * smoothstep(0.25, 0.5, leaves);
     const foothold = smoothstep(1.15, 0.8, slope);
     out.broadleaf = smoothstep(0.05, 0.09, greenness) * smoothstep(6.7, 8.2, mottled) * smoothstep(0.5, 0.75, leaves) * smoothstep(128, 116, around) * foothold;

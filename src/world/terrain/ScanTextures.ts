@@ -9,13 +9,14 @@ import * as THREE from 'three';
 import type { TextureLibrary } from '../../assets/TextureLibrary';
 import { SCAN_NAMES } from './groundLook';
 import { makeNoise } from './noise';
+import { makeScrub } from './scrubTexture';
 
 const FADE_IN_SECONDS = 0.8;
 
 interface Stack { texture: THREE.DataArrayTexture; layersLeft: number }
 
 export class ScanTextures {
-  readonly uniforms: Record<'uScanColor' | 'uScanNormal' | 'uNoise', { value: THREE.Texture }> & { uDetail: { value: number } };
+  readonly uniforms: Record<'uScanColor' | 'uScanNormal' | 'uNoise' | 'uScrub', { value: THREE.Texture }> & { uDetail: { value: number } };
   private readonly stacks: Stack[];
   private readonly arrived: { bitmap: ImageBitmap; stack: Stack; layer: number }[] = [];
   private closed = false;
@@ -24,7 +25,9 @@ export class ScanTextures {
     const color = this.reserve(size, library.anisotropy, THREE.SRGBColorSpace);
     const normal = this.reserve(size, library.anisotropy, THREE.NoColorSpace);
     this.stacks = [color, normal];
-    this.uniforms = { uScanColor: { value: color.texture }, uScanNormal: { value: normal.texture }, uNoise: { value: makeNoise() }, uDetail: { value: 0 } };
+    this.uniforms = {
+      uScanColor: { value: color.texture }, uScanNormal: { value: normal.texture }, uNoise: { value: makeNoise() }, uScrub: { value: makeScrub() }, uDetail: { value: 0 },
+    };
     SCAN_NAMES.forEach((name, layer) => {
       this.fetch(library, `${name}_c.webp`, size, color, layer);
       this.fetch(library, `${name}_n.webp`, size, normal, layer);
@@ -76,5 +79,6 @@ export class ScanTextures {
     for (const a of this.arrived) a.bitmap.close();
     for (const s of this.stacks) s.texture.dispose();
     this.uniforms.uNoise.value.dispose();
+    this.uniforms.uScrub.value.dispose();
   }
 }

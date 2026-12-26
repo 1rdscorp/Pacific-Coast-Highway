@@ -223,8 +223,8 @@ describe("the truck's mirrors", () => {
     };
     for (const [name, material] of [['box', 'wall'], ['wheel_fl_1', 'tyre'], ['wheel_fl_2', 'rim'], ['landing_gear', 'metal'], ['lamps', 'taillight']] as const) add(name, material);
     trailer.updateMatrixWorld(true);
-    const dash = { truck: { trailer: 'on' } };
-    const vehicle = { object, bodies: [{ object }, { object: trailer }], views: { mirrors: truck.views.mirrors, driver: truck.views.driver }, dash } as unknown as Vehicle;
+    const [dash, outside] = [{ truck: { trailer: 'on' } }, { headlights: 'off' }];
+    const vehicle = { object, bodies: [{ object }, { object: trailer }], views: { mirrors: truck.views.mirrors, driver: truck.views.driver }, dash, outside } as unknown as Vehicle;
     const everywhere = { intersectsObject: () => true } as unknown as THREE.Frustum;
     const inView = () => trailer.children.filter((part) => (part as THREE.Mesh).intersectsFrustum(everywhere)).map((part) => part.name);
     const seen: string[][] = [];
@@ -239,6 +239,9 @@ describe("the truck's mirrors", () => {
     };
     expect(painted()).toEqual(['box', 'wheel_fl_1']);
     expect(inView().length, 'the main view shows all of it').toBe(5);
+    outside.headlights = 'low';
+    expect(painted(), 'lamps on its sides tell in the dark where it ends').toEqual(['box', 'wheel_fl_1', 'lamps']);
+    outside.headlights = 'off';
     dash.truck.trailer = 'off';
     expect(painted()!.length).toBe(5);
   });

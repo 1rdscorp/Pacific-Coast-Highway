@@ -1,13 +1,14 @@
 // What is bolted onto the bodywork: mirrors, door handles, wipers, aerial and exhaust tips.
 import { put } from '../lib.mjs';
 import { paint } from '../parts/roadside.mjs';
-import { ease, evenly, lerp, root, rounded } from '../shared/curves.mjs';
-import { frontFoot } from './lines.mjs';
-import { BOWLS, outside } from './shape.mjs';
+import { evenly, lerp, root, rounded } from '../shared/curves.mjs';
+import { onto } from '../shared/onto.mjs';
 import { slope, vec } from '../shared/skin.mjs';
 import { cushion, sheet, towards } from '../shared/solids.mjs';
+import { wiper } from '../shared/wiper.mjs';
+import { BOWLS, cabin, outside } from './shape.mjs';
 
-const { cross, minus, unit } = vec;
+const { minus, unit } = vec;
 const loop = (n) => evenly(0, 2 * Math.PI, n);
 
 /** The point of the bodywork that a line of sight meets, and the direction it faces there. */
@@ -24,33 +25,23 @@ export const onTop = (x, z) => hit([x, 1.7, z], [x, 0.5, z]);
 export const onTail = (x, y) => hit([x, y, -3], [x, y, -2]);
 export const onNose = (x, y) => hit([x, y, 3], [x, y, 2]);
 
-/** A rod with a rectangular section, `wide` by `tall`, along points that each know which way is up. */
-function rod(points, wide, tall) {
-  const rows = points.map(({ p, up }, k) => {
-    const [a, b] = [points[Math.max(0, k - 1)].p, points[Math.min(points.length - 1, k + 1)].p];
-    const side = unit(cross(up, minus(b, a)));
-    return [[-1, 0], [-0.7, 1], [0.7, 1], [1, 0]].map(([s, h]) => p.map((v, i) => v + side[i] * s * (wide / 2) + up[i] * h * tall));
-  });
-  const { up } = points[Math.floor(points.length / 2)];
-  return sheet(rows, towards(...up), 0.4);
+/** The windshield rolled out flat: its middle, and the ways up on it and straight out of it. */
+const SCREEN = { middle: [0, 1.174, 0.586], up: [0, 0.452, -0.892], out: [0, 0.892, 0.452] };
+/** A place `u` metres to the left and `v` up from the middle of the windshield, `off` metres clear of it. Below its foot the glass goes on as if there were no hood. */
+function onScreen(u, v, off) {
+  const flat = SCREEN.middle.map((m, k) => m + SCREEN.up[k] * v + (k ? 0 : u));
+  const { p, n } = onto(cabin, ...[0.25, -0.25].map((d) => flat.map((q, k) => q + SCREEN.out[k] * d)));
+  return { p: p.map((q, k) => q + n[k] * off) };
 }
-
-/** Two wipers at rest along the foot of the windscreen, their arms coming up out of the cowl. */
-function wipers() {
-  /** A place `up` metres behind the foot of the windscreen, `off` metres clear of the glass. */
-  const over = (x, up, off) => {
-    const { p, n } = onTop(Math.abs(x), frontFoot(Math.abs(x)) - up);
-    const s = Math.sign(x) || 1;
-    return { p: [s * (p[0] + n[0] * off), p[1] + n[1] * off, p[2] + n[2] * off], up: [s * n[0], n[1], n[2]] };
-  };
-  const blade = (a, b, up) => rod(evenly(a, b, 6).map((x) => over(x, up, 0.002)), 0.011, 0.012);
-  /** An arm rises out of the recess in front of the glass, `pivot` across, and holds a blade at `end`. */
-  const arm = (pivot, end, up) => rod(evenly(0, 1, 4).map((t) => {
-    const off = 0.004 - 0.022 * ease(0.33, 0, t) + 0.010 * Math.sin(Math.PI * t);
-    return over(lerp(pivot, end, t), lerp(-0.03, up, ease(0, 1, t)), off);
-  }), 0.016, 0.008);
-  return [blade(0.6, 0.0, 0.052), arm(0.6, 0.3, 0.052), blade(0.03, -0.5, 0.036), arm(-0.02, -0.26, 0.036)];
-}
+/**
+ * Two wipers, 24 and 20 inches long, their axles in the recess ahead of the glass. That of the driver stands far on the left and that of the passenger near the middle, and both lie
+ * with their tips to the right: they turn the same way.
+ */
+const WIPERS = {
+  wiper_left: { pivot: [0.56, -0.268], turned: -0.19, from: 0.03, to: 0.625 },
+  wiper_right: { pivot: [-0.06, -0.452], turned: 0.42, from: 0.06, to: 0.575 },
+};
+export const wipers = () => Object.entries(WIPERS).map(([name, spec]) => ({ name, ...wiper(onScreen, spec) }));
 
 /**
  * Middle of the outside mirror on the left door, where its opening faces back: 1.06 m behind the front axle. Any further ahead the driver would see the pillar
@@ -181,6 +172,6 @@ export function fittings() {
   const tip = exhaustTip();
   return {
     both: { paint: paint(0xffffff, ...BOWLS.map(handle)), chrome: [tip.tube], trim: [tip.throat] },
-    one: { trim: wipers(), gloss: [fin()] },
+    one: { gloss: [fin()] },
   };
 }

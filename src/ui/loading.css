@@ -6,6 +6,15 @@
     url('./headlands.svg') 50% 100% / max(100%, 192vh) auto no-repeat,
     linear-gradient(#dfe7e8, #cfdadd 55%, #dde5e6);
 }
+/* At night only the moon lights it. */
+.night :is(.fog, .fatal) {
+  color: var(--white);
+  background:
+    linear-gradient(#0b151fe6 0 0),
+    url('./headlands.svg') 50% 100% / max(100%, 192vh) auto no-repeat,
+    linear-gradient(#dfe7e8, #cfdadd 55%, #dde5e6);
+}
+.night :is(.loading, .failure) { --focus: var(--white); color: var(--white); }
 /* The fog lifts slowly. It comes back at once, before the first glimpse of a place that is still being built. */
 .fog.lifted { opacity: 0; visibility: hidden; transition: opacity 1.1s ease-out, visibility 0s 1.1s; }
 /* Only a long wait is worth explaining. */
@@ -20,6 +29,7 @@
 @media (max-width: 60em) { .fog:has(~ .start:not([hidden])) .fog-note { display: none; } }
 /* Lower hills leave clear sky behind longer text. */
 .fog.low, .fatal { background-position: 50% calc(100% + 26vh), 0 0; }
+.night :is(.fog.low, .fatal) { background-position: 0 0, 50% calc(100% + 26vh), 0 0; }
 
 .loading { position: absolute; inset: 0; padding: 12vh 6vw 0; }
 .loading h1 { max-width: 7.4em; font-size: clamp(2.5rem, 1rem + 4.4vw, 7rem); font-weight: 800; line-height: 1; letter-spacing: -0.012em; }
@@ -40,7 +50,7 @@
 .failure { position: absolute; inset: 0; gap: 1.1rem; pointer-events: auto; --focus: var(--green); }
 .road-closed, .fatal::before {
   flex: none; display: grid; place-items: center; width: 7.9rem; height: 4.6rem; margin: 0.3rem 0.3rem 0.8rem; border: 0.13rem solid var(--ink);
-  border-radius: 0.4rem; background: var(--white); box-shadow: 0 0 0 0.3rem var(--white), 0 0.6rem 1.8rem #0b181d40;
+  border-radius: 0.4rem; background: var(--white); color: var(--ink); box-shadow: 0 0 0 0.3rem var(--white), 0 0.6rem 1.8rem #0b181d40;
   font-weight: 800; font-size: 1.5rem; line-height: 1.12; text-align: center;
 }
 .fatal::before { content: 'ROAD CLOSED'; }
@@ -49,6 +59,7 @@
 .failure ol { margin: 0; padding-left: 1.3em; }
 .failure li { max-width: 34em; padding-left: 0.2em; }
 .failure li + li { margin-top: 0.35em; }
+.failure-ways { display: flex; flex-wrap: wrap; gap: 0.6rem; }
 .failure-detail { max-width: 46em; font-size: 0.95rem; overflow-wrap: anywhere; }
 
 /* main.ts writes one plain sentence when something fails before the interface exists. This dresses it. */

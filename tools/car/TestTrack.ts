@@ -1,6 +1,7 @@
 /** An endless flat (or sloping) test track for measuring the car and the truck without the map or a browser. */
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
+import type { Wetness } from '../../src/conditions/Wetness';
 import { PHYSICS } from '../../src/config/physics';
 import { FloatingOrigin } from '../../src/core/origin';
 import type { DriveInput } from '../../src/input/Input';
@@ -21,6 +22,9 @@ export interface TrackOptions {
   grade?: number;
   bank?: number;
   surface?: Surface | ((x: number, z: number) => Surface);
+  /** How wet the road is, 0 to 1, and how deep water stands on it, millimetres: everywhere, or at a place. */
+  wet?: number;
+  water?: number | ((x: number, z: number) => number);
 }
 
 /** Metres. Only for driving on: when bodywork touches a slab as large as this, Rapier now and then pushes it the wrong way. */
@@ -46,7 +50,7 @@ export class TestTrack<V extends Sedan | Truck = Sedan> {
   }
 
   private static async with<V extends Sedan | Truck>(options: TrackOptions, make: (physics: PhysicsWorld, ctx: VehicleContext) => V): Promise<TestTrack<V>> {
-    const { grade = 0, bank = 0, surface = 'asphalt' } = options;
+    const { grade = 0, bank = 0, surface = 'asphalt', water = 0 } = options;
     const origin = new FloatingOrigin();
     const physics = await PhysicsWorld.create(origin);
     const normal = new THREE.Vector3(-bank, 1, -grade).normalize();
@@ -59,7 +63,9 @@ export class TestTrack<V extends Sedan | Truck = Sedan> {
       onRoad: true, bridge: false, s: null, d: null,
     });
     const said: string[] = [];
-    const car = make(physics, { scene: new THREE.Scene(), origin, ground: { sample, height } as unknown as Ground, models: null as never, say: (text) => said.push(text) });
+    /** `options` may be changed while the test runs: it can begin to rain. */
+    const wetness: Wetness = { get wet() { return options.wet ?? 0; }, depth: (_, x, z) => (typeof water === 'function' ? water(x, z) : water) };
+    const car = make(physics, { scene: new THREE.Scene(), origin, ground: { sample, height } as unknown as Ground, models: null as never, wetness, say: (text) => said.push(text) });
     physics.step();
     const track = new TestTrack(physics, car, origin, slab, options);
     track.said = said;

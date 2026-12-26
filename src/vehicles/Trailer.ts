@@ -71,7 +71,7 @@ export class Trailer {
     const middle = new THREE.Vector3(0, VAN.floor + height / 2 - centerOfMassHeight, this.pin.z + VAN.kingpin - size.length / 2);
     this.body = {
       object: this.object, rigid: this.rigid, width: size.width, height, length: size.length, middle, restHeight: centerOfMassHeight,
-      parts: trailerParts(load), wheels: wheelBoxes(this.chassis.wheels),
+      parts: trailerParts(load), wheels: wheelBoxes(this.chassis.wheels), lamps: this.looks.lamps,
     };
   }
 
@@ -136,6 +136,7 @@ export class Trailer {
   }
 
   dispose(): void {
+    this.looks.dispose();
     this.ctx.scene.remove(this.object);
     this.physics.world.removeRigidBody(this.rigid);
   }

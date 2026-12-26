@@ -22,6 +22,7 @@ async function dressed(change: (trailer: THREE.Object3D) => void = () => {}) {
   /** Draws the truck as it is, and tells which lamps glow. */
   const look = () => {
     t.car.present(1);
+    for (const { lamps: own } of t.car.bodies) own!.shine(1, 'off', false, 1);
     for (const model of [tractor, trailer]) model.updateWorldMatrix(true, true);
     return Object.entries(lamps).filter(([, m]) => m.emissiveIntensity > 2).map(([name]) => name).join();
   };

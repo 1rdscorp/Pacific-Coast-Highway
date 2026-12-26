@@ -1,14 +1,15 @@
 # The car, and how to tune it
 
 A front-wheel-drive mid-size sedan of 3,500 lb with a 2.5 liter four-cylinder, an 8-speed automatic and all-season tires.
-Every number you may want to tune is in [`src/config/physics.ts`](../src/config/physics.ts) under `sedan`, each with a comment. The
-few that are left in the code only keep the calculation stable.
+Every number you may want to tune is in [`src/config/physics.ts`](../src/config/physics.ts) under `sedan`, each with a comment. What the
+car shares with the truck, such as the ground, the rain and the things you can hit, has its own parts in the same file. The few numbers
+that are left in the code only keep the calculation stable, or tell how the shape of the road makes puddles (`src/map/puddles.ts`).
 
 1. Change a number and save. With `npm run dev` the running game reloads.
 2. Run `npm run measure`. It puts the car through the tests that magazines and engineers use, in a few seconds, and prints the
-   results next to those of real cars. Anything outside the real range is marked.
+   results next to those of real cars, first on a dry road and then in the rain. Anything outside the real range is marked.
 3. While driving, F3 or the backquote key shows the load on every tire in pounds, how much it slips, how far its spring is
-   pressed, and the pull in g.
+   pressed, the pull in g, and in the rain how deep the water under it is, how much of it floats and what grip is left.
 
 `npm test` describes the sedan as it was delivered. Once you tune it, some of its tests fail without anything being broken; go by
 `npm run measure` instead. If you want a sports car, change the ranges in `tools/car/report.ts` too.
@@ -35,7 +36,13 @@ few that are left in the code only keep the calculation stable.
 | Quicker gear changes | `gearbox.shiftTime` |
 | More slowing when you lift off | `engine.drag` |
 | Gentler or sharper pedals with the keys | `pedals`: how far a pedal is down after so many seconds |
-| More slippery gravel or grass | `surfaces`, near the top of the file |
+| More slippery gravel, dirt or grass | `surfaces`, near the top of the file |
+| A wet road that is more slippery, or less | `surfaces.asphalt.wet`: `grip` for the whole road, `slide` for what is left of that once a tire slides. `water.perSpeed` for how much worse it gets with speed |
+| More puddles, or none | `water.puddles`: `many` is 1 as delivered and 0 without any, `deepest` is in millimeters, `onGravel` how many times deeper they are beside the asphalt, and `onBridge` the film on bridges |
+| A road that is drier in fog, or damper | `damp` under `fog` in `src/config/conditions.ts`: 0 is dry, 1 is wet all over |
+| Tires that float sooner, as worn ones do | `sedan.tires.tread`: 6.5 mm as delivered, 1.6 is worn out |
+| An auto-drive that is more careful, or bolder, in the rain and at night | `autopilot.wet` and `autopilot.sight` |
+| Rocks beside the road that do not stop the car | raise `scenery.smallestRock`: it drives over smaller ones |
 
 If you replace the model with your own car, set `size`, `wheelbase`, `track`, `wheels.radius`, `bodyAhead`, `groundClearance` and
 `views` to match: see [MODELS.md](MODELS.md#cars).
@@ -49,6 +56,8 @@ game, in `src/vehicles/parts/`, and worked out 480 times a second:
   not a formula: the tires push at road level, below the center of mass, so the body leans and the outer springs carry more.
 - **`Tyre.ts`**: the "Magic Formula" curve that tire makers use. Force grows with slip, peaks at about 7 degrees or 12 percent, then
   falls. A tire that carries more grips more, but not in proportion, and braking and turning share one budget of grip.
+  On a wet road the peak is lower and the fall behind it deeper. Water that stands on the road lifts the tire besides, with the square of
+  the speed, until it floats.
 - **`Engine.ts`, `Gearbox.ts`**: a torque curve, engine braking, a torque converter with lock-up clutch, eight gears. The automatic
   ignores a tap on the pedal, drops several gears when you floor it, holds a gear when the next one could not carry the car up the
   hill, and helps with engine braking after you have braked on a descent.
@@ -61,9 +70,44 @@ game, in `src/vehicles/parts/`, and worked out 480 times a second:
   one, whatever that does to the tires. The throttle key goes half way down first, enough to make up for lost speed, and to the floor if
   you hold it.
 
+## In the rain
+
+A wet road holds a fifth less than a dry one: an eighth less at walking pace, a quarter less at 75 mph. A tire that slides loses more than one
+that rolls, so anti-lock brakes are worth more than on a dry road: from 60 mph, locked wheels need 219 ft (67 m) instead of 149 ft (45 m). This is how
+far the car goes until it stands:
+
+| From | Dry road | Wet road | 1 mm (1/25 in) of water on it | 3 mm (1/8 in) |
+|---|---|---|---|---|
+| 30 mph | 32 ft (10 m) | 38 ft (12 m) | 43 ft (13 m) | 45 ft (14 m) |
+| 45 mph | 70 ft (21 m) | 85 ft (26 m) | 101 ft (31 m) | 113 ft (35 m) |
+| 60 mph | 124 ft (38 m) | 149 ft (45 m) | 194 ft (59 m) | 251 ft (76 m) |
+| 75 mph | 190 ft (58 m) | 238 ft (72 m) | 335 ft (102 m) | 596 ft (182 m) |
+
+**Puddles.** Water stands where the road is nearly level across, as on the way into a banked bend, at its low points, in the two tracks that wheels
+have worn into each lane, and along the lower edge. In the game's rain that is a little less than 5% of the wheel tracks, 3 mm deep on average and 6 at most.
+Half of the puddles are longer than 18 ft, a tenth longer than 70. They are always in the same places, seldom in fast bends, and never on bridges. The two
+largest are 85 ft long and take up both tracks of a lane: one going south, 2.6 miles before the south end of the map, the other going north, 1.2 miles from that end.
+
+At 45 mph, 3 mm of water lift 40% of the front tires off the road, at 55 mph 6 mm lift 85%. Then the car hardly answers the steering, the brakes do little,
+and in a bend it runs wide and the stability lamp blinks. With the wheels of one side in the water it pulls to that side. What helps: let go of the throttle, hold the
+steering wheel straight, do not brake hard, and wait. The first time, the game says so.
+
+**Keys and gamepads.** The hands that the game plays for you know that the road is wet and steer more gently: a key held down asks for 0.64 g at 50 mph instead of
+0.79. They do not see puddles. You do: slow down before one, or steer around it.
+
+**Auto-drive** goes 8 to 12% slower on a wet road. It never goes faster than it can see and stop. At night the high beams, which come on by themselves on a dark
+road, are enough for 55 mph, and low beams for 41. In rain and fog there are only low beams: 34 mph. In fog so thick that one sees 160 ft it goes 31 mph, by
+day too. When the weather changes it slows down gently, and also when it takes the wheel from somebody who drives faster than that.
+
+**Beside the road** the tires feel what you see: gravel where people stop, and elsewhere a strip of dirt along the asphalt and then grass. Gravel holds only 8% less
+in the rain, bare earth and grass a third less, and damp sand even a little more than dry.
+
+**Fog** leaves the road a little damp. In fog the car stops from 60 mph in 130 ft (40 m), about 5% more than on a dry road, and auto-drive goes 53 mph where it would
+go 55.
+
 ## Test sheet
 
-Clear, dry, flat road. "Real cars" are mid-size sedans of 2012 to 2023 with about 180 to 200 hp: what the tests listed below
+Clear, dry, flat road unless it says otherwise. "Real cars" are mid-size sedans of 2012 to 2023 with about 180 to 200 hp: what the tests listed below
 measured, and a little more on either side, because no two tests agree. `npm run measure` prints more rows, with the same ranges.
 
 | Test | This car | Real cars |
@@ -79,6 +123,11 @@ measured, and a little more on either side, because no two tests agree. `npm run
 | Extra steering needed in fast bends | 3.1 degrees per g | 2.6 to 4.5 |
 | Swerve test of US rule FMVSS 126 | passes; with stability control off it slides and fails | must pass |
 | Engine at 70 mph | 1,730 rpm | 1,600 to 2,000 rpm |
+| 60 to 0 mph, wet road | 149 ft, 1.21 times as far | 145 to 175 ft, 1.15 to 1.4 times |
+| 60 to 0 mph, 1 mm of water on the road | 194 ft | 185 to 235 ft |
+| 60 to 0 mph, wet, wheels locked instead of anti-lock | 1.47 times as far | 1.3 to 1.6 times |
+| Circle on concrete with 0.8 mm of water | 0.46 g | 0.45 to 0.58 g |
+| Front tires float in 1/4 in of water at | 62 mph | 50 to 65 mph |
 
 Steering, weight transfer, braking, engine and gears were also compared with formulas and a separate model from textbooks (Gillespie,
 Milliken, Pacejka). They agree within about 3 percent.
@@ -97,9 +146,15 @@ Facts and measurements, looked up in December 2026. No files from these sources 
 - **Acceleration, braking, grip:** instrumented tests by Car and Driver ([1][8], [2][9], [3][10], [4][11]) and [Motor Trend][12].
 - **Swerve test:** [49 CFR 571.126][13].
 - **Understeer and lean:** [GM do Brasil][14] and the [Jet Propulsion Laboratory][15].
+- **Wet roads:** six sets of tires on a 2017 sedan of the same tire size, on asphalt and concrete with a measured film of water, by [AAA][16]; Tire Rack's
+  test of November 2025 with the same size (known only from what [others][17] quote of it); locked and rolling wheels by [NASA][18] and the
+  British [Transport Research Laboratory][19]; grass in a [study from New Zealand][20].
+- **Hydroplaning:** [NASA][21], the [Texas Transportation Institute][22] and the German automobile club [ADAC][23]. The drag of the water: [NASA][24].
+- **Where water stands:** the drainage formula of the [Texas Transportation Institute][25], worked out for every 2 m of this road.
+- **Sight, headlights, speed in the rain:** the [California Driver's Handbook][26].
 
 Not found anywhere: damper and stability-control settings of a current car. Those are engineering judgment, tuned until the car
-behaved like the measured ones.
+behaved like the measured ones. The same goes for wet gravel, sand and sea rock, and for how many puddles there are and how deep.
 
 [1]: https://19january2021snapshot.epa.gov/sites/static/files/2020-08/2018-toyota-2.5l-a25a-fks-engine-tier2-fuel-test-data-package-dated-07-28-20.zip
 [2]: https://19january2021snapshot.epa.gov/sites/static/files/2020-08/2018-toyota-ub80e-transmission-test-data-package-dated-07-28-20.zip
@@ -116,3 +171,14 @@ behaved like the measured ones.
 [13]: https://www.law.cornell.edu/cfr/text/49/571.126
 [14]: https://sites.usp.br/ldsv/wp-content/uploads/sites/1453/2024/06/Vec_Dyn_Hand_JBSMSE_11.pdf
 [15]: https://rosap.ntl.bts.gov/view/dot/2606/dot_2606_DS1.pdf
+[16]: https://newsroom.aaa.com/wp-content/uploads/2019/06/Tire-Study-Report.pdf
+[17]: https://www.tire-reviews.com/Tire-Tests/tire-rack-touring-all-season-tire-test-november-2025.htm/Charts
+[18]: https://ntrs.nasa.gov/api/citations/19690011115/downloads/19690011115.pdf
+[19]: https://www.trl.co.uk/uploads/trl/documents/PPR073.pdf
+[20]: https://saferroadsconference.com/wp-content/uploads/2016/05/Peter-Cenek-Frictional-Characteristics-Roadside-Grass-Types.pdf
+[21]: https://ntrs.nasa.gov/api/citations/19640000612/downloads/19640000612.pdf
+[22]: https://library.ctr.utexas.edu/hostedPDFs/tti/147-1.pdf
+[23]: https://www.adac.de/infotestrat/reifen/rund_um_den_reifen/aquaplaning/default.aspx
+[24]: https://ntrs.nasa.gov/api/citations/20010057773/downloads/20010057773.pdf
+[25]: https://library.ctr.utexas.edu/hostedPDFs/tti/138-5.pdf
+[26]: https://qr.dmv.ca.gov/portal/file/california-driver-handbook-pdf/

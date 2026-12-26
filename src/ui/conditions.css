@@ -1,0 +1,95 @@
+/* Time of day and weather, on a plate of their own on the start screen and in the pause menu. */
+
+.conditions { display: grid; gap: 0.75rem; padding: 1.05rem 1.3rem 1.15rem; }
+.time { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0.5rem 0.6rem; }
+.now { display: grid; line-height: 1.15; }
+.now b { font-size: 1.5rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.now span { font-size: 0.92rem; }
+
+/* How fast the clock runs: three small keys, as on a player for films */
+.paces { display: flex; padding: 0.13rem; border-radius: 0.45rem; box-shadow: inset 0 0 0 0.09rem var(--ink); }
+.paces label { position: relative; width: 2.05rem; height: 1.8rem; border-radius: 0.34rem; }
+.paces svg { display: block; width: 1.15rem; height: 100%; margin: auto; fill: currentColor; }
+
+/*
+ * The band. It has the colour of the sky at every hour: at the horizon that below the sun, and above it the deeper one overhead, with stars at night. The
+ * sun and the moon stand over the place of the slider, and sink behind the sea. In rain and fog there is not much of all that to be seen.
+ */
+.day { --sea: 22%; --knob: 1.05rem; grid-column: 1 / -1; position: relative; }
+.sky {
+  position: relative; height: 2.9rem; overflow: hidden; border: 0.13rem solid var(--ink); border-radius: 0.45rem; background: var(--low);
+  transition: filter 0.4s;
+}
+.sky::before {
+  --star: #fff, #fff0; content: ''; position: absolute; inset: 0; mask: linear-gradient(#000 30%, #0000 80%);
+  background:
+    radial-gradient(0.06rem 0.06rem at 2.5% 22%, var(--star)), radial-gradient(0.05rem 0.05rem at 6% 46%, var(--star)),
+    radial-gradient(0.07rem 0.07rem at 9.5% 16%, var(--star)), radial-gradient(0.05rem 0.05rem at 13% 38%, var(--star)),
+    radial-gradient(0.06rem 0.06rem at 16% 20%, var(--star)), radial-gradient(0.06rem 0.06rem at 92.5% 40%, var(--star)),
+    radial-gradient(0.07rem 0.07rem at 95% 16%, var(--star)), radial-gradient(0.05rem 0.05rem at 97.6% 48%, var(--star)), var(--high);
+}
+.sky svg { position: absolute; inset: 0 0 var(--sea); width: 100%; height: calc(100% - var(--sea)); overflow: visible; }
+.sky path { fill: none; stroke: #ffffffb3; stroke-width: 1.4; stroke-dasharray: 1.5 4; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.sky :is(.sun, .moon) { position: absolute; left: calc(var(--at) * 100%); border-radius: 50%; translate: -50% 50%; transition: opacity 0.4s; }
+.sky .sun {
+  bottom: calc(var(--sea) + var(--sun) * (100% - var(--sea))); width: 1rem; height: 1rem;
+  background: #fff6d8; box-shadow: 0 0 0.3rem 0.12rem #ffe9a6, 0 0 1.1rem 0.4rem #ffdf8a99;
+}
+.sky .moon {
+  bottom: calc(var(--sea) + var(--moon) * (100% - var(--sea))); width: 0.75rem; height: 0.75rem; opacity: 0;
+  background: #e9eef2; box-shadow: 0 0 0.6rem 0.1rem #dfe8f566;
+}
+.day.dark .moon { opacity: 1; }
+.sky .sea { position: absolute; inset: calc(100% - var(--sea)) 0 0; background: linear-gradient(#17384dbf, #10293ae6), var(--low); }
+.day[data-weather='fog'] .sky { filter: saturate(0.4) brightness(0.96); }
+.day[data-weather='rain'] .sky { filter: saturate(0.22) brightness(0.78); }
+.day:not([data-weather='clear']) .sky::before { --star: #fff0, #fff0; }
+.day[data-weather='fog'] :is(.sun, .moon) { opacity: 0.45; }
+.day[data-weather='rain'] :is(.sun, .moon) { opacity: 0; }
+/* The slider itself: a thin line through the band, and a yellow knob on its lower edge */
+.day::after {
+  content: ''; position: absolute; left: calc(0.13rem + var(--at) * (100% - 0.26rem)); top: 0.13rem; height: 2.64rem; width: 0.13rem; translate: -50% 0;
+  background: var(--white); box-shadow: 0 0 0 1px #14191b80; pointer-events: none;
+}
+/* Its last place is five minutes before midnight, and the knob stands exactly under the line there too. */
+.day input {
+  appearance: none; position: absolute; z-index: 1; left: calc(0.13rem - var(--knob) / 2); top: 0;
+  width: calc((100% - 0.26rem) * 1435 / 1440 + var(--knob)); height: 3.45rem; margin: 0; background: none; outline: none; cursor: pointer;
+}
+.day input::-webkit-slider-runnable-track { height: 3.45rem; }
+.day input::-webkit-slider-thumb {
+  appearance: none; box-sizing: border-box; width: var(--knob); height: var(--knob); margin-top: 2.3rem;
+  border: 0.22rem solid var(--ink); border-radius: 50%; background: var(--yellow); box-shadow: 0 0 0 0.11rem var(--white);
+}
+.day input::-moz-range-track { background: none; }
+.day input::-moz-range-thumb {
+  box-sizing: border-box; width: var(--knob); height: var(--knob); translate: 0 1.1rem;
+  border: 0.22rem solid var(--ink); border-radius: 50%; background: var(--yellow); box-shadow: 0 0 0 0.11rem var(--white);
+}
+.day:has(:focus-visible) .sky, .by-pad .day:has(:focus) .sky { outline: 3px solid var(--focus); outline-offset: 2px; }
+.marks { position: relative; height: 1.15rem; margin: 0.42rem 0.13rem 0; font-size: 0.86rem; line-height: 1.15rem; }
+.marks span { position: absolute; left: calc(var(--at) * 100%); translate: -50% 0; cursor: pointer; }
+.marks span::before { content: ''; position: absolute; left: 50%; bottom: 100%; width: 1px; height: 0.3rem; background: var(--ink); }
+.marks span:hover { text-decoration: underline; text-underline-offset: 0.15em; }
+
+.weathers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.4rem; }
+.weathers label {
+  position: relative; display: flex; align-items: center; justify-content: center; gap: 0.4rem; min-height: 2.6rem; border-radius: 0.4rem;
+  box-shadow: inset 0 0 0 0.09rem var(--ink);
+}
+.weathers b { font-size: 0.98rem; font-weight: 600; }
+.weathers svg { flex: none; width: 1.6rem; height: 1.6rem; fill: currentColor; }
+.weathers .line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+
+/* In the middle of a drive another weather takes its time, and a line under the cards says so. Its place is kept free there, so that no card moves away from under the mouse. */
+.soon { grid-column: 1 / -1; min-height: 1.15em; margin: -0.05rem 0 -0.45rem; font-size: 0.92rem; line-height: 1.15; text-align: center; }
+.start:not(.paused) .soon { display: none; }
+
+:is(.paces, .weathers) input { appearance: none; position: absolute; inset: 0; margin: 0; border-radius: inherit; cursor: pointer; }
+:is(.paces, .weathers) label:hover { background: #14191b14; }
+:is(.paces, .weathers) label:has(:checked) { background: var(--ink); color: var(--white); }
+
+@media (forced-colors: active) {
+  .sky, .day::after, .day input { forced-color-adjust: none; } /* the band is a picture */
+  .paces, .weathers label { border: 1px solid; }
+}

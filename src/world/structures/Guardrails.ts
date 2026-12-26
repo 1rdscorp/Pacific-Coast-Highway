@@ -3,15 +3,19 @@ import * as THREE from 'three';
 import { random } from '../../core/math';
 import type { Breakable } from '../../physics/Breakable';
 import type { ViewInfo, WorldContext, WorldPart } from '../context';
-import { RoadsideBoulders } from './RoadsideBoulders';
 import { RoadsideClosures } from './RoadsideClosures';
 import { RoadsidePools, type Placement } from './RoadsideInstances';
 import { RoadsideMarkers } from './RoadsideMarkers';
-import { RAIL, railLine, railSpans, type RailEnd, type RailPoint, type RailSpan } from './RoadsideRail';
+import { RAIL, railLine, railSpans, reflectorSpots, type RailEnd, type RailPoint, type RailSpan } from './RoadsideRail';
 
 /** Drawing distances as fractions of graphics.propDistance (1500 m on High, 500 m on Low). */
 const DETAILED = 0.09;
 const ENDS = 0.4;
+/**
+ * A reflector in the hollow of the rail: how far away its shape is drawn, from where on it is a point of light in headlights, metres, and its candela for
+ * each lux on it.
+ */
+const REFLECTOR = { upTo: 60, from: 45, power: 2.5 };
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -22,9 +26,10 @@ export class Guardrails implements WorldPart {
   /** Marker posts and warning signs are added to `breakables`. */
   constructor(ctx: WorldContext, breakables: Breakable[]) {
     this.pools = new RoadsidePools(ctx);
-    this.companions = [new RoadsideMarkers(ctx, breakables), new RoadsideBoulders(ctx), new RoadsideClosures(ctx, breakables)];
+    this.companions = [new RoadsideMarkers(ctx, breakables), new RoadsideClosures(ctx, breakables)];
 
     const steel: Placement[] = [];
+    const reflectors: Placement[] = [];
     const ends: Record<RailEnd, { plain: Placement[]; mirrored: Placement[] }> = {
       terminal: { plain: [], mirrored: [] }, bridge: { plain: [], mirrored: [] },
     };
@@ -35,6 +40,7 @@ export class Guardrails implements WorldPart {
       const run = railLine(ctx.section.road, span);
       if (span.side === 'r') run.reverse();
       for (let k = 0; k + 2 < run.length; k += 2) steel.push(panel(run, k, rnd));
+      reflectors.push(...reflectorSpots(ctx.section.road, run).map((k) => reflector(run, k)));
       const [first, last] = endsOf(span);
       ends[first].mirrored.push(railEnd(run, 0));
       ends[last].plain.push(railEnd(run, run.length - 1));
@@ -45,6 +51,10 @@ export class Guardrails implements WorldPart {
       { model: 'guardrail-panel', upTo: far * DETAILED, shadows: true, bend: true },
       { model: 'guardrail-panel-far', upTo: far },
     ], steel);
+    void this.pools.add('reflectors on the guardrails', [{ model: 'rail-reflector', upTo: REFLECTOR.upTo }], reflectors);
+    ctx.lamps.glints.add(reflectors.map(({ x, y, z, turn: { elements: [east, , south] } }) => ({
+      x, y: y + RAIL.middle, z, heading: Math.atan2(east!, -south!), power: REFLECTOR.power, colour: 'white', from: REFLECTOR.from,
+    })));
     for (const [kind, model] of [['terminal', 'guardrail-end'], ['bridge', 'guardrail-shoe']] as const) {
       void this.pools.add(`${model}s`, [{ model, upTo: far * ENDS, shadows: true }], ends[kind].plain);
       void this.pools.add(`${model}s mirrored`, [{ model, upTo: far * ENDS, shadows: true, mirror: true }], ends[kind].mirrored);
@@ -93,6 +103,16 @@ function panel(run: RailPoint[], k: number, rnd: () => number): Placement {
     turn: new THREE.Matrix4().makeBasis(along, UP, toRoad),
     tint: age > 0.93 ? new THREE.Color(grey, grey * 0.93, grey * 0.84) : new THREE.Color(grey, grey, grey),
     bend: new THREE.Vector4(side0, side1, up0, up1),
+  };
+}
+
+/** On the post half way between point `k` and the next one. */
+function reflector(run: RailPoint[], k: number): Placement {
+  const [a, b] = [run[k]!, run[k + 1]!];
+  const along = new THREE.Vector3(b.x - a.x, b.y - a.y, b.z - a.z).normalize();
+  return {
+    x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2,
+    turn: new THREE.Matrix4().makeBasis(along, UP, new THREE.Vector3(-along.z, 0, along.x).normalize()),
   };
 }
 

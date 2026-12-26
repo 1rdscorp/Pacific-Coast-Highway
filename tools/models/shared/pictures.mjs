@@ -1,6 +1,7 @@
 // Small pictures for models, written as PNG files that are stored inside the GLB. picture() in parts/roadside.mjs is for a plain
 // coloured one; this is for grey ones and for the slopes of small relief ("normal maps"), and it packs smooth pictures tighter.
-import { crc32, deflateSync } from 'node:zlib';
+// readPng() reads pictures that other scripts of the game have written.
+import { crc32, deflateSync, inflateSync } from 'node:zlib';
 
 function chunk(type, data) {
   const body = Buffer.concat([Buffer.from(type), data]);
@@ -49,6 +50,28 @@ export function png(width, height, channels, values) {
   return Buffer.concat([
     Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0)),
   ]);
+}
+
+/** Reads a PNG with 8 bits for each channel and without interlacing: { width, height, values }, with the channels of each pixel one after the other, row by row. */
+export function readPng(file) {
+  const [width, height, channels] = [file.readUInt32BE(16), file.readUInt32BE(20), { 0: 1, 2: 3, 6: 4 }[file[25]]];
+  const packed = [];
+  for (let k = 8; k < file.length; k += file.readUInt32BE(k) + 12) {
+    if (file.toString('latin1', k + 4, k + 8) === 'IDAT') packed.push(file.subarray(k + 8, k + 8 + file.readUInt32BE(k)));
+  }
+  const raw = inflateSync(Buffer.concat(packed));
+  const size = width * channels;
+  const values = new Uint8Array(size * height);
+  const at = (row, k) => (row < 0 || k < 0 ? 0 : values[row * size + k]);
+  for (let row = 0; row < height; row++) {
+    const from = row * (size + 1);
+    const guess = FILTERS[raw[from]];
+    for (let k = 0; k < size; k++) {
+      const left = k - channels;
+      values[row * size + k] = raw[from + 1 + k] + guess(at(row, left), at(row - 1, k), at(row - 1, left)); // a byte: 256 is 0 again
+    }
+  }
+  return { width, height, values };
 }
 
 /** Stores a PNG in a model, for setBaseColorTexture() or setNormalTexture() of a material. */

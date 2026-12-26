@@ -121,4 +121,36 @@ export const SHEETS: Sheet[] = [
   },
 ];
 
-export const report = (): Promise<string> => print(SHEETS, 'truck');
+/** The same truck in the rain. */
+export const WET_SHEETS: Sheet[] = [
+  {
+    title: 'Stopping on wet asphalt, pedal on the floor, brakes warm',
+    run: async () => {
+      const stop = async (mph: number, load: 'full' | 'empty', wet = 1) => test.braking(mph, load, { heat: 66, wet });
+      const full = await stop(60, 'full');
+      return { full, longer: full / await stop(60, 'full', 0), slow: await stop(37.3, 'full'), empty: await stop(60, 'empty') };
+    },
+    rows: {
+      full: ['60 to 0 mph, full', 'ft', 245, 300, 0], longer: ['longer than on a dry road by', 'x', 1.08, 1.4, 2], slow: ['37 to 0 mph, full', 'ft', 96, 118, 0],
+      empty: ['60 to 0 mph, empty', 'ft', 215, 300, 0, true],
+    },
+  },
+  {
+    title: 'Turning ever further at 45 mph on wet asphalt, full',
+    run: async () => { const { most, over } = await test.ramp('full', 45, 0.5, { wet: 1 }); return { most, over: over ? 1 : 0 }; },
+    rows: { most: ['most it holds', 'g', 0.38, 0.55, 2, true], over: ['tips over before it slides: 1 is yes', '', 1, 1, 0, true] },
+  },
+  {
+    title: 'Braking in a wet bend of 720 ft radius at 50 mph, empty',
+    run: async () => {
+      const bend = (psi: number, aids: boolean, wet = 1, water = 0) => test.brakeInBend('empty', 50, 220, psi, aids, { wet, water });
+      return { on: await bend(45, true), off: await bend(45, false), wet: await test.foldsFrom({ wet: 1 }), film: await test.foldsFrom({ wet: 1, water: 1 }), dry: await test.foldsFrom({}) };
+    },
+    rows: {
+      on: ['45 psi, folds by, anti-lock on', 'deg', 0, 5, 0, true], off: ['45 psi, folds by, anti-lock off', 'deg', 80, 125, 0, true],
+      wet: ['anti-lock off, folds from', 'psi', 26, 34, 0, true], film: ['the same with 1 mm of water', 'psi', 20, 30, 0, true], dry: ['the same on a dry road', 'psi', 34, 44, 0, true],
+    },
+  },
+];
+
+export const report = (): Promise<string> => print(SHEETS, WET_SHEETS, 'truck');

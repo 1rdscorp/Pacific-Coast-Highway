@@ -1,17 +1,18 @@
-/** What the help panel says, page by page: every key, what the dashboard shows, and how to handle the truck. */
+/** What the help panel says, page by page: every key, what the dashboard shows, how to handle the truck, and how to drive in rain, in fog and at night. */
 import type { Dash } from '../vehicles/Vehicle';
 import { drawing, el } from './dom';
 import { Instruments } from './Instruments';
-import { allControls, ControlsList } from './keyList';
+import { allControls, ControlsList, outsideControls } from './keyList';
 import { LAMP_NAMES, LAMPS, lampPlate } from './lamps';
 import { withKeys } from './prompts';
-import { LEGS, TRACTOR, van } from './silhouettes';
+import { CAR, LEGS, TRACTOR, van } from './silhouettes';
+import { STOPS } from './stoppingDistances';
 import type { Page } from './TabbedPanel';
 
 /** The full truck on a long grade: hot brakes, and an engine brake that is at work. */
 const EXAMPLE: Dash = {
   selector: 'D', gear: 7, rpm: 1700, redline: 2100, maxRpm: 2500,
-  lamps: { parkingBrake: false, abs: false, stability: false, stabilityOff: false, antiLockOff: false, lowAir: false, hotBrakes: false },
+  lamps: { lowBeams: false, highBeams: false, parkingBrake: false, abs: false, stability: false, stabilityOff: false, antiLockOff: false, lowAir: false, hotBrakes: false },
   truck: {
     air: { front: 112, rear: 104, applied: 22 }, lowAir: 60, mostAir: 150, drum: 460, fades: 374, half: 558,
     engineBrake: 2, engineBrakeSteps: 3, retarding: true, trailer: 'on', oil: 60, boost: 0,
@@ -48,11 +49,30 @@ const SCENES = {
   downhill: scene(`${HILLS}<g transform="rotate(5 150 42) translate(44 18)">${ROAD}${van(true)}${LEGS.up}${TRACTOR}</g>`),
   uncoupling: scene(`${HILLS}<g transform="translate(6 30)">${APART}${arrow(1)}</g>`),
   coupling: scene(`${HILLS}<g transform="translate(6 30)">${APART}${arrow(-1)}<circle class="here" cx="152.4" cy="31.6" r="5.4"/></g>`),
+  rain: scene(`${HILLS}<g transform="translate(0 30)">${ROAD}<g transform="translate(108 18.6) scale(1.65)">${CAR}</g></g><path class="rain" d="${streaks()}"/>`),
+  // a tyre that rolls to the right, up onto a wedge of water
+  floating: scene('<path class="asphalt" d="M0 74h300v18H0z"/><path class="water" d="M118 74c26 0 32-4 44-9s26-3 138-3v12z"/><path class="tyre" d="M128 7a31 31 0 1 0 0 62 31 31 0 1 0 0-62zm0 12a19 19 0 1 1 0 38 19 19 0 1 1 0-38z"/>'
+    + '<path class="arrow" transform="translate(206 38)" d="M-16-3.2H2v-6.3L17 0 2 9.5V3.2h-18z"/><path class="arrow" transform="translate(80 52) rotate(-90)" d="M-16-3.2H2v-6.3L17 0 2 9.5V3.2h-18z"/>'),
 };
+
+/** Rain that the wind drives a little to the left, always the same. */
+function streaks(): string {
+  return Array.from({ length: 46 }, (_, k) => `M${(k * 61.8) % 312} ${(k * 37.7) % 84}l-2.4 9`).join('');
+}
+
+/** Whose picture the moon wears. Everything else that asks for a credit belongs to the map, and stands in its data. */
+const MOON = 'Moon: NASA\'s Scientific Visualization Studio';
 
 const section = (title: string, ...content: Node[]): HTMLElement => el('section', {}, el('h3', {}, title), ...content);
 /** They may name {actions}. */
 const steps = (...texts: string[]): HTMLElement => el('ol', {}, ...texts.map((text) => el('li', {}, ...withKeys(text))));
+/** How far it takes to stop from 60 mph. */
+const stops = (): HTMLElement => {
+  const cell = ([feet, metres]: readonly [number, number]) => el('td', {}, `${feet} ft`, el('small', {}, `${metres} m`));
+  return el('table', { class: 'stops' },
+    el('thead', {}, el('tr', {}, el('th', { scope: 'col' }, 'From 60 mph'), el('th', { scope: 'col' }, 'Dry'), el('th', { scope: 'col' }, 'Wet'))),
+    el('tbody', {}, ...STOPS.map(([vehicle, dry, wet]) => el('tr', {}, el('th', { scope: 'row' }, vehicle), cell(dry), cell(wet)))));
+};
 const terms = (list: [string, string][], kind: string): HTMLElement =>
   el('dl', { class: kind }, ...list.map(([term, says]) => el('div', {}, el('dt', {}, term), el('dd', {}, says))));
 
@@ -60,6 +80,8 @@ const terms = (list: [string, string][], kind: string): HTMLElement =>
 export function helpPages(attribution: string[], change: () => void): Page[] {
   const sample = new Instruments();
   sample.update(9, 34, EXAMPLE); // so long that every needle has settled
+  const outside = new ControlsList(outsideControls);
+  outside.node.classList.add('in-a-row');
   for (const { plate } of [sample, sample.truck]) plate.setAttribute('aria-hidden', 'true');
   return [
     {
@@ -67,7 +89,7 @@ export function helpPages(attribution: string[], change: () => void): Page[] {
       content: [
         ...allControls().map(({ title }, i, all) => section(title, new ControlsList(() => allControls()[i]!.rows).node,
           ...(i === all.length - 1 ? [el('button', { class: 'button outline small', type: 'button', onclick: change }, 'Change controls')] : []))),
-        section('Sources', el('ul', {}, ...attribution.map((line) => el('li', {}, line.replace('(c)', '©'))))),
+        el('section', { class: 'sources' }, el('h3', {}, 'Sources'), el('p', {}, `${[...attribution, MOON].join('. ').replace('(c)', '©')}.`)),
       ],
     },
     {
@@ -78,7 +100,7 @@ export function helpPages(attribution: string[], change: () => void): Page[] {
         section('In the driver\'s seat',
           el('p', {}, ...withKeys('When you can read the dashboard, speed and gauges leave the screen. {instruments} brings them back. '
             + 'Warnings stand between the dials.')), terms(DIALS, 'dials-in-words')),
-        section('Warning lamps', el('ul', { class: 'legend' }, ...LAMP_NAMES.map((name) => el('li', {}, lampPlate(name), LAMPS[name].says)))),
+        section('Lamps', el('ul', { class: 'legend' }, ...LAMP_NAMES.map((name) => el('li', {}, lampPlate(name), LAMPS[name].says)))),
         section('Postmiles (PM)', el('p', {}, 'The numbers on the white paddles beside the road: miles from the south end of the county.')),
         section('Truck gauges', sample.truck.plate, terms(GAUGES, 'gauges')),
       ],
@@ -108,6 +130,32 @@ export function helpPages(attribution: string[], change: () => void): Page[] {
             'Back up slowly. The yellow box on the screen says where the kingpin is, the steel pin under the front of the trailer.',
             'Within 12 inches of the middle it locks by itself. Wait until the legs are up.',
             'Missed it? Pull ahead and try again, or press {reset} to get the whole truck back.')),
+      ],
+    },
+    {
+      name: 'Weather',
+      content: [
+        section('Time and weather',
+          el('p', {}, ...withKeys('Choose both on the start screen or in the menu, {pause}. In the middle of a drive new weather moves in little by little. The small buttons beside '
+            + 'the clock stop it, run it in real time, or let an hour go by in two minutes.'))),
+        section('Wet roads', SCENES.rain,
+          el('p', {}, 'In the rain your tires have a fifth less grip, and even less once they slide. Drive 5 to 10 mph slower with the car, and 15 with the '
+            + 'truck. Steer gently, and brake early.'),
+          stops()),
+        section('Deep puddles', SCENES.floating,
+          el('p', {}, 'Water stands in the wheel tracks where the road is level, at low points and along the edges. From about 45 mph on it lifts your tires off '
+            + 'the road. Then steering and brakes do next to nothing. If only one side is in the water, the car pulls that way.'),
+          steps('Let go of {throttle}.', 'Hold the steering wheel straight, and do not brake hard.', 'Wait until the tires grip again. That takes a second or less.')),
+        section('Auto-drive', el('p', {}, ...withKeys('It slows down for rain, fog and darkness by itself. {autodrive} switches it on.'))),
+        section('The truck in the rain',
+          el('p', {}, ...withKeys('The empty truck is the difficult one. Its tires carry little, so they slide and float first, and if they lock in a bend it '
+            + 'folds up. Leave the anti-lock brakes on: {antiLock} switches them. The full truck tips over in bends as it does on a dry road.'))),
+        section('Fog and darkness',
+          el('p', {}, 'Go only as fast as you can stop within what you see. Low beams reach 250 feet, enough for 40 mph with the car and 35 with the truck. High beams reach '
+            + '430 feet, but in thick fog they only blind you. Fog also leaves the road a little damp: allow a few more feet to stop.')),
+        section('Lights and wipers',
+          el('p', {}, 'They look after themselves. On a dark road high beams come on above 25 mph. You can also switch them by hand:'),
+          outside.node),
       ],
     },
   ];

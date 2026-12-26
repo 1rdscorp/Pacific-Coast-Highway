@@ -1,6 +1,6 @@
 /**
- * Lets a gamepad shake with what the wheels go through: loose ground, sliding tyres, anti-lock brakes at work, and a hit. On smooth asphalt it
- * keeps still, so that it means something when it does not.
+ * Lets a gamepad shake with what the wheels go through: loose ground, sliding tyres, tyres that float on water, anti-lock brakes at work, and a hit. On smooth
+ * asphalt it keeps still, so that it means something when it does not.
  */
 import { PHYSICS } from '../config/physics';
 import { clamp, lerp, smoothstep } from '../core/math';
@@ -19,6 +19,8 @@ const ROUGH = { bumps: [0.002, 0.02], least: 0.6 } as const;
 /** Speeds between which rough ground begins to shake, m/s, and how much it does at most. The same for tyres that slide over the ground. */
 const GROUND = { between: [0.5, 5], heavy: 0.9, light: 0.55 } as const;
 const SLIDING = { between: [1, 7], heavy: 0.15, light: 0.55 } as const;
+/** Water under the tyres: a soft buzz, from the first share of them that it has lifted off the road up to the second. */
+const FLOATING = { between: [0.2, 0.5], light: 0.35 } as const;
 /** No two stones are alike: from one moment to the next loose ground shakes less by up to this share. */
 const UNEVEN = 0.3;
 /** Anti-lock brakes: they knock against the foot. */
@@ -99,7 +101,7 @@ export class Vibration {
   }
 
   private shake({ tyres, speed, dash }: Vehicle): Shake {
-    let [rough, loose, load, slide] = [0, 0, 0, 0];
+    let [rough, loose, load, slide, lifted] = [0, 0, 0, 0, 0];
     for (const t of tyres) {
       if (!t.touching) continue;
       const how = roughness(PHYSICS.surfaces[t.surface].bumps);
@@ -107,16 +109,18 @@ export class Vibration {
       loose += how ? t.load : 0;
       rough += how * t.load;
       slide = Math.max(slide, t.slide);
+      lifted += (t.lifted ?? 0) / tyres.length;
     }
     // two wheels on the shoulder shake less than all four, but by no means half as much
     const ground = loose ? (rough / loose) * Math.sqrt(loose / load) * smoothstep(...GROUND.between, Math.abs(speed)) * (1 - UNEVEN * this.random()) : 0;
     const sliding = smoothstep(...SLIDING.between, slide);
+    const floating = smoothstep(...FLOATING.between, lifted);
     this.knock = dash.lamps.abs && !this.knock;
     const knock = this.knock ? 1 : 0;
     const hit = this.ring > 0 ? this.hit : 0;
     return {
       heavy: Math.max(ground * GROUND.heavy, sliding * SLIDING.heavy, knock * KNOCK.heavy, hit),
-      light: Math.max(ground * GROUND.light, sliding * SLIDING.light, knock * KNOCK.light, hit * 0.6),
+      light: Math.max(ground * GROUND.light, sliding * SLIDING.light, floating * FLOATING.light, knock * KNOCK.light, hit * 0.6),
       trigger: knock * KNOCK.trigger,
     };
   }

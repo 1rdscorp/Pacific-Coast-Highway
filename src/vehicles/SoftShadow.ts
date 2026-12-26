@@ -66,7 +66,7 @@ float beside(Patch p, vec2 at) {
   return length(max(past, 0.0)) + min(max(past.x, past.y), 0.0);
 }
 float dark(Patch p, vec2 at, float picture) {
-  return mix(picture, smoothstep(0.5, -0.3, beside(p, at)), p.lies);
+  return mix(picture, 1.0 - smoothstep(-0.3, 0.5, beside(p, at)), p.lies);
 }
 
 void main() {
@@ -76,7 +76,8 @@ void main() {
   #ifdef NEIGHBOUR
   vec2 other = within(next);
   float b = vAt.w * dark(next, other, texture2D(nextPicture, 0.5 + 0.5 * other / next.size.xy).r);
-  shade = min(1.0, pow(pow(shade, 4.0) + pow(b, 4.0), 0.25)); // the darker of the two, without a crease between them
+  vec2 both = vec2(shade * shade, b * b); // with several samples per pixel they may be a hair below 0 at the rim
+  shade = min(1.0, sqrt(length(both))); // the darker of the two, without a crease between them
   mine = smoothstep(-${MELTS.toFixed(2)}, ${MELTS.toFixed(2)}, beside(next, other) - beside(own, at));
   #endif
   gl_FragColor = vec4(vec3(0.0), 1.0 - pow(1.0 - strength * shade, mine));

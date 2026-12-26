@@ -4,7 +4,7 @@
  * Red, green and alpha are spread evenly between 0 and 1, so "brighter than 1 - x" covers a share x of the water.
  */
 import * as THREE from 'three';
-import { Painter } from './Painter';
+import { PaintedOnce, Painter } from './Painter';
 
 const PIXELS = 512;
 
@@ -47,13 +47,11 @@ void main() {
   gl_FragColor = vec4(laceValue, even(cloud(vUv, 4.0), 0.115), bubbles, even(cloud(vUv + 0.71, 7.0), 0.115));
 }`;
 
-export function paintFoam(gl: THREE.WebGLRenderer, anisotropy: number): THREE.WebGLRenderTarget {
+export const foamPattern = (anisotropy: number): PaintedOnce => new PaintedOnce(new Painter('FoamPattern', {}, fragmentShader), (gl, painter) => {
   const target = new THREE.WebGLRenderTarget(PIXELS, PIXELS, {
     depthBuffer: false, generateMipmaps: true, anisotropy,
     minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping,
   });
-  const painter = new Painter('Foam', {}, fragmentShader);
   painter.paint(gl, target);
-  painter.dispose();
   return target;
-}
+});

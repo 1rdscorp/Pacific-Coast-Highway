@@ -5,7 +5,7 @@ import type { Ground, GroundSample } from '../map/Ground';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { Feet, Selector } from './parts/Feet';
 import type { Wheel } from './parts/Wheel';
-import type { TyreContact } from './Vehicle';
+import type { TyreContact, Vehicle } from './Vehicle';
 
 /**
  * The physics engine looks this far ahead for things that the bodywork is about to hit, metres. Without it a corner that swings
@@ -49,6 +49,23 @@ export function touchDown(t: TyreContact, w: Wheel, at: RAPIER.Vector, physics: 
   t.load = w.load;
   t.speed = Math.hypot(w.vx, w.vy);
   t.slide = w.slide;
+  t.wet = w.water.wet;
+  t.water = w.depth;
+  t.lifted = w.water.lifted;
+}
+
+/** For the lines of `details`: what a wheel stands on, and what the water there does to it. */
+export function standsOn({ load, surface, water, depth }: Wheel): string {
+  if (load <= 0) return 'air';
+  const share = (v: number) => `${Math.round(v * 100)}%`;
+  const puddle = depth > 0 ? `, ${depth.toFixed(1)} mm, ${share(water.lifted)} afloat` : '';
+  return `${water.wet > 0 ? 'wet ' : ''}${surface}${puddle}${water.grip !== 1 ? `, ${share(water.grip)} grip` : ''}`;
+}
+
+/** The two lamps that tell the driver how the headlights are switched. */
+export function showBeams({ dash: { lamps }, outside: { headlights } }: Pick<Vehicle, 'dash' | 'outside'>): void {
+  lamps.lowBeams = headlights === 'low';
+  lamps.highBeams = headlights === 'high';
 }
 
 /** Slower than this a vehicle nearly stands, and the selector can be moved, m/s: a mile and a half an hour. */

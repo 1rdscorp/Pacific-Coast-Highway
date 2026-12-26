@@ -120,7 +120,7 @@ describe('marker posts, boulders and closures', () => {
       for (const b of list) {
         const at = road.locate(b.x, b.z)!;
         expect(Math.abs(at.d) - road.edge(at.s, at.d), `pullout ${q.s0}`).toBeGreaterThan(0.2);
-        expect(b.radius).toBeLessThan(0.7);
+        expect(b.size).toBeLessThan(0.7);
         count++;
       }
     }

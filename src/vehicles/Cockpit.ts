@@ -7,9 +7,10 @@ import type { Gauge, Needle } from '../config/gauges';
 import type { GraphicsPreset } from '../config/graphics';
 import type { MapSection } from '../map/MapSection';
 import { ONLY_MAIN_VIEW } from '../render/layers';
+import { cabinUniforms } from './cabinLight';
 import { CarDisplay } from './cockpit/CarDisplay';
 import { FlatPiece } from './cockpit/FlatPiece';
-import { glowing, IN_FRONT } from './cockpit/glow';
+import { dashNight, glowing, IN_FRONT } from './cockpit/glow';
 import { MapScreen, type Here } from './cockpit/MapScreen';
 import { Needles } from './cockpit/Needles';
 import { Sheet, type Fineness } from './cockpit/Sheet';
@@ -24,6 +25,8 @@ const EVERY = 0.09;
 const AT_ONCE = 1000;
 /** What these needles show is among the instruments on the screen as well (ui/Instruments.ts, ui/TruckGauges.ts). */
 const ON_SCREEN: readonly Needle[] = ['needle_speed', 'needle_revs', 'needle_air_front', 'needle_air_rear', 'needle_braking'];
+/** Light of the dials and of the map at one metre, in the units of the game: many times what they give, because whoever sits there is used to the dark. */
+const INSTRUMENTS = [0.025, 0.03] as const;
 /** Materials of dials and needles. */
 const GAUGE = /^gauge(_|$)/;
 
@@ -88,6 +91,7 @@ export class Cockpit {
     const seen = this.near;
     this.near = !eye || this.model.localToWorld(at.copy(this.middle)).distanceTo(eye) < LEGIBLE;
     if (this.near !== seen) this.visible = this.near;
+    this.shine();
     if (!this.near) return;
     if (!seen) this.wake();
     const { truck } = dash;
@@ -99,6 +103,18 @@ export class Cockpit {
     this.display?.picture.update(dt, speedMph, dash);
     this.display?.sheet.tick(dt);
     this.map?.tick(dt);
+  }
+
+  /** At night the dials and the screens light the cabin a little: wheel, seats and doors. */
+  private shine(): void {
+    const { model, map, middle } = this;
+    const { dashGlow, dashFaces } = cabinUniforms;
+    [middle, map?.middle].forEach((place, k) => {
+      const light = place && this.near ? INSTRUMENTS[k]! * dashNight.value : 0;
+      const { x, y, z } = place ? model.localToWorld(at.copy(place)) : at;
+      dashGlow.value[k]!.set(x, y, z, light);
+    });
+    dashFaces.value.set(0, 0.25, -1).transformDirection(model.matrixWorld);
   }
 
   /** The vehicle is over the speed limit. In the truck only the speedometer shows its speed, so there it is up to the sign on the screen. */

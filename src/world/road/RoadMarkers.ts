@@ -1,8 +1,10 @@
-/** The amber reflectors glued in pairs beside the double yellow line. One small instanced mesh near the camera. */
+/** The amber reflectors glued in pairs beside the double yellow line. One small instanced mesh near the camera, and points of light in headlights (light/Glints.ts). */
 import * as THREE from 'three';
+import { lerp, random } from '../../core/math';
 import type { RoadPath, RoadPoint } from '../../map/RoadPath';
 import { ONLY_MAIN_VIEW } from '../../render/layers';
 import type { ViewInfo } from '../context';
+import type { Glint } from '../light/Glints';
 import { LOOK } from './roadLook';
 
 /** Caltrans sets a pair every 24 ft (7.32 m), 2 inches clear of the paint. */
@@ -17,6 +19,24 @@ const HALF_BASE = 0.051;
 const HALF_TOP = { across: 0.042, along: 0.02 };
 const HEIGHT = 0.018;
 const AMBER = 0xe8a92a;
+/** Candela for each lux. New ones have 0.47; after a year of traffic a tenth of that may be left. No two are alike. */
+const POWER = [0.08, 0.32] as const;
+/** From here on they shine as points: nearer the driver sits too high above the lamps to see it, metres. */
+const GLINT_FROM = 6;
+
+/** All of them along a road. */
+export function amberGlints(road: RoadPath): Glint[] {
+  const any = random(24);
+  const list: Glint[] = [];
+  for (let s = SPACING; s < road.length; s += SPACING) {
+    const { heading } = road.at(s, point);
+    for (const d of [-ASIDE, ASIDE]) {
+      const { x, z } = road.offset(s, d);
+      list.push({ x, y: road.height(s, d) + HEIGHT, z, heading, power: lerp(POWER[0], POWER[1], any()), colour: 'amber', from: GLINT_FROM });
+    }
+  }
+  return list;
+}
 
 export class RoadMarkers {
   private readonly mesh: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;

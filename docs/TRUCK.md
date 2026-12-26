@@ -2,13 +2,14 @@
 
 A 6x4 tractor with a sleeper and a 53 ft van trailer. It weighs 35,000 lb empty and 80,000 lb full. The engine is a 15 liter diesel
 rated at 450 hp, the gearbox a 10-speed. Every number of its physics is in [`src/config/physics.ts`](../src/config/physics.ts) under
-`truck` and `trailer`, each with a comment.
+`truck` and `trailer`, each with a comment. What it shares with the car, such as the ground, the rain and the things you can hit, has its
+own parts in the same file. Only how the shape of the road makes puddles is told elsewhere: `src/map/puddles.ts`.
 
 1. Change a number and save. With `npm run dev` the running game reloads.
 2. Run `npm run measure -- truck`. It puts the truck through its tests in about a minute and prints the results next to those of real
-   trucks. Anything outside the real range is marked.
+   trucks, first on a dry road and then in the rain. Anything outside the real range is marked.
 3. While driving, F3 or the backquote key shows for every wheel the load in pounds, how much the tire slips, how far the spring is
-   pressed and how hot the brake drum is.
+   pressed, how hot the brake drum is, and in the rain how much of the tire floats and what grip is left.
 
 `npm test` describes the truck as it was delivered. Once you tune it, some of its tests fail without anything being broken; go by the
 measurements instead.
@@ -34,6 +35,8 @@ measurements instead.
 | Steering that follows the stick of a gamepad sooner, or later | `truck.steering.stick` |
 | Coupling that forgives more | `trailer.hitch.jaws` |
 | An auto-drive that takes bends faster | `truck.autopilot.cornering` |
+| An auto-drive that is more careful, or bolder, in the rain and at night | `truck.autopilot.wet` and `truck.autopilot.sight` |
+| Wet roads and puddles | `surfaces` and `water`, for the car as well: see [CAR.md](CAR.md#in-the-rain). `truck.tires.tread` and `floats` for when its tires float |
 | A camera closer behind the trailer, or higher | `truck.views.chaseTrailer`; `backing` in it is what is added while you back up. `truck.views.chase` is for the tractor alone |
 | Another place for the driver's eyes, or for looking back out of the window | `truck.views.driver` and `truck.views.back` |
 | Brakes that smoke sooner, or later | `BRAKE_SMOKES` at the top of `src/effects/tyreRules.ts`: 600 °F for the first wisps, 900 °F for the most there is |
@@ -69,6 +72,26 @@ anywhere. They follow from that joint, the tires and the weight.
 - **`src/cameras/TruckCamera.ts`**: the camera hangs behind the end of the trailer and looks over its roof. It turns with the trailer
   and looks into bends as the tractor does. In tight ones it moves to the inner side, where the trailer cuts the corner.
 
+## In the rain
+
+What [CAR.md](CAR.md#in-the-rain) says about wet roads, puddles and fog holds for the truck too. How far it goes until it stands, with warm brakes:
+
+| From | Load | Dry road | Wet road | 1 mm (1/25 in) of water on it | 3 mm (1/8 in) |
+|---|---|---|---|---|---|
+| 45 mph | full | 123 ft (38 m) | 142 ft (43 m) | 157 ft (48 m) | 165 ft (50 m) |
+| 60 mph | full | 211 ft (64 m) | 263 ft (80 m) | 282 ft (86 m) | 307 ft (94 m) |
+| 45 mph | empty | 114 ft (35 m) | 134 ft (41 m) | 151 ft (46 m) | 161 ft (49 m) |
+| 60 mph | empty | 196 ft (60 m) | 232 ft (71 m) | 271 ft (83 m) | 297 ft (90 m) |
+
+**The full truck** has so much weight on its tires that they hardly float, and it still tips over in bends before it slides, at the same speeds as on a dry road.
+
+**The empty truck** is the difficult one. Its drive and trailer tires carry a third of that weight, so they float before the front ones do, and lock sooner. In a
+bend of 720 ft radius at 50 mph it jackknifes from 38 psi of brake pressure on if its anti-lock control is off; on a wet road from 30 psi on, and with 1 mm of
+water from 24 psi on. With anti-lock control it stays in line in all of them. So leave that on, slow down before the bend, and brake gently.
+
+**Auto-drive** goes 40 mph where it would go 55 on a dry road, and 10% slower in tight bends. California's handbook for truck drivers wants a third less. At night
+it goes 49 mph with high beams, 35 with low beams, and 29 in rain or fog.
+
 ## Coupling and uncoupling
 
 Stop, then press G. The trailer's brakes lock, its legs go down, the kingpin comes free, and you can pull ahead. To get it back, line up
@@ -78,7 +101,7 @@ quality always bring the whole rig.
 
 ## Test sheet
 
-Clear, dry, flat road. "Real trucks" is what the tests listed below measured, and a little more on either side.
+Clear, dry, flat road unless it says otherwise. "Real trucks" is what the tests listed below measured, and a little more on either side.
 `npm run measure -- truck` prints more rows, with the same ranges.
 
 | Test, at 80,000 lb unless noted | This truck | Real trucks |
@@ -97,10 +120,12 @@ Clear, dry, flat road. "Real trucks" is what the tests listed below measured, an
 | Trailer cuts in on a circle of 98 ft | 24.3 ft | 22 to 26 ft |
 | Turning circle without the trailer | 64 ft | 54 to 68 ft |
 | Braking in a bend, empty, anti-lock off | jackknifes, 112 degrees | jackknifes at 90 to 125 |
+| 60 to 0 mph, wet road, full | 263 ft, 1.25 times as far | 245 to 300 ft, 1.08 to 1.4 times |
+| 37 to 0 mph, wet road, full | 99 ft | 96 to 118 ft |
 
 On this road the full truck gets around every bend at 30 mph. South of Hurricane Point it tips over or runs off the road at 40 to 50 mph,
 although the sign says 55: that limit is for cars. You see it coming: first the trailer leans, then its inner wheels lift off, and the
-display warns you. New trucks have a stability control that slows them down before that. This one has not, on purpose.
+display warns you. New trucks have a stability control that slows them down before that. This one does without, on purpose.
 
 The empty truck does not tip over so easily; it jackknifes instead, when its drive wheels lock in a bend. Anti-lock control prevents that,
 and X switches it off. To see it: the empty truck, X, about 45 mph, steer into a bend and keep the key down, press S for two full
@@ -141,9 +166,11 @@ Facts and measurements, looked up in December 2026. No files from these sources 
 - **Heat and fade:** the Wyoming tests, FHWA's [grade severity study][21], stops with hot brakes in the same [FHWA study][13], and
   [on-board brake sensors][22].
 - **Coupling:** the [California commercial driver handbook][23] and makers' manuals.
+- **Wet roads:** fully laden trucks on dry and wet roads, by the [British road research laboratory][24], from 37 mph and worked out from that for 60; how
+  truck tires float, by load, tread and pressure, by the [Texas Transportation Institute][25]; speed in the rain, the [handbook][23].
 
-Not found anywhere: damper settings, and how the air springs of a real truck lose their stiffness when it is empty. Those are engineering
-judgment.
+Not found anywhere: damper settings, how the air springs of a real truck lose their stiffness when it is empty, and how far an empty truck goes
+until it stands on a wet road. Those are engineering judgment.
 
 [1]: https://dot.ca.gov/-/media/dot-media/programs/traffic-operations/documents/trucks/truckmap-d05-a11y.pdf
 [2]: https://dot.ca.gov/programs/traffic-operations/legal-truck-access/quick-guide
@@ -168,3 +195,5 @@ judgment.
 [21]: https://rosap.ntl.bts.gov/view/dot/30251/dot_30251_DS1.pdf
 [22]: https://rosap.ntl.bts.gov/view/dot/142/dot_142_DS1.pdf
 [23]: https://qr.dmv.ca.gov/portal/file/california-commercial-driver-handbook-pdf
+[24]: https://api.parliament.uk/historic-hansard/written-answers/1991/dec/09/vehicle-braking-distances
+[25]: https://static.tti.tamu.edu/tti.tamu.edu/documents/TTI-1985-ID14796.pdf

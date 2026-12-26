@@ -9,6 +9,7 @@
  * That picture is for an eye close by. From further away the shadows of the world will do. A cabin without that number is lit like everything else then.
  */
 import * as THREE from 'three';
+import { NO_RAIN } from '../world/atmosphere/wet';
 
 const INSIDE = /^interior(_|$)/;
 /** Share of the daylight that reaches a surface of which the model says nothing. */
@@ -25,6 +26,8 @@ const SPREAD = 0.55;
  * brighter too. From beside the vehicle the cabin looks darker.
  */
 const SEEN_FROM = { inside: { gain: 4.5, least: 0.8, sun: 1.25 }, outside: { gain: 1.8, least: 0.15, sun: 1 } };
+/** At night eyes find their way in the dark of the cabin too, although it gets so little light: it counts for so much more then. */
+const NIGHT = 2.2;
 /** In there light comes from all sides and bounces about, so this share of it has no colour of its own any more, not even the sky's blue. */
 const MIXED = 0.85;
 /** What looks white in the finished picture (WHITE_BALANCE in render/film.ts). */
@@ -42,6 +45,8 @@ export const cabinUniforms = {
   cabinSeen: { value: 0 },
   /** 1 while the camera is inside. */
   cabinInside: { value: 0 },
+  /** 0 by day, and 1 when eyes have got used to the night. */
+  cabinDark: { value: 0 },
   /**
    * Towards the sun, metres. The coarse shadows of the world (SunShadows) are looked up that far away, outside the vehicle. So they still tell
    * whether a hill or a tree stands in the way of the sun, but the roof is left to the finer picture. And they are looked up as if that place were
@@ -50,6 +55,9 @@ export const cabinUniforms = {
   cabinAway: { value: new THREE.Vector4() },
   /** Places are moved off their surface by so much, or it would shade itself. Metres. */
   cabinLift: { value: 0 },
+  /** The dials and the map screen: where they are in the scene, and their light at one metre. And which way they face. Set by Cockpit.ts. */
+  dashGlow: { value: [new THREE.Vector4(), new THREE.Vector4()] },
+  dashFaces: { value: new THREE.Vector3(0, 0, -1) },
 };
 
 const VERTEX_HEAD = /* glsl */ `
@@ -67,11 +75,26 @@ vCabin = (cabinView * (modelMatrix * vec4(transformed, 1.0) + vec4(cabinFacing *
 #endif
 `;
 const FRAGMENT_HEAD = /* glsl */ `
+${NO_RAIN}
 uniform highp sampler2DShadow cabinPicture;
-uniform float cabinSeen, cabinInside;
+uniform float cabinSeen, cabinInside, cabinDark;
+uniform vec4 dashGlow[2];
+uniform vec3 dashFaces;
 varying vec3 vCabin;
 vec3 mixed(vec3 light) {
   return mix(light, dot(light, vec3(0.2126, 0.7152, 0.0722)) * vec3(${WHITE.map((v) => v.toFixed(2)).join(', ')}), ${MIXED.toFixed(2)});
+}
+/** Light of the instruments at a place in the scene. They are not small, and the light bounces about, so it also gets a little round corners. */
+vec3 instruments(vec3 place, vec3 normal) {
+  float sum = 0.0;
+  for (int k = 0; k < 2; k++) {
+    if (dashGlow[k].w <= 0.0) continue;
+    vec3 to = dashGlow[k].xyz - place;
+    float far2 = max(dot(to, to), 1e-6);
+    to *= inversesqrt(far2);
+    sum += dashGlow[k].w * max(0.0, 0.3 - dot(to, dashFaces)) * max(0.0, 0.25 + 0.75 * dot(to, normal)) / (far2 + 0.03);
+  }
+  return sum * vec3(0.86, 1.0, 1.06);
 }
 /**
  * How much of the sun gets in at a place that a share of the daylight reaches. Near by the shadow picture tells: the average over a square of 5 x 5 of its
@@ -110,12 +133,15 @@ const SHARE = /* glsl */ `
   float share = ${USUAL_SHARE.toFixed(2)};
   bool indoors = cabinSeen > 0.5;
 #endif
+if (indoors) lampShare = share * ${THROUGH_GLASS.toFixed(2)}; // of the headlights of others
 `;
 const DAYLIGHT = /* glsl */ `
 if (indoors) {
   float light = share * ${THROUGH_GLASS.toFixed(2)} * ${seen('gain')};
-  irradiance = mixed(irradiance) * (light + ${seen('least')});
+  irradiance = mixed(irradiance) * ((light + ${seen('least')}) * mix(1.0, ${NIGHT.toFixed(2)}, cabinDark));
   radiance = mixed(radiance) * light;
+  mat3 toScene = mat3(viewMatrix);
+  irradiance += instruments((geometryPosition - viewMatrix[3].xyz) * toScene, geometryNormal * toScene);
 }
 #include <lights_fragment_end>
 `;

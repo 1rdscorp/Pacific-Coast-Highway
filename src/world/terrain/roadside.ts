@@ -2,6 +2,8 @@
  * Marks the ground beside the road, which is kicked-up gravel and dirt rather than grass or clean rock.
  * It also hides the line where the road's own gravel strip meets the terrain.
  */
+import { lerp, smoothstep } from '../../core/math';
+import { bareBeside } from '../../map/roadEdge';
 import type { RoadPath } from '../../map/RoadPath';
 import { gridLayout } from '../../map/tileMesh';
 import { LOOK } from './groundLook';
@@ -31,8 +33,11 @@ export class Roadside {
     this.reach = widest + road.verge + LOOK.roadside.fadesOver;
   }
 
-  /** One byte per vertex of the tile's grid, 255 = gravel, 0 = natural ground. Null if the road does not come near. */
-  mark(t: Plot, cells: number): Uint8Array | null {
+  /**
+   * One byte per vertex of the tile's grid, 255 = gravel, 0 = natural ground. Null if the road does not come near. With `drivable` all that vehicles may use counts as
+   * gravel, even where plants have grown over it.
+   */
+  mark(t: Plot, cells: number, drivable = false): Uint8Array | null {
     const n = cells + 1;
     let out: Uint8Array | null = null;
     const lo = (v: number) => Math.floor((v - this.reach) / BLOCK);
@@ -41,7 +46,7 @@ export class Roadside {
       for (let j = lo(t.z0); j <= hi(t.z0); j++) {
         for (const k of this.blocks.get(key(i, j)) ?? []) {
           out ??= new Uint8Array(gridLayout(cells).vertexCount);
-          this.markStation(k, t, n, out);
+          this.markStation(k, t, n, out, drivable);
         }
       }
     }
@@ -53,7 +58,7 @@ export class Roadside {
   }
 
   /** Marks the grid points level with one road station. */
-  private markStation(k: number, t: Plot, n: number, out: Uint8Array): void {
+  private markStation(k: number, t: Plot, n: number, out: Uint8Array, drivable: boolean): void {
     const { ch, spacing: gap, verge, count } = this.road;
     const { solid, fadesOver } = LOOK.roadside;
     const a = Math.max(0, k - 1);
@@ -63,8 +68,10 @@ export class Roadside {
     const tz = (ch.z[b]! - ch.z[a]!) / len;
     const px = ch.x[k]! - t.x0;
     const pz = ch.z[k]! - t.z0;
-    const left = ch.gravel_l[k]! + verge + solid;
-    const right = ch.gravel_r[k]! + verge + solid;
+    // where plants grow close to the asphalt the road's own strip has no more gravel at its outer edge
+    const [bareLeft, bareRight] = drivable ? [1, 1] : [bareBeside(this.road, k * gap, -1), bareBeside(this.road, k * gap, 1)];
+    const left = lerp(ch.paved_l[k]!, ch.gravel_l[k]! + verge + solid, bareLeft);
+    const right = lerp(ch.paved_r[k]!, ch.gravel_r[k]! + verge + solid, bareRight);
     const r = Math.max(left, right) + fadesOver;
     const s = t.size / (n - 1);
     const c0 = Math.max(0, Math.ceil((px - r) / s));
@@ -78,7 +85,7 @@ export class Roadside {
         if (Math.abs(dx * tx + dz * tz) > gap * 0.75) continue; // the neighbouring stations take care of it
         const d = dz * tx - dx * tz;
         const past = d < 0 ? -d - left : d - right;
-        const w = Math.round(255 * Math.min(1, Math.max(0, 1 - past / fadesOver)));
+        const w = Math.round(255 * Math.min(1, Math.max(0, 1 - past / fadesOver)) * smoothstep(0.2, 0.8, d < 0 ? bareLeft : bareRight));
         const v = row * n + col;
         if (w > out[v]!) out[v] = w;
       }

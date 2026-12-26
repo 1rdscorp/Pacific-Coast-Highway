@@ -22,6 +22,15 @@
       <noscript><p class="fatal">This game needs JavaScript. Turn it on in your browser's settings, then reload the page.</p></noscript>
     </div>
     <script>
+      // Whoever has chosen a drive at night is not dazzled by a white page first. Later the game itself sees how dark it is. src/main.ts reads the same two places.
+      try {
+        const time = Number(new URLSearchParams(location.search).get('time') || localStorage.getItem('pch.time') || 12);
+        if (time < 5.8 || time > 20.4) {
+          const ui = document.querySelector('#ui');
+          ui.classList.add('night');
+          ui.style.setProperty('--dark', 1);
+        }
+      } catch { /* a page that may not remember anything begins by day */ }
       // Two reasons why the game may never start. Say so instead of loading for ever.
       {
         const say = (text) => { document.querySelector('.loading-step').textContent = text; };

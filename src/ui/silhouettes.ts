@@ -8,7 +8,7 @@ import { drawing } from './dom';
 const tyres = (radius: number, y: number, ...places: number[]): string => places.map((x) =>
   `<circle cx="${x}" cy="${y}" r="${radius * 0.68}" fill="none" stroke="currentColor" stroke-width="${radius * 0.64}"/>`).join('');
 
-const CAR = '<path fill-rule="evenodd" d="M1.9 12.5C1 12.5.6 12 .5 11.2L.2 7C.1 5.6.4 4.9 1.5 4.7L6.8 4C10.3 2 13.6.3 19 .1 24.6-.1 28 .5 31 2l5.8 2.9'
+export const CAR = '<path fill-rule="evenodd" d="M1.9 12.5C1 12.5.6 12 .5 11.2L.2 7C.1 5.6.4 4.9 1.5 4.7L6.8 4C10.3 2 13.6.3 19 .1 24.6-.1 28 .5 31 2l5.8 2.9'
   + 'c4.7.3 8.2.9 10.3 1.9 1.5.7 1.8 1.8 1.8 3.2v1.3c0 .8-.4 1.2-1.2 1.2h-4.2a4.2 4.2 0 1 0-8 0H15.2a4.2 4.2 0 1 0-8 0z'
   + `M9.9 4.5H20V1.4c-4.4.2-7.3 1.3-10.1 3.1zM21.3 1.4v3.1H33L30.1 3c-2.2-1.1-4.8-1.7-8.8-1.6z"/>${tyres(3.3, 11.2, 11.2, 39.5)}`;
 

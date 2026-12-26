@@ -39,7 +39,7 @@ export class SiteQueue<T> {
 }
 
 /** True once the most detailed terrain that exists has been loaded at all these map positions: x, z, x, z... */
-export function groundReady(section: MapSection, places: number[]): boolean {
+function groundReady(section: MapSection, places: number[]): boolean {
   for (let k = 0; k < places.length; k += 2) if (!finestLoaded(section, places[k]!, places[k + 1]!)) return false;
   return true;
 }

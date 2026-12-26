@@ -1,5 +1,8 @@
 import { VIEWS } from './cameras/CameraRig';
+import { Conditions } from './conditions/Conditions';
+import { PACES, WEATHERS, type PaceName, type WeatherName } from './config/conditions';
 import type { QualityName } from './config/graphics';
+import { recall, type Choice } from './core/remember';
 import { Game } from './game/Game';
 import { suggestQuality } from './render/suggestQuality';
 import { showError } from './ui/ErrorScreen';
@@ -7,23 +10,30 @@ import './ui/ui.css';
 import { VEHICLES, type VehicleId } from './vehicles/catalog';
 
 const query = new URLSearchParams(location.search);
-const saved = (key: string): string | null => { try { return localStorage.getItem(key); } catch { return null; } };
-const chosen = [query.get('quality'), saved('pch.quality')].find((q): q is QualityName => q === 'low' || q === 'medium' || q === 'high');
-const vehicle = [query.get('vehicle'), saved('pch.vehicle')].find((v): v is VehicleId => VEHICLES.some(({ id }) => id === v));
-const view = [query.get('view'), saved('pch.view')].flatMap((v) => VIEWS.filter((known) => known === v))[0];
+/** What the address of the page asks for, and what the player has chosen the last time. The first one that makes sense counts. */
+const wanted = (choice: Choice): (string | null)[] => [query.get(choice), recall(choice)];
+const chosen = wanted('quality').find((q): q is QualityName => q === 'low' || q === 'medium' || q === 'high');
+const vehicle = wanted('vehicle').find((v): v is VehicleId => VEHICLES.some(({ id }) => id === v));
+const view = wanted('view').flatMap((v) => VIEWS.filter((known) => known === v))[0];
+const weather = wanted('weather').find((w): w is WeatherName => !!w && Object.hasOwn(WEATHERS, w));
+const clock = wanted('time').filter((t) => t !== null && t !== '').map(Number).find((t) => t >= 0 && t < 24);
+const pace = wanted('pace').find((p): p is PaceName => !!p && Object.hasOwn(PACES, p));
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 const host = document.querySelector<HTMLElement>('#ui')!;
 const status = document.body.dataset;
 
-const fail = (e: unknown): void => {
+/** `quality` is that of the picture which was too much for the graphics card, if that was the reason. */
+const fail = (e: unknown, quality?: QualityName): void => {
   const started = status.state === 'loaded';
   status.state = 'failed';
   console.error(e);
-  showError(host, e, started);
+  showError(host, e, { started, quality });
 };
 
 try {
-  const game = new Game(canvas, host, import.meta.env.BASE_URL, chosen ?? suggestQuality(), vehicle, view);
+  const conditions = new Conditions(weather, clock);
+  if (pace) conditions.pace = PACES[pace];
+  const game = new Game(canvas, host, import.meta.env.BASE_URL, chosen ?? suggestQuality(), vehicle, view, conditions);
   // for the automated tests and the browser console
   (window as unknown as { pch: Game }).pch = game;
   // The graphics driver was reset, or the computer slept, and everything on the card is gone. Browsers usually bring it back
@@ -31,14 +41,16 @@ try {
   let patience = 0;
   canvas.addEventListener('webglcontextlost', () => {
     game.graphicsLost();
-    patience = window.setTimeout(() => fail(new Error('The graphics card stopped drawing')), 10000);
+    patience = window.setTimeout(() => fail(new Error('The graphics card stopped drawing'), game.quality), 10000);
   });
   canvas.addEventListener('webglcontextrestored', () => {
     clearTimeout(patience);
     if (status.state !== 'failed') game.graphicsRestored();
   });
+  const manual = query.has('manual');
+  game.renderer.patient = !manual;
   await game.load(query.get('map') ?? undefined);
-  if (!query.has('manual')) {
+  if (!manual) {
     let last = performance.now();
     const loop = (now: number) => {
       if (status.state === 'failed') return;

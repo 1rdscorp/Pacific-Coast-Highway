@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import type { RoadPath } from '../../map/RoadPath';
 import type { Breakable } from '../../physics/Breakable';
 import type { ViewInfo, WorldContext, WorldPart } from '../context';
+import { LAMP_COLOURS } from '../light/Lamps';
 import { RoadsideBreakable } from './RoadsideBreakable';
 import { RoadsidePools, type Placement, type RoadsideInstances } from './RoadsideInstances';
 
@@ -18,6 +19,12 @@ export const CLOSURE = {
   flash: 1.1,
   lit: 0.4,
 };
+
+/**
+ * The two lamps of a barricade: how far they are from its middle and above the ground, half their width, candela, how far they light anything, and how far
+ * away they are left out. From further away than `lens` their glass is so small that it takes a point of light to show it. Metres.
+ */
+const LAMP = { aside: [-0.92, 0.92], up: 1.72, half: 0.09, candela: 16, reach: 16, seen: 2500, lens: 45 };
 
 /** Size of the warning sign, a diamond on two steel posts, and the height at which it breaks off when it is hit. Metres. */
 const WARNING = {
@@ -38,9 +45,11 @@ export function roadClosures(road: RoadPath): { s: number; barrier: number; faci
 export class RoadsideClosures implements WorldPart {
   private readonly pools: RoadsidePools;
   private barricades: RoadsideInstances | null = null;
+  /** The lamps of each row of barricades, on the map. */
+  private readonly rows: THREE.Vector3[][] = [];
 
   /** The warning signs are added to `breakables` once they can be seen. */
-  constructor(ctx: WorldContext, breakables: Breakable[]) {
+  constructor(private readonly ctx: WorldContext, breakables: Breakable[]) {
     this.pools = new RoadsidePools(ctx);
     const road = ctx.section.road;
     const upTo = Math.min(ctx.graphics.propDistance, 700);
@@ -58,7 +67,10 @@ export class RoadsideClosures implements WorldPart {
       const [left, right] = [-road.edge(s, -1), road.edge(s, 1)];
       const mid = (left + right) / 2;
       const space = (right - left) / 4;
-      [-1.5, -0.5, 0.5, 1.5].forEach((k, n) => barricades.push(stand(s + facing * 0.25 * (n % 2), mid + k * space, 0.05 * (n % 3 - 1))));
+      const row = [-1.5, -0.5, 0.5, 1.5].map((k, n) => stand(s + facing * 0.25 * (n % 2), mid + k * space, 0.05 * (n % 3 - 1)));
+      barricades.push(...row);
+      const lampsOf = ({ x, y, z, turn }: Placement) => LAMP.aside.map((aside) => new THREE.Vector3(aside, LAMP.up, 0).applyMatrix4(turn).add(new THREE.Vector3(x, y, z)));
+      this.rows.push(row.flatMap(lampsOf));
       for (const k of [-1.5, -0.5, 0.5, 1.5]) barriers.push(stand(barrier, mid + k * 3.06));
       closed.push(stand(s - facing * 0.9, mid));
       const own = -facing; // the side of the road used by traffic heading for this end
@@ -81,11 +93,28 @@ export class RoadsideClosures implements WorldPart {
 
   update(view: ViewInfo): void {
     this.pools.update(view);
-    const lamp = this.barricades?.material('lamp');
-    if (lamp) lamp.emissiveIntensity = (view.time * CLOSURE.flash) % 1 < CLOSURE.lit ? 6 : 0;
+    const lit = (view.time * CLOSURE.flash) % 1 < CLOSURE.lit;
+    const lamp = this.barricades?.made('lamp')?.material;
+    if (lamp) lamp.emissiveIntensity = lit ? 6 : 0;
+    if (lit && lamp && this.ctx.lamps.dark > 0) this.flash(view);
+  }
+
+  /** The flashing lamps, and their light on what stands around them. */
+  private flash({ camera }: ViewInfo): void {
+    const { lamps, root } = this.ctx;
+    for (const row of this.rows) {
+      const places = row.map((at) => at.clone().add(root.position));
+      const [first, last] = [places[0]!, places.at(-1)!];
+      const far = first.distanceTo(camera.position);
+      if (far > LAMP.seen) continue;
+      for (const at of places) lamps.see({ at, facing: UP, narrow: 0, candela: LAMP.candela, colour: LAMP_COLOURS.amber, half: LAMP.half }, far > LAMP.lens);
+      lamps.addGlow({ from: first, to: last, facing: UP, narrow: 0, clear: 0, reach: LAMP.reach, candela: LAMP.candela * row.length * 0.5, colour: LAMP_COLOURS.amber });
+    }
   }
 
   dispose(): void {
     this.pools.dispose();
   }
 }
+
+const UP = new THREE.Vector3(0, 1, 0);

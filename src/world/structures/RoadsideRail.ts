@@ -26,6 +26,10 @@ export const RAIL = {
   swing: 18,
   bridgeGap: 0.12,
   shoe: 0.55,
+  /** Height of the hollow in the middle of the steel, metres. */
+  middle: 0.634,
+  /** Reflectors sit in that hollow, so many panels apart: closer together in bends with less than this radius, metres. */
+  reflectors: { bend: 4, straight: 8, radius: 700 },
 };
 
 export type RailEnd = 'terminal' | 'bridge';
@@ -104,6 +108,17 @@ export function railLine(road: RoadPath, span: RailSpan): RailPoint[] {
     out.push(pointAt(span.s0 + ((span.s1 - span.s0) * (k + t)) / steps));
   }
   return out;
+}
+
+/** The posts of a rail that carry a reflector. Number k is the post half way between the points k and k + 1 of its line. */
+export function reflectorSpots(road: RoadPath, line: readonly RailPoint[]): number[] {
+  const { bend, straight, radius } = RAIL.reflectors;
+  const spots: number[] = [];
+  for (let k = 2; k + 3 < line.length;) {
+    spots.push(k);
+    k += 2 * (Math.abs(road.at(line[k]!.s).curvature) * radius > 1 ? bend : straight);
+  }
+  return spots;
 }
 
 /** Points averaged on each side of the one being worked out, and the step for measuring length, metres. */

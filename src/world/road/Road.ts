@@ -3,12 +3,18 @@
  * New pieces are built a few milliseconds per frame, nearest first, so driving never stutters.
  */
 import * as THREE from 'three';
+import type { LandView } from '../../render/LandView';
+import { ONLY_MAIN_VIEW } from '../../render/layers';
 import type { ViewInfo, WorldContext, WorldPart } from '../context';
 import { cullByBox } from '../inView';
+import { canvasReader, type PhotoReader } from '../plants/GroundCover';
+import type { Terrain } from '../terrain/Terrain';
 import { drawnGround } from './drawnGround';
 import { makeRoadMaterial, type RoadMaterial } from './RoadMaterial';
 import { buildRoadStrip, type VergeFit } from './RoadMesher';
-import { RoadMarkers } from './RoadMarkers';
+import { amberGlints, RoadMarkers } from './RoadMarkers';
+import { dressRows } from './rowDress';
+import { WetMirror } from './WetMirror';
 
 /** Length of a near or middle piece, metres. Texture patterns repeat a whole number of times in this. */
 const PIECE = 128;
@@ -20,8 +26,13 @@ const FAR = { step: 8, dive: 0.8 };
 /** Pieces are thrown away this much further out than they are drawn, so turning round costs nothing. */
 const KEEP = 400;
 const BUILD_MS_PER_FRAME = 2;
+/** Frames until it is looked again which pieces to show. No vehicle gets out of a piece meanwhile. */
+const RESTS = 3;
+/** Further than this in one frame, metres, the camera has not moved but jumped. */
+const JUMP = 20;
 
-interface Piece { s0: number; s1: number; step: number; fit: VergeFit; mesh: THREE.Mesh | null }
+/** `mirror` is its second coat when it is wet. */
+interface Piece { s0: number; s1: number; step: number; fit: VergeFit; mesh: THREE.Mesh | null; mirror: THREE.Mesh | null }
 interface Circle { x: number; z: number; r: number }
 interface Section extends Circle { near: Piece; middle: Piece; tiles: [i: number, j: number][] }
 interface Span extends Circle { far: Piece; sections: Section[] }
@@ -30,17 +41,28 @@ export class Road implements WorldPart {
   readonly group = new THREE.Group();
   private readonly look: RoadMaterial;
   private readonly markers: RoadMarkers | null;
+  /** Null on Low. */
+  private readonly mirror: WetMirror | null;
   private readonly spans: Span[] = [];
   private readonly reach: number;
   private missing: Piece | null = null;
   private missingAt = 0;
+  private rests = 0;
+  /** There was water on the road in the last frame that mirrors things. */
+  private wet = false;
+  /** Where the camera was in the last frame. */
+  private readonly eye = { x: Infinity, z: 0 };
+  /** Null outside a browser. */
+  private readonly photo: PhotoReader | null;
 
-  constructor(private readonly ctx: WorldContext) {
-    this.look = makeRoadMaterial(ctx);
+  constructor(private readonly ctx: WorldContext, land: Pick<Terrain, 'style'>) {
+    this.look = makeRoadMaterial(ctx, land);
+    this.photo = 'OffscreenCanvas' in globalThis ? canvasReader(ctx.section) : null;
+    this.mirror = ctx.graphics.wetRoad && new WetMirror(ctx, this.look.uniforms, ctx.graphics.wetRoad);
     this.reach = ctx.graphics.roadDistance;
     const road = ctx.section.road;
     const ground = drawnGround(ctx.section);
-    const piece = (s0: number, length: number, step: number, fit: VergeFit): Piece => ({ s0, s1: Math.min(s0 + length, road.length), step, fit, mesh: null });
+    const piece = (s0: number, length: number, step: number, fit: VergeFit): Piece => ({ s0, s1: Math.min(s0 + length, road.length), step, fit, mesh: null, mirror: null });
     for (let a = 0; a < road.length - 1; a += PIECE * PIECES_PER_SPAN) {
       const far = piece(a, PIECE * PIECES_PER_SPAN, FAR.step, { dive: FAR.dive });
       const sections: Section[] = [];
@@ -51,8 +73,14 @@ export class Road implements WorldPart {
       this.spans.push({ ...this.circle(far), far, sections });
     }
     this.markers = ctx.graphics.name === 'low' ? null : new RoadMarkers(ctx.section.road, this.group);
+    ctx.lamps.glints.add(amberGlints(ctx.section.road));
     this.group.name = 'road';
     ctx.root.add(this.group);
+  }
+
+  /** Lets the wet road mirror what stands beside it. */
+  lookAtLand(land: LandView): void {
+    this.mirror?.lookAtLand(land);
   }
 
   /** True when every piece that should be in view has been built. */
@@ -62,7 +90,15 @@ export class Road implements WorldPart {
 
   update(view: ViewInfo): void {
     const began = performance.now();
-    this.choose(view);
+    const moved = Math.hypot(view.x - this.eye.x, view.z - this.eye.z);
+    if (view.dt > 0) this.look.rush(moved < JUMP ? moved / view.dt : 0, view.dt);
+    Object.assign(this.eye, { x: view.x, z: view.z });
+    const wet = !!this.mirror?.wanted;
+    if (this.missing || moved >= JUMP || wet !== this.wet || --this.rests < 0) {
+      this.rests = RESTS;
+      this.wet = wet; // the second coat has to come in the frame in which the first one leaves the mirroring to it
+      this.choose(view);
+    }
     while (this.missing) {
       this.build(this.missing);
       this.choose(view);
@@ -86,8 +122,10 @@ export class Road implements WorldPart {
       for (const q of span.sections) {
         const best = this.bestPiece(view, q);
         const shown = long || d >= this.reach ? null : best.mesh ? best : q.near.mesh ? q.near : q.middle;
-        show(q.near, shown === q.near);
-        show(q.middle, shown === q.middle);
+        for (const p of [q.near, q.middle]) {
+          show(p, shown === p);
+          if (p.mirror) p.mirror.visible = shown === p && this.mirror!.shows(distance(view, q));
+        }
         if (d > NEAR.upTo + KEEP) this.free(q.near);
         if (d > MIDDLE.upTo + KEEP) this.free(q.middle);
       }
@@ -107,13 +145,18 @@ export class Road implements WorldPart {
   }
 
   private build(p: Piece): void {
-    const strip = buildRoadStrip(this.ctx.section.road, p.s0, p.s1, p.step, p.fit);
+    const { section } = this.ctx;
+    const strip = buildRoadStrip(section.road, p.s0, p.s1, p.step, p.fit);
+    const dress = dressRows(section, strip, p.s0, p.s1, this.photo);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(strip.position, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(strip.normal, 3));
     g.setAttribute('aRoad', new THREE.BufferAttribute(strip.road, 4));
     g.setAttribute('aFlags', new THREE.BufferAttribute(strip.flags, 4));
     g.setAttribute('aAlong', new THREE.BufferAttribute(strip.along, 3));
+    g.setAttribute('aHard', new THREE.BufferAttribute(dress.hard, 4));
+    g.setAttribute('aSoft', new THREE.BufferAttribute(dress.soft, 3));
+    g.setAttribute('aLand', new THREE.BufferAttribute(dress.land, 4, true));
     g.setIndex(new THREE.BufferAttribute(strip.index, 1));
     g.computeBoundingSphere();
     g.computeBoundingBox();
@@ -125,15 +168,25 @@ export class Road implements WorldPart {
     m.receiveShadow = true;
     m.renderOrder = -1; // before the terrain, which then skips everything hidden under the road
     m.name = `road ${p.s0}`;
+    m.onBeforeRender = this.tellMirrors;
     this.group.add(m);
     p.mesh = m;
+    if (!this.mirror || p.step === FAR.step) return;
+    p.mirror = this.mirror.cover(m);
+    this.group.add(p.mirror);
   }
+
+  /** The main view and the mirrors of the vehicle share one material. three.js reads its numbers anew whenever the camera has changed. */
+  private readonly tellMirrors = (_gl: THREE.WebGLRenderer, _scene: THREE.Scene, camera: THREE.Camera): void => {
+    this.look.mirrored.value = this.mirror?.wanted && camera.layers.isEnabled(ONLY_MAIN_VIEW) ? 1 : 0;
+  };
 
   private free(p: Piece): void {
     if (!p.mesh) return;
     this.group.remove(p.mesh);
+    if (p.mirror) this.group.remove(p.mirror);
     p.mesh.geometry.dispose();
-    p.mesh = null;
+    p.mesh = p.mirror = null;
   }
 
   private groundLoaded(q: Section): boolean {
@@ -174,6 +227,7 @@ export class Road implements WorldPart {
       for (const q of span.sections) { this.free(q.near); this.free(q.middle); }
     }
     this.markers?.dispose();
+    this.mirror?.dispose();
     this.look.dispose();
     this.ctx.root.remove(this.group);
   }

@@ -1,9 +1,10 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { onTheDay } from '../../src/conditions/Conditions';
 import { decodeHeights, decodeRoad, openPack } from '../../src/map/decode';
 import type { MapSection, TileData } from '../../src/map/MapSection';
 import { RoadPath } from '../../src/map/RoadPath';
-import type { Features, SectionManifest } from '../../src/map/types';
+import type { Features, SectionManifest, TileRef } from '../../src/map/types';
 
 export const MAPS = resolve(__dirname, '../../public/maps');
 export const SECTION_DIR = resolve(MAPS, 'big-sur');
@@ -15,6 +16,8 @@ export const readBuffer = (path: string): ArrayBuffer => {
   return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
 };
 export const manifest = (): SectionManifest => JSON.parse(readFileSync(resolve(SECTION_DIR, 'section.json'), 'utf8')) as SectionManifest;
+/** Where Big Sur is on earth, on the day of the drive. */
+export const SPOT = onTheDay(manifest().place);
 export const features = (): Features => JSON.parse(readFileSync(resolve(SECTION_DIR, 'features.json'), 'utf8')) as Features;
 
 /**
@@ -51,4 +54,17 @@ export async function finestTerrain(): Promise<MapSection> {
     }
   }
   return { manifest: manifest(), tile: (l: number, i: number, j: number) => tiles.get(`${l}/${i}/${j}`) } as unknown as MapSection;
+}
+
+/** A stand-in for the loaded map with only the coarsest terrain in it, which covers the whole section. */
+export async function coarsestTerrain(): Promise<MapSection> {
+  const { cells, levels, packs } = manifest().terrain;
+  const refs = new Map<string, TileRef>();
+  const tiles = new Map<string, TileData>();
+  for (const info of packs.filter((p) => p.ring === 'base')) {
+    for (const ref of info.tiles) refs.set(`${ref[0]}/${ref[1]}/${ref[2]}`, ref);
+    const pack = openPack(readBuffer(resolve(SECTION_DIR, info.file)));
+    for (const t of pack.tiles) if (t.l === levels - 1) tiles.set(`${t.l}/${t.i}/${t.j}`, { heights: await decodeHeights(pack, t, cells) } as TileData);
+  }
+  return { manifest: manifest(), refs, tile: (l: number, i: number, j: number) => tiles.get(`${l}/${i}/${j}`) } as unknown as MapSection;
 }

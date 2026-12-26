@@ -2,20 +2,13 @@
 // and from the air. Looks round in each, checks what is on the screen there in windows of many sizes, and takes pictures.
 //   node tests/e2e/views.mjs [folder for pictures] [low|medium|high]
 import { mkdirSync } from 'node:fs';
-import { open, serve } from './harness.mjs';
+import { check, checkConsole, finish, open, serve } from './harness.mjs';
 
 const [pictures, quality = 'low'] = process.argv.slice(2);
 if (pictures) mkdirSync(pictures, { recursive: true });
 const server = await serve();
 /** Another start of the page finds what the one before has kept, because all pages are in the same browser. */
 const { browser, page, problems } = await open(server.url, { query: `manual&quality=${quality}&vehicle=car`, ui: true });
-page.setDefaultTimeout(30000);
-
-let failed = 0;
-const check = (what, ok, detail = '') => {
-  if (!ok) failed++;
-  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok || detail === '' ? '' : `: ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`}`);
-};
 
 /** Helpers that live in the page, because most of this happens there. */
 const prepare = () => page.evaluate(() => {
@@ -31,13 +24,7 @@ const prepare = () => page.evaluate(() => {
     async drive(s = null, way = 1) {
       if (s !== null) g.goTo(s, way);
       g.ui.playing();
-      const t0 = performance.now();
-      while (g.state !== 'driving' || g.ui.blocking) {
-        if (performance.now() - t0 > 180000) throw new Error('The land has not arrived after three minutes. This computer may be busy with something else.');
-        t.frames(1, 0.05);
-        await new Promise((r) => setTimeout(r, 8));
-      }
-      t.frames(30);
+      await window.inPage.arrive();
     },
     /** Waits for the land that the camera sees, then draws. */
     async paint() {
@@ -130,7 +117,7 @@ check('and goes back to the seat', v.view === 'seat', v);
 
 // ---------------------------------------------------------------- it is kept for the next time
 await page.goto(`${server.url}?manual&quality=${quality}&vehicle=car`);
-await page.waitForFunction(() => document.body.dataset.state === 'loaded', null, { timeout: 120000 });
+await page.waitForFunction(() => document.body.dataset.state === 'loaded');
 await prepare();
 await run('t.frames(3);');
 v = await look();
@@ -139,12 +126,8 @@ await run('await t.drive(16250);');
 v = await look();
 check('and the drive begins in the seat', v.view === 'seat' && near(v.at, v.eyes, 0.05), v);
 {
-  const shy = await browser.newPage();
-  const trouble = [];
-  shy.on('pageerror', (e) => trouble.push(e.message));
-  await shy.addInitScript(() => { Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('no', 'SecurityError'); } }); });
-  await shy.goto(`${server.url}?manual&quality=low&vehicle=car`);
-  await shy.waitForFunction(() => document.body.dataset.state === 'loaded', null, { timeout: 120000 });
+  const forbid = () => { Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('no', 'SecurityError'); } }); };
+  const { page: shy, problems: complaints } = await open(server.url, { browser, query: 'manual&quality=low&vehicle=car', before: (p) => p.addInitScript(forbid) });
   const seen = await shy.evaluate(() => {
     const g = window.pch;
     g.state = 'driving';
@@ -154,7 +137,8 @@ check('and the drive begins in the seat', v.view === 'seat' && near(v.at, v.eyes
     g.input.events.emit('press', 'viewOrbit');
     return [first, g.cameras.mode];
   });
-  check('a browser that keeps nothing starts from behind, and the keys work', seen.join() === 'chase,orbit' && trouble.length === 0, { seen, trouble });
+  check('a browser that keeps nothing starts from behind, and the keys work', seen.join() === 'chase,orbit', seen);
+  checkConsole(complaints, null, 'where the browser keeps nothing: ');
   await shy.close();
 }
 
@@ -552,7 +536,10 @@ const WINDOWS = [
   [1920, 1080], [2560, 1080], [2560, 1440], [3440, 1440],
 ];
 const HINTS = { car: 'The road is closed here: turn around, or press {map} to go somewhere else.', truck: 'Kingpin 28 in back, 11 in to the right. Slower!' };
-const LAMPS = { car: ['parkingBrake', 'stabilityOff', 'abs', 'stability'], truck: ['parkingBrake', 'antiLockOff', 'lowAir', 'hotBrakes', 'abs', 'stability'] };
+const LAMPS = {
+  car: ['lowBeams', 'parkingBrake', 'stabilityOff', 'abs', 'stability'],
+  truck: ['lowBeams', 'parkingBrake', 'antiLockOff', 'lowAir', 'hotBrakes', 'abs', 'stability'],
+};
 /** Puts everything on the screen that can be there at the same time. `instruments` and `mirrors` are what the player wants, or null if he leaves it to the game. */
 const fill = async (vehicle, view, { fov, instruments = null, mirrors = false, talk = true }) => {
   await run(`
@@ -659,9 +646,6 @@ const trembles = await run(`
 check(`at ${trembles.mph.toFixed(0)} mph neither dashboard nor horizon trembles from one frame to the next (${JSON.stringify(trembles.out)} pixels)`,
   trembles.mph > 50 && Object.values(trembles.out).flat().every((n) => n < 0.35), trembles);
 
-const errors = [...new Set(problems)].filter((p) => !/GPU stall due to ReadPixels|GL Driver Message/.test(p));
-check('browser console is clean', errors.length === 0, errors.slice(0, 8).join('\n'));
+checkConsole(problems);
 await browser.close();
-server.stop();
-console.log(failed ? `\n${failed} checks failed` : '\nAll checks passed');
-process.exit(failed ? 1 : 0);
+finish(server);

@@ -1,5 +1,6 @@
 Third-party software and fonts included in Pacific Coast Highway
-Map data, textures and models are listed in CREDITS.md and maps/big-sur/LICENSE.txt.
+Map data, pictures and models are not in this file: CREDITS.md beside it lists where all of them come from, among them the
+face of the moon (NASA's Scientific Visualization Studio), and maps/big-sur/LICENSE.txt has the terms for the map.
 
 ==============================================================================
 three.js 0.188 (MIT)

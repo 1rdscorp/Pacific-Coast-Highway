@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { WEATHERS } from '../../src/config/conditions';
 import { random } from '../../src/core/math';
 import { SeaNet } from '../../src/world/ocean/SeaNet';
 import { FULL_TILES, SIMPLE_TILES, SWELL } from '../../src/world/ocean/seaSettings';
@@ -36,6 +37,39 @@ describe('waves', () => {
     }
     const [sx, sz] = compass(SWELL.towards);
     expect((x * sx + z * sz) / Math.hypot(x, z)).toBeGreaterThan(Math.cos((12 * Math.PI) / 180));
+  });
+
+  it('are as high together as on an ordinary day in June: 1.8 to 2.4 m, and higher in rain than in fog', () => {
+    const height = 4 * Math.sqrt(FULL_TILES.reduce((sum, t, k) => sum + chooseWaves(t, 11 + k).reduce((all, w) => all + w.height ** 2 / 2, 0), 0));
+    expect(height).toBeGreaterThan(1.8);
+    expect(height).toBeLessThan(2.4);
+    expect(height * WEATHERS.rain.sea).toBeGreaterThan(2.6);
+    expect(height * WEATHERS.fog.sea).toBeLessThan(2);
+  });
+
+  it('never repeat to the eye: where one tile begins anew the others do not', () => {
+    // how much the slopes of the sea are like those so many metres away, 1 for the same picture
+    const all = FULL_TILES.map((tile, k) => {
+      const [c, s] = [Math.cos((tile.turn * Math.PI) / 180), Math.sin((tile.turn * Math.PI) / 180)];
+      return chooseWaves(tile, 11 + k).map((w) => {
+        const [a, b] = [(w.across * 2 * Math.PI) / tile.size, (w.along * 2 * Math.PI) / tile.size];
+        return { x: a * c - b * s, z: a * s + b * c, power: w.height ** 2 * (a * a + b * b) };
+      });
+    }).flat();
+    const total = all.reduce((sum, w) => sum + w.power, 0);
+    const alike = (x: number, z: number) => all.reduce((sum, w) => sum + w.power * Math.cos(w.x * x + w.z * z), 0) / total;
+    expect(alike(0, 0)).toBeCloseTo(1, 6);
+    for (const { size, turn, wander } of FULL_TILES) {
+      const most = wander ? 0.7 : 0.5; // tiles that meander are never laid out side by side as straight as here
+      const [c, s] = [Math.cos((turn * Math.PI) / 180), Math.sin((turn * Math.PI) / 180)];
+      const reach = Math.min(12, Math.ceil(4000 / size));
+      for (let i = -reach; i <= reach; i++) {
+        for (let j = 0; j <= reach; j++) {
+          if (!i && !j) continue;
+          expect(alike((i * c - j * s) * size, (i * s + j * c) * size), `${i}, ${j} times ${size} m`).toBeLessThan(most);
+        }
+      }
+    }
   });
 
   it('are as rough as a breezy sea (slope variance 0.01 to 0.04)', () => {

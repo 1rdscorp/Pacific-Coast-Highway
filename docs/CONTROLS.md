@@ -4,7 +4,7 @@ These are the keys and buttons that the game begins with. You can change every o
 **Change controls** on the start screen, in the menu (Escape) or in the help (H). [Changing keys and buttons](#changing-keys-and-buttons) says how.
 
 The game always shows the keys or buttons of what you used last. Pick up a gamepad, and the messages say A instead of Space. What has no button there
-still shows its key.
+still shows its key, with the word "key" before it: X is a button, key X is on the keyboard.
 
 ## Keyboard
 
@@ -21,6 +21,7 @@ still shows its key.
 | Z | Truck: mirrors on the screen |
 | P | Auto-drive |
 | R | Back onto the road |
+| 5, 6, 7 | Headlights, high beams, windshield wipers: on, off. They also look after themselves: see [Lights and wipers](#lights-and-wipers) |
 | C | Next view: behind, driver's seat, hood, all around |
 | 1, 2, 3, 4 | Driver's seat, hood, behind, all around |
 | J, L, I, K | Look left, right, up, down. In the view from all around they turn the camera |
@@ -36,6 +37,34 @@ Drag with the mouse to look around. Scrolling goes closer or farther away in the
 
 After a click outside the game, or in another tab or window, no key reaches the game any more. It opens the menu then, or the vehicle would roll on by
 itself. Only auto-drive goes on. **Resume** takes you back to the road.
+
+### Lights and wipers
+
+Headlights come on by themselves when it gets dark, in fog and in rain. On a dark road the high beams join them above 25 mph and go off again below 15 mph,
+but never in fog or rain. The wipers go by the water that hits the windshield. In the same rain they wipe now and then while you stand, all the time in town,
+and fast on the highway.
+
+A key turns any of them the other way, also while the vehicle stands. You need not turn it back: once they would do the same by themselves, they look after
+themselves again. So headlights that you switch off in the fog come on in the next night, and wipers that you switch off run in the next rain. High beams that
+you switch off stay off until daylight. Every new drive begins with all of it automatic. If you switch the wipers on without rain, they wipe three times and
+stop.
+
+A green lamp on the dashboard says that the headlights are on, a blue one that the high beams are.
+
+### Time of day and weather
+
+You choose both on the start screen, or in the menu (Escape) in the middle of a drive. There are no keys for them. The game remembers what you have chosen.
+
+The time is there at once, and on the start screen the weather is too. In the middle of a drive another weather comes little by little once you drive on: the
+fog rolls in from the sea, or the first drops fall and the road gets dark. That takes about half a minute. After the rain the road needs some minutes to dry.
+If you start again from another place, the chosen weather is there from the beginning.
+
+- **Time of day:** drag the yellow knob along the band, or move it with the left and right arrow keys, five minutes at a time. The band has the
+  colors of the sky at every hour. A click on Sunrise, Noon or Sunset goes there.
+- **The clock:** the three small buttons beside it stop it, let it run in real time, or let an hour go by in two minutes. It stands still while a
+  menu is open. The navigation screens in the cabins show the time as well.
+- **Weather:** clear, fog, or rain. The fog lies low on the coast: at Hurricane Point you drive out of it into the sun, above a white sea. In the
+  rain the road is wet and slippery, and puddles stand on it. The page **Weather** of the help (H) says how to drive then.
 
 ## Gamepad
 
@@ -62,8 +91,8 @@ The press that wakes a gamepad up does nothing else, so you can take one up in t
 While you fly, B and X go up and down, and A makes it faster. What has no button here, such as flying or the next landmark, stays on the keyboard.
 You can give any of it a button.
 
-In the menus the direction pad or the left stick moves around, A chooses, B goes back, the bumpers turn the pages and the right stick scrolls. On the page
-**View** of the controls screen the right stick looks around in the picture.
+In the menus the direction pad or the left stick moves around, A chooses, B goes back, the bumpers turn the pages and the right stick scrolls. Left and
+right move a slider, such as the time of day: hold them to go on. On the page **View** of the controls screen the right stick looks around in the picture.
 
 If the vehicle drifts to one side although you do not touch the stick, raise **Dead zone** on the **Gamepad** page. If it feels nervous, lower
 **Steering** there.

@@ -10,7 +10,7 @@ export interface BrakeNumbers {
   /** Holding torque of the parking brake on each wheel that has one, N m. */
   parking: number;
   abs: {
-    /** Pressure is let go once a wheel turns this much slower than it rolls, and built up again below the other. */
+    /** Pressure is let go once a wheel turns this much slower than it rolls, and built up again below the other. On a wet road both come sooner. */
     release: number; apply: number;
     /** Share of the pressure per second. */
     releaseRate: number; applyRate: number;
@@ -25,6 +25,8 @@ export interface BrakeHelp { readonly add: readonly number[]; readonly share: re
 export class Brakes {
   /** The anti-lock system is working under the driver's foot. */
   active = false;
+  /** For measurements: without anti-lock control. */
+  locks = false;
   private pressure = 0;
   /** What anti-lock control leaves of the pressure at each wheel, 0 to 1. */
   private readonly left: number[];
@@ -53,9 +55,10 @@ export class Brakes {
       w.brake = this.pressure * this.weight * n.strength * (w.spec.brakeShare ?? 0) * w.spec.radius + help.add[i]!;
       const pace = Math.abs(w.vx);
       const slip = pace > 0.1 ? 1 - Math.abs(w.spin * w.rolling) / pace : 0;
-      if (w.brake > 0 && pace > abs.offBelow && w.load > 0) {
-        if (slip > abs.release) left[i]! -= abs.releaseRate * dt;
-        else if (slip < abs.apply && help.share[i] === 1) left[i]! += abs.applyRate * dt;
+      if (w.brake > 0 && pace > abs.offBelow && w.load > 0 && !this.locks) {
+        const { best } = w.water;
+        if (slip > abs.release * best) left[i]! -= abs.releaseRate * dt;
+        else if (slip < abs.apply * best && help.share[i] === 1) left[i]! += abs.applyRate * dt;
         left[i] = clamp(left[i]!, 0.02, 1);
         if (left[i]! < 0.97 && pedal > 0.02) this.active = true;
       } else left[i] = 1;

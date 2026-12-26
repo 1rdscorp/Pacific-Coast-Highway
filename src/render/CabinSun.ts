@@ -12,6 +12,7 @@ import { smoothstep } from '../core/math';
 import { cabinUniforms, isInside, knowsDaylight } from '../vehicles/cabinLight';
 import type { Vehicle } from '../vehicles/Vehicle';
 import { Painter } from '../world/ocean/Painter';
+import { stages } from './stages';
 
 /**
  * Width and height of the picture, pixels. It covers what is inside and no more, whichever way the sun shines, so a pixel is 2 to 5 mm wide: the
@@ -20,6 +21,12 @@ import { Painter } from '../world/ocean/Painter';
 const PIXELS = 1024;
 /** The picture reaches this much further than what is inside, metres, for the looks that go beside a place (cabinLight.ts). */
 const RIM = 0.02;
+/**
+ * The picture is wider than it has to be, by up to twice this, metres: so its pixels keep their size while the vehicle turns, over a range of angles. And their grid turns round a place
+ * in front of the driver, so far down and ahead of his eyes. Otherwise one picture would catch what is as fine as a pixel and the next one would miss it, and vents would flicker.
+ */
+const ROOM = 0.1;
+const BEFORE = new THREE.Vector3(0, -0.35, 0.7);
 /**
  * Gaps no wider than so many pixels count as closed. Where two parts of a model do not quite meet, one picture finds the gap and the next one misses it, and light
  * would flicker in the cabin while the vehicle turns.
@@ -50,7 +57,7 @@ const LIFT = { pixels: 2.5, metres: 0.002 };
 /** Parts that turn or move, and are looked at anew each time. */
 const TURNS = /^steering_wheel$/;
 /** What never matters: the wheels, which are under the floor, and the plain cabin that is shown from further away. */
-const NEVER = /^((wheel|caliper)_|cabin_far$)/;
+const NEVER = /^((wheel|caliper)_|wipers$|cabin_far$)/;
 
 export class CabinSun {
   private readonly stage = new THREE.Scene();
@@ -59,7 +66,7 @@ export class CabinSun {
   /** What the sun sees, and the same without gaps: that is the one to compare with. */
   private seen: THREE.WebGLRenderTarget | null = null;
   private target: THREE.WebGLRenderTarget | null = null;
-  private closer: Painter | null = null;
+  private readonly closer: Painter;
   private vehicle: Vehicle | null = null;
   /** The finely made inside of the vehicle, if it has a plainer one for the view from further away too, and that one if it knows its daylight. */
   private fine: THREE.Object3D | null = null;
@@ -72,11 +79,16 @@ export class CabinSun {
   /** Direction of the sun in the frame of the vehicle, and what it was in the last picture. */
   private readonly sun = new THREE.Vector3();
   private readonly painted = new THREE.Vector3();
+  /** Width and height that the picture covers, metres. */
+  private readonly size = new THREE.Vector2();
   /** From the frame of the vehicle to the picture. */
   private readonly view = new THREE.Matrix4();
 
-  constructor() {
+  /** `reversed`: in the depth buffer larger numbers are nearer. */
+  constructor(reversed = true) {
+    this.closer = gapCloser(reversed);
     this.stage.matrixWorldAutoUpdate = false;
+    stages.add(this.stage);
   }
 
   /** The player has got this vehicle. */
@@ -144,8 +156,11 @@ export class CabinSun {
     cabinUniforms.cabinSeen.value = 0;
   }
 
-  /** Call before the main view is painted. `sun` points towards it, and `shadows` is how far the shadows of the world reach, metres. */
-  prepare(gl: THREE.WebGLRenderer, camera: THREE.Camera, sun: THREE.Vector3, shadows = 0): void {
+  /**
+   * Call before the main view is painted. `sun` points towards it, or towards the moon at night. `shadows` is how far the shadows of the world reach, metres. While
+   * neither sun nor moon `shines` there is nothing to paint.
+   */
+  prepare(gl: THREE.WebGLRenderer, camera: THREE.Camera, sun: THREE.Vector3, shadows = 0, shines = true): void {
     const { vehicle, cabin } = this;
     cabinUniforms.cabinSeen.value = cabinUniforms.cabinInside.value = 0;
     cabinUniforms.cabinAway.value.set(0, 0, 0, 0);
@@ -157,7 +172,7 @@ export class CabinSun {
     if (!counts) return;
     this.sun.copy(sun).applyQuaternion(turn);
     object.updateMatrixWorld(true);
-    if (this.sun.angleTo(this.painted) > TURNED.sun || this.partsMoved(object)) this.paint(gl, object);
+    if (shines && (this.sun.angleTo(this.painted) > TURNED.sun || this.partsMoved(object))) this.paint(gl, object);
     cabinUniforms.cabinSeen.value = counts;
     cabinUniforms.cabinInside.value = eye.distanceTo(views.driver) < INSIDE ? 1 : 0;
     const away = 2 * cabin.radius; // any place inside is outside after that
@@ -182,7 +197,6 @@ export class CabinSun {
     const reversed = gl.state.buffers.depth.getReversed();
     this.seen ??= picture();
     this.target ??= picture(reversed ? THREE.GreaterEqualCompare : THREE.LessEqualCompare);
-    this.closer ??= gapCloser(reversed);
     this.painted.copy(this.sun);
     inverse.copy(object.matrixWorld).invert();
     for (const { part, copy, was } of this.turning) {
@@ -194,7 +208,11 @@ export class CabinSun {
     camera.quaternion.setFromRotationMatrix(place.lookAt(camera.position, center, AHEAD));
     camera.updateMatrixWorld();
     const { min, max } = covered.copy(this.inside).applyMatrix4(camera.matrixWorldInverse);
-    [camera.left, camera.right, camera.bottom, camera.top] = [min.x, max.x, min.y, max.y];
+    const { x, y } = anywhere.copy(this.vehicle!.views.driver).add(BEFORE).applyMatrix4(camera.matrixWorldInverse);
+    const { size } = this;
+    size.set(roomy(max.x - min.x, size.x), roomy(max.y - min.y, size.y));
+    [camera.left, camera.right] = side(min.x, size.x, x);
+    [camera.bottom, camera.top] = side(min.y, size.y, y);
     camera.near = 0;
     camera.far = 4 * radius;
     (camera as unknown as { _reversedDepth: boolean })._reversedDepth = reversed;
@@ -210,8 +228,18 @@ export class CabinSun {
     this.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).premultiply(reversed
       ? place.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 1, lift, 0, 0, 0, 1) : place.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5 - lift, 0, 0, 0, 1));
     cabinUniforms.cabinPicture.value = this.target.depthTexture;
-    cabinUniforms.cabinLift.value = (LIFT.pixels * Math.max(max.x - min.x, max.y - min.y)) / PIXELS;
+    cabinUniforms.cabinLift.value = (LIFT.pixels * Math.max(camera.right - camera.left, camera.top - camera.bottom)) / PIXELS;
   }
+}
+
+/** What the picture covers to have room for so many metres: as much as `before`, unless that is too little or far too much. */
+const roomy = (needed: number, before: number): number => (before >= needed && before < needed + 2 * ROOM ? before : Math.ceil(needed / ROOM) * ROOM);
+
+/** Where a side of the picture begins and ends that covers so many metres from `min` on. A line between two pixels goes through `pivot`. */
+function side(min: number, metres: number, pivot: number): [from: number, to: number] {
+  const pixel = metres / (PIXELS - 1);
+  const from = pivot - Math.ceil((pivot - min) / pixel) * pixel;
+  return [from, from + PIXELS * pixel];
 }
 
 /** A picture of depths only. A shader reads them as they are, or `compare` says when a place that it asks about is in the light. */

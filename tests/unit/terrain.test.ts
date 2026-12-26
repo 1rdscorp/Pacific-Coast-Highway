@@ -209,6 +209,28 @@ describe('Big Sur terrain packs', () => {
     expect(wrong / water).toBeLessThan(0.002);
   });
 
+  it('has one mainland: no strip of land runs along the coast out at sea', async () => {
+    const { shore: frame } = manifest();
+    const { w, h } = frame;
+    const land = Uint8Array.from(await decodeShore(readBytes(resolve(SECTION_DIR, frame.file)), frame), (v) => Number(shoreMetres(v) < 0));
+    // walks from the inland side of the map to wherever one gets on dry land
+    const todo: number[] = [];
+    const visit = (k: number) => {
+      if (land[k] !== 1) return;
+      land[k] = 2;
+      todo.push(k);
+    };
+    for (let r = 0; r < h; r++) visit(r * w + w - 1);
+    while (todo.length) {
+      const k = todo.pop()!;
+      if (k % w > 0) visit(k - 1);
+      if (k % w < w - 1) visit(k + 1);
+      if (k >= w) visit(k - w);
+      if (k < w * (h - 1)) visit(k + w);
+    }
+    expect(land.filter((v) => v === 1).length, 'squares of 8 m that are not joined to it').toBeLessThan(100);
+  });
+
   it('puts signs beside the road, never on it, and buildings on dry land', async () => {
     const road = await loadRoad();
     const f = features();

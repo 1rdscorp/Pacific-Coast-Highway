@@ -2,27 +2,35 @@
 import * as THREE from 'three';
 import { ModelLibrary } from '../assets/ModelLibrary';
 import { CameraRig, VIEWS, type CameraMode } from '../cameras/CameraRig';
+import { Conditions } from '../conditions/Conditions';
+import { WetRoad } from '../conditions/Wetness';
+import { PACES } from '../config/conditions';
 import type { Action } from '../config/controls';
 import { GRAPHICS, type QualityName } from '../config/graphics';
 import { PHYSICS } from '../config/physics';
 import { LostDownload } from '../core/files';
 import { clamp, METRES_PER_MILE, MPS_TO_MPH } from '../core/math';
 import { FloatingOrigin } from '../core/origin';
+import { remember } from '../core/remember';
 import { TyreEffects } from '../effects/TyreEffects';
 import type { Device } from '../input/Devices';
 import { Input, type DriveInput } from '../input/Input';
 import { StayAwake } from '../input/StayAwake';
 import { Vibration } from '../input/Vibration';
 import { Ground } from '../map/Ground';
-import { loadCatalog, MapSection } from '../map/MapSection';
+import { loadCatalog, MapSection, sectionFor } from '../map/MapSection';
 import type { Catalog, Landmark } from '../map/types';
 import { Breakaway } from '../physics/Breakaway';
+import { CragColliders } from '../physics/CragColliders';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
+import { RockColliders } from '../physics/RockColliders';
 import { StaticColliders } from '../physics/StaticColliders';
 import { TreeColliders } from '../physics/TreeColliders';
 import { FramePacer } from '../render/FramePacer';
 import { ONLY_MAIN_VIEW } from '../render/layers';
+import { letGo } from '../render/letGo';
 import { Renderer } from '../render/Renderer';
+import { dimming } from '../ui/dimming';
 import { followInput, lookingAround, notSetUp, placesOf } from '../ui/prompts';
 import { tooFast } from '../ui/speeding';
 import { Ui } from '../ui/Ui';
@@ -33,8 +41,11 @@ import { prepareModel } from '../vehicles/prepareModel';
 import { SoftShadow } from '../vehicles/SoftShadow';
 import type { Vehicle, VehicleCommand } from '../vehicles/Vehicle';
 import { World } from '../world/World';
+import { deckAbove } from '../world/weather/shelter';
 import { DisplaySwitch } from './DisplaySwitch';
 import { MirrorSwitch } from './MirrorSwitch';
+import { Outdoors } from './Outdoors';
+import { TooSlow } from './TooSlow';
 
 /** When the view moves further than this in one go, it has jumped to another place, metres. */
 const JUMP_METRES = 150;
@@ -46,9 +57,8 @@ const ROAD_ENDS = 45;
 const SUNK = -0.9;
 /** Keys that go to the vehicle. */
 const COMMANDS = new Set<string>(['shiftUp', 'shiftDown', 'gearbox', 'stability', 'antiLock', 'engineBrake', 'trailer'] satisfies VehicleCommand[]);
-/** Keys that go straight to a view, and where the last one is kept for the next time; main.ts reads it back. */
+/** Keys that go straight to a view. */
 const VIEW_KEYS: Partial<Record<Action, CameraMode>> = { viewSeat: 'seat', viewHood: 'hood', viewChase: 'chase', viewOrbit: 'orbit' };
-const VIEW_PLACE = 'pch.view';
 /** Space that is kept to the ends of the road, metres: behind the vehicle and ahead of it. */
 const SPACE = { behind: 27, ahead: 30 };
 /** A vehicle that reaches further back than this from its centre of mass cannot turn round on the road, metres. */
@@ -59,6 +69,10 @@ const STUCK_SECONDS = 4;
 const LOOKS_AROUND = 1;
 /** Slower than this a vehicle that nobody drives needs neither steering nor braking any more, m/s. */
 const STANDS = 0.5;
+/** A single frame that takes longer than this is no pace: something was loaded, or the page was hidden. Milliseconds. */
+const LONG_FRAME = 500;
+/** While the graphics card is gone the loading screen looks so often whether it is back, milliseconds. */
+const LOST_MS = 100;
 
 export class Game {
   readonly scene = new THREE.Scene();
@@ -72,6 +86,8 @@ export class Game {
   physics: PhysicsWorld | null = null;
   colliders: StaticColliders | null = null;
   private trees: TreeColliders | null = null;
+  private stones: RockColliders | null = null;
+  private faces: CragColliders | null = null;
   private breakaway: Breakaway | null = null;
   private effects: TyreEffects | null = null;
   vehicle: Vehicle | null = null;
@@ -81,7 +97,8 @@ export class Game {
   autodrive = false;
   /** 'menu' keeps a slow scenic camera going; 'arriving' waits for the ground under a new position. */
   state: 'loading' | 'menu' | 'arriving' | 'driving' = 'loading';
-  private quality: QualityName;
+  /** Of the picture. `setQuality` changes it. */
+  quality: QualityName;
   private choice: VehicleChoice;
   /** The vehicle on the road. While another one is being loaded it is not the chosen one. */
   private there: VehicleId;
@@ -106,8 +123,12 @@ export class Game {
   private readonly vibration: Vibration;
   private readonly awake = new StayAwake();
   private readonly pacer = new FramePacer();
+  private readonly tooSlow = new TooSlow();
+  /** The last frame took very long. If the next one does too, that is the pace of this computer. */
+  private longFrame = false;
   private readonly mirrorSwitch = new MirrorSwitch();
   private readonly displaySwitch = new DisplaySwitch();
+  private readonly outdoors = new Outdoors();
   /** The speed, the gauges and the warning lamps are on the screen. */
   private instruments = true;
   private tooFast = false;
@@ -118,7 +139,7 @@ export class Game {
 
   constructor(
     canvas: HTMLCanvasElement, uiHost: HTMLElement, readonly assets: string, quality: QualityName, vehicle: VehicleId = 'car',
-    private readonly firstView: CameraMode = VIEWS[0]!,
+    private readonly firstView: CameraMode = VIEWS[0]!, readonly conditions = new Conditions(),
   ) {
     this.quality = quality;
     this.choice = VEHICLES.find((v) => v.id === vehicle) ?? VEHICLES[0]!;
@@ -138,11 +159,14 @@ export class Game {
     this.ui = new Ui(uiHost, {
       start: (o) => this.start(o.landmark, o.direction),
       resume: () => this.resume(),
-      jump: (s, direction) => this.goTo(s, direction),
+      jump: (s, direction) => this.setOut(s, direction),
       setQuality: (q) => this.setQuality(q),
       setVehicle: (v) => this.setVehicle(v),
+      setTime: (hours) => conditions.setTime(hours),
+      setPace: (pace) => { conditions.pace = PACES[pace]; },
+      setWeather: (weather) => conditions.setWeather(weather, this.state === 'menu'), // in the middle of a drive it comes bit by bit
       seat: (on) => this.showSeat(on),
-    }, quality, this.choice.id, this.input);
+    }, quality, this.choice.id, this.input, conditions);
     this.input.events.on('press', (a) => {
       if (this.state === 'loading' || this.ui.listening || this.ui.settingUp) return;
       if (a === 'help') this.ui.toggleHelp();
@@ -157,6 +181,7 @@ export class Game {
       else if (a === 'previousLandmark') this.hop(-1);
       else if (a === 'mirrors') this.switchMirrors();
       else if (a === 'instruments') this.switchInstruments();
+      else if (a === 'headlights' || a === 'highBeams' || a === 'wipers') this.ui.toast(this.outdoors.press(a));
       else if (COMMANDS.has(a) && this.cameras?.mode !== 'fly') {
         const gears = a === 'shiftUp' || a === 'shiftDown' || a === 'gearbox';
         const say = this.autodrive && gears ? 'Auto-drive changes gears by itself'
@@ -168,9 +193,7 @@ export class Game {
 
   async load(id?: string): Promise<void> {
     this.catalog = await loadCatalog(`${this.assets}maps/`);
-    const want = id ?? this.catalog.default;
-    const entry = this.catalog.sections.find((s) => s.id === want);
-    if (!entry) throw new Error(`Unknown map section "${want}"`);
+    const { entry, instead } = sectionFor(this.catalog, id);
     // On a slow connection the order matters. The car comes along with the map, then the land where the drive starts, and
     // only then the scenery.
     for (const m of this.choice.models) this.garage.get(m).catch(() => {}); // create() below asks again and deals with a failure
@@ -179,8 +202,9 @@ export class Game {
       PhysicsWorld.create(this.origin),
     ]);
     this.section = section;
+    this.conditions.moveTo(section.manifest.place);
     this.physics = physics;
-    this.colliders = new StaticColliders(physics, { section, ground: new Ground(section) });
+    this.colliders = new StaticColliders(physics, { section });
     const first = section.road.at(this.landmarks[0]!.start);
     section.update(first.x, first.z, GRAPHICS[this.quality].stream);
     this.ui.progress(0.7, `Parking the ${vehicleWord(this.choice.id)}`);
@@ -188,13 +212,31 @@ export class Game {
     this.buildWorld();
     this.goTo(this.landmarks[0]!.start, 1);
     this.state = 'menu';
+    await this.paintAhead();
     this.ui.progress(1, 'Ready');
     this.ui.ready(section, this.catalog);
+    if (instead) this.ui.toast(instead);
+  }
+
+  /**
+   * Most browsers make the shaders beside the page, while the player looks at the start screen. In the others the page stands still for each of them. There that is done one by one while the loading
+   * screen is still up and tells how far it is.
+   */
+  private async paintAhead(): Promise<void> {
+    const { renderer, ui } = this;
+    if (renderer.sideBySide || !renderer.patient) return;
+    do {
+      this.frame(0);
+      ui.progress(0.75 + 0.25 * renderer.made, 'Painting the scenery');
+      await new Promise((again) => { setTimeout(again, this.lost ? LOST_MS : 0); });
+    } while (renderer.waiting);
   }
 
   private fetch(choice: VehicleChoice): Promise<Vehicle> {
-    const { scene, origin } = this;
-    return choice.create(this.physics!, { scene, origin, ground: new Ground(this.section!), models: this.garage, say: (message) => this.ui.toast(message) });
+    const { scene, origin, conditions } = this;
+    const section = this.section!;
+    const wetness = new WetRoad(conditions, section.road);
+    return choice.create(this.physics!, { scene, origin, ground: new Ground(section), wetness, models: this.garage, say: (message) => this.ui.toast(message) });
   }
 
   /** Waits for the models of a vehicle. One that arrives but cannot be read is no reason to do without: plain boxes take its place. */
@@ -251,7 +293,7 @@ export class Game {
 
   private shadeVehicle(): void {
     this.softShadow?.dispose();
-    this.softShadow = new SoftShadow(this.scene, this.origin, this.world!.ctx.ground, this.vehicle!.bodies, GRAPHICS[this.quality].shadows ? 0.6 : 0.8);
+    this.softShadow = this.world && new SoftShadow(this.scene, this.origin, this.world.ctx.ground, this.vehicle!.bodies, GRAPHICS[this.quality].shadows ? 0.6 : 0.8);
   }
 
   /** The scenery gets a fresh library each time it is rebuilt, because it dresses the models to suit the picture quality. */
@@ -261,9 +303,11 @@ export class Game {
 
   private buildWorld(): void {
     const section = this.section!;
-    this.world = new World(this.renderer.gl, this.scene, this.origin, section, GRAPHICS[this.quality], this.assets, this.library());
+    this.world = new World(this.renderer.gl, this.scene, this.origin, section, GRAPHICS[this.quality], this.conditions, this.assets, this.library());
     this.renderer.attach(this.world);
     this.trees = new TreeColliders(this.physics!, (x, z, reach) => this.world!.trunks(x, z, reach));
+    this.stones = new RockColliders(this.physics!, this.world.rocks);
+    this.faces = this.world.crags && new CragColliders(this.physics!, this.origin, this.world.crags);
     this.breakaway = new Breakaway(this.physics!, this.world);
     this.effects = new TyreEffects(this.world.ctx);
     this.shadeVehicle();
@@ -275,18 +319,25 @@ export class Game {
   setQuality(q: QualityName): void {
     if (q === this.quality) return;
     this.quality = q;
-    this.rebuild();
+    if (!this.lost) this.rebuild(); // otherwise that is done when the graphics card is back
   }
 
-  /** The graphics card has lost everything that was on it, for example while the computer slept. */
+  /**
+   * The graphics card has lost everything that was on it, for example while the computer slept. All of it is given up now, as long as the card is gone. Later the browser would complain about every
+   * single piece, because it does not belong to the card that has come back, and in the end it would say nothing any more, not even what is new.
+   */
   graphicsLost(): void {
     this.lost = true;
     this.ui.cover();
+    this.clear();
+    letGo(this.scene);
+    this.renderer.setPreset(GRAPHICS[this.quality]);
   }
 
   /** The browser has the graphics card back. */
   graphicsRestored(): void {
     this.lost = false;
+    this.renderer.restart();
     this.rebuild();
   }
 
@@ -299,18 +350,22 @@ export class Game {
     const here = this.vehicle && this.state === 'driving' ? this.where() : null;
     this.pacer.reset();
     this.renderer.share = 1;
+    this.renderer.spare = false;
     this.renderer.setPreset(preset);
     this.vehicle?.cockpit?.setPreset(preset);
     this.camera.far = preset.viewDistance;
     this.camera.aspect = this.renderer.aspect; // the window may have changed while nothing could be drawn
     this.camera.updateProjectionMatrix();
-    if (!this.world) return;
-    this.trees?.dispose();
-    this.breakaway?.dispose();
-    this.effects?.dispose();
-    this.world.dispose();
+    if (!this.cameras) return; // nothing has been built so far
+    this.clear();
     this.buildWorld();
     if (here) this.goTo(here.s, here.direction, this.cameras!.mode === 'fly');
+  }
+
+  /** Takes the scenery down, with everything that is made for it. */
+  private clear(): void {
+    for (const part of [this.trees, this.stones, this.faces, this.breakaway, this.effects, this.softShadow, this.world]) part?.dispose();
+    this.trees = this.stones = this.faces = this.breakaway = this.effects = this.softShadow = this.world = null;
   }
 
   get landmarks(): Landmark[] {
@@ -320,8 +375,15 @@ export class Game {
   /** `direction` is +1 along the route (south in Big Sur), -1 back. */
   start(landmark: string, direction: 1 | -1 = 1): void {
     const l = this.landmarks.find((q) => q.id === landmark) ?? this.landmarks[0]!;
-    this.goTo(approach(l, direction), direction);
+    this.setOut(approach(l, direction), direction);
     this.ui.playing();
+  }
+
+  /** A new drive from another place: the chosen weather is there, and lamps and wipers look after themselves. */
+  private setOut(s: number, direction: 1 | -1): void {
+    this.conditions.begin();
+    this.outdoors.begin();
+    this.goTo(s, direction);
   }
 
   resume(): void {
@@ -339,10 +401,7 @@ export class Game {
     else if (key === 'fly') cameras.toggleFlying();
     else cameras.mode = VIEW_KEYS[key]!;
     this.hudAt = 0; // the display is arranged for the new view at once
-    if (cameras.mode === 'fly') return;
-    try {
-      localStorage.setItem(VIEW_PLACE, cameras.mode);
-    } catch { /* private window or sandboxed frame: the next time begins with the usual view */ }
+    if (cameras.mode !== 'fly') remember('view', cameras.mode);
   }
 
   private switchInstruments(): void {
@@ -394,8 +453,8 @@ export class Game {
   setAutodrive(on: boolean, message = on ? `Auto-drive on${this.input.flying ? '' : '. Steer or brake to take over.'}` : 'Auto-drive off'): void {
     this.autodrive = on;
     this.stuckFor = 0;
-    if (this.autopilot) this.autopilot.direction = this.where().direction;
     if (on) {
+      this.autopilot?.begin(this.where().direction);
       this.input.letGo();
       this.vehicle?.command('automatic'); // it only knows how to work the pedals
     }
@@ -426,7 +485,7 @@ export class Game {
   private cover(x: number, z: number): void {
     const { camera, origin } = this;
     const far = Math.hypot(origin.toMapX(camera.position.x) - x, origin.toMapZ(camera.position.z) - z) > JUMP_METRES;
-    if (far || !this.world!.built) this.ui.cover();
+    if (far || !this.world?.built) this.ui.cover();
   }
 
   private settle(): void {
@@ -457,7 +516,7 @@ export class Game {
       this.ui.toast('No more landmarks ahead');
       return;
     }
-    this.goTo(approach(l, direction), direction);
+    this.setOut(approach(l, direction), direction);
     this.ui.toast(l.name);
   }
 
@@ -473,6 +532,14 @@ export class Game {
     return { s: at.s, d: at.d, direction: fwd.x * p.tx + fwd.z * p.tz >= 0 ? 1 : -1, onRoad: level };
   }
 
+  /** The vehicle is under a bridge, where no rain falls on its windows. */
+  private get sheltered(): boolean {
+    const { vehicle, section, origin } = this;
+    if (!vehicle || !section || this.conditions.now.rain <= 0) return false;
+    const { x, y, z } = vehicle.object.position;
+    return deckAbove(section.road, origin.toMapX(x), y, origin.toMapZ(z)) !== null;
+  }
+
   /** Runs the simulation for `dt` seconds without drawing. Tests use this to drive the whole route quickly. */
   simulate(dt: number): void {
     const v = this.vehicle;
@@ -482,6 +549,8 @@ export class Game {
     const z = this.origin.toMapZ(v.object.position.z);
     const solid = this.colliders.update(x, z);
     this.trees?.update(x, z);
+    this.stones?.update(x, z);
+    this.faces?.update(v.bodies);
     if (this.state === 'arriving') {
       physics.step(); // new ground only counts after a step
       if (solid) {
@@ -504,6 +573,7 @@ export class Game {
     if (this.autopilot && (this.autodrive || alone)) {
       if (alone) this.autopilot.direction = this.where().direction;
       const f = forward.set(0, 0, 1).applyQuaternion(v.object.quaternion);
+      this.autopilot.look(dt, this.conditions, v.object.position.y, v.speed, v.outside.headlights);
       this.autopilot.drive(x, z, Math.atan2(f.x, -f.z), v.speed, c);
       if (alone) Object.assign(c, { throttle: 0, retarder: 0, brake: v.handling.manner.alone });
     }
@@ -535,6 +605,7 @@ export class Game {
       this.camera.aspect = this.renderer.aspect;
       this.camera.updateProjectionMatrix();
     }
+    this.coverStandstill(); // a menu may have been closed since the last frame
     this.input.menu = this.ui.menu;
     this.input.driving = this.state === 'driving' && !this.ui.blocking;
     this.input.rolling = Math.abs(this.vehicle?.speed ?? 0) > STANDS;
@@ -543,20 +614,30 @@ export class Game {
     // no key arrives any more, gamepads fall silent behind another window, and nobody can steer blind. Auto-drive may go on
     if (this.input.away && this.state === 'driving' && !this.ui.blocking && !this.autodrive) this.pause();
     const running = !this.ui.blocking || this.state === 'arriving';
-    if (running) this.simulate(dt);
+    if (running) {
+      this.conditions.update(dt);
+      this.simulate(dt);
+    }
+    if (this.vehicle) this.conditions.here = { x: this.origin.toMapX(this.vehicle.object.position.x), z: this.origin.toMapZ(this.vehicle.object.position.z) };
+    if (this.vehicle) this.outdoors.update(running ? dt : 0, this.conditions, this.vehicle);
     this.softShadow?.update();
     if (this.vehicle) this.effects?.update(this.vehicle, running ? dt : 0);
     if (this.cameras) this.cameras.choosing = this.ui.choosing;
     this.cameras?.update(running || this.cameras.seated ? dt : 0, this.vehicle); // the controls screen shows a view that one can turn
     const view = this.cameras?.mode;
     this.vehicle?.seenFrom(this.camera, this.ui.choosing || (view !== 'seat' && view !== 'hood') ? 'outside' : view);
-    if (this.world) this.world.clearing = view === 'orbit' && !this.ui.choosing;
+    if (this.world) {
+      this.world.clearing = view === 'orbit' && !this.ui.choosing;
+      this.world.vehicle = this.vehicle;
+    }
     this.input.endFrame();
     const driven = this.state === 'driving' && !this.ui.blocking;
     if (driven) this.explainAround(dt);
     this.awake.update(dt, driven);
     this.vibration.update(dt, driven && this.cameras?.mode !== 'fly' ? this.vehicle : null, this.padInHand);
     this.vehicle?.cockpit?.update(dt, Math.abs(this.vehicle.speed) * MPS_TO_MPH, this.vehicle.dash, this.camera.position);
+    this.vehicle?.glass?.wipers?.update(dt, this.vehicle.outside.wipers);
+    this.renderer.wetGlass.follow(dt, this.conditions, this.sheltered);
     const wanted = !!this.vehicle && !!this.cameras && this.mirrorSwitch.update(dt, this.vehicle, this.cameras.mode, this.cameras.leaning);
     if (this.vehicle && this.cameras) {
       const { canvas } = this.renderer;
@@ -566,12 +647,19 @@ export class Game {
     mirrors.panels = this.ui.mirrors.show(wanted && !this.ui.blocking);
     mirrors.covered = this.ui.covered;
     if (!this.lost) {
-      this.world?.update(this.camera, dt, mirrors.behind(this.camera));
+      // many parts of the world show themselves for a few frames at the start, so that they are on the graphics card later. Those have to be painted
+      if (!this.renderer.waiting) this.world?.update(this.camera, dt, mirrors.behind(this.camera));
       this.renderer.render(this.scene, this.camera);
+      this.coverStandstill();
     }
     this.scriptMs = performance.now() - t0;
     this.frameMs += (this.scriptMs - this.frameMs) * 0.05;
     this.report(dt);
+  }
+
+  /** While the shaders of another vehicle are being made nothing is painted, and the old picture stands still. Behind fog the game does so too, and nobody drives blind. */
+  private coverStandstill(): void {
+    if (this.renderer.waiting && !this.ui.menu && !this.ui.covered) this.ui.cover();
   }
 
   private get padInHand(): Device | null {
@@ -580,10 +668,24 @@ export class Game {
     return devices.latest?.kind === 'pad' ? devices.latest : devices.list.find((d) => d.kind === 'pad') ?? null;
   }
 
-  /** Only the live loop calls this, with the real milliseconds since the last frame: draws fewer pixels if that is too long. */
+  /** Only the live loop calls this, with the real milliseconds since the last frame: draws fewer pixels if that is too long, and tells the player what to do if nothing helps. */
   pace(gap: number): void {
-    if (this.state !== 'driving' || this.ui.blocking || gap > 500 || this.world!.settling) this.pacer.pause();
-    else if (this.pacer.frame(gap, this.scriptMs)) this.renderer.share = this.pacer.scale;
+    const { pacer, renderer, tooSlow } = this;
+    const idle = this.state !== 'driving' || this.ui.blocking || document.hidden || !!this.world?.settling;
+    const hiccup = gap > LONG_FRAME && !this.longFrame;
+    this.longFrame = gap > LONG_FRAME;
+    if (idle || this.input.away) tooSlow.forget(); // nobody would read it
+    if (idle || hiccup) {
+      pacer.pause();
+      return;
+    }
+    if (pacer.frame(gap, this.scriptMs, renderer.clock.news())) {
+      renderer.share = pacer.scale;
+      renderer.spare = pacer.spare;
+      tooSlow.forget();
+    }
+    const advice = this.input.away ? null : tooSlow.frame(gap, this.quality);
+    if (advice) this.ui.toast(advice);
   }
 
   private report(dt: number): void {
@@ -608,7 +710,7 @@ export class Game {
       const here = {
         x: this.origin.toMapX(v.object.position.x), z: this.origin.toMapZ(v.object.position.z), s: w.s, direction: w.direction,
         place: Math.abs(nearest.s - w.s) < AT_PLACE ? nearest.name : `Near ${nearest.name}`, postmile: road.value('postmile', w.s),
-        next: ahead ? { name: ahead.name, miles: Math.abs(ahead.s - w.s) / METRES_PER_MILE } : null,
+        next: ahead ? { name: ahead.name, miles: Math.abs(ahead.s - w.s) / METRES_PER_MILE } : null, clock: this.conditions.clock,
       };
       const limitMph = road.nearestValue('limit', w.s);
       this.tooFast = tooFast(Math.abs(v.speed) * MPS_TO_MPH, limitMph, this.tooFast);
@@ -616,7 +718,8 @@ export class Game {
         ...here, limitMph, tooFast: this.tooFast, autodrive: this.autodrive, course: course(this.section.manifest.direction, w.direction),
         view: this.cameras?.mode ?? 'chase', instruments: this.instruments, cabin: this.displaySwitch.cabin,
         eye: { x: this.origin.toMapX(this.camera.position.x), z: this.origin.toMapZ(this.camera.position.z) },
-        altitude: this.camera.position.y, hint: this.hint, built: this.world!.built && !this.lost,
+        altitude: this.camera.position.y, hint: this.hint, built: !!this.world?.built && !this.lost && !this.renderer.waiting,
+        dark: dimming(this.conditions.lux(v.object.position.y)),
       });
       const fwd = forward.set(0, 0, 1).applyQuaternion(v.object.quaternion);
       if (v.cockpit) {
@@ -629,9 +732,11 @@ export class Game {
       this.statsAt = 0.5;
       const i = this.renderer.gl.info;
       const m = this.section?.stats;
+      const { ms, parts } = this.renderer.clock;
       this.ui.stats(this.showStats && m
-        ? `${(1 / Math.max(dt, 1e-3)).toFixed(0)} fps  ${this.frameMs.toFixed(1)} ms CPU  ${i.render.calls} draws  ${(i.render.triangles / 1e6).toFixed(2)} M triangles  ${Math.round(this.pacer.scale * 100)}% size\n`
-          + `${this.world!.terrain.drawnTiles} tiles drawn  ${m.packs} map packs  ${m.loading} loading\n${this.vehicle!.details().join('\n')}`
+        ? `${(1 / Math.max(dt, 1e-3)).toFixed(0)} fps  ${this.frameMs.toFixed(1)} ms CPU  ${ms === null ? '?' : ms.toFixed(1)} ms GPU  ${Math.round(this.pacer.scale * 100)}% size\n`
+          + `${ms === null ? '' : `GPU: ${[...parts].map(([name, took]) => `${name} ${took.toFixed(1)}`).join('  ')}\n`}`
+          + `${i.render.calls} draws  ${(i.render.triangles / 1e6).toFixed(2)} M triangles  ${this.world?.terrain.drawnTiles ?? 0} tiles drawn  ${m.packs} map packs  ${m.loading} loading\n${this.vehicle!.details().join('\n')}`
         : null);
     }
   }

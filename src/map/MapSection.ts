@@ -8,6 +8,7 @@ import { Emitter } from '../core/events';
 import { loadBytes, loadJson } from '../core/files';
 import { decodeRoad, decodeShore, shoreMetres } from './decode';
 import { RoadPath } from './RoadPath';
+import { decodeSurf, guessSurf, type SurfMap } from './surf';
 import type { TileAttributes } from './tileMesh';
 import type { WorkerReply, WorkerRequest, WorkerTile } from './terrain.worker';
 import type { Catalog, CatalogEntry, Features, PackInfo, SectionManifest, TileRef } from './types';
@@ -43,6 +44,14 @@ interface PackState {
 
 export const loadCatalog = (base: string): Promise<Catalog> => loadJson<Catalog>(`${base}index.json`);
 
+/** The map that somebody asks for by its id, or else the usual one. If that is another one than they wanted, `instead` tells them so. */
+export function sectionFor({ sections, default: usual }: Catalog, id: string = usual): { entry: CatalogEntry; instead: string | null } {
+  const wanted = sections.find((s) => s.id === id);
+  if (wanted?.status === 'ready') return { entry: wanted, instead: null };
+  const entry = sections.find((s) => s.id === usual)!;
+  return { entry, instead: `${wanted ? `${wanted.name} is coming later` : 'There is no such map'}. This is ${entry.name}.` };
+}
+
 export class MapSection {
   readonly events = new Emitter<{ add: TileData; remove: TileData }>();
   /** Every tile that exists, loaded or not. */
@@ -62,6 +71,7 @@ export class MapSection {
     readonly features: Features,
     readonly road: RoadPath,
     readonly shore: Uint8Array,
+    private readonly surfFile: Uint8Array | null,
   ) {
     this.packs = manifest.terrain.packs.map((info) => ({ info, state: 'idle', share: 0, most: 0, tiles: [], retryAt: 0 }));
     for (const p of manifest.terrain.packs) for (const t of p.tiles) this.refs.set(tileKey(t[0], t[1], t[2]), t);
@@ -74,12 +84,13 @@ export class MapSection {
     progress?.(0.05, 'Reading the map');
     const manifest = await loadJson<SectionManifest>(manifestUrl);
     if (manifest.format !== 1) throw new Error(`Map format ${manifest.format} is newer than this build understands`);
-    const [roadFile, shoreFile, features] = await Promise.all([
+    const [roadFile, shoreFile, features, surfFile] = await Promise.all([
       loadBytes(dir + manifest.road.file), loadBytes(dir + manifest.shore.file), loadJson<Features>(dir + manifest.features),
+      manifest.surf ? loadBytes(dir + manifest.surf.file) : null,
     ]);
     progress?.(0.25, 'Laying the road');
     const [channels, shore] = await Promise.all([decodeRoad(roadFile, manifest.road), decodeShore(shoreFile, manifest.shore)]);
-    const section = new MapSection(dir, manifest, features, new RoadPath(channels, manifest.road.spacing, manifest.road.verge), shore);
+    const section = new MapSection(dir, manifest, features, new RoadPath(channels, manifest.road.spacing, manifest.road.verge), shore, surfFile);
     progress?.(0.35, 'Raising the hills');
     await Promise.all(section.packs.filter((p) => p.info.ring === 'base').map((p) => section.loadPack(p)));
     progress?.(0.5, 'Raising the hills');
@@ -140,12 +151,18 @@ export class MapSection {
     return undefined;
   }
 
-  /** Metres from the shoreline, positive over water. Clamped at the edge of the data. */
+  /** Metres from the shoreline of the mainland, positive over water. Clamped at the edge of the data. */
   shoreDistance(x: number, z: number): number {
     const s = this.manifest.shore;
     const c = Math.min(Math.max(Math.round((x - s.x0) / s.step), 0), s.w - 1);
     const r = Math.min(Math.max(Math.round((z - s.z0) / s.step), 0), s.h - 1);
     return shoreMetres(this.shore[r * s.w + c]!);
+  }
+
+  /** The water near the shore, for drawing the sea. Unpacked anew every time, because it takes 40 MB in full, and 10 with `every` = 2. */
+  surf(every: 1 | 2): Promise<SurfMap> {
+    const { surf, shore } = this.manifest;
+    return surf && this.surfFile ? decodeSurf(this.surfFile, surf, every) : Promise.resolve(guessSurf(this.shore, shore));
   }
 
   /** Call every so often with the camera's map position. Starts and drops downloads. */
@@ -200,33 +217,35 @@ export class MapSection {
     return Math.hypot(Math.max(x0 - x, 0, x - x0 - size), Math.max(z0 - z, 0, z - z0 - size));
   }
 
-  /** Keys of the tiles just above this pack's coarsest ones, which live in other packs. */
-  private parentKeys(p: PackState): string[] {
+  /** Keys of all the tiles above this pack's own, up to the coarsest. They live in other packs. */
+  private keysAbove(p: PackState): string[] {
     const own = new Set(p.info.tiles.map((t) => tileKey(t[0], t[1], t[2])));
     const out = new Set<string>();
-    for (const [l, i, j] of p.info.tiles) {
-      const k = tileKey(l + 1, i >> 1, j >> 1);
-      if (!own.has(k) && this.refs.has(k)) out.add(k);
+    for (const [level, i, j] of p.info.tiles) {
+      for (let up = 1; this.refs.has(tileKey(level + up, i >> up, j >> up)); up++) {
+        const k = tileKey(level + up, i >> up, j >> up);
+        if (!own.has(k)) out.add(k);
+      }
     }
     return [...out];
   }
 
   private parentsReady(p: PackState): boolean {
-    return this.parentKeys(p).every((k) => this.tiles.has(k));
+    return this.keysAbove(p).every((k) => this.tiles.has(k));
   }
 
   private async loadPack(p: PackState): Promise<void> {
     p.state = 'loading';
     p.share = 0;
     try {
-      const parents = this.parentKeys(p).flatMap((key) => {
+      const above = this.keysAbove(p).flatMap((key) => {
         const t = this.tiles.get(key);
         return t ? [{ key, heights: t.heights }] : [];
       });
       const id = this.nextId++;
       const url = new URL(this.url + p.info.file, document.baseURI).href;
       // while driving, a failed pack goes back in the queue and the player is told; at the start there is only this one chance
-      const request: WorkerRequest = { id, url, size: p.info.bytes, cells: this.manifest.terrain.cells, parents, attempts: p.info.ring === 'base' ? 3 : 1 };
+      const request: WorkerRequest = { id, url, size: p.info.bytes, cells: this.manifest.terrain.cells, above, attempts: p.info.ring === 'base' ? 3 : 1 };
       const tiles = await new Promise<WorkerTile[]>((resolve, reject) => {
         const worker = this.freeWorker();
         this.jobs.set(id, { worker, pack: p, resolve, reject });

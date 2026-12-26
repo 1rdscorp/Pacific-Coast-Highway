@@ -6,6 +6,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { GAUGES } from '../config/gauges';
 import { PHYSICS } from '../config/physics';
+import { WIPERS } from '../config/wipers';
 import { clamp } from '../core/math';
 import type { DriveInput } from '../input/Input';
 import { COLLIDES, type PhysicsWorld } from '../physics/PhysicsWorld';
@@ -18,14 +19,16 @@ import { StabilityControl } from './parts/StabilityControl';
 import { Steering } from './parts/Steering';
 import { Tyre } from './parts/Tyre';
 import { Vitals } from './parts/Vitals';
+import type { CabGlass } from './CabGlass';
 import { CarModel, plainCar, WHEEL_NAMES } from './CarModel';
 import type { ModelPlan } from './checkModel';
 import { Cockpit } from './Cockpit';
-import { FORESIGHT, moveSelector, putDown, refusal, touchDown } from './common';
+import { FORESIGHT, moveSelector, putDown, refusal, showBeams, standsOn, touchDown } from './common';
 import { putTogether } from './putTogether';
 import { FRONT, MIDDLE, REAR, shell, slipAngle, understeer, wheelSpecs } from './sedanSpec';
 import { SmoothPose } from './SmoothPose';
-import type { Dash, Handling, MirrorView, Outlook, TyreContact, Vehicle, VehicleBody, VehicleCommand, VehicleContext, VehicleViews } from './Vehicle';
+import type { Dash, Handling, MirrorView, Outlook, Outside, TyreContact, Vehicle, VehicleBody, VehicleCommand, VehicleContext, VehicleViews } from './Vehicle';
+import { WaterAdvice } from './WaterAdvice';
 
 const CAR = PHYSICS.sedan;
 const G = PHYSICS.world.gravity;
@@ -45,9 +48,10 @@ export class Sedan implements Vehicle {
   };
   readonly handling: Handling;
   readonly bodies: readonly VehicleBody[];
+  readonly outside: Outside = { headlights: 'off', wipers: 0 };
   readonly dash: Dash = {
     selector: 'P', gear: 0, rpm: CAR.engine.idleRpm, redline: CAR.engine.redline, maxRpm: Math.ceil(CAR.engine.limitRpm / 1000 + 0.5) * 1000,
-    lamps: { parkingBrake: false, abs: false, stability: false, stabilityOff: false, antiLockOff: false, lowAir: false, hotBrakes: false },
+    lamps: { lowBeams: false, highBeams: false, parkingBrake: false, abs: false, stability: false, stabilityOff: false, antiLockOff: false, lowAir: false, hotBrakes: false },
     fuel: 0, coolant: 0, odometer: 0,
   };
   readonly tyres: TyreContact[];
@@ -71,6 +75,7 @@ export class Sedan implements Vehicle {
   private readonly body: RAPIER.RigidBody;
   private readonly pose = new SmoothPose();
   private readonly looks: CarModel;
+  private readonly advice: WaterAdvice;
   private parking = false;
   private quiet = 0;
   /** Seconds for which the brake lamps stay lit. */
@@ -91,6 +96,7 @@ export class Sedan implements Vehicle {
 
     const tyre = new Tyre(CAR.tires);
     this.chassis = new Chassis(physics, this.body, inertia, CAR.airDrag, wheelSpecs(tyre));
+    this.advice = new WaterAdvice(this.chassis.wheels, (message) => ctx.say?.(message));
     this.engine = new Engine(CAR.engine);
     this.gearbox = new Gearbox(CAR.gearbox, this.engine, this.chassis.wheels.filter((w) => w.spec.driven));
     this.brakes = new Brakes(CAR.brakes, this.chassis, CAR.mass * G);
@@ -103,11 +109,16 @@ export class Sedan implements Vehicle {
     const sag = this.chassis.wheels.reduce((sum, { spec }) => sum + spec.weight / spec.tyreSpring / 4, 0);
     model.position.set(0, -CAR.centerOfMassHeight - sag, MIDDLE);
     this.object.add(model);
-    this.looks = new CarModel(model, this.chassis.wheels, sag);
+    this.looks = new CarModel(model, this.chassis.wheels, sag, WHEEL_NAMES, { eyes: CAR.views.driver, wipers: WIPERS.car });
+    this.bodies[0]!.lamps = this.looks.lamps;
     this.cockpit = Cockpit.find(model, GAUGES.car);
     this.tyres = this.chassis.wheels.map(() => ({
       touching: false, x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, surface: 'asphalt', width: CAR.wheels.width, load: 0, speed: 0, slide: 0,
     }));
+  }
+
+  get glass(): CabGlass | null {
+    return this.looks.glass;
   }
 
   details(): string[] {
@@ -118,7 +129,7 @@ export class Sedan implements Vehicle {
       const cell = (text: string, width: number) => text.padStart(width);
       const angle = w.touching && Math.abs(w.vx) > 1 ? (Math.atan2(-w.vy, Math.abs(w.vx)) * 180) / Math.PI : 0;
       lines.push(`${['left front', 'right front', 'left rear', 'right rear'][i]!.padEnd(11)}${cell(`${Math.round(w.load / 4.448)} lb`, 8)}${cell(`${angle.toFixed(1)}°`, 9)}`
-        + `${cell(`${(w.spinSlip * 100).toFixed(0)}%`, 9)}${cell(`${(w.lift * 39.37).toFixed(1)} in`, 9)}  ${w.load > 0 ? w.surface : 'air'}`);
+        + `${cell(`${(w.spinSlip * 100).toFixed(0)}%`, 9)}${cell(`${(w.lift * 39.37).toFixed(1)} in`, 9)}  ${standsOn(w)}`);
     });
     return lines;
   }
@@ -159,7 +170,7 @@ export class Sedan implements Vehicle {
       body.wakeUp();
     }
     this.looks.remember();
-    chassis.feel(this.ctx.ground);
+    chassis.feel(this.ctx.ground, this.ctx.wetness);
     feet.move(dt, input);
     const reverse = gearbox.selector === 'R';
     const lit = feet.holding || feet.brake > (this.lampsLit > 0 ? BRAKE_LAMPS.off : BRAKE_LAMPS.on);
@@ -170,7 +181,7 @@ export class Sedan implements Vehicle {
     const speed = Math.abs(chassis.forward);
     const governed = clamp(((reverse ? CAR.reverseTopSpeed : CAR.topSpeed) - speed) / 1.5, 0, 1);
     let grip = 0;
-    for (const w of chassis.wheels) grip += (PHYSICS.surfaces[w.surface].grip * CAR.tires.grip.across) / chassis.wheels.length;
+    for (const w of chassis.wheels) grip += (PHYSICS.surfaces[w.surface].grip * w.water.grip * CAR.tires.grip.across) / chassis.wheels.length;
     stability.watch(dt, chassis.forward * steering.curvature(steering.angle, speed), grip, braking, feet.throttle > 0.02);
     const parked = gearbox.selector === 'P' || feet.holding;
     this.parking = input.handbrake;
@@ -182,6 +193,7 @@ export class Sedan implements Vehicle {
       gearbox.turn(h, chassis);
       for (const w of chassis.wheels) if (!w.spec.driven) chassis.turnWheel(w, h, 0);
     });
+    this.advice.tick(dt, input.steering !== 'auto');
 
     // once it stands still for good, let the physics engine forget about it
     this.quiet = parked && !asked && Math.hypot(speed, chassis.leftward, chassis.yawRate) < 0.003 ? this.quiet + dt : 0;
@@ -214,6 +226,7 @@ export class Sedan implements Vehicle {
     dash.fuel = vitals.fuel;
     dash.coolant = vitals.coolant;
     dash.odometer = vitals.odometer;
+    showBeams(this);
     dash.lamps.parkingBrake = this.parking || gearbox.selector === 'P';
     dash.lamps.abs = this.brakes.active;
     dash.lamps.stability = stability.active;
@@ -224,8 +237,7 @@ export class Sedan implements Vehicle {
     this.pose.show(this.object, alpha, this.ctx.origin);
     const tick = this.physics.dt;
     this.looks.pose((1 - alpha) * tick, tick, -this.steering.angle * CAR.steering.ratio);
-    this.looks.light('brakelight', this.lampsLit > 0);
-    this.looks.light('reverselight', this.gearbox.selector === 'R');
+    Object.assign(this.looks.lamps, { brake: this.lampsLit > 0, reverse: this.gearbox.selector === 'R' });
   }
 
   seenFrom(camera: THREE.PerspectiveCamera, from: Outlook): void {
@@ -252,6 +264,7 @@ export class Sedan implements Vehicle {
 
   dispose(): void {
     this.cockpit?.dispose();
+    this.looks.dispose();
     this.ctx.scene.remove(this.object);
     this.physics.world.removeRigidBody(this.body);
   }
