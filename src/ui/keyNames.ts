@@ -44,6 +44,13 @@ const PRINTED = /^[\p{Script=Latin}\p{P}\p{S}]$/u;
 const LETTER = /^\p{L}$/u;
 /** Of two signs on a key, the one that says what it is for in the game. */
 const UPPER_SIGN: Record<string, string> = { 'Equal=': '+', 'Backquote`': '~' };
+/** Signs in words. Screen readers pass over most of them in silence. */
+const ALOUD: Record<string, string> = {
+  ',': 'Comma', '.': 'Period', ';': 'Semicolon', ':': 'Colon', '-': 'Minus', '+': 'Plus', '=': 'Equals', '*': 'Asterisk', '/': 'Slash', '\\': 'Backslash', "'": 'Apostrophe',
+  '~': 'Tilde', '^': 'Caret', '´': 'Acute accent', '<': 'Less than', '[': 'Left bracket', ']': 'Right bracket', '(': 'Left parenthesis', ')': 'Right parenthesis',
+};
+/** Two that America and Britain have above a comma and a point. They look like arrows, and are named together with these, because elsewhere they are on other keys. */
+const ARROWS: Record<string, string> = { 'Comma,': '<', 'Period.': '>' };
 
 export class KeyNames {
   /** What keys of this keyboard have typed, or what the browser says is printed on them. */
@@ -56,6 +63,17 @@ export class KeyNames {
 
   /** "W", "Esc", "Num 8". With `exact`, the left Shift key is told apart from the right one. */
   of(code: string, exact = false): string {
+    const name = this.printed(code, exact);
+    const arrow = this.keyboard === AMERICAN && ARROWS[code + name];
+    return arrow ? `${arrow} ${name}` : name;
+  }
+
+  /** The same for what is only read aloud: "Comma", "Num Plus". */
+  aloud(code: string, exact = false): string {
+    return this.printed(code, exact).replace(/[^\p{L}\p{N}]$/u, (sign) => ALOUD[sign] ?? sign);
+  }
+
+  private printed(code: string, exact: boolean): string {
     const { letters, signs } = this.keyboard;
     const told = (exact && TWINS[code]) || (this.known.get(code) ?? letters[code] ?? signs[code]);
     if (told) return told;
@@ -85,7 +103,7 @@ export class KeyNames {
     const before = this.of(code);
     this.known.set(code, printed);
     this.forget(code, printed);
-    return before !== printed;
+    return before !== this.of(code);
   }
 
   /** What was learned earlier and speaks for another keyboard than this key does is out of date: the player has changed it. */

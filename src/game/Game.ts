@@ -8,6 +8,8 @@ import { PACES } from '../config/conditions';
 import type { Action } from '../config/controls';
 import { GRAPHICS, type QualityName } from '../config/graphics';
 import { PHYSICS } from '../config/physics';
+import { VOLUME } from '../config/sound';
+import type { TrafficLevel } from '../config/traffic';
 import { LostDownload } from '../core/files';
 import { clamp, METRES_PER_MILE, MPS_TO_MPH } from '../core/math';
 import { FloatingOrigin } from '../core/origin';
@@ -21,7 +23,10 @@ import { Ground } from '../map/Ground';
 import { loadCatalog, MapSection, sectionFor } from '../map/MapSection';
 import type { Catalog, Landmark } from '../map/types';
 import { Breakaway } from '../physics/Breakaway';
+import { catchFallen } from '../physics/catchFallen';
 import { CragColliders } from '../physics/CragColliders';
+import type { Crashes } from '../physics/Crashes';
+import type { OtherBlows } from '../physics/OtherBlows';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { RockColliders } from '../physics/RockColliders';
 import { StaticColliders } from '../physics/StaticColliders';
@@ -30,21 +35,32 @@ import { FramePacer } from '../render/FramePacer';
 import { ONLY_MAIN_VIEW } from '../render/layers';
 import { letGo } from '../render/letGo';
 import { Renderer } from '../render/Renderer';
+import { Sound } from '../sound/Sound';
 import { dimming } from '../ui/dimming';
 import { followInput, lookingAround, notSetUp, placesOf } from '../ui/prompts';
 import { tooFast } from '../ui/speeding';
 import { Ui } from '../ui/Ui';
 import { approach, course, vehicleWord } from '../ui/words';
+import { TrafficModels } from '../traffic/draw/TrafficModels';
+import { Traffic } from '../traffic/Traffic';
+import type { Ahead } from '../traffic/types';
 import { Autopilot } from '../vehicles/Autopilot';
 import { VEHICLES, type VehicleChoice, type VehicleId } from '../vehicles/catalog';
 import { prepareModel } from '../vehicles/prepareModel';
 import { SoftShadow } from '../vehicles/SoftShadow';
+import { TurnSignals, type SignalKey } from '../vehicles/TurnSignals';
 import type { Vehicle, VehicleCommand } from '../vehicles/Vehicle';
 import { World } from '../world/World';
 import { deckAbove } from '../world/weather/shelter';
+import { Dazzled } from './Dazzled';
 import { DisplaySwitch } from './DisplaySwitch';
+import { Listener } from './Listener';
 import { MirrorSwitch } from './MirrorSwitch';
+import { NearTraffic } from './NearTraffic';
 import { Outdoors } from './Outdoors';
+import { Silence } from './Silence';
+import { Around } from './surroundings';
+import { NEAR, Standstill } from './Standstill';
 import { TooSlow } from './TooSlow';
 
 /** When the view moves further than this in one go, it has jumped to another place, metres. */
@@ -63,10 +79,17 @@ const VIEW_KEYS: Partial<Record<Action, CameraMode>> = { viewSeat: 'seat', viewH
 const SPACE = { behind: 27, ahead: 30 };
 /** A vehicle that reaches further back than this from its centre of mass cannot turn round on the road, metres. */
 const TURNS_ROUND = 8;
-/** Auto-drive gives up after standing still for this long, seconds. */
-const STUCK_SECONDS = 4;
+/** Put down again within this distance the player meets the same traffic as before, metres. Whoever is closer to that place than the second number goes, in front of the vehicle and behind its tail. */
+const SAME_TRAFFIC = 400;
+const ROOM = 45;
+/** Whoever asks to be put back on the road wants it to be free: wrecks go that are so near, metres. */
+const CLEARED = 150;
+/** With its middle further than this from the centreline the player's vehicle is not in a lane, metres. */
+const IN_LANE = 3.6;
 /** The view from all around is explained to whoever stays in it for so long, seconds, and not to somebody on the way to the next view. */
 const LOOKS_AROUND = 1;
+/** Auto-drive has waited so long for a gap that the player may want to know what else helps, seconds. */
+const LONG_WAIT = 45;
 /** Slower than this a vehicle that nobody drives needs neither steering nor braking any more, m/s. */
 const STANDS = 0.5;
 /** A single frame that takes longer than this is no pace: something was loaded, or the page was hidden. Milliseconds. */
@@ -94,6 +117,12 @@ export class Game {
   cameras: CameraRig | null = null;
   autopilot: Autopilot | null = null;
   private softShadow: SoftShadow | null = null;
+  /** Everybody else on the road, and what is solid of them around the player. They outlive the scenery. */
+  traffic: Traffic | null = null;
+  /** Whoever drives there: the same number brings the same people. Scripts set it before the game loads. */
+  trafficSeed = Date.now();
+  private readonly surroundings = new Around();
+  private near: NearTraffic | null = null;
   autodrive = false;
   /** 'menu' keeps a slow scenic camera going; 'arriving' waits for the ground under a new position. */
   state: 'loading' | 'menu' | 'arriving' | 'driving' = 'loading';
@@ -104,6 +133,8 @@ export class Game {
   private there: VehicleId;
   /** The models of the vehicles. The scenery has a library of its own that goes away with it. */
   private readonly garage: ModelLibrary;
+  /** Those of everybody else. */
+  private readonly trafficModels: TrafficModels;
   /** Done when the vehicle that was chosen last has been brought. Tells which one is there then. */
   private changing: Promise<VehicleId>;
   private catalog: Catalog | null = null;
@@ -112,7 +143,12 @@ export class Game {
   private arrival = { s: 0, direction: 1 as 1 | -1 };
   /** The way the car was last properly driven along the road. A crash or a spin does not change it. */
   private course: 1 | -1 = 1;
-  private stuckFor = 0;
+  private readonly standstill = new Standstill();
+  private readonly dazzled = new Dazzled();
+  /** Everybody goes when the player is put down, and others are there. */
+  private freshTraffic = true;
+  /** The player has asked to be put back on the road. */
+  private clearsRoad = false;
   /** The graphics card is gone for the moment. */
   private lost = false;
   private showStats = false;
@@ -129,6 +165,9 @@ export class Game {
   private readonly mirrorSwitch = new MirrorSwitch();
   private readonly displaySwitch = new DisplaySwitch();
   private readonly outdoors = new Outdoors();
+  private readonly signals = new TurnSignals();
+  private readonly silence = new Silence();
+  private readonly listener = new Listener();
   /** The speed, the gauges and the warning lamps are on the screen. */
   private instruments = true;
   private tooFast = false;
@@ -139,13 +178,15 @@ export class Game {
 
   constructor(
     canvas: HTMLCanvasElement, uiHost: HTMLElement, readonly assets: string, quality: QualityName, vehicle: VehicleId = 'car',
-    private readonly firstView: CameraMode = VIEWS[0]!, readonly conditions = new Conditions(),
+    private readonly firstView: CameraMode = VIEWS[0]!, readonly conditions = new Conditions(), public trafficLevel: TrafficLevel = 'normal',
+    readonly sound = new Sound(),
   ) {
     this.quality = quality;
     this.choice = VEHICLES.find((v) => v.id === vehicle) ?? VEHICLES[0]!;
     this.there = this.choice.id;
     this.changing = Promise.resolve(this.there);
     this.garage = this.library(prepareModel);
+    this.trafficModels = new TrafficModels(this.library());
     this.renderer = new Renderer(canvas, GRAPHICS[quality]);
     this.camera = new THREE.PerspectiveCamera(60, this.renderer.aspect, this.renderer.nearPlane, GRAPHICS[quality].viewDistance);
     this.camera.layers.enable(ONLY_MAIN_VIEW);
@@ -153,7 +194,11 @@ export class Game {
     followInput(this.input);
     const { devices, controls } = this.input;
     this.vibration = new Vibration(controls, devices);
-    for (const leaving of ['blur', 'pagehide']) window.addEventListener(leaving, () => this.vibration.stop());
+    // a window that is out of sight has no next frame in which anything could stop
+    for (const leaving of ['blur', 'pagehide']) window.addEventListener(leaving, () => {
+      this.vibration.stop();
+      if (this.vehicle) this.vehicle.outside.horn = false;
+    });
     devices.events.on('found', (d) => { if (this.state !== 'loading') this.ui.toast(`${d.name} connected${d.ready ? '' : `. ${d.note ?? 'Set it up under Change controls.'}`}`); });
     devices.events.on('lost', (d) => this.unplugged(d));
     this.ui = new Ui(uiHost, {
@@ -165,13 +210,17 @@ export class Game {
       setTime: (hours) => conditions.setTime(hours),
       setPace: (pace) => { conditions.pace = PACES[pace]; },
       setWeather: (weather) => conditions.setWeather(weather, this.state === 'menu'), // in the middle of a drive it comes bit by bit
+      setTraffic: (level) => this.setTraffic(level),
+      setVolume: (volume) => this.setVolume(volume),
+      setSound: (on) => this.setSound(on),
       seat: (on) => this.showSeat(on),
-    }, quality, this.choice.id, this.input, conditions);
+    }, quality, this.choice.id, this.input, conditions, this, sound);
     this.input.events.on('press', (a) => {
       if (this.state === 'loading' || this.ui.listening || this.ui.settingUp) return;
       if (a === 'help') this.ui.toggleHelp();
       else if (a === 'map') this.ui.toggleMap();
       else if (a === 'stats') this.showStats = !this.showStats;
+      else if (a === 'sound') this.setSound(this.sound.silent);
       else if (a === 'pause') this.pause();
       if (this.state !== 'driving' || this.ui.blocking) return;
       if (a === 'camera' || a === 'fly' || VIEW_KEYS[a]) this.changeView(a);
@@ -181,7 +230,11 @@ export class Game {
       else if (a === 'previousLandmark') this.hop(-1);
       else if (a === 'mirrors') this.switchMirrors();
       else if (a === 'instruments') this.switchInstruments();
-      else if (a === 'headlights' || a === 'highBeams' || a === 'wipers') this.ui.toast(this.outdoors.press(a));
+      else if (a === 'headlights' || a === 'highBeams' || a === 'wipers') {
+        this.ui.toast(this.outdoors.press(a));
+        this.vehicle?.noises.push({ what: 'switch', strength: 1 });
+      }
+      else if (a === 'signalLeft' || a === 'signalRight' || a === 'hazards') this.signal(a);
       else if (COMMANDS.has(a) && this.cameras?.mode !== 'fly') {
         const gears = a === 'shiftUp' || a === 'shiftDown' || a === 'gearbox';
         const say = this.autodrive && gears ? 'Auto-drive changes gears by itself'
@@ -205,6 +258,11 @@ export class Game {
     this.conditions.moveTo(section.manifest.place);
     this.physics = physics;
     this.colliders = new StaticColliders(physics, { section });
+    const ground = new Ground(section);
+    this.traffic = new Traffic(section.road, this.trafficSeed, ground);
+    this.traffic.level = this.trafficLevel;
+    this.traffic.only((model) => this.trafficModels.ready(model));
+    this.near = new NearTraffic(physics, section.road, ground, new WetRoad(this.conditions, section.road), this.traffic);
     const first = section.road.at(this.landmarks[0]!.start);
     section.update(first.x, first.z, GRAPHICS[this.quality].stream);
     this.ui.progress(0.7, `Parking the ${vehicleWord(this.choice.id)}`);
@@ -258,9 +316,11 @@ export class Game {
   private fit(vehicle: Vehicle): void {
     this.vehicle?.dispose();
     this.vehicle = vehicle;
+    this.signals.begin();
     this.input.fit(vehicle);
     vehicle.cockpit?.setPreset(GRAPHICS[this.quality]);
-    this.autopilot = new Autopilot(this.section!.road, vehicle.handling);
+    this.autopilot = new Autopilot(this.section!.road, vehicle.handling, this.section!.features.guardrails);
+    this.autopilot.others = this.traffic;
     this.renderer.carry(vehicle);
     if (vehicle.views.panels) this.ui.mirrors.fit(vehicle.views.mirrors!);
   }
@@ -303,7 +363,7 @@ export class Game {
 
   private buildWorld(): void {
     const section = this.section!;
-    this.world = new World(this.renderer.gl, this.scene, this.origin, section, GRAPHICS[this.quality], this.conditions, this.assets, this.library());
+    this.world = new World(this.renderer.gl, this.scene, this.origin, section, GRAPHICS[this.quality], this.conditions, this.assets, this.library(), this.trafficModels);
     this.renderer.attach(this.world);
     this.trees = new TreeColliders(this.physics!, (x, z, reach) => this.world!.trunks(x, z, reach));
     this.stones = new RockColliders(this.physics!, this.world.rocks);
@@ -314,6 +374,18 @@ export class Game {
     if (this.cameras) return; // they need nothing from the scenery but the map, and the player has them where he wants them
     this.cameras = new CameraRig(this.camera, this.input, this.origin, this.world.ctx.ground);
     this.cameras.mode = this.firstView;
+  }
+
+  /** How many others are on the road. They are there at once, or gone, also in the middle of a drive. */
+  setTraffic(level: TrafficLevel): void {
+    this.trafficLevel = level;
+    if (!this.traffic) return;
+    this.traffic.level = level;
+    this.freshTraffic = true;
+    if (this.state !== 'driving') return;
+    const { s, direction } = this.where();
+    this.traffic.begin(s, direction);
+    this.freshTraffic = false;
   }
 
   setQuality(q: QualityName): void {
@@ -379,10 +451,12 @@ export class Game {
     this.ui.playing();
   }
 
-  /** A new drive from another place: the chosen weather is there, and lamps and wipers look after themselves. */
+  /** A new drive from another place: the chosen weather is there, lamps and wipers look after themselves, and nobody signals. */
   private setOut(s: number, direction: 1 | -1): void {
     this.conditions.begin();
     this.outdoors.begin();
+    this.signals.begin();
+    this.freshTraffic = true;
     this.goTo(s, direction);
   }
 
@@ -408,6 +482,36 @@ export class Game {
     if (this.cameras?.mode === 'fly') return;
     this.ui.toast(this.displaySwitch.press() ? 'Instruments on' : 'Instruments off');
     this.hudAt = 0;
+  }
+
+  /** The player wants to hear nothing. */
+  get muted(): boolean {
+    return this.sound.muted;
+  }
+
+  private setSound(on: boolean): void {
+    this.sound.muted = !on;
+    if (on && this.sound.volume === 0) this.setVolume(VOLUME.start); // or there would still be nothing to hear
+    if (on) this.sound.try();
+    remember('sound', on ? 'on' : 'off');
+    if (!this.ui.showsSound) this.ui.toast(on ? 'Sound on' : 'Sound off');
+  }
+
+  private setVolume(volume: number): void {
+    this.sound.volume = volume;
+    this.sound.try();
+    remember('volume', volume.toFixed(2));
+  }
+
+  private signal(key: SignalKey): void {
+    const says = this.signals.press(key);
+    if (key === 'hazards' || !this.arrowsShow) this.ui.toast(says);
+  }
+
+  /** The player sees the arrows of the turn signals: among the instruments, or from the driver's seat on the dashboard. */
+  private get arrowsShow(): boolean {
+    const view = this.cameras?.mode;
+    return view !== 'fly' && (this.instruments || (view === 'seat' && this.displaySwitch.cabin.readable));
   }
 
   private switchMirrors(): void {
@@ -452,7 +556,7 @@ export class Game {
 
   setAutodrive(on: boolean, message = on ? `Auto-drive on${this.input.flying ? '' : '. Steer or brake to take over.'}` : 'Auto-drive off'): void {
     this.autodrive = on;
-    this.stuckFor = 0;
+    this.standstill.begin();
     if (on) {
       this.autopilot?.begin(this.where().direction);
       this.input.letGo();
@@ -468,14 +572,18 @@ export class Game {
     const { room } = this.vehicle!;
     this.arrival = { s: direction > 0 ? clamp(s, SPACE.behind + room, road.length - SPACE.ahead) : clamp(s, SPACE.ahead, road.length - SPACE.behind - room), direction };
     this.course = direction;
-    this.stuckFor = 0;
-    if (this.autopilot) this.autopilot.direction = direction;
+    this.standstill.begin();
+    this.dazzled.begin();
+    if (this.state === 'loading' || this.state === 'menu' || Math.abs(this.surroundings.player.s - this.arrival.s) > SAME_TRAFFIC) this.freshTraffic = true;
+    this.autopilot?.begin(direction);
     const { x, z } = road.at(this.arrival.s);
     this.cover(x, z);
     this.breakaway?.restore();
     this.effects?.jump();
     this.vibration.jump();
+    this.near?.jump();
     this.renderer.mirrors.jump();
+    this.sound.jump();
     this.state = 'arriving';
     this.settle();
     if (!stay) this.cameras?.snap();
@@ -498,8 +606,10 @@ export class Game {
     this.vehicle!.place(p.x, p.y, p.z, direction > 0 ? h : h + Math.PI, 0, (back) => road.offset(clamp(s - back * direction, 0, road.length), lane));
   }
 
-  /** Back on the road, in the lane, at the nearest point, facing the way it was driven before things went wrong. */
+  /** Back on the road, in the lane, at the nearest point, facing the way it was driven before things went wrong, and with the hazard lights off. What blocks the road there is gone. */
   reset(): void {
+    this.signals.begin();
+    this.clearsRoad = true;
     this.goTo(this.where().s, this.course);
   }
 
@@ -540,6 +650,49 @@ export class Game {
     return deckAbove(section.road, origin.toMapX(x), y, origin.toMapZ(z)) !== null;
   }
 
+  /** The player has been put down on the road. Close to the last place all go on as they did, except whoever would be in the way. */
+  private meetTraffic(): void {
+    const { arrival: { s, direction }, vehicle, section } = this;
+    if (this.freshTraffic) this.traffic?.begin(s, direction);
+    else {
+      const { x, z } = section!.road.at(s - (direction * vehicle!.room) / 2);
+      const wrecks = this.clearsRoad ? CLEARED + (this.traffic?.clearQueue(s, direction) ?? 0) : 0; // one of them may be what the queue stands behind
+      this.near?.makeRoom(x, z, vehicle!.room / 2 + ROOM, wrecks);
+    }
+    this.freshTraffic = this.clearsRoad = false;
+  }
+
+  /** Who or what is right ahead of the player in his lane. Beside the road nothing is in his way. */
+  private get ahead(): Ahead | null {
+    const { s, d, direction } = this.where();
+    if (!this.traffic || Math.abs(d) > IN_LANE) return null;
+    return this.traffic.ahead(s + direction * this.vehicle!.handling.nose, d, direction, NEAR);
+  }
+
+  /** What the other drivers have to know. */
+  private lookAround(dt: number): void {
+    this.traffic?.look(dt, this.surroundings.look(this.section!.road, this.origin, this.conditions, this.vehicle!, this.camera));
+  }
+
+  /** What the player's vehicle has hit since the last frame, and how it scrapes along something. */
+  get crashes(): Crashes | null {
+    return this.near?.crashes ?? null;
+  }
+
+  /** What those around the player have hit without him since the last frame. */
+  get otherBlows(): OtherBlows | null {
+    return this.near?.others ?? null;
+  }
+
+  /** Nobody is ahead whom the high beams would dazzle. */
+  private nobodyDazzled(dt: number): boolean {
+    const { vehicle, world, traffic, origin } = this;
+    if (!vehicle || !world || !traffic || vehicle.outside.headlights === 'off') return true;
+    const { position: { x, y, z }, quaternion } = vehicle.object;
+    forward.set(0, 0, 1).applyQuaternion(quaternion).setY(0).normalize();
+    return this.dazzled.alone(dt, traffic.vehicles, origin.toMapX(x), y, origin.toMapZ(z), forward.x, forward.z, world.ctx.ground);
+  }
+
   /** Runs the simulation for `dt` seconds without drawing. Tests use this to drive the whole route quickly. */
   simulate(dt: number): void {
     const v = this.vehicle;
@@ -555,6 +708,8 @@ export class Game {
       physics.step(); // new ground only counts after a step
       if (solid) {
         this.settle();
+        this.lookAround(0);
+        this.meetTraffic();
         this.state = 'driving';
       } else this.settle();
       this.spare = 0;
@@ -577,18 +732,29 @@ export class Game {
       this.autopilot.drive(x, z, Math.atan2(f.x, -f.z), v.speed, c);
       if (alone) Object.assign(c, { throttle: 0, retarder: 0, brake: v.handling.manner.alone });
     }
-    this.stuckFor = this.autodrive && Math.abs(v.speed) < 0.3 ? this.stuckFor + dt : 0;
-    if (this.stuckFor > STUCK_SECONDS) this.setAutodrive(false, 'Auto-drive has stopped');
+    if (this.autodrive && this.autopilot!.waits && !v.upset) this.standstill.begin(); // beside its lane it stands for a reason, and the player is told
+    else this.standstill.update(dt, v.speed, this.autodrive ? this.autopilot!.ahead : Math.abs(v.speed) < STANDS ? this.ahead : null, this.autodrive, v.upset);
+    if (this.standstill.givesUp) this.setAutodrive(false, 'Auto-drive has stopped');
+    const { traffic, near } = this;
+    near?.look(dt, v);
+    this.lookAround(dt);
     this.spare = Math.min(this.spare + dt, PHYSICS.world.maxFrameSeconds);
     while (this.spare >= physics.dt) {
       this.spare -= physics.dt;
+      near?.before(v);
       v.tick(physics.dt, c);
+      traffic?.tick(physics.dt);
+      near?.tick(v, physics.dt);
       physics.step();
+      catchFallen(v.joined, physics, this.world!.ctx.ground);
       v.afterStep();
+      near?.afterStep(v, physics.dt);
       this.breakaway?.tick(v);
     }
     v.present(this.spare / physics.dt, dt);
     this.breakaway?.present(this.spare / physics.dt);
+    traffic?.present(this.spare / physics.dt);
+    near?.present(this.spare / physics.dt, dt);
     // move the origin between frames, when nothing is halfway through a step
     if (this.origin.focus(this.origin.toMapX(v.object.position.x), this.origin.toMapZ(v.object.position.z))) v.present(this.spare / physics.dt, 0);
     const { x: px, y: py, z: pz } = v.object.position;
@@ -619,16 +785,24 @@ export class Game {
       this.simulate(dt);
     }
     if (this.vehicle) this.conditions.here = { x: this.origin.toMapX(this.vehicle.object.position.x), z: this.origin.toMapZ(this.vehicle.object.position.z) };
-    if (this.vehicle) this.outdoors.update(running ? dt : 0, this.conditions, this.vehicle);
+    if (this.vehicle) {
+      this.outdoors.update(running ? dt : 0, this.conditions, this.vehicle, this.nobodyDazzled(running ? dt : 0));
+      this.signals.hold(this.autodrive ? this.autopilot!.signal : 'off');
+      if (this.signals.update(running ? dt : 0, this.vehicle) && !this.arrowsShow) this.ui.toast('Turn signal off');
+      this.vehicle.outside.horn = this.input.horn;
+    }
     this.softShadow?.update();
-    if (this.vehicle) this.effects?.update(this.vehicle, running ? dt : 0);
+    if (this.vehicle) this.effects?.update(this.vehicle, running ? dt : 0, this.traffic?.vehicles);
     if (this.cameras) this.cameras.choosing = this.ui.choosing;
+    if (this.crashes) for (const { push, deltaV } of this.crashes.blows) this.cameras?.shake(push, deltaV);
     this.cameras?.update(running || this.cameras.seated ? dt : 0, this.vehicle); // the controls screen shows a view that one can turn
     const view = this.cameras?.mode;
     this.vehicle?.seenFrom(this.camera, this.ui.choosing || (view !== 'seat' && view !== 'hood') ? 'outside' : view);
     if (this.world) {
       this.world.clearing = view === 'orbit' && !this.ui.choosing;
       this.world.vehicle = this.vehicle;
+      this.world.traffic = this.traffic?.vehicles ?? [];
+      this.world.expectsTraffic = !!this.traffic && this.traffic.level !== 'none';
     }
     this.input.endFrame();
     const driven = this.state === 'driving' && !this.ui.blocking;
@@ -652,6 +826,14 @@ export class Game {
       this.renderer.render(this.scene, this.camera);
       this.coverStandstill();
     }
+    if (this.world?.built) this.sound.load();
+    const heard = this.listener.update(dt, this);
+    if (heard) this.sound.update(dt, heard, driven);
+    const advice = this.silence.update(dt, driven && this.sound.heldBack);
+    if (advice) this.ui.toast(advice);
+    if (this.vehicle) this.vehicle.noises.length = 0;
+    this.near?.crashes.clear();
+    this.near?.others.clear();
     this.scriptMs = performance.now() - t0;
     this.frameMs += (this.scriptMs - this.frameMs) * 0.05;
     this.report(dt);
@@ -705,8 +887,9 @@ export class Game {
       const back = placesOf('reset').length ? 'Press {reset} to get back on the road' : 'No key for getting back on the road. Give it one in the menu, under Change controls.';
       const elsewhere = placesOf('map').length ? 'press {map} to go somewhere else' : 'choose another place on the map';
       const { stranger } = this.input;
-      this.hint = stranger ? notSetUp(stranger) : v.upset ? `${v.hint ? `${v.hint} ` : ''}${back}` : !w.onRoad && still ? back
-        : ending && still ? `The road is closed here: ${v.tail > TURNS_ROUND ? '' : 'turn around, or '}${elsewhere}.` : v.hint;
+      this.hint = stranger ? notSetUp(stranger) : v.upset ? `${v.hint ? `${v.hint} ` : ''}${back}` : this.autodrive && this.autopilot!.waits ? this.waiting(this.autopilot!) : !w.onRoad && still ? back
+        : ending && still ? `The road is closed here: ${v.tail > TURNS_ROUND ? '' : 'turn around, or '}${elsewhere}.`
+        : this.standstill.blocked ? `The road is blocked. ${this.autodrive ? 'Steer to take over' : 'Drive around it'}${placesOf('reset').length ? ', or press {reset} to clear it' : ''}.` : v.hint;
       const here = {
         x: this.origin.toMapX(v.object.position.x), z: this.origin.toMapZ(v.object.position.z), s: w.s, direction: w.direction,
         place: Math.abs(nearest.s - w.s) < AT_PLACE ? nearest.name : `Near ${nearest.name}`, postmile: road.value('postmile', w.s),
@@ -739,6 +922,13 @@ export class Game {
           + `${i.render.calls} draws  ${(i.render.triangles / 1e6).toFixed(2)} M triangles  ${this.world?.terrain.drawnTiles ?? 0} tiles drawn  ${m.packs} map packs  ${m.loading} loading\n${this.vehicle!.details().join('\n')}`
         : null);
     }
+  }
+
+  /** What auto-drive says while it stands beside its lane. */
+  private waiting({ waits, waited }: Autopilot): string {
+    const instead = placesOf('reset').length ? 'press {reset} to start in your lane' : '';
+    if (waits === 'way') return `Something is in the way. Steer to take over${instead && `, or ${instead}`}.`;
+    return `Waiting for a gap${waited > LONG_WAIT && instead ? `. Or ${instead}.` : ''}`;
   }
 
   /** Puts the camera at a map position looking at another. For screenshots. */

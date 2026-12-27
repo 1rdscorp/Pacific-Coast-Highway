@@ -2,6 +2,7 @@
 import { Euler, Group, Object3D } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
+import { CANCELS } from '../../src/config/signals';
 import type { DriveInput } from '../../src/input/Input';
 import { Truck } from '../../src/vehicles/Truck';
 import { KEYS, REAL, TestTrack } from '../../tools/car/TestTrack';
@@ -206,7 +207,10 @@ describe('a pretended driver on the real road', () => {
       return r;
     };
     const [keys, stick, wheel] = [go('keys'), go('stick'), go('wheel')];
-    for (const r of [keys, stick, wheel]) expect(r.upset).toBe(false);
+    for (const r of [keys, stick, wheel]) {
+      expect(r.upset).toBe(false);
+      expect(r.turned, 'no bend switches a turn signal off').toBeLessThan(0.95 * CANCELS[what === 'car' ? 'car' : 'truck'].arms);
+    }
     expect(stick.rms).toBeLessThan(keys.rms * 0.75);
     expect(stick.worst).toBeLessThan(keys.worst * 0.85);
     expect(stick.rough).toBeLessThan(keys.rough * 0.75);

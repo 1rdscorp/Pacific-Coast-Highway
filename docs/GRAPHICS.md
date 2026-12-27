@@ -24,6 +24,8 @@ car drives the same on all of them. They differ in how much is drawn, and how fi
 | Plants in the wind | Stand still | Move | Move |
 | Sea | Swell, surf, foam | Finer waves, foam that drifts and lasts, water one can look into | The same, finer |
 | Wet road | Mirrors the sky and lamps | Mirrors everything beside it too | The same, finer |
+| Cars and trucks in traffic | Fine details up to 25 yards | Up to 45 yards, with shadows | Up to 55 yards, with shadows |
+| Headlights of others that light the road | The 2 nearest | The 4 nearest | The 6 nearest |
 | Glow around bright lights | At night | Day and night | Day and night |
 | Drops of rain in the air | 2,600 | 5,500 | 9,000 |
 
@@ -39,6 +41,10 @@ The first four rows were counted by `node tests/e2e/budget.mjs`. The last one is
 | Triangles in one frame, at most, without the mirrors | 0.7 million | 3.4 million | 5.9 million |
 | Computer it is made for | A laptop with Intel Iris Xe graphics, at 1366 x 768 | A gaming laptop, for example with an RTX 3060 or 4060, at 1920 x 1080 | GeForce RTX 4070 SUPER, at 1920 x 1080 |
 | Our estimate of the time that its graphics card needs for a frame | 6 ms | 12 ms | 9 ms |
+
+Cars and trucks of the traffic are not in the first row: they are downloaded one after the other when the first picture is there, 3 MB in all. On a slow connection the first of them may come a moment after you
+have set off: only vehicles whose models have arrived are on the road. The page that `npm run build:share` makes packs all models to less than half their size. The other rows are for a full road. How many
+vehicles there are hardly matters: all of them together are drawn in one go.
 
 For 60 frames a second a frame may take 16.7 ms. Older cards for games, such as a GTX 1660 Ti, and small ones, such as an RTX 3050, need about
 20 ms on Medium: there the game draws a smaller picture. Graphics inside older processors, such as Intel UHD 620, are four to five times slower than
@@ -88,5 +94,6 @@ If you want to tell us how it runs, the two lines of F3, the quality, the size o
 | `terrain.detail`, `crags`, `rocks` | How far the land shows its finest shape |
 | `wetRoad`, `fog` | What rain and fog cost |
 | `mirrors` | Size of the pictures in the mirrors, and how many are painted in one frame |
+| `traffic` | How far cars and trucks show their finest shape, and how many of them light the road at night. How many there are hardly matters |
 
 Afterward run `node tests/e2e/budget.mjs high` (or `medium`, or `low`). It tells whether the setting still fits what we allow it, and `docs/notes/three.md` tells how it was measured.

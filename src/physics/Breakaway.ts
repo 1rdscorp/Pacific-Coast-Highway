@@ -33,6 +33,8 @@ const UNSEEN = 100;
 /** Under a low floor a marker post lies at this share of its height, and between these shares of the post's own length a floor is high. */
 const LIES_AT = 0.5;
 const HIGH_FLOOR = [0.35, 0.95] as const;
+/** At this speed the blow against a sign or a post is as loud as it gets, m/s. */
+const LOUD = 20;
 
 /** What is known about one sign or post. */
 interface Item {
@@ -48,6 +50,8 @@ interface Item {
 
 export class Breakaway {
   private bodies: readonly VehicleBody[] = [];
+  /** What the vehicle tells of itself for the sound. */
+  private noises: Vehicle['noises'] = [];
   private vehicles: Bodywork[] = [];
   private readonly items = new Map<Breakable, Item>();
   /** Still standing, and close to the vehicle. */
@@ -64,6 +68,7 @@ export class Breakaway {
   tick(vehicle: Vehicle): void {
     const { dt } = this.physics;
     const { bodies } = vehicle;
+    this.noises = vehicle.noises;
     if (bodies !== this.bodies || bodies.length !== this.vehicles.length) { // a trailer may be uncoupled
       this.bodies = bodies;
       this.vehicles = bodies.map((b) => new Bodywork(b));
@@ -134,6 +139,7 @@ export class Breakaway {
     if (!item.lean) {
       item.lean = new Leaning(thing);
       this.leaning.push(item);
+      if (thing.kind === 'marker') this.noises.push({ what: 'post', strength: clamp(closing / LOUD, 0, 1) });
     }
     if (thing.kind === 'marker') {
       if (!item.lean.held) item.lean.aim(away.x, away.z);
@@ -152,6 +158,7 @@ export class Breakaway {
     const { thing, lean } = item;
     const { point, away } = contact;
     if (thing.kind === 'marker') return;
+    this.noises.push({ what: 'sign', strength: clamp(closing / LOUD, 0, 1) });
     const { ground } = this.world.ctx;
     const { stump } = PHYSICS.scenery.breakaway;
     const [cos, sin] = [Math.cos(thing.yaw), Math.sin(thing.yaw)];

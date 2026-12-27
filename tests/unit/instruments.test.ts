@@ -85,9 +85,15 @@ describe('lists of controls', () => {
     }
   });
 
-  it('keeps the lists on the start screen short: the map, help and the menu have buttons', () => {
-    expect(firstControls('car').length).toBeLessThanOrEqual(10);
-    expect(firstControls('truck-full').length).toBeLessThanOrEqual(12);
+  it('begins on the start screen with what a beginner needs, because a low window shows only the first rows', () => {
+    const order = (vehicle: 'car' | 'truck-full') => actions(firstControls(vehicle)).join(' ');
+    expect(order('car')).toMatch(/^throttle brake left right camera reset autodrive signalLeft signalRight horn /);
+    expect(order('truck-full')).toMatch(/^throttle brake left right engineBrake camera reset autodrive signalLeft signalRight horn /);
+    for (const vehicle of ['car', 'truck-full'] as const) expect(firstControls(vehicle).findIndex(({ does }) => does === 'Reverse')).toBe(3);
+  });
+
+  it('leaves out there what has a button of its own: the map, help and the menu', () => {
+    for (const action of actions(firstControls('truck-full'))) expect(['map', 'help', 'pause']).not.toContain(action);
   });
 });
 

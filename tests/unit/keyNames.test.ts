@@ -20,6 +20,17 @@ describe('names of keys', () => {
     for (const code of Object.values(DEFAULT_KEYS).flat()) expect(keys.of(code), code).toMatch(/^.{1,11}$/);
   });
 
+  it('are words where they are read aloud, on every keyboard: screen readers pass over signs', () => {
+    const keys = new KeyNames('en-US');
+    const aloud = (...codes: string[]) => codes.map((code) => keys.aloud(code, true)).join(', ');
+    expect(aloud('Comma', 'Period', 'Equal', 'Minus', 'NumpadAdd', 'NumpadSubtract', 'Slash')).toBe('Comma, Period, Plus, Minus, Num Plus, Num Minus, Slash');
+    expect(aloud('KeyW', 'Digit5', 'ShiftLeft', 'ArrowUp', 'F3')).toBe('W, 5, Left Shift, Up arrow, F3');
+    for (const language of ['en-US', 'fr-FR', 'de-DE', 'de-CH', 'es']) {
+      const theirs = new KeyNames(language);
+      for (const code of Object.values(DEFAULT_KEYS).flat()) expect(theirs.aloud(code), `${language}: ${code}`).toMatch(/[\p{L}\p{N}]$/u);
+    }
+  });
+
   it('tell the two Shift keys apart where that matters', () => {
     const keys = new KeyNames();
     expect([keys.of('ShiftLeft'), keys.of('ShiftLeft', true), keys.of('ShiftRight', true), keys.of('KeyW', true)]).toEqual(['Shift', 'Left Shift', 'Right Shift', 'W']);
@@ -68,6 +79,17 @@ describe('names of keys', () => {
     const other = new KeyNames('en-US');
     other.hear(press('KeyZ', 'Y', { shift: true }), false);
     expect(names(other, 'KeyY', 'KeyZ', 'KeyW')).toBe('Z Y W');
+  });
+
+  it('call the keys for the turn signals by their arrows as well, where these are on them', () => {
+    const arrows = (language: string) => [new KeyNames(language).of('Comma'), new KeyNames(language).of('Period')];
+    expect([arrows('en-US'), arrows('en-GB')]).toEqual([['< ,', '> .'], ['< ,', '> .']]);
+    expect([arrows('de-DE'), arrows('es-ES'), arrows('fr-FR')]).toEqual([[',', '.'], [',', '.'], [';', ':']]);
+    const keys = new KeyNames('en-US');
+    expect(keys.hear(press('Comma', ','), false), 'that is nothing new').toBe(false);
+    expect(keys.of('Comma')).toBe('< ,');
+    keys.hear(press('KeyY', 'z'), false); // a German keyboard after all
+    expect(keys.of('Comma')).toBe(',');
   });
 
   it('give up a wrong guess, and follow somebody who changes the keyboard', () => {

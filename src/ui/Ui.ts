@@ -8,6 +8,7 @@ import type { CameraMode } from '../cameras/CameraRig';
 import type { PaceName, WeatherName } from '../config/conditions';
 import type { Action } from '../config/controls';
 import type { QualityName } from '../config/graphics';
+import type { TrafficLevel } from '../config/traffic';
 import { remember } from '../core/remember';
 import type { Cabin } from '../game/DisplaySwitch';
 import type { Device } from '../input/Devices';
@@ -28,7 +29,8 @@ import { MirrorFrames } from './MirrorFrames';
 import { PadMenu } from './PadMenu';
 import { codesOf } from './prompts';
 import { RouteMap } from './map/RouteMap';
-import { StartScreen, type WayOut } from './StartScreen';
+import { StartScreen, type Around, type WayOut } from './StartScreen';
+import type { Loudness } from './SoundPicker';
 import { PACE_TEXTS, type Outside } from './TimePicker';
 import { Toasts } from './Toasts';
 import { enter, focused } from './walk';
@@ -47,6 +49,11 @@ export interface UiCallbacks {
   setTime(hours: number): void;
   setPace(pace: PaceName): void;
   setWeather(weather: WeatherName): void;
+  /** How many others are on the road, from now on. */
+  setTraffic(level: TrafficLevel): void;
+  /** The slider for the volume, 0 to 1; and the switch for all sound. */
+  setVolume(volume: number): void;
+  setSound(on: boolean): void;
   /** Shows the view from the driver's seat behind the controls screen, or what was there before. Tells whether that can be seen now. */
   seat(on: boolean): boolean;
 }
@@ -124,10 +131,10 @@ export class Ui {
   /** When a download was last found to have failed, by performance.now(). */
   private downloadFailedAt = 0;
 
-  /** `outside` is what the menu shows of time and weather. Only the game changes it. */
+  /** `outside` is what the menu shows of time and weather, `around` of the traffic, and `loudness` of the sound. Only the game changes them. */
   constructor(
     readonly host: HTMLElement, readonly callbacks: UiCallbacks, readonly quality: QualityName, readonly vehicle: VehicleId, private readonly input: Input,
-    private readonly outside: Outside,
+    private readonly outside: Outside, private readonly around: Around, private readonly loudness: Loudness,
   ) {
     this.fog = new Fog(host.querySelector('.fog')!);
     this.loading = new LoadingScreen(host.querySelector('.loading')!);
@@ -177,7 +184,11 @@ export class Ui {
         this.changeOutside(() => this.callbacks.setWeather(name), 'weather', name);
         this.forecast = true;
       },
-    });
+      traffic: (level) => this.changeOutside(() => this.callbacks.setTraffic(level), 'traffic', level),
+      say: (text) => this.toast(text),
+      volume: (volume) => this.callbacks.setVolume(volume),
+      sound: (on) => this.callbacks.setSound(on),
+    }, this.loudness);
     const map = new RouteMap(section, {
       visit: (landmark) => this.driveTo(landmark),
       jump: (s) => this.jumpTo(s),
@@ -219,7 +230,7 @@ export class Ui {
     this.dim(state.dark);
     this.display.update(state, trouble);
     this.arrange();
-    if (this.screen !== 'driving') start.show(this.outside);
+    if (this.screen !== 'driving') start.show(this.outside, this.around);
     map.update(state);
   }
 
@@ -261,6 +272,11 @@ export class Ui {
   /** A menu, the map, help or the controls screen is open. */
   get menu(): boolean {
     return this.screen !== 'driving' || this.panel !== null;
+  }
+
+  /** The start screen or the menu lies on top, and its switch shows whether the sound is on. */
+  get showsSound(): boolean {
+    return this.screen !== 'driving' && this.panel === null;
   }
 
   /** A menu, the map, help or fog covers the game, so driving keys should be ignored. */
@@ -373,11 +389,11 @@ export class Ui {
     });
   }
 
-  /** The menu shows at once what was chosen of time and weather. */
-  private changeOutside(change: () => void, choice: 'time' | 'pace' | 'weather', value: string): void {
+  /** The menu shows at once what was chosen of time, weather and traffic. */
+  private changeOutside(change: () => void, choice: 'time' | 'pace' | 'weather' | 'traffic', value: string): void {
     change();
     remember(choice, value);
-    this.built!.start.show(this.outside);
+    this.built!.start.show(this.outside, this.around);
   }
 
   /** Lost map downloads are retried by themselves; this tells the player why the land ahead is missing. */
@@ -410,6 +426,7 @@ export class Ui {
     if (is('map')) this.toggleMap();
     else if (is('help')) this.toggleHelp();
     else if (is('pause')) this.back();
+    else if (is('sound')) this.callbacks.setSound(this.loudness.silent);
     else return false;
     return true;
   }
@@ -450,7 +467,7 @@ export class Ui {
     if (screen !== screenBefore) {
       if (screen === 'driving') start.close();
       else {
-        start.show(this.outside);
+        start.show(this.outside, this.around);
         start.open(screen === 'paused');
       }
     }

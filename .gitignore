@@ -8,5 +8,6 @@ tools/map/.cache/
 tools/textures/.cache/
 tools/models/.cache/
 tools/plants/.cache/
+tools/sounds/.cache
 __pycache__/
 .claude/worktrees/

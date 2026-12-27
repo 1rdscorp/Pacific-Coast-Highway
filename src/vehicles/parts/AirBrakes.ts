@@ -13,6 +13,7 @@
  * Pressures are in psi, as on the gauges.
  */
 import { clamp, damp } from '../../core/math';
+import type { Noise } from '../Vehicle';
 import type { BrakeHelp } from './Brakes';
 import type { Chassis } from './Chassis';
 import { table } from './Engine';
@@ -82,6 +83,11 @@ const SIXTY = 26.8;
 
 /** No tank ever holds more than this, psi: anti-lock control is not needed. */
 const MOST = 150;
+/**
+ * What is to be heard of the air. The valve under the pedal blows out what was in the hoses: that is heard once a third of it has gone, if there were more than so many psi, and is as loud as it gets
+ * from `full` psi on. Each time the anti-lock system lets air out there is a short hiss, this strong, but not more often than every so many seconds.
+ */
+const HEARD = { gone: 0.67, least: 4, full: 45, antiLock: 0.12, every: 0.07 };
 
 /** Air in a chamber, in psi times its size. The first few psi push it out to its full size, and that takes air as well. */
 const holds = (psi: number): number => psi + ATMOSPHERE * Math.min(1, psi / 7);
@@ -138,7 +144,15 @@ export class AirBrakes {
   off = false;
   /** There was too little air to hold the parking springs back, so they are on until somebody releases them. */
   popped = false;
-  private pumping = false;
+  /** Told of everything that can be heard, and how strong it is, 0 to 1. */
+  heard: (what: Noise, strength: number) => void = () => {};
+  /** The compressor is at work. */
+  pumping = false;
+  /** The highest pressure at the pedal since its air was last heard, and that of the tick before, psi; whether the parking springs are on; and seconds since the anti-lock system was heard. */
+  private highest = 0;
+  private before = 0;
+  private springsOn = true;
+  private hissed = 0;
   private readonly tractorUnits: Unit[];
   private readonly trailerUnits: Unit[];
   private readonly hoses: { front: Hose; drive: Hose; trailer: Hose };
@@ -156,8 +170,9 @@ export class AirBrakes {
   reset(parked: boolean, start: boolean): void {
     const { compressor, heat } = this.n;
     this.front = this.drive = this.trailer = compressor.off;
-    this.applied = 0;
+    this.applied = this.highest = this.before = 0;
     this.active = this.pumping = this.popped = false;
+    this.springsOn = parked;
     for (const u of [...this.tractorUnits, ...this.trailerUnits]) {
       u.pressure = 0;
       u.most = u.locked = MOST;
@@ -235,6 +250,7 @@ export class AirBrakes {
     const asked = this.applied;
     this.active = false;
     const springsOn = parking || this.popped;
+    this.listen(dt, springsOn);
     const [front, drive, trailer] = [hoses.front.pass(Math.min(asked, this.front)), hoses.drive.pass(Math.min(asked, this.drive)), hoses.trailer.pass(coupled ? Math.min(asked, this.drive) : 0)];
     for (const u of this.tractorUnits) this.control(u, dt, !this.off);
     for (const u of this.trailerUnits) this.control(u, dt, true);
@@ -246,12 +262,28 @@ export class AirBrakes {
     for (const u of this.trailerUnits) this.trailer -= this.fill(u, Math.min(trailer, this.trailer), springsOn || !coupled ? 0 : this.trailer, dt, 0, this.trailerUnits) / n.tanks.trailer;
   }
 
+  /** Tells what is to be heard of the foot brake and of the parking brake. */
+  private listen(dt: number, springsOn: boolean): void {
+    this.hissed += dt;
+    if (this.applied >= this.before) this.highest = Math.max(this.highest, this.applied);
+    else if (this.applied < HEARD.gone * this.highest) {
+      if (this.highest > HEARD.least) this.heard('brakeAir', Math.min(1, this.highest / HEARD.full));
+      this.highest = 0; // the rest of that air is the same hiss
+    }
+    this.before = this.applied;
+    if (springsOn !== this.springsOn) this.heard(springsOn ? 'parkingBrakeOn' : 'parkingBrakeOff', Math.min(1, this.drive / this.n.parking.off));
+    this.springsOn = springsOn;
+  }
+
   /** The compressor fills the emptier tank first, and the tractor shares with the trailer. */
   private pump(dt: number, rpm: number, coupled: boolean): void {
     const { compressor, tanks, parking } = this.n;
     if (this.drive < parking.pops) this.popped = true;
     if (this.least < compressor.on) this.pumping = true;
-    else if (this.least >= compressor.off) this.pumping = false;
+    else if (this.least >= compressor.off) {
+      if (this.pumping) this.heard('airDryer', 1); // it blows out the water that it has taken from the air
+      this.pumping = false;
+    }
     if (this.pumping) {
       const air = (compressor.liters * rpm * dt * ATMOSPHERE) / 60;
       if (this.front < this.drive) this.front += air / tanks.front;
@@ -276,7 +308,13 @@ export class AirBrakes {
     const slip = 1 - Math.abs(wheel.spin * wheel.rolling) / pace;
     const { best } = wheel.water;
     if (slip > abs.release * best) {
-      if (u.most > u.pressure) u.locked = u.most = u.pressure;
+      if (u.most > u.pressure) {
+        u.locked = u.most = u.pressure;
+        if (this.hissed > HEARD.every) {
+          this.heard('brakeAir', HEARD.antiLock);
+          this.hissed = 0;
+        }
+      }
       u.most = Math.max(2, u.most - abs.letGo * dt);
     } else if (slip < abs.apply * best && u.most < MOST) u.most += (u.most < abs.upTo * u.locked ? abs.quick : abs.slow) * dt;
   }

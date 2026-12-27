@@ -44,7 +44,7 @@ export class RoadMarkers {
   private lastZ = Infinity;
 
   constructor(private readonly road: RoadPath, private readonly parent: THREE.Object3D) {
-    const material = new THREE.MeshStandardMaterial({ color: AMBER, roughness: 0.3, flatShading: true });
+    const material = new THREE.MeshStandardMaterial({ color: AMBER, roughness: 0.3 });
     this.mesh = new THREE.InstancedMesh(markerShape(), material, 2 * (Math.ceil((2 * DISTANCE) / SPACING) + 1));
     this.mesh.name = 'road reflectors';
     this.mesh.receiveShadow = true;
@@ -87,7 +87,10 @@ export class RoadMarkers {
   }
 }
 
-/** A low pyramid with its top cut off: x across the road, y up, z along it. */
+/**
+ * A low pyramid with its top cut off: x across the road, y up, z along it. Every side has corners of its own and so is flat. A shader could find out the same from the neighbours of a pixel (flatShading), but
+ * not where a side is smaller than a pixel: there it has nothing to go by, and on some cards what comes out is no number.
+ */
 function markerShape(): THREE.BufferGeometry {
   const ring = (x: number, y: number, z: number) => [-x, y, -z, x, y, -z, x, y, z, -x, y, z];
   const corners = [...ring(HALF_BASE, 0, HALF_BASE), ...ring(HALF_TOP.across, HEIGHT, HALF_TOP.along)];
@@ -99,8 +102,9 @@ function markerShape(): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(corners, 3));
   g.setIndex(index);
-  g.computeVertexNormals();
-  return g;
+  const sides = g.toNonIndexed();
+  sides.computeVertexNormals();
+  return sides;
 }
 
 const matrix = new THREE.Matrix4();

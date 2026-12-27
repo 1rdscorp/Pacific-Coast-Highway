@@ -93,7 +93,7 @@
 /* On the right. This column never makes the page any longer than the journey does: the list of keys shows as many of them as there is room for. */
 .beside { grid-column: 3; display: flex; flex-direction: column; justify-content: flex-end; gap: 0.8rem; height: 0; min-height: 100%; min-width: 0; }
 
-/* Controls and picture quality */
+/* Controls, sound and picture quality */
 .setup { display: flex; flex-direction: column; min-height: 0; padding: 1.15rem 1.3rem 1.2rem; }
 .setup > * { flex: none; }
 /* What does not fit goes into a second column, and that is cut off. So are the words for screen readers in it, if the list is what their places count from. */
@@ -109,6 +109,9 @@
 .more { display: flex; gap: 0.4rem; margin-bottom: 0.95rem; }
 .more .button { min-height: 2.4rem; }
 .more .button:first-child { flex: 1; }
+.sound.dial { grid-template-columns: auto 1fr auto; align-items: center; gap: 0 0.9rem; margin-bottom: 0.75rem; }
+.sound.dial label { font-size: 1rem; font-weight: 800; }
+.sound.off [type='range'] { opacity: 0.45; }
 .quality { display: grid; grid-template-columns: repeat(3, auto); gap: 0.4rem; }
 .quality legend { margin-bottom: 0.4rem; }
 .quality label {
@@ -116,7 +119,7 @@
   box-shadow: inset 0 0 0 0.09rem var(--ink); line-height: 1.2; text-align: center;
 }
 .quality b { font-size: 0.95rem; font-weight: 600; }
-.quality span { font-size: 0.8rem; }
+.quality label span { font-size: 0.8rem; }
 .quality label:hover { background: #14191b14; }
 .quality label:has(:checked) { background: var(--ink); color: var(--white); }
 
@@ -138,7 +141,7 @@
   .start footer { margin: 0 -0.9rem; padding-inline: 0.9rem; }
 }
 /* Shallow panes: just the names. The pause menu has one more button, so there it happens sooner. */
-@media (max-height: 43.75em) and (min-width: 42.5625em) {
+@media (max-height: 44.75em) and (min-width: 42.5625em) {
   .place-blurb { display: none; }
   .place { padding-block: 0.3rem; }
 }
@@ -147,7 +150,7 @@
   .paused .place { padding-block: 0.3rem; }
 }
 /* What a page inside another one leaves on a laptop: everything moves closer together. */
-@media (max-height: 40em) and (min-width: 42.5625em) {
+@media (max-height: 41.25em) and (min-width: 42.5625em) {
   .start { row-gap: 0.5rem; padding-top: 0.5rem; }
   .journey { padding-top: 0.8rem; }
   .journey header { padding-bottom: 0.6rem; }
@@ -160,6 +163,25 @@
   .headings { margin-top: 0.5rem; }
   .journey > .button { margin-bottom: 0.6rem; }
   .go { padding-block: 0.6rem 0.8rem; }
+}
+/* On the right, whatever can be done without goes little by little, so that the keys that everybody needs stay in every window of a laptop. */
+@media (max-height: 65em) and (min-width: 42.5625em) {
+  .setup h2 { display: none; }
+  .setup .keys { margin: 0 0 0.5rem; }
+  .setup .keys div { padding-block: 0.15rem; }
+  .beside > .plate { padding-block: 0.8rem; }
+  .beside > .conditions { gap: 0.6rem; }
+  .more { margin-bottom: 0.75rem; }
+  .sound.dial { margin-bottom: 0.65rem; }
+}
+@media (max-height: 53.5em) and (min-width: 42.5625em) {
+  .quality { grid-template-columns: auto repeat(3, auto); align-items: center; }
+  .quality legend { float: left; margin: 0 0.4rem 0 0; }
+  .quality :is(legend span, label span) { display: none; }
+  .quality label { min-height: 2.1rem; }
+  .setup .keys div { padding-block: 0.1rem; }
+  .more .button { min-height: 2.15rem; }
+  .beside { gap: 0.6rem; }
 }
 /* Phones and narrow panes: one column that scrolls, with the view showing above it. */
 @media (max-width: 42.5em) {

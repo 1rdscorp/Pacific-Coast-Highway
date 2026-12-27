@@ -15,13 +15,15 @@ import { AirLines } from './AirLines';
 import type { CabGlass } from './CabGlass';
 import { CarModel, TRACTOR_WHEEL_NAMES } from './CarModel';
 import { Cockpit } from './Cockpit';
-import { FORESIGHT, moveSelector, putDown, refusal, showBeams, standsOn, touchDown } from './common';
+import { FORESIGHT, moveSelector, putDown, refusal, showSwitches, standsOn, touchDown } from './common';
 import { FifthWheel } from './FifthWheel';
+import { HandNoises } from './HandNoises';
 import { AirBrakes } from './parts/AirBrakes';
 import { Chassis } from './parts/Chassis';
 import { Diesel } from './parts/Diesel';
 import { Feet } from './parts/Feet';
 import { Hitch } from './parts/Hitch';
+import { Rebound } from './parts/Rebound';
 import { Steering } from './parts/Steering';
 import { TractionControl } from './parts/TractionControl';
 import { TruckGearbox } from './parts/TruckGearbox';
@@ -34,7 +36,8 @@ import { EXTRA_ROUNDS, Trailer } from './Trailer';
 import { TruckAdvice } from './TruckAdvice';
 import { tractorParts, wheelBoxes } from './truckShape';
 import { driveWeight, FRONT, onPlate, PLATE, REAR, tractorShells, tractorWheels, turning, type LoadName } from './truckSpec';
-import type { Dash, Handling, MirrorView, Outlook, Outside, TruckDash, TyreContact, Vehicle, VehicleBody, VehicleCommand, VehicleContext, VehicleViews } from './Vehicle';
+import { allDark, allOff } from './Vehicle';
+import type { Dash, EngineNote, Handling, MirrorView, Noise, Outlook, Outside, Towed, TruckDash, TyreContact, Vehicle, VehicleBody, VehicleCommand, VehicleContext, VehicleViews } from './Vehicle';
 import { WaterAdvice } from './WaterAdvice';
 
 const TRUCK = PHYSICS.truck;
@@ -86,9 +89,14 @@ export class Truck implements Vehicle {
   };
   readonly handling: Handling;
   readonly bodies: readonly VehicleBody[];
-  readonly outside: Outside = { headlights: 'off', wipers: 0 };
+  readonly outside: Outside = allOff();
+  readonly engineNote: EngineNote = { rpm: TRUCK.engine.idleRpm, load: 0, brake: 0, boost: 0, cut: false };
+  readonly noises: { what: Noise; strength: number }[] = [];
+  private readonly hands = new HandNoises(this.noises);
   readonly dash: Dash & { truck: TruckDash };
   readonly tyres: TyreContact[];
+  /** What the tractor has without its trailer. */
+  private readonly alone: { readonly bodies: readonly VehicleBody[]; readonly tyres: readonly TyreContact[] };
   speed = 0;
   wheelsDown = 0;
   upset = false;
@@ -109,6 +117,7 @@ export class Truck implements Vehicle {
   aidsOff = false;
   /** Step of the engine brake, 0 for off. */
   engineBrake = 0;
+  private readonly rebound: Rebound;
   private readonly rigid: RAPIER.RigidBody;
   private readonly pose = new SmoothPose();
   private readonly plate: FifthWheel;
@@ -155,10 +164,12 @@ export class Truck implements Vehicle {
     this.waterAdvice = new WaterAdvice(this.chassis.wheels, (message) => ctx.say?.(message));
     this.trailer = new Trailer(physics, ctx, load, models.trailer);
     this.hitch = new Hitch(VAN.hitch, physics, this.rigid, this.trailer.rigid, PLATE, this.trailer.pin, onPlate(load));
+    this.rebound = new Rebound(TRUCK.thrownBack, world);
     this.wheels = [...this.chassis.wheels, ...this.trailer.chassis.wheels];
     this.engine = new Diesel(TRUCK.engine);
     this.gearbox = new TruckGearbox(TRUCK.gearbox, this.engine, this.chassis.wheels.filter((w) => w.spec.driven));
     this.brakes = new AirBrakes(TRUCK.brakes, this.chassis, this.trailer.chassis, physics.dt);
+    this.brakes.heard = (what, strength) => { this.noises.push({ what, strength }); };
     this.traction = new TractionControl(TRUCK.traction, TRUCK.traction.hardest);
     this.help = { add: this.chassis.wheels.map(() => 0), share: this.chassis.wheels.map(() => 1) };
     this.feet = new Feet(TRUCK, this.gearbox, this.chassis);
@@ -167,7 +178,8 @@ export class Truck implements Vehicle {
     const steering = { ...TRUCK.steering, insists: { ...insists, limit: insists.limit[load] } };
     this.steering = new Steering(steering, TRUCK.wheelbase, FRONT, TRUCK.track.front, turns.understeer, TRUCK.tires);
     this.handling = {
-      steerFor: (curvature, pull) => this.steering.handsFor(curvature, pull), rearAxle: REAR, rearSlip: turns.rearSlip,
+      steerFor: (curvature, pull) => this.steering.handsFor(curvature, pull), rearAxle: REAR, nose: FRONT + TRUCK.bodywork.nose, tail: TRUCK.bodywork.end - FRONT, half: size.width / 2,
+      sharpest: Math.tan(TRUCK.steering.maxAngle) / TRUCK.wheelbase, steers: TRUCK.steering.wheelRate / TRUCK.wheelbase, pulls: VAN.loads[load].pulls, towed: () => this.towed, rearSlip: turns.rearSlip,
       // half of what the trailer cuts off
       wide: (curvature) => (this.coupled ? Math.min(TRUCK.autopilot.widest, (Math.abs(curvature) * (VAN.wheelbase ** 2 + TRUCK.wheelbase ** 2)) / 4) : 0),
       manner: { ...PHYSICS.autopilot, ...TRUCK.autopilot },
@@ -196,7 +208,7 @@ export class Truck implements Vehicle {
     };
     this.dash = {
       selector: 'P', gear: 0, rpm: engine.idleRpm, redline: engine.redline, maxRpm: 2500,
-      lamps: { lowBeams: false, highBeams: false, parkingBrake: false, abs: false, stability: false, stabilityOff: false, antiLockOff: false, lowAir: false, hotBrakes: false },
+      lamps: allDark(),
       truck: {
         air: { front: 0, rear: 0, applied: 0 }, lowAir: brakes.warning, mostAir: 150, drum: 0, fades: fade(0.8), half: fade(0.5),
         engineBrake: 0, engineBrakeSteps: engine.steps.length, retarding: false, trailer: 'on', oil: 0, boost: 0,
@@ -207,6 +219,15 @@ export class Truck implements Vehicle {
       touching: false, x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, surface: 'asphalt', width: w.spec.width, ...(w.spec.dual ? { dual: w.spec.dual } : {}), left: w.left,
       load: 0, speed: 0, slide: 0, heat: 0,
     }));
+    this.alone = { bodies: this.bodies.slice(0, 1), tyres: this.tyres.slice(0, this.chassis.wheels.length) };
+  }
+
+  get joined(): readonly VehicleBody[] {
+    return this.coupled ? this.bodies : this.alone.bodies;
+  }
+
+  get rolling(): readonly TyreContact[] {
+    return this.coupled ? this.tyres : this.alone.tyres;
   }
 
   private get coupled(): boolean {
@@ -217,12 +238,27 @@ export class Truck implements Vehicle {
     return this.coupling === 'lowering' || this.coupling === 'raising';
   }
 
+  /** The trailer as auto-drive sees it, while it is on. */
+  private get towed(): Towed | null {
+    const { van, object, trailer, coupled } = this;
+    if (!coupled) return null;
+    forward.set(0, 0, 1).applyQuaternion(object.quaternion);
+    pulled.set(0, 0, 1).applyQuaternion(trailer.object.quaternion);
+    van.turned = Math.atan2(forward.x * pulled.z - forward.z * pulled.x, forward.x * pulled.x + forward.z * pulled.z);
+    return van;
+  }
+  private readonly van = { pin: -PLATE.z, ahead: VAN.kingpin, behind: VAN.size.length - VAN.kingpin, base: VAN.wheelbase, half: VAN.size.width / 2, turned: 0 };
+
   /** From the tractor's centre of mass to the back of the trailer, or to the end of its own frame. */
   get tail(): number {
     return this.coupled ? this.room : TRUCK.bodywork.end - FRONT;
   }
   readonly room = VAN.size.length - VAN.kingpin - PLATE.z;
   readonly steeringLock = TRUCK.steering.maxAngle * TRUCK.steering.ratio;
+
+  get steeringWheel(): number {
+    return -this.steering.angle * TRUCK.steering.ratio;
+  }
 
   get glass(): CabGlass | null {
     return this.looks.glass;
@@ -290,8 +326,10 @@ export class Truck implements Vehicle {
   }
 
   tick(dt: number, input: DriveInput): void {
+    this.rebound.beforeStep(this.bodies);
     const { rigid, chassis, trailer, gearbox, engine, brakes, steering, feet, traction, help } = this;
     this.vitals.tick(dt, engine, this.speed);
+    this.hands.tick(gearbox.selector, gearbox.shifting, false); // its parking brake works with air, and AirBrakes.ts tells about that
     const { ground, wetness } = this.ctx;
     const working = this.legsMove;
     const asked = working || input.throttle > 0.02 || input.brake > 0.02 || input.steer !== 0 || (input.handbrake && gearbox.selector !== 'P');
@@ -376,6 +414,11 @@ export class Truck implements Vehicle {
     } else if (this.trailerQuiet > SLEEPS) trailer.rigid.sleep();
   }
 
+  disturb(): void {
+    this.quiet = this.trailerQuiet = 0;
+    for (const { rigid } of this.bodies) if (rigid.isEnabled() && rigid.isSleeping()) rigid.wakeUp();
+  }
+
   /** The pull to the side on the trailer while a bend is to blame for it, g. A slope beside the road or a guardrail pushes it as well. */
   private get bendPull(): number {
     const { cornering, wheels } = this.trailer.chassis;
@@ -420,6 +463,7 @@ export class Truck implements Vehicle {
       trailer.stand(lerp(VAN.legs.raised, this.reach, this.legs));
       if (this.legs < 1) return;
       hitch.open();
+      this.noises.push({ what: 'uncoupled', strength: 1 });
       for (const w of drives) w.carry(driveWeight(0));
       this.coupling = 'off';
       this.clear = false;
@@ -455,6 +499,7 @@ export class Truck implements Vehicle {
     const speed = Math.abs(chassis.forward);
     if (Math.abs(at.y) < 0.3 && Math.abs(at.z) < 2 * JAWS.ahead && Math.abs(at.x) < JAWS.aside && speed < JAWS.speed && at.z > -JAWS.ahead) {
       hitch.close();
+      this.noises.push({ what: 'coupled', strength: 1 });
       this.coupling = 'raising';
       this.far = 0;
       this.ctx.say?.('The kingpin has locked. Raising the legs.');
@@ -472,6 +517,7 @@ export class Truck implements Vehicle {
 
   afterStep(): void {
     const { rigid, trailer } = this;
+    this.rebound.afterStep(this.joined, this.physics.dt);
     const at = rigid.translation();
     turn.copy(rigid.rotation());
     this.pose.record(this.physics.toMapX(at.x), at.y, this.physics.toMapZ(at.z), turn);
@@ -504,6 +550,10 @@ export class Truck implements Vehicle {
     dash.selector = gearbox.selector === 'D' && gearbox.manual ? 'M' : gearbox.selector;
     dash.gear = gearbox.selector === 'D' ? gearbox.gear : 0;
     dash.rpm = engine.rpm;
+    this.engineNote.rpm = engine.rpm;
+    this.engineNote.load = engine.load;
+    this.engineNote.brake = engine.retarding;
+    this.engineNote.boost = engine.blowing;
     dash.fuel = vitals.fuel;
     dash.coolant = vitals.coolant;
     dash.odometer = vitals.odometer;
@@ -517,7 +567,7 @@ export class Truck implements Vehicle {
     t.engineBrake = this.engineBrake;
     t.retarding = engine.retarding > 0.3;
     t.trailer = this.coupling === 'on' ? 'on' : this.coupling === 'off' ? 'off' : 'busy';
-    showBeams(this);
+    showSwitches(this);
     dash.lamps.parkingBrake = this.parking || brakes.popped;
     dash.lamps.abs = brakes.active;
     dash.lamps.antiLockOff = this.aidsOff;
@@ -528,7 +578,7 @@ export class Truck implements Vehicle {
   present(alpha: number): void {
     const tick = this.physics.dt;
     this.pose.show(this.object, alpha, this.ctx.origin);
-    this.looks.pose((1 - alpha) * tick, tick, -this.steering.angle * TRUCK.steering.ratio);
+    this.looks.pose((1 - alpha) * tick, tick, this.steeringWheel);
     this.trailer.present(alpha);
     this.lines.present(clamp((LINES_OFF[1] - this.legs) / (LINES_OFF[1] - LINES_OFF[0]), 0, 1));
     Object.assign(this.looks.lamps, { brake: this.lampsLit > 0, reverse: this.gearbox.selector === 'R' });
@@ -572,8 +622,10 @@ export class Truck implements Vehicle {
     this.feet.reset();
     this.gearbox.reset(speed > 0 ? 'D' : 'P', speed);
     this.brakes.reset(speed === 0, moved);
+    this.hands.put(this.gearbox.selector);
     this.traction.reset();
     this.steering.reset();
+    this.rebound.jump(this.bodies);
     this.showDash();
     const here = rigid.translation();
     this.pose.jump(physics.toMapX(here.x), here.y, physics.toMapZ(here.z), turn.copy(rigid.rotation()));
@@ -608,6 +660,7 @@ function mirror(kind: keyof typeof TRUCK.views.mirrors, side: 1 | -1): MirrorVie
 }
 
 const forward = new THREE.Vector3();
+const pulled = new THREE.Vector3();
 const up = new THREE.Vector3();
 const push = new THREE.Vector3();
 const apart = new THREE.Vector3();

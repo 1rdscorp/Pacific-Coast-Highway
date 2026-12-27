@@ -75,17 +75,17 @@ flowers and the fat leaves of the ice plant, for which there is no scan. The sha
 | [Flower Ursinia](https://polyhaven.com/a/flower_ursinia) | Jenelle van Heerden, Rico Cilliers | Leaves of poppies and daisies |
 
 Every other GLB in `public/models`, with the steel and timber pictures inside them, is original work made for this project by
-the scripts in `tools/models`. No real vehicle brands, logos or names are used: the shapes of the sedan, the tractor and the trailer,
-their brand and model names and their license plates are invented. The lettering on all of them, and on the ROAD CLOSED signs, is drawn
-from the Overpass font (see below). The positions and footprints of the Point Sur light station buildings, and of all houses, come from
+the scripts in `tools/models`. No real vehicle brands, logos or names are used, as far as we know: the shapes of the sedan, the tractor, the trailer and the 17
+vehicles of the traffic, their makers, names, badges and license plates are invented. What was looked up to make sure of that, and what was not, is told in
+[docs/notes/names.md](docs/notes/names.md): **no trademark register was searched, and that is still to be done before the game is sold.** The lettering on
+all of them, and on the ROAD CLOSED signs, is drawn from the Overpass font (see below). The positions and footprints of the Point Sur light station buildings, and of all houses, come from
 OpenStreetMap (ODbL, see above).
 
 ## The car
 
 Its weight, springs, tires, engine and gears are facts and measurements looked up in the reports, papers and road tests listed in
 [docs/CAR.md](docs/CAR.md#where-the-numbers-come-from), most of them published by US government agencies. No files, texts or
-pictures from them are in the game. Its brand and model name are invented: they were compared with long lists of real makes and
-models, which is not a trademark search.
+pictures from them are in the game. Its brand and model name are invented, see [Models](#models).
 
 ## The tractor
 
@@ -93,8 +93,7 @@ Its measurements are facts: widths, heights and places of parts from the body bu
 sheets of fifth wheels, tires and wheels, and from a laser scan that the US Environmental Protection Agency published
 ([tractor-trailer geometries](https://www.epa.gov/verified-diesel-tech/tractor-trailer-geometries-computational-fluid-dynamics)).
 Lamps and reflecting tape are where US law (49 CFR 571.108) wants them. No file, drawing or picture from these sources is in the
-game; the shape, with its grille and its lamps, was drawn for this project. Like that of the car, its brand and model name are
-invented and were compared with lists of real ones, which is not a trademark search.
+game; the shape, with its grille and its lamps, was drawn for this project. Its brand and model name are invented, see [Models](#models).
 
 ## The trailer
 
@@ -103,6 +102,13 @@ Environmental Protection Agency published
 ([tractor-trailer geometries](https://www.epa.gov/verified-diesel-tech/tractor-trailer-geometries-computational-fluid-dynamics)).
 Lamps and reflecting tape are where US law (49 CFR 571.108, 571.223 and 571.224) wants them. No file, drawing or picture from these
 sources is in the game. The paint is invented and carries no name; so is the license plate.
+
+## The traffic
+
+How long, wide, high and heavy each kind of vehicle is follows the published measurements of several real ones of that kind, and the shares of the colors are statistics of Axalta and iSeeCars about cars on
+American roads. How many vehicles there are was counted by Caltrans, and how people drive follows studies that are listed in [docs/notes/traffic.md](docs/notes/traffic.md). These are facts; no file, drawing or
+picture from these sources is in the game. The shapes, the people in the vehicles, the badges of the invented makers and the lettering (COAST TOURS, FRESH FISH, KEEP BACK 200 FEET) were made for this project by the
+scripts in `tools/models/traffic`. The tractor of the semi trucks is thinned out from the one that you drive.
 
 ## The cabins
 
@@ -141,6 +147,49 @@ No photo, or part of one, is included.
 
 Shapes and dimensions were measured in USGS lidar point clouds (project CA_FEMA_Z4_B1_2018, public domain) and taken from
 published figures listed in [docs/BRIDGES.md](docs/BRIDGES.md). No drawings or photos are included.
+
+## Sounds
+
+The files in `public/sounds` are cut out of the recordings below by `tools/sounds/build.py`. All of them are CC0 1.0 (no rights reserved, commercial use allowed, credit not required) or in the public domain, and
+that was read on the page of every single one. Some titles name real makes, because that is what the authors called their files: those names are on this page only, and nowhere in the game.
+
+The recordings of the USC School of Cinematic Arts are film sound effects of the last century, which the university was given and which Craig Smith digitized and released as CC0. Who recorded them first is not
+known, and [one writer in the forum of freesound.org](https://freesound.org/forum/legal-help-and-attribution-questions/44638/) has called this license "not 100% clear". The risk seems small, but that is for you to
+decide before you sell the game. Whoever wants to be quite safe replaces the eight files that are made from them: `lever-truck`, `crash-light-1`, `crash-light-2`, `crash-middle-1`, `crash-middle-2`,
+`crash-heavy-1`, `crash-heavy-2` and `scrape`. [docs/SOUNDS.md](docs/SOUNDS.md) tells how. Those of the US National Park Service are works of the United States government.
+
+Copies from freesound.org are the previews that the site offers to everybody. The originals there are lossless and need a free account.
+
+| Recording | By | License | Our copy | Used for |
+|---|---|---|---|---|
+| [Chrysler LHS tire squeal 04 (04-25-2009).wav](https://freesound.org/people/audible-edge/sounds/71739/) | audible-edge | CC0 1.0 | `tire-squeal-long.ogg` | `tire-squeal` |
+| [screeching tyres / tires](https://freesound.org/people/johnnydekk/sounds/614627/) | johnnydekk | CC0 1.0 | `tire-screeches-made.ogg` | `tire-skid` |
+| [Car rolling on asphalt .wav](https://freesound.org/people/orlandorizo/sounds/591079/) | orlandorizo | CC0 1.0 | `road-inside-small-car.ogg` | `road-inside`, `bump-1`, `bump-2` |
+| [Car driving on gravel dirt road, close recording from outside with slight motor and muffled wind](https://freesound.org/people/felix.blume/sounds/685230/) | felix.blume | CC0 1.0 | `gravel-outside-wheel.ogg` | `gravel` |
+| [desert gale-force wind on window.wav](https://freesound.org/people/bruno.auzet/sounds/527431/) | bruno.auzet | CC0 1.0 | `wind-howl-window.ogg` | `wind-howl` |
+| [Car Turn Signal Blinker Left and Right.wav](https://freesound.org/people/ProductionNow/sounds/195994/) | ProductionNow | CC0 1.0 | `turn-signal.ogg` | `signal-on`, `signal-off`, `signal-lever` |
+| [oceanwaves-10.wav](https://freesound.org/people/Rmutt/sounds/156598/) | Rmutt | CC0 1.0 | `surf-swell-point-reyes.ogg` | `surf-swell` |
+| [Ocean waves crushing on the chilean shore.](https://freesound.org/people/felix.blume/sounds/155641/) | felix.blume | CC0 1.0 | `surf-rocks-atacama.ogg` | `surf-rocks` |
+| [Waves Crashing Against Wall/Breakwater.wav](https://freesound.org/people/Ali_6868/sounds/384359/) | Ali_6868 | CC0 1.0 | `surf-breakwater-close.ogg` | `surf-hit-1`, `surf-hit-2` |
+| [Rain from inside car](https://freesound.org/people/jankooiker/sounds/237941/) | jankooiker | CC0 1.0 | `rain-inside-car.ogg` | `rain-car` |
+| [rain heavy on truck semi trailer metal roof recorded from inside resonant loud.flac](https://freesound.org/people/kyles/sounds/454124/) | kyles | CC0 1.0 | `rain-truck-roof.ogg` | `rain-truck` |
+| [Car Windshield Wipers](https://freesound.org/people/kev_durr/sounds/349188/) | kev_durr | CC0 1.0 | `wipers.wav` | `wiper-1`, `wiper-2` |
+| [trucksequence.wav](https://freesound.org/people/beroland1/sounds/167428/) | beroland1 | CC0 1.0 | `truck-sequence.ogg` | `air-burst-1`, `air-burst-2`, `air-hiss` |
+| [tractor connecting to trailer with air brk.WAV](https://freesound.org/people/goose278/sounds/165167/) | goose278 | CC0 1.0 | `tractor-couples-trailer.wav` | `coupling-latch`, `coupling-air` |
+| [Column Gear Select Down (mono).wav](https://freesound.org/people/E-Audio/sounds/118242/) | E-Audio | CC0 1.0 | `shift-lever-column-down.wav` | `lever-car-1` |
+| [Column Gear Select Up (mono).wav](https://freesound.org/people/E-Audio/sounds/118243/) | E-Audio | CC0 1.0 | `shift-lever-column-up.wav` | `lever-car-2` |
+| [VEHMisc Car gear shift lever CS USC](https://archive.org/details/SSE_Library_VEHICLES) | USC School of Cinematic Arts | CC0 1.0 | `shift-lever-floor.flac` | `lever-truck` |
+| [DESTRCrsh Various side swipes and metallic crashes; CS USC](https://archive.org/details/SSE_Library_DESTRUCTION) | USC School of Cinematic Arts | CC0 1.0 | `crash-side-swipes.flac` | `crash-light-1`, `crash-light-2`, `crash-middle-1`, `scrape` |
+| [METLImpt Car Crashes; four versions CS USC](https://archive.org/details/SSE_Library_METAL) | USC School of Cinematic Arts | CC0 1.0 | `crash-four.flac` | `crash-middle-2`, `crash-heavy-2` |
+| [DESTRCrsh Big heavy car crash CS USC](https://archive.org/details/SSE_Library_DESTRUCTION) | USC School of Cinematic Arts | CC0 1.0 | `crash-heavy.flac` | `crash-heavy-1` |
+| [Sound Gallery: western-gull](https://www.nps.gov/subjects/sound/sounds-western-gull.htm) | National Park Service | Public domain | `gull-western.mp3` | `gull-1`, `gull-2` |
+| [Sound Gallery: white-crowned-sparrow](https://www.nps.gov/subjects/sound/sounds-white-crowned-sparrow.htm) | National Park Service | Public domain | `sparrow-white-crowned.mp3` | `sparrow` |
+| [Sea lions screaming on a rock in the Pacific Ocean (Chile)](https://freesound.org/people/felix.blume/sounds/146750/) | felix.blume | CC0 1.0 | `sea-lions-on-rock.ogg` | `sea-lions` |
+
+All other sounds are made for this project: engines, the noise of tires, wind, rain on the road and the distant roar of the sea, horns, crickets, the buzzer, the rumble strip, the knock of a tire on a joint and
+the ring of a guardrail are worked out by the code in `src/sound`. How loud things are, how tires and wind grow with the speed, what a cabin keeps out and how a vehicle that passes sounds follows published
+measurements, above all the Traffic Noise Model 3.0 of the Federal Highway Administration, measurements of 23 cars by the National Bureau of Standards, and reports of the Federal Motor Carrier Safety
+Administration on truck cabs. The overtones of the horns and the chirp of the cricket were measured on free recordings that are not in the game. These are facts; no file from them is in the game.
 
 ## Interface
 
@@ -188,6 +237,8 @@ The rest was written for this game, much of it after methods and formulas that o
 | The smooth top of the fog bank | C. Sigg and M. Hadwiger (2005) |
 | How many raindrops there are, how large and how fast; the wind that drives them up a windshield | J. Marshall and W. Palmer (1948), D. Atlas and others (1973); a [study of 2024](https://doi.org/10.3390/app14093763) |
 | Smooth edges on Low | FXAA by Timothy Lottes (NVIDIA) |
+| How drivers keep their distance; how fast they take a bend | M. Treiber, A. Kesting and D. Helbing (2010 and 2014); J. Bonneson and others (2007) |
+| How loud a sound is to the ear | ITU-R BS.1770, a standard of the International Telecommunication Union |
 | Fine grain that hides bands in the sky and steps in clouds, and lets plants fade away | J. Jimenez (2014) |
 | Asphalt without a seam, `tools/textures/quilt.py` | A. Efros and W. Freeman (2001) |
 | Random grain in the pictures on the car, the truck, the trailer, the buildings and the things beside the road (`tools/models`) | A one-line sine formula that has long gone round among programmers; who wrote it first is not known for certain |
@@ -204,6 +255,7 @@ The full license texts for the software and the font ship with the game in `publ
 | Vite, Vitest | Building and testing | MIT |
 | TypeScript, Playwright | Checking the code; playing the game in a hidden browser, and photographing the scans of plants | Apache 2.0 |
 | glTF Transform, meshoptimizer | Writing models, thinning out the scanned rocks | MIT |
-| Python with NumPy, SciPy, Rasterio | Map data and pictures | BSD |
+| Python with NumPy, SciPy, Rasterio | Map data, pictures and sounds | BSD |
+| FFmpeg with LAME | Reading recordings, writing MP3 files | LGPL |
 | laspy with lazrs | Reading laser points | BSD, MIT |
 | pyproj, Pillow | Map coordinates, pictures | MIT, MIT-CMU |

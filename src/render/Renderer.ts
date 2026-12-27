@@ -13,6 +13,7 @@
  */
 import * as THREE from 'three';
 import type { GraphicsPreset } from '../config/graphics';
+import { trafficUniforms } from '../traffic/draw/trafficPage';
 import { beadStrength } from '../vehicles/beads';
 import { cabinUniforms } from '../vehicles/cabinLight';
 import type { Vehicle } from '../vehicles/Vehicle';
@@ -114,6 +115,7 @@ export class Renderer {
     this.made = 0;
     world.ocean.lookAtLand(this.land);
     world.road.lookAtLand(this.land);
+    this.vehicleSky.dress(world.cars.materials);
   }
 
   /** The player has got this vehicle. */
@@ -181,7 +183,7 @@ export class Renderer {
     }
     gl.info.reset();
     this.shared.send();
-    this.pictures.put({ overhead: overheadUniforms.overhead.value[0], lampPattern: lampUniforms.lampPattern.value[0]! });
+    this.pictures.put({ overhead: overheadUniforms.overhead.value[0], lampPattern: lampUniforms.lampPattern.value[0]!, trafficPage: trafficUniforms.trafficPage.value });
     clock.begin('sky');
     if (world) {
       const { atmosphere, conditions, lamps } = world.ctx;

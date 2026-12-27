@@ -307,6 +307,30 @@ describe('with keys', () => {
     }
   });
 
+  it('says without a gap that its limiter is at work, for as long as the pedal is down, and at no other time', async () => {
+    const t = await TestTrack.create();
+    const { gearbox, engineNote } = t.car;
+    gearbox.byHand(true);
+    gearbox.gear = 1;
+    Object.assign(t.input, REAL, { throttle: 1 });
+    t.run(0.5);
+    t.until(() => t.car.engine.rpm > CAR.engine.limitRpm, 20, () => expect(engineNote.cut).toBe(false));
+    t.tick();
+    let pulls = 0;
+    t.run(2, () => {
+      expect(engineNote.cut).toBe(true);
+      expect(engineNote.load).toBeGreaterThan(0.95);
+      if (t.car.engine.torque > 0) pulls++;
+    });
+    expect(pulls, 'the engine itself gets fuel only now and then').toBeGreaterThan(5);
+    expect(pulls).toBeLessThan(120);
+    t.input.throttle = 0;
+    t.run(0.25);
+    expect(engineNote.load).toBeLessThan(0.2);
+    t.run(0.5);
+    t.run(1, () => expect(engineNote.cut).toBe(false));
+  });
+
   it('a touch of the brake at a standstill does not select reverse, holding it does', async () => {
     const t = await TestTrack.create();
     t.put(10);

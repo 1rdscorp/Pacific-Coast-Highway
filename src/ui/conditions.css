@@ -1,4 +1,4 @@
-/* Time of day and weather, on a plate of their own on the start screen and in the pause menu. */
+/* Time of day, weather and traffic, on a plate of their own on the start screen and in the pause menu. */
 
 .conditions { display: grid; gap: 0.75rem; padding: 1.05rem 1.3rem 1.15rem; }
 .time { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0.5rem 0.6rem; }
@@ -85,11 +85,33 @@
 .soon { grid-column: 1 / -1; min-height: 1.15em; margin: -0.05rem 0 -0.45rem; font-size: 0.92rem; line-height: 1.15; text-align: center; }
 .start:not(.paused) .soon { display: none; }
 
-:is(.paces, .weathers) input { appearance: none; position: absolute; inset: 0; margin: 0; border-radius: inherit; cursor: pointer; }
-:is(.paces, .weathers) label:hover { background: #14191b14; }
-:is(.paces, .weathers) label:has(:checked) { background: var(--ink); color: var(--white); }
+/* Traffic: five steps from nobody to a full road */
+.traffic { display: grid; grid-template-columns: 1.1fr 1fr 1.35fr 1fr 0.9fr; border-radius: 0.4rem; }
+.traffic p { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.6rem; margin-bottom: 0.4rem; line-height: 1.15; }
+.traffic p b { font-size: 1rem; font-weight: 800; }
+.traffic p span { font-size: 0.92rem; }
+.traffic label { position: relative; display: grid; place-content: center; min-height: 2.1rem; box-shadow: inset 0 0 0 0.09rem var(--ink); }
+.traffic label + label { margin-left: -0.09rem; }
+.traffic label:first-of-type { border-radius: 0.4rem 0 0 0.4rem; }
+.traffic label:last-of-type { border-radius: 0 0.4rem 0.4rem 0; }
+.traffic label b { font-size: 0.95rem; font-weight: 600; }
+.traffic .alone { display: none; }
+@media (max-height: 53.5em) and (min-width: 42.5625em) {
+  .traffic { grid-template-columns: 1.75fr 1fr 1.3fr 1fr 0.85fr; }
+  .traffic p, .traffic .alone + b { display: none; }
+  .traffic .alone { display: inline; }
+  .weathers label { min-height: 2.35rem; }
+}
+@media (max-height: 44em) and (min-width: 42.5625em) {
+  .marks { display: none; }
+}
+
+:is(.paces, .weathers, .traffic) input { appearance: none; position: absolute; inset: 0; margin: 0; border-radius: inherit; cursor: pointer; }
+.traffic input { outline-offset: 0; } /* or the ring covers the words beside it */
+:is(.paces, .weathers, .traffic) label:hover { background: #14191b14; }
+:is(.paces, .weathers, .traffic) label:has(:checked) { background: var(--ink); color: var(--white); }
 
 @media (forced-colors: active) {
   .sky, .day::after, .day input { forced-color-adjust: none; } /* the band is a picture */
-  .paces, .weathers label { border: 1px solid; }
+  .paces, :is(.weathers, .traffic) label { border: 1px solid; }
 }

@@ -1,5 +1,5 @@
 /**
- * Walking over a menu in four directions, with a gamepad or the arrow keys: to the button, slider or choice that lies next that way. Left and right
+ * Walking over a menu in four directions, with a gamepad or the arrow keys: to the button, slider, switch or choice that lies next that way. Left and right
  * change a slider. In a row of choices they choose, as the arrow keys do in every browser. In a list from top to bottom one can pass by
  * without choosing.
  */
@@ -13,7 +13,6 @@ type Thing = HTMLElement;
 const isRadio = (t: Element | null): t is HTMLInputElement => t instanceof HTMLInputElement && t.type === 'radio';
 const isTab = (t: Element): boolean => t.getAttribute('role') === 'tab';
 export const isSlider = (t: Element | null): t is HTMLInputElement => t instanceof HTMLInputElement && t.type === 'range';
-export const isSwitch = (t: Element | null): t is HTMLInputElement => t instanceof HTMLInputElement && t.type === 'checkbox';
 
 /** Everything in `scope` that can be pressed or moved now. */
 function things(scope: HTMLElement, over = THINGS): Thing[] {
@@ -57,10 +56,6 @@ export function step(scope: HTMLElement, way: Way, { far = 1, over = THINGS }: {
   const sideways = way === 'left' || way === 'right';
   const on = way === 'right';
   if (sideways && isSlider(now)) return slide(now, on ? far : -far);
-  if (sideways && isSwitch(now)) {
-    if (now.checked !== on) now.click();
-    return;
-  }
   const row = rowOf(now, scope);
   const next = sideways ? row[row.indexOf(now) + (on ? 1 : -1)] : undefined;
   if (next) {

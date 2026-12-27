@@ -1,6 +1,7 @@
 // Writes every placeholder model to public/models and lists them in models.json.
-//   npm run models              all of them
-//   npm run models -- guardrail only ids that contain "guardrail"
+//   npm run models                       all of them
+//   npm run models -- traffic-suv        only the one that is called so
+//   npm run models -- guardrail          there is none of that name, so all whose names contain it (chosen.mjs)
 //
 // Each file in tools/models/parts exports an array of { id, file, about, nodes?, light?, scan?, build(model) },
 // or a function that returns one, given a map section (bridges are built to fit their canyons). `light` is for models with a
@@ -14,12 +15,13 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync,
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runnerImport } from 'vite';
+import { chosen } from './chosen.mjs';
 import { make } from './make.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
 const out = resolve(root, 'public/models');
-const only = process.argv[2];
+const word = process.argv[2];
 
 /** The real road and features of every finished map section, for models that must fit the terrain (bridges). */
 async function loadMaps() {
@@ -44,34 +46,36 @@ const missed = [];
 const save = (list) => writeFileSync(manifestPath, JSON.stringify({ format: 1, models: list }, null, 2) + '\n');
 const maps = await loadMaps();
 mkdirSync(out, { recursive: true });
+const entries = [];
 for (const f of readdirSync(resolve(here, 'parts')).filter((n) => n.endsWith('.mjs')).sort()) {
   const { default: part } = await import(pathToFileURL(resolve(here, 'parts', f)).href);
-  const entries = typeof part === 'function' ? maps.flatMap((map) => part(map)) : part;
-  for (const e of entries) {
-    const before = old[e.id];
-    const path = resolve(out, e.file);
-    const custom = existsSync(path) && (before?.custom === true || before?.made !== fingerprint(path));
-    models[e.id] = { file: e.file, about: e.about, ...(e.nodes ? { nodes: e.nodes } : {}), ...(custom ? { custom: true } : { made: before?.made }) };
-    if (custom) {
-      console.log(`${e.id.padEnd(24)} kept: this is your own model`);
-      continue;
-    }
-    if (only ? !e.id.includes(only) : e.scan && existsSync(path)) continue;
-    const m = await make(e).catch((error) => {
-      missed.push(e.id);
-      console.error(`${e.id.padEnd(24)} could not be made: ${error.constructor === Error ? error.message : error.stack}`); // a mistake in a script shows where it is
-    });
-    if (!m) continue;
-    // Finished files only, each with its fingerprint at once: if this script is stopped halfway, the next run must not
-    // take what it left behind for your work.
-    mkdirSync(dirname(path), { recursive: true });
-    const draft = path.replace(/\.glb$/, '.part.glb');
-    await m.write(draft);
-    models[e.id].made = fingerprint(draft);
-    save({ ...old, ...models });
-    renameSync(draft, path);
-    console.log(`${e.id.padEnd(24)} ${String(m.triangles).padStart(7)} triangles${m.copies ? ` + ${m.copies} copies` : ''} ${String(Math.ceil(statSync(path).size / 1024)).padStart(6)} KB  ${e.file}`);
+  entries.push(...(typeof part === 'function' ? maps.flatMap((map) => part(map)) : part));
+}
+const only = word && chosen(entries.map((e) => e.id), word);
+for (const e of entries) {
+  const before = old[e.id];
+  const path = resolve(out, e.file);
+  const custom = existsSync(path) && (before?.custom === true || before?.made !== fingerprint(path));
+  models[e.id] = { file: e.file, about: e.about, ...(e.nodes ? { nodes: e.nodes } : {}), ...(custom ? { custom: true } : { made: before?.made }) };
+  if (custom) {
+    console.log(`${e.id.padEnd(24)} kept: this is your own model`);
+    continue;
   }
+  if (only ? !only.includes(e.id) : e.scan && existsSync(path)) continue;
+  const m = await make(e).catch((error) => {
+    missed.push(e.id);
+    console.error(`${e.id.padEnd(24)} could not be made: ${error.constructor === Error ? error.message : error.stack}`); // a mistake in a script shows where it is
+  });
+  if (!m) continue;
+  // Finished files only, each with its fingerprint at once: if this script is stopped halfway, the next run must not
+  // take what it left behind for your work.
+  mkdirSync(dirname(path), { recursive: true });
+  const draft = path.replace(/\.glb$/, '.part.glb');
+  await m.write(draft);
+  models[e.id].made = fingerprint(draft);
+  save({ ...old, ...models });
+  renameSync(draft, path);
+  console.log(`${e.id.padEnd(24)} ${String(m.triangles).padStart(7)} triangles${m.copies ? ` + ${m.copies} copies` : ''} ${String(Math.ceil(statSync(path).size / 1024)).padStart(6)} KB  ${e.file}`);
 }
 // entries you added yourself stay in the list
 for (const [id, entry] of Object.entries(old)) if (entry.custom && !models[id]) models[id] = entry;

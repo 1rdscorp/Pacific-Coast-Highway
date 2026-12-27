@@ -145,8 +145,41 @@ export function railDistance(rail: Rail, s: number): number {
 }
 
 /**
+ * The strip along the upper edge of a rail: how far behind the face it begins and ends, metres. It ends at the height of the rail and rises as much as it is wide. Whoever
+ * stands upright against the face does not reach it: it would lift him.
+ */
+const EDGE = { from: 0.07, to: 0.12 };
+
+/**
+ * Rows of points along a rail, and triangles between them. Of each row one says how high it runs above the foot of the face, and how far behind it, metres. If they are given
+ * from the bottom to the top, the triangles are solid from the side of the road.
+ */
+function alongRail({ line, side }: Rail, x0: number, z0: number, rows: readonly { up: number; behind: number }[]): RAPIER.ColliderDesc {
+  const n = rows.length;
+  const position = new Float32Array(line.length * n * 3);
+  const index: number[] = [];
+  line.forEach((p, k) => {
+    const [before, after] = [line[Math.max(0, k - 1)]!, line[Math.min(line.length - 1, k + 1)]!];
+    const far = Math.hypot(after.x - before.x, after.z - before.z);
+    rows.forEach(({ up, behind }, r) => {
+      const a = k * n + r;
+      const away = (side * behind) / far;
+      position.set([p.x - x0 - (after.z - before.z) * away, p.y + up, p.z - z0 + (after.x - before.x) * away], a * 3);
+      if (k === line.length - 1 || r === n - 1) return;
+      const b = a + n;
+      // the order of the corners decides which side is solid
+      index.push(...(side < 0 ? [a, b, a + 1, a + 1, b, b + 1] : [a, a + 1, b, a + 1, b + 1, b]));
+    });
+  });
+  return RAPIER.ColliderDesc.trimesh(position, Uint32Array.from(index), RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
+}
+
+/**
  * A rail is a thin upright ribbon that is only solid from the road side. A car slides along it without
  * catching on posts or joints, and one that got behind it can still drive back.
+ *
+ * A ribbon only pushes to its side. That does not hold a tall vehicle of the traffic that leans over it by more than 45 degrees. So there is a narrow strip along the upper
+ * edge that faces upward and to the road and carries it. The player's vehicles do not feel that one.
  */
 export function addRail(physics: PhysicsWorld, rail: Rail): RAPIER.RigidBody {
   const below = 0.4;
@@ -154,17 +187,10 @@ export function addRail(physics: PhysicsWorld, rail: Rail): RAPIER.RigidBody {
   const middle = line[line.length >> 1]!;
   const x0 = Math.round(middle.x);
   const z0 = Math.round(middle.z);
-  const position = new Float32Array(line.length * 6);
-  const index = new Uint32Array((line.length - 1) * 6);
-  line.forEach((p, k) => {
-    position.set([p.x - x0, p.y - below, p.z - z0, p.x - x0, p.y + height, p.z - z0], k * 6);
-    if (k === line.length - 1) return;
-    const a = k * 2;
-    // the order of the corners decides which side is solid
-    index.set(side < 0 ? [a, a + 2, a + 1, a + 1, a + 2, a + 3] : [a, a + 1, a + 2, a + 1, a + 3, a + 2], k * 6);
-  });
-  const shape = RAPIER.ColliderDesc.trimesh(position, index, RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
-  const body = addFixed(physics, x0, 0, z0, shape, COLLIDES.barrier, PHYSICS.scenery.guardrailFriction);
+  const { guardrailFriction } = PHYSICS.scenery;
+  const body = addFixed(physics, x0, 0, z0, alongRail(rail, x0, z0, [{ up: -below, behind: 0 }, { up: height, behind: 0 }]), COLLIDES.barrier, guardrailFriction);
+  const edge = alongRail(rail, x0, z0, [{ up: height - (EDGE.to - EDGE.from), behind: EDGE.from }, { up: height, behind: EDGE.to }]);
+  physics.world.createCollider(edge.setDensity(0).setFriction(guardrailFriction).setCollisionGroups(COLLIDES.railEdge), body);
   // a ribbon has no thickness: a car that meets its open end head-on would drive along inside it
   const ends: [RailPoint, RailPoint, 1 | -1][] = [[line[0]!, line[1]!, 1], [line.at(-1)!, line.at(-2)!, -1]];
   ends.forEach(([end, next, way], k) => {
@@ -177,7 +203,7 @@ export function addRail(physics: PhysicsWorld, rail: Rail): RAPIER.RigidBody {
     physics.world.createCollider(RAPIER.ColliderDesc.cuboid(width / 2, (height + below) / 2, length / 2)
       .setTranslation(end.x + (tx * length) / 2 - tz * aside - x0, end.y + (height - below) / 2, end.z + (tz * length) / 2 + tx * aside - z0)
       .setRotation({ x: 0, y: Math.sin(turn / 2), z: 0, w: Math.cos(turn / 2) }).setDensity(0)
-      .setFriction(PHYSICS.scenery.guardrailFriction).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min).setCollisionGroups(COLLIDES.barrier), body);
+      .setFriction(guardrailFriction).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min).setCollisionGroups(COLLIDES.barrier), body);
   });
   return body;
 }

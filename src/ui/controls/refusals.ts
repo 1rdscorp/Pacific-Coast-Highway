@@ -18,7 +18,7 @@ const REASONS: [codes: RegExp, why: string][] = [
 ];
 
 /** These work in the menus as well, so they need keys and buttons that do nothing else there. */
-const EVERYWHERE = new Set<Action>(['pause', 'map', 'help']);
+const EVERYWHERE = new Set<Action>(['pause', 'map', 'help', 'sound']);
 /** What presses buttons, moves about and takes keys away in the menus. */
 const MENU_KEYS = /^(Enter|NumpadEnter|Space|Arrow(Up|Down|Left|Right)|Delete|Backspace)$/;
 const NEEDED = 'The menus need this one.';

@@ -26,11 +26,16 @@ export class SmoothPose {
     this.record(x, y, z, turn);
   }
 
-  /** Puts `object` (a child of the scene) `alpha` of the way from the older tick to the newer one. */
+  /** Where the body was `alpha` of the way from the older tick to the newer one. */
+  between(alpha: number, position: THREE.Vector3, quaternion: THREE.Quaternion): void {
+    position.lerpVectors(this.from, this.to, alpha);
+    quaternion.slerpQuaternions(this.fromTurn, this.toTurn, alpha);
+  }
+
+  /** Puts `object` (a child of the scene) there. */
   show(object: THREE.Object3D, alpha: number, origin: FloatingOrigin): void {
-    object.position.lerpVectors(this.from, this.to, alpha);
+    this.between(alpha, object.position, object.quaternion);
     object.position.x = origin.toLocalX(object.position.x);
     object.position.z = origin.toLocalZ(object.position.z);
-    object.quaternion.slerpQuaternions(this.fromTurn, this.toTurn, alpha);
   }
 }

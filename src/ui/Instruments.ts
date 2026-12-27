@@ -1,6 +1,6 @@
 /**
- * What a driver reads off the dashboard: revs, speed and gear on one plate, next to it the warning lamps that are lit, and above it
- * the gauges that only a truck has.
+ * What a driver reads off the dashboard: revs, speed, gear and the arrows of the turn signals on one plate, next to it the warning lamps that are lit, and above
+ * it the gauges that only a truck has.
  *
  * It follows the vehicle at every frame. So it touches the page only when something looks different, and what moves all the time,
  * like the rev counter, is only ever stretched: the browser has no layout to work out for that.
@@ -9,7 +9,7 @@ import { damp } from '../core/math';
 import type { Dash } from '../vehicles/Vehicle';
 import { Bar } from './Bar';
 import { el, Live } from './dom';
-import { LAMP_NAMES, LAMPS, lampPlate, LEAST_LIT } from './lamps';
+import { ARROWS, COMING_AND_GOING, LAMPS, lampPlate, LEAST_LIT, symbolOf } from './lamps';
 import { timeToShift } from './shiftLight';
 import { Afterglow, steady } from './steady';
 import { TruckGauges } from './TruckGauges';
@@ -28,12 +28,14 @@ export class Instruments {
   private readonly revs = new Bar();
   private readonly redRevs = new Bar('red');
   private readonly scale = el('span', { class: 'revs', 'aria-hidden': 'true' }, this.revs.node, this.redRevs.node);
-  private readonly lights = LAMP_NAMES.map((name) => ({
+  /** One at each end of the rev counter. They have their place while they are dark, too. */
+  private readonly arrows = ARROWS.map((name) => ({ name, node: el('span', { class: 'signal', 'aria-hidden': 'true' }, symbolOf(name)) }));
+  private readonly lights = COMING_AND_GOING.map((name) => ({
     name, glow: new Afterglow(LEAST_LIT[name] ?? 0),
     node: el('span', { title: LAMPS[name].says }, lampPlate(name), el('span', { class: 'visually-hidden' }, LAMPS[name].says)),
   }));
   /** Where lamps can stand: one place for each that a vehicle can have lit at once. It has low or high beams, and `stabilityOff` is the car's and `antiLockOff` the truck's. */
-  private readonly places = LAMP_NAMES.slice(2).map(() => el('li'));
+  private readonly places = COMING_AND_GOING.slice(2).map(() => el('li'));
   private mph = 0;
   private shift = false;
   private rpm = 0;
@@ -41,7 +43,8 @@ export class Instruments {
   private maxRpm = 0;
 
   constructor() {
-    this.plate = el('div', { class: 'dials' }, this.scale,
+    const [left, right] = this.arrows;
+    this.plate = el('div', { class: 'dials' }, el('div', { class: 'upper' }, left!.node, this.scale, right!.node),
       this.speed.node, el('span', { class: 'unit' }, 'mph'), el('span', { class: 'gear' }, this.selector.node, this.gear.node));
     this.lamps = el('ul', { class: 'lamps', 'aria-label': 'Lamps' }, ...this.places);
   }
@@ -56,6 +59,7 @@ export class Instruments {
     looks.toggle('by-hand', dash.selector === 'M');
     looks.toggle('tenth', dash.gear > 9); // two figures need more room
     looks.toggle('shift', this.shift);
+    for (const { name, node } of this.arrows) node.classList.toggle('lit', dash.lamps[name]);
     this.showLamps(dt, dash);
     this.showRevs(dt, dash);
     if (dash.truck) this.truck.update(dt, dash.truck);

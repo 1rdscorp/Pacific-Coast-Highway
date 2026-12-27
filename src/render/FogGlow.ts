@@ -29,7 +29,7 @@ const AROUND = [0.7, 0.97] as const;
  * halos.
  */
 const MORE = { own: 3, halos: 1.6 };
-/** Eyes see how many times brighter something is, not by how much. So from about here on, in the units of the game, one's own light adds less and less: lines shine through it. */
+/** Eyes see how many times brighter something is, not by how much. So from about here on, in the units of the game, such light adds less and less: lines shine through that of one's own headlights. */
 const DAZZLES = 0.2;
 /** So many frames are painted as if it were a night in fog, but not shown, so that no shader has to be made ready later. */
 const WARM_UP = 3;
@@ -123,8 +123,10 @@ void main() {
   // how far one looks past the lamp, along it and across it, on a sheet at right angles to the way there
   vec3 off = look / max(dot(look, vLamp), 1e-4) - vLamp, end = vHalf - vLamp * dot(vHalf, vLamp);
   float reaches = max(length(end), 1e-5), along = dot(off, end) / reaches, across = sqrt(max(dot(off, off) - along * along, 0.0) + LEAST * LEAST);
-  float light = fogHalo(vLight.w, across, along, reaches, loss) * edge * edge * smoothstep(${AROUND[0]}, ${AROUND[1]}, far / vLight.w);
-  gl_FragColor = vec4(finite(${MORE.halos.toFixed(2)} * vLight.rgb * light), 0.0); // for a camera right in front of a lamp there would be too much for a picture of half floats
+  float halo = fogHalo(vLight.w, across, along, reaches, loss) * edge * edge * smoothstep(${AROUND[0]}, ${AROUND[1]}, far / vLight.w);
+  vec3 light = finite(${MORE.halos.toFixed(2)} * vLight.rgb * halo);
+  float most = max(max(light.r, light.g), max(light.b, 1e-6));
+  gl_FragColor = vec4(light * (${DAZZLES.toFixed(2)} * log(1.0 + most / ${DAZZLES.toFixed(2)}) / most), 0.0); // headlights that come through the fog would be a white disc
 }`,
 };
 

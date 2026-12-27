@@ -22,10 +22,12 @@ describe('default keys and buttons', () => {
 
   it('a gamepad has everything that driving needs', () => {
     for (const a of [
-      'throttle', 'brake', 'left', 'right', 'handbrake', 'shiftUp', 'shiftDown', 'gearbox', 'stability', 'engineBrake', 'trailer', 'mirrors', 'autodrive', 'camera', 'reset', 'pause', 'map',
-      'lookLeft', 'lookRight', 'lookUp', 'lookDown', 'lookBack', 'zoomIn', 'zoomOut',
+      'throttle', 'brake', 'left', 'right', 'handbrake', 'shiftUp', 'shiftDown', 'stability', 'engineBrake', 'mirrors', 'autodrive', 'camera', 'reset', 'pause', 'map',
+      'signalLeft', 'signalRight', 'horn', 'lookLeft', 'lookRight', 'lookUp', 'lookDown', 'lookBack', 'zoomIn', 'zoomOut',
     ] as const) expect(DEFAULT_PAD[a], a).toHaveLength(1);
-    expect(Object.values(DEFAULT_PAD).flat(), 'the left stick is pressed by accident').not.toContain('b10');
+    const pressed = ACTIONS.filter((a) => DEFAULT_PAD[a].includes('b10'));
+    expect(pressed, 'the left stick is pressed by accident: that may honk, and do nothing else').toEqual(['horn']);
+    expect([DEFAULT_PAD.signalLeft, DEFAULT_PAD.signalRight], 'left and right on the direction pad').toEqual([['b14'], ['b15']]);
   });
 
   it('two actions share a button only if they never meet: driving and flying, one for the car and one for the truck, or zooming and what can wait', () => {
@@ -99,13 +101,13 @@ describe('changing them', () => {
   it('never gives the menu key away', () => {
     const c = new Controls(null);
     c.bind('keys', 'reset', 0, MENU_KEY);
-    c.bind('keys', 'pause', 0, 'KeyY');
+    c.bind('keys', 'pause', 0, 'Slash');
     c.bind('keys', 'pause', 0, null);
     expect([c.of('keys').reset, c.of('keys').pause]).toEqual([['KeyR'], [MENU_KEY]]);
-    c.bind('keys', 'pause', 1, 'KeyY');
-    expect(c.of('keys').pause).toEqual([MENU_KEY, 'KeyY']);
-    const again = new Controls(shelf(JSON.stringify({ format: 1, boards: { keys: { pause: ['KeyY'] } } })));
-    expect(again.of('keys').pause).toEqual([MENU_KEY, 'KeyY']);
+    c.bind('keys', 'pause', 1, 'Slash');
+    expect(c.of('keys').pause).toEqual([MENU_KEY, 'Slash']);
+    const again = new Controls(shelf(JSON.stringify({ format: 1, boards: { keys: { pause: ['Slash'] } } })));
+    expect(again.of('keys').pause).toEqual([MENU_KEY, 'Slash']);
   });
 
   it('puts one action or everything back', () => {
@@ -142,19 +144,37 @@ describe('a later version of the game', () => {
   };
 
   it('may give a key to something new that the player has given away: it stays where the player has put it', () => {
-    const mine = (old: Controls) => old.bind('keys', 'autodrive', 0, 'KeyY');
-    const { c, place } = later(mine, { nextLandmark: ['KeyY'] });
-    expect([c.of('keys').autodrive, c.of('keys').nextLandmark]).toEqual([['KeyY'], []]);
-    expect(later(mine, { stats: ['KeyY', 'F3'] }).c.of('keys').stats, 'the other key is still there').toEqual(['F3']);
-    expect(later(mine, { flyFast: ['KeyY'] }).c.of('keys').flyFast, 'these two never meet').toEqual(['KeyY']);
+    const mine = (old: Controls) => old.bind('keys', 'autodrive', 0, 'Slash');
+    const { c, place } = later(mine, { nextLandmark: ['Slash'] });
+    expect([c.of('keys').autodrive, c.of('keys').nextLandmark]).toEqual([['Slash'], []]);
+    expect(later(mine, { stats: ['Slash', 'F3'] }).c.of('keys').stats, 'the other key is still there').toEqual(['F3']);
+    expect(later(mine, { flyFast: ['Slash'] }).c.of('keys').flyFast, 'these two never meet').toEqual(['Slash']);
     c.bind('keys', 'camera', 0, 'KeyK'); // whatever is changed next
     const again = new Controls(place);
     again.introduce('keys', c.first('keys'));
     expect(again.of('keys')).toEqual(c.of('keys'));
     c.reset('keys', 'nextLandmark'); // unless the player wants it otherwise
-    expect([c.of('keys').autodrive, c.of('keys').nextLandmark]).toEqual([[], ['KeyY']]);
+    expect([c.of('keys').autodrive, c.of('keys').nextLandmark]).toEqual([[], ['Slash']]);
     c.reset('keys');
-    expect(c.of('keys').nextLandmark).toEqual(['KeyY']);
+    expect(c.of('keys').nextLandmark).toEqual(['Slash']);
+  });
+
+  it('leaves the buttons and keys alone that somebody has chosen before there were turn signals and a horn', () => {
+    // as the version before has saved them: what each action had at first there is not in the list
+    const saved = {
+      keys: { camera: ['KeyY'], autodrive: ['Comma'], instruments: ['Digit8', 'Digit0'], wipers: [] },
+      pad: { trailer: ['b15'], gearbox: [], instruments: ['b10'], camera: ['b14'] },
+    };
+    const c = new Controls(shelf(JSON.stringify({ format: 1, boards: saved, dials: {}, devices: {} })));
+    for (const [board, own] of Object.entries(saved)) for (const [action, codes] of Object.entries(own)) expect(c.of(board)[action as Action], `${board}: ${action}`).toEqual(codes);
+    const { signalLeft, signalRight, hazards, horn, sound } = c.of('keys');
+    expect({ signalLeft, signalRight, hazards, horn, sound }, 'they get what is left').toEqual({ signalLeft: [], signalRight: ['Period'], hazards: [], horn: [], sound: [] });
+    expect([c.of('pad').signalLeft, c.of('pad').signalRight, c.of('pad').horn]).toEqual([[], [], []]);
+    expect([clashes(c.of('keys')), clashes(c.of('pad'))]).toEqual([[], []]);
+    c.reset('pad');
+    expect([c.of('pad').signalLeft, c.of('pad').horn, c.of('pad').trailer], 'until the page is reset').toEqual([['b14'], ['b10'], []]);
+    const untouched = new Controls(shelf(JSON.stringify({ format: 1, boards: { pad: { reset: ['b16'] } }, dials: {}, devices: {} })));
+    expect([untouched.of('pad').reset, untouched.of('pad').signalLeft, untouched.of('pad').horn]).toEqual([['b16'], ['b14'], ['b10']]);
   });
 
   it('never makes one key do two things at once, whatever has been set', () => {
@@ -206,7 +226,7 @@ describe('dials and devices', () => {
 describe('what was saved', () => {
   it.each([
     'nonsense', '[]', '7', '{"format":2}', '{"format":1,"boards":7,"dials":[],"devices":"x"}',
-    '{"format":1,"boards":{"keys":{"throttle":"KeyW","brake":[1,2],"nothing":["KeyY"]}},"dials":{"seatView":"wide","nothing":3},"devices":{"x":{"kind":"boat","rotation":-3,"ends":{"a1":[1]}}}}',
+    '{"format":1,"boards":{"keys":{"throttle":"KeyW","brake":[1,2],"nothing":["Slash"]}},"dials":{"seatView":"wide","nothing":3},"devices":{"x":{"kind":"boat","rotation":-3,"ends":{"a1":[1]}}}}',
   ])('is ignored where it makes no sense: %s', (content) => {
     const c = new Controls(shelf(content));
     expect(c.of('keys')).toEqual(DEFAULT_KEYS);

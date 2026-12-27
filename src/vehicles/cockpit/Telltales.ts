@@ -1,8 +1,8 @@
 /**
- * The lamps on a display, in a row. A lamp takes the first free place and keeps it while others come and go. Once all of them have been calm for
- * a moment they move up, so that what stands beside them gets its room back.
+ * The lamps on a display, in a row, but for the arrows of the turn signals (Arrows.ts). A lamp takes the first free place and keeps it while others come and
+ * go. Once all of them have been calm for a moment they move up, so that what stands beside them gets its room back.
  */
-import { LAMP_NAMES, LAMPS, LEAST_LIT } from '../../ui/lamps';
+import { COMING_AND_GOING, LAMPS, LEAST_LIT } from '../../ui/lamps';
 import { Afterglow } from '../../ui/steady';
 import type { Lamp } from '../Vehicle';
 import { INK, symbol, type Pen } from './pen';
@@ -15,8 +15,8 @@ const BLINK = 0.36;
 const CALM = 1;
 
 export class Telltales {
-  private readonly glow = LAMP_NAMES.map((name) => ({ name, light: new Afterglow(LEAST_LIT[name] ?? 0) }));
-  private readonly row: (Lamp | null)[] = LAMP_NAMES.map(() => null);
+  private readonly glow = COMING_AND_GOING.map((name) => ({ name, light: new Afterglow(LEAST_LIT[name] ?? 0) }));
+  private readonly row: (Lamp | null)[] = COMING_AND_GOING.map(() => null);
   private clock = 0;
   /** For so many seconds no lamp has come on or gone out. */
   private calm = 0;

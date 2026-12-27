@@ -2,7 +2,7 @@
  * What the player has chosen, kept in the browser for the next visit. A private window or a sandboxed frame keeps nothing: there a choice lasts until the page
  * is reloaded.
  */
-export type Choice = 'quality' | 'vehicle' | 'view' | 'time' | 'weather' | 'pace';
+export type Choice = 'quality' | 'vehicle' | 'view' | 'time' | 'weather' | 'pace' | 'traffic' | 'volume' | 'sound';
 
 const place = (choice: Choice): string => `pch.${choice}`;
 

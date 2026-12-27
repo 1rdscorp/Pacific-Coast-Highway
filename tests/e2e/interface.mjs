@@ -65,6 +65,17 @@ const cutOff = (where) => page.evaluate((where) => {
   const written = [...document.querySelectorAll(`${where} :is(b, span, dt, dd, p, li, label, button)`)].filter((n) => n.checkVisibility() && !n.closest('.visually-hidden'));
   return written.filter((n) => n.scrollWidth > n.clientWidth * 1.03 + 1 && getComputedStyle(n).display !== 'inline').map((n) => n.textContent);
 }, where);
+/** How many of the sample plates in the help can be seen, and what of them lies beyond their edge: nobody sees that, because a plate has the same size whatever is on it. */
+const samplePlates = () => page.evaluate(() => {
+  const plates = [...document.querySelectorAll('.help :is(.dials, .truck)')].filter((n) => n.checkVisibility({ visibilityProperty: true }));
+  const beyond = plates.flatMap((plate) => {
+    const edge = plate.getBoundingClientRect();
+    return [...plate.querySelectorAll('*')].map((n) => ({ what: `${n.tagName} ${n.textContent}`, r: n.getBoundingClientRect() }))
+      .filter(({ r }) => r.width > 0 && (r.bottom > edge.bottom + 0.5 || r.top < edge.top - 0.5 || r.right > edge.right + 0.5 || r.left < edge.left - 0.5))
+      .map(({ what, r }) => `${plate.className}: ${what}, down to ${(r.bottom - edge.bottom).toFixed(1)} px below the edge`);
+  });
+  return { plates: plates.length, beyond };
+});
 /** The sizes of window that the interface was drawn for. */
 const WINDOWS = [[1920, 1080], [1024, 640], [480, 800], [1280, 720]];
 /** Some people make the text of their browser larger, up to twice as large. */
@@ -83,7 +94,7 @@ const textSize = async (size) => {
   });
   if (is !== `${size}px`) check(`the text of the browser is ${size} pixels large`, false, is);
 };
-/** The list of keys on the menu shows as many as there is room for: how many of how many, those of which one sees only a part, and whether what is below it still lies on the plate. */
+/** The list of keys on the menu shows as many as there is room for: how many of how many, what for, those of which one sees only a part, and whether what is below it still lies on the plate. */
 const keysShown = () => page.evaluate(() => {
   const list = document.querySelector('.setup .keys');
   const box = list.getBoundingClientRect();
@@ -91,17 +102,23 @@ const keysShown = () => page.evaluate(() => {
   const seen = rows.filter((r) => r.left < box.right - 1 && r.top < box.bottom - 1);
   const plate = list.parentElement;
   const over = plate.lastElementChild.getBoundingClientRect().bottom > plate.getBoundingClientRect().bottom + 1;
-  return { seen: seen.length, all: rows.length, cut: seen.filter((r) => r.bottom > box.bottom + 1 || r.right > box.right + 1).length, over };
+  const names = [...list.children].filter((_, k) => seen.includes(rows[k])).map((row) => row.firstElementChild.textContent.replace(/,.*/, ''));
+  return { seen: seen.length, all: rows.length, names, cut: seen.filter((r) => r.bottom > box.bottom + 1 || r.right > box.right + 1).length, over };
 });
 /** By how many pixels the menu is higher and wider than the window. */
 const tooLarge = () => page.evaluate(() => { const { root } = window.pch.ui.built.start; return [root.scrollHeight - root.clientHeight, root.scrollWidth - root.clientWidth]; });
+/** What a browser leaves of the screens of usual laptops. */
+const LAPTOPS = [[1280, 650], [1366, 650], [1536, 730], [1440, 789], [1536, 864]];
 /** More of them for the menu. 1366 by 590 is what a page inside another one leaves on a laptop. */
-const MENU_WINDOWS = [...WINDOWS, [1366, 590], [2560, 1440], [700, 420], [1280, 720, 24]];
+const MENU_WINDOWS = [...WINDOWS, ...LAPTOPS, [1366, 590], [2560, 1440], [700, 420], [1280, 720, 24]];
+/** The keys that nobody can do without. All of them have to be there on every laptop, and the others as soon as there is room. */
+const needed = (vehicle, height) => ['Accelerate', 'Brake', 'Steer', 'Reverse', ...(vehicle === 'truck' ? ['Engine brake'] : []), 'Change view', 'Back on the road', 'Auto-drive',
+  ...(height >= 720 ? ['Turn signals'] : []), ...(height >= 900 ? ['Horn'] : [])];
 /**
  * Checks the start screen or the pause menu in each of them. A narrow one shows a single column, which scrolls. A very low one and one with large text may
  * scroll as well, but the plates on the right are never longer than the sign on the left, and the way to drive stays in sight.
  */
-const menuFits = async (what, name) => {
+const menuFits = async (what, name, vehicle) => {
   for (const [width, height, text = 16] of MENU_WINDOWS) {
     await page.setViewportSize({ width, height });
     await textSize(text);
@@ -115,9 +132,10 @@ const menuFits = async (what, name) => {
       longer: ends[1] - ends[0], drive: ends[2] > 0 && ends[2] <= height,
     };
     const { keys } = seen;
-    const wholeKeys = keys.cut === 0 && !keys.over && (narrow || height > 850 ? keys.seen === keys.all : keys.seen >= 3);
+    const lacks = height < 650 || text > 16 ? [] : needed(vehicle, height).filter((key) => !keys.names.includes(key));
+    const wholeKeys = keys.cut === 0 && !keys.over && lacks.length === 0 && (narrow ? keys.seen === keys.all : keys.seen >= (low ? 3 : 7));
     const fits = narrow ? scrolls > 0 : low ? scrolls > 0 && seen.longer === 0 && seen.drive : scrolls === 0 && seen.crowded.length === 0;
-    check(`${what} fits a window of ${width} by ${height}${largeText(text)}${narrow || low ? ', where it scrolls' : ''}`, fits && slides === 0 && wholeKeys && seen.cutOff.length === 0, seen);
+    check(`${what} fits a window of ${width} by ${height}${largeText(text)}${narrow || low ? ', where it scrolls' : ''}`, fits && slides === 0 && wholeKeys && seen.cutOff.length === 0, { ...seen, lacks });
   }
   await textSize(16);
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -143,7 +161,7 @@ const staysWithPad = async (what) => {
 await page.evaluate(() => {
   window.orders = [];
   const { callbacks } = window.pch.ui;
-  for (const name of ['start', 'resume', 'jump', 'setQuality', 'setVehicle', 'setTime', 'setPace', 'setWeather']) {
+  for (const name of ['start', 'resume', 'jump', 'setQuality', 'setVehicle', 'setTime', 'setPace', 'setWeather', 'setTraffic']) {
     const real = callbacks[name];
     callbacks[name] = (...args) => { window.orders.push([name, ...args]); return real(...args); };
   }
@@ -167,7 +185,7 @@ check('the Drive button has the focus', u.focus.startsWith('BUTTON Drive'), u.fo
 check('driving is off behind the start screen', u.blocking && u.screen === 'start');
 check('the driving display is hidden behind it', await page.locator('.display').isHidden());
 check('the map credit is on it', await page.getByRole('link', { name: 'OpenStreetMap contributors' }).first().isVisible());
-await menuFits('the start screen', 'start');
+await menuFits('the start screen', 'start', 'car');
 await staysWithPad('the start screen');
 await page.locator('.go .button').first().focus();
 await press('Escape');
@@ -194,7 +212,7 @@ let o = await outside();
 check('the first visit begins at five in the afternoon, in clear weather and in real time', o.says === '5:00 PM, Afternoon, real time'
   && o.aloud === '5:00 PM, afternoon' && o.weather === 'clear' && o.pace === 'real' && Math.abs(o.clock - 17) < 0.01 && o.kept.join('') === '', o);
 const read = await page.locator('.conditions').ariaSnapshot();
-check('screen readers get a name for everything in it', read === `- region "Time and weather":
+check('screen readers get a name for everything in it', read === `- region "Time, weather and traffic":
   - paragraph: 5:00 PM Afternoon, real time
   - group "Clock":
     - text: Clock
@@ -209,11 +227,23 @@ check('screen readers get a name for everything in it', read === `- region "Time
     - radio "Fog"
     - text: Fog
     - radio "Rain"
-    - text: Rain`, read);
+    - text: Rain
+  - group "Traffic":
+    - text: Traffic
+    - radio "No traffic" [checked]
+    - text: No traffic
+    - radio "Light"
+    - text: Light
+    - radio "Normal"
+    - text: Normal
+    - radio "Busy"
+    - text: Busy
+    - radio "Full"
+    - text: Full`, read);
 const tabs = [];
-for (let k = 0; k < 7; k++) { await press('Tab'); tabs.push((await now()).focus.replace(/ .*/, '')); }
-check('the Tab key goes from Drive to the map, the clock, the time, the weather, and on to the controls and the picture',
-  tabs.join() === 'BUTTON,INPUT:real,INPUT,INPUT:clear,BUTTON,BUTTON,INPUT:low', tabs);
+for (let k = 0; k < 10; k++) { await press('Tab'); tabs.push((await now()).focus.replace(/ .*/, '')); }
+check('the Tab key goes from Drive to the map, the clock, the time, the weather, the traffic, and on to the controls, the sound and the picture',
+  tabs.join() === 'BUTTON,INPUT:real,INPUT,INPUT:clear,INPUT:none,BUTTON,BUTTON,INPUT,INPUT,INPUT:low', tabs);
 await slider.focus();
 await orders();
 await press('ArrowRight', 'ArrowRight', 'ArrowLeft');
@@ -288,7 +318,7 @@ for (const [width, height] of [[960, 540], [1024, 768], [1100, 700], [1280, 580]
   await frames(1);
   await page.evaluate(() => window.pch.ui.toast('While you drive, an hour goes by in two minutes'));
   await page.waitForTimeout(300); // it moves a little as it comes up
-  const over = await crowded('.toast', '.now', '.paces', '.day', '.weathers', '.journey h1', '.vehicles', '.place', '.headings', '.setup .keys', '.quality');
+  const over = await crowded('.toast', '.now', '.paces', '.day', '.weathers', '.traffic', '.journey h1', '.vehicles', '.place', '.headings', '.setup .keys', '.quality');
   hidden.push(...over.filter((what) => /^toast (?!outside)/.test(what) || / on toast/.test(what)).map((what) => `${width} by ${height}: ${what}`));
   await picture(`message-${width}`);
 }
@@ -302,6 +332,34 @@ await slider.fill(String(17 * 60));
 await frames(2);
 o = await outside();
 check('and back', o.says === '5:00 PM, Afternoon, real time' && o.weather === 'clear' && o.wet === 0 && !o.night, o);
+
+/** What the menu says about the traffic, and what the game and the browser know of it. */
+const others = () => page.evaluate(() => {
+  const [chosen, line] = ['.traffic input:checked', '.traffic p'].map((q) => document.querySelector(q));
+  return {
+    chosen: chosen.value, says: line.textContent, reads: line.checkVisibility(), aloud: chosen.title, message: document.querySelector('.toast.shown')?.textContent, level: window.pch.traffic.level,
+    kept: localStorage.getItem('pch.traffic'),
+  };
+});
+await orders();
+await page.locator('.traffic label', { hasText: 'Normal' }).click();
+const average = await others();
+await press('ArrowRight');
+const saturday = await others();
+check('the traffic is chosen with a click or the arrow keys, remembered, and the menu says what it is like', average.says === 'TrafficLike an average day' && average.level === 'normal'
+  && saturday.chosen === 'busy' && saturday.says === 'TrafficLike a summer Saturday' && saturday.level === 'busy' && saturday.kept === 'busy'
+  && JSON.stringify(await orders()) === '[["setTraffic","normal"],["setTraffic","busy"]]', { average, saturday });
+await page.locator('.traffic label', { hasText: 'No traffic' }).click();
+const nobody = await others();
+await page.setViewportSize({ width: 1920, height: 1080 });
+await page.evaluate(() => window.pch.ui.toasts.hide());
+await page.locator('.traffic label', { hasText: 'Full' }).click();
+const holiday = await others();
+await page.setViewportSize({ width: 1280, height: 720 });
+await page.locator('.traffic label', { hasText: 'No traffic' }).click();
+check('where there is no room for that line, a message says it instead, and screen readers hear it everywhere',
+  !average.reads && average.message === 'Traffic like an average day' && nobody.message === 'The road to yourself' && saturday.aloud === 'Like a summer Saturday'
+    && holiday.reads && holiday.says === 'TrafficLike a holiday weekend' && holiday.aloud === 'Like a holiday weekend' && !holiday.message, { average, nobody, saturday, holiday });
 await page.locator('.go .button').first().focus();
 await orders();
 
@@ -347,6 +405,13 @@ v = await garage();
 check('choosing the truck takes effect at once', JSON.stringify(await orders()) === '[["setVehicle","truck-empty"]]' && v.chosen === 'truck-empty', v);
 check('its card says that it is loading while the car is still there', v.loading === 'Truck, emptyLoading' && v.parked === 'sedan', v);
 check('and the keys are those of the truck', ['Engine brake', 'Uncouple the trailer', 'Mirrors'].every((k) => v.keys.includes(k)) && !v.keys.includes('Stability control'), v);
+const laptops = [];
+for (const [width, height] of [...LAPTOPS, [1280, 720]]) {
+  await page.setViewportSize({ width, height });
+  const { names } = await keysShown();
+  laptops.push(...needed('truck', height).filter((key) => !names.includes(key)).map((key) => `${width} by ${height}: ${key}`));
+}
+check('on every laptop there is room for all that a beginner needs with the truck', laptops.length === 0, laptops);
 await press('Enter');
 await frames(3);
 v = await garage();
@@ -401,7 +466,7 @@ check('G lets the trailer go, and the gauge says when to wait', letGo.join() ===
 // ---------------------------------------------------------------- changing the vehicle in the pause menu
 await press('Escape');
 await frames(1);
-await menuFits('the pause menu', 'paused');
+await menuFits('the pause menu', 'paused', 'truck');
 await staysWithPad('the pause menu of the truck');
 await page.locator('.journey > .button').focus();
 const stood = (await now()).s;
@@ -473,6 +538,8 @@ const LAMPS = {
   lowBeams: 'Headlights on', highBeams: 'High beams on', parkingBrake: 'Parking brake on', abs: 'Anti-lock brakes working', stability: 'Stability or traction control working',
   stabilityOff: 'Stability control off', antiLockOff: 'Anti-lock and traction control off', lowAir: 'Air for the brakes is low', hotBrakes: 'Brakes are hot and hold less',
 };
+/** Those of the turn signals have places of their own. */
+const ARROWS = ['leftArrow', 'rightArrow'];
 /** What can be lit at once in the car, and in the truck. */
 const LIT = {
   car: ['lowBeams', 'parkingBrake', 'abs', 'stability', 'stabilityOff'], truck: ['highBeams', 'parkingBrake', 'abs', 'stability', 'antiLockOff', 'lowAir', 'hotBrakes'],
@@ -481,7 +548,7 @@ const LIT = {
 const ROLLING = { air: { front: 121, rear: 112, applied: 0 }, lowAir: 60, mostAir: 150, drum: 203, fades: 500, half: 800, engineBrake: 0, engineBrakeSteps: 3, retarding: false, trailer: 'on' };
 /** Readings for the display. `lit` names the lamps, `truck` holds what only a truck has. */
 const readings = (selector, gear, rpm, lit = [], truck) => ({
-  selector, gear, rpm, redline: 6500, maxRpm: 7000, lamps: Object.fromEntries(Object.keys(LAMPS).map((name) => [name, lit.includes(name)])), truck,
+  selector, gear, rpm, redline: 6500, maxRpm: 7000, lamps: Object.fromEntries([...Object.keys(LAMPS), ...ARROWS].map((name) => [name, lit.includes(name)])), truck,
 });
 /** Lets the display follow made-up readings for a while and tells what it then shows. Boxes are [left, top, right, bottom]. */
 const gauges = (mph, selector, gear, rpm, { lit, seconds = 1, truck } = {}) => page.evaluate(([mph, dash, seconds]) => {
@@ -497,6 +564,7 @@ const gauges = (mph, selector, gear, rpm, { lit, seconds = 1, truck } = {}) => p
     gearIsLarger: size('.number') > size('.selector'), shift: getComputedStyle(at('.gear')).backgroundColor !== 'rgba(0, 0, 0, 0)',
     revs: stretch(at('.revs span i')), redRevs: stretch(at('.revs .red i')),
     plate: box(display.querySelector('.dials')), limit: box(display.querySelector('.limit')), unit: box(at('.unit')), number: box(at('.gear')),
+    arrows: [...display.querySelectorAll('.dials .signal')].map((arrow) => ({ lit: window.rgb(getComputedStyle(arrow).fill).join() === '111,224,172', box: box(arrow) })),
     figures: Math.round(at('.number').getBoundingClientRect().right - at('.selector').getBoundingClientRect().left),
     lamps: [...display.querySelectorAll('.lamps li:not(:empty)')].map((li) => ({
       says: li.querySelector('.visually-hidden').textContent, title: li.firstChild.title, box: box(li), blinks: getComputedStyle(li.querySelector('svg')).animationName !== 'none',
@@ -560,6 +628,13 @@ const places = (list) => Object.fromEntries(list.map((l) => [l.says, String(l.bo
 const all = places(g.lamps);
 const fewer = places(await lamps('stability', 'antiLockOff', 'hotBrakes'));
 check('a lamp that goes out does not move the others', Object.keys(fewer).length === 3 && Object.entries(fewer).every(([k, box]) => all[k] === box), { all, fewer });
+await lamps();
+const blinks = [];
+for (const lit of [['parkingBrake'], ['parkingBrake', 'leftArrow'], ['parkingBrake'], ['parkingBrake', 'rightArrow'], ['parkingBrake', ...ARROWS]]) blinks.push(await gauges(50, 'D', 5, 2000, { lit, seconds: 0.1 }));
+check('the arrows of the turn signals blink one by one or together', blinks.map(({ arrows }) => arrows.map(({ lit }) => Number(lit)).join('')).join() === '00,10,00,01,11', blinks.map(({ arrows }) => arrows));
+check('each at its end of the rev counter, inside the plate, and no other lamp moves for them',
+  new Set(blinks.map(({ arrows, lamps: list }) => String([...arrows.map(({ box }) => box), ...list.map(({ box }) => box)]))).size === 1
+    && blinks[0].arrows[0].box[0] >= blinks[0].plate[0] && blinks[0].arrows[1].box[2] <= blinks[0].plate[2] && blinks[0].arrows[0].box[2] < blinks[0].arrows[1].box[0], blinks);
 await lamps();
 g = await gauges(50, 'D', 5, 2000, { lit: ['parkingBrake', 'abs'], seconds: 1 / 60 });
 const flash = [g.lamps.length];
@@ -878,41 +953,71 @@ await press('KeyH');
 u = await now();
 check('H opens the controls over the menu', u.panel === 'help' && u.focus.startsWith('BUTTON Close'), u);
 const help = [await helpPage()];
+const samples = [];
 for (const [width, height, text = 16] of [...WINDOWS, [320, 568], ...LARGE]) {
   await page.setViewportSize({ width, height });
   await textSize(text);
   const seen = [];
-  for (let k = 0; k < 4; k++) {
+  for (let k = 0; k < 5; k++) {
     await picture(`help-${k}-${width}-${text}`);
-    if (k === 2 && width === 1280 && text === 16) help.push(await helpPage());
+    if ((k === 2 || k === 3) && width === 1280 && text === 16) help.push(await helpPage());
     const { sideways, down } = await page.evaluate(() => {
       const sheet = document.querySelector('.pages');
       return { sideways: sheet.scrollWidth - sheet.clientWidth, down: sheet.scrollHeight - sheet.clientHeight };
     });
     seen.push({ sideways, down, outside: await crowded('.help'), cutOff: await cutOff('.help') });
+    const { plates, beyond } = await samplePlates();
+    if (plates) samples.push({ window: `${width} by ${height}${largeText(text)}`, plates, beyond });
     await press('ArrowRight');
   }
   if (width === 1280 && text === 16) help.push(await helpPage());
-  await press('ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft');
+  await press('ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft');
   const narrow = width <= 680 || text > 16;
   const fits = seen.every((q) => q.sideways === 0 && (narrow || q.down === 0) && q.outside.length === 0 && q.cutOff.length === 0);
   check(`the help pages fit a window of ${width} by ${height}${largeText(text)}${narrow ? ', where they scroll' : ''}`, fits, seen);
 }
+check('the samples of the car\'s and of the truck\'s gauges are there in all of them, with every row', samples.length === WINDOWS.length + 1 + LARGE.length && samples.every((q) => q.plates === 2 && !q.beyond.length), samples);
 await textSize(16);
 await page.setViewportSize({ width: 1280, height: 720 });
 await page.getByRole('tab', { name: 'Dashboard' }).click();
 const tab = await page.getByRole('tab', { name: 'Dashboard' }).evaluate((n) => { const { color, backgroundColor } = getComputedStyle(n); return `${window.rgb(color)} on ${window.rgb(backgroundColor)}`; });
 check('the name of the chosen page can be read while the mouse is on it', tab === `${WHITE} on 20,25,27`, tab);
 help.splice(1, 0, await helpPage());
-check('it has four pages, for arrow keys and for the mouse', help.map((p) => `${p.pages} ${p.tab}`).join() === '1 Controls,1 Dashboard,1 Truck,1 Weather', help);
+check('it has five pages, for arrow keys and for the mouse', help.map((p) => `${p.pages} ${p.tab}`).join() === '1 Controls,1 Dashboard,1 Truck,1 Weather,1 Traffic', help);
 check('they explain the gauges, also those in the cabin, bends, going downhill, coupling and backing up',
   /In the driver's seat.*Truck gauges/.test(help[1].parts) && help[2].parts === 'Taking bends,Going downhill,Uncoupling the trailer,Backing up,Coupling the trailer', help);
-check('and how to drive on wet roads, in fog and in the dark', help[3].parts === 'Time and weather,Wet roads,Deep puddles,Auto-drive,The truck in the rain,Fog and darkness,Lights and wipers', help[3]);
+check('and how to drive on wet roads, in fog and in the dark', help[3].parts === 'Time and weather,Wet roads,Deep puddles,The truck in the rain,Fog and darkness,Lights and wipers', help[3]);
+const about = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.help [data-page=Traffic] section')].map((n) => [n.firstChild.textContent, n.textContent])));
+check('and how to get along with the others: what helps after a crash, and that auto-drive does not overtake',
+  help[4].parts === 'How much traffic,Keeping your distance,After a crash,Auto-drive,Signals and horn,Letting others by' && /Press R\. .*back in your lane.*wrecks/.test(about['After a crash'])
+    && /P switches it on.*does not overtake.*press R/.test(about['Auto-drive']) && /Hazard lights8Horn/.test(about['Signals and horn']), { about, help: help[4] });
 await press('Escape', 'KeyH');
 check('the page that was open is still open the next time', (await helpPage()).tab === 'Dashboard' && (await now()).focus.startsWith('BUTTON Close'), await helpPage());
 await press('Escape');
 u = await now();
 check('Escape closes them and gives the focus back', u.panel === null && u.screen === 'paused' && u.focus === before, u);
+
+/** What a message says about the sound, whether the switch in the menu is on, how loud the game is, and what the browser remembers. */
+const loud = async () => {
+  await frames(2);
+  return page.evaluate(() => {
+    const said = document.querySelector('.toast.shown')?.textContent ?? '';
+    window.pch.ui.toasts.hide();
+    return [said, document.querySelector('#sound-on').checked, window.pch.sound.volume, ...['sound', 'volume'].map((name) => localStorage.getItem(`pch.${name}`))].join();
+  });
+};
+await loud();
+const sounds = [];
+for (const key of ['KeyH', 'Digit0', 'Digit0', 'Escape', 'KeyM', 'Digit0', 'Digit0', 'Escape', 'Digit0', 'Digit0']) { await press(key); if (key === 'Digit0') sounds.push(await loud()); }
+check('0 turns the sound off and on in the help and on the map as well, and a message says so. In the menu the switch shows it',
+  sounds.join('; ') === 'Sound off,false,0.8,off,; Sound on,true,0.8,on,; Sound off,false,0.8,off,; Sound on,true,0.8,on,; ,false,0.8,off,; ,true,0.8,on,', sounds);
+await page.getByRole('slider', { name: 'Volume' }).focus();
+const faint = [];
+for (const key of ['Home', 'Digit0', 'Digit0', 'Home', 'ArrowRight', 'Home']) { await press(key); faint.push(await loud()); }
+await page.locator('#sound-on').click();
+faint.push(await loud());
+check('at volume 0 the switch is off, and whoever turns the sound on hears something again', faint.join('; ')
+  === ',false,0,on,0.00; ,true,0.8,on,0.80; ,false,0.8,off,0.80; ,false,0,off,0.00; ,true,0.05,on,0.05; ,false,0,on,0.00; ,true,0.8,on,0.80', faint);
 await choose('Rain');
 await press('Escape');
 await frames(60); // while the scenery is made anew the rain is on its way

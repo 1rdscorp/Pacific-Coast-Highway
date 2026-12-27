@@ -129,6 +129,26 @@ describe.skipIf(!hasMap)('the land beside the road', () => {
     shade.dispose();
   });
 
+  it('gets to the graphics card as a whole after a jump, also when nobody paints the first frames there', () => {
+    const { shade } = pictureOf(tile, road.at(1500));
+    const { heights, texture } = shade as unknown as { heights: Float32Array; texture: THREE.DataTexture };
+    const card = new Float32Array(heights.length);
+    const gl = {
+      getRenderTarget: () => null, setRenderTarget: () => {},
+      render: () => { // as three.js does it: without any range it hands on everything
+        for (const { start, count } of texture.updateRanges.length ? texture.updateRanges : [{ start: 0, count: heights.length }]) card.set(heights.subarray(start, start + count), start);
+        texture.clearUpdateRanges();
+      },
+    } as unknown as THREE.WebGLRenderer;
+    const wrong = () => heights.reduce((sum, height, k) => sum + Number(Math.abs(height - card[k]!) > 1), 0);
+    for (const [s, unpainted] of [[1500, 0], [9300, 0], [3000, 1], [13000, 12]] as const) {
+      for (let k = 0; k <= unpainted; k++) shade.follow(road.at(s + 3 * k));
+      shade.paint(gl, 1);
+      expect(wrong(), `heights of another place at ${s} m, after ${unpainted} frames without a picture`).toBe(0);
+    }
+    shade.dispose();
+  });
+
   it.each([30, 10])('is known as far as shade comes from at 100 mph and %i frames a second, and nobody looks at it again while the eye stands still', (frames) => {
     const { shade } = pictureOf(tile, road.at(1000));
     const step = 44.7 / frames;

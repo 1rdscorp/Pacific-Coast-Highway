@@ -3,7 +3,7 @@
  * them take one draw call. In the mirrors, whose pictures have no glare of their own (render/Glare.ts), every lamp gets a plain halo here as well.
  */
 import * as THREE from 'three';
-import { scattered } from '../../render/Glare';
+import { HELD, scattered } from '../../render/Glare';
 import { HELD_BACK_GLSL } from '../../render/heldBack';
 import { HAZE_GLSL, hazeUniforms } from '../atmosphere/haze';
 import { SEEN_GLSL, type LampList } from './LampList';
@@ -14,6 +14,11 @@ const LEAST = 0.8;
 const BRIGHTEST = 30;
 /** In the mirrors a lamp has a halo that reaches so far, degrees, and holds this share of its light. */
 const HALO = { degrees: 3, share: 0.5 };
+/**
+ * Close by the lens of a lamp shows by itself: the point goes as half the size of the lens grows from the first to the second number, pixels, in the main view and in a mirror. Otherwise the headlights of a
+ * follower would be two white balls that fill the glass.
+ */
+const LENS_SHOWS = { main: [4, 11], mirror: [1, 2.2] } as const;
 /** The point is drawn so much nearer to the eye than the lamp is, or the lens would cut into it, metres. */
 const NEARER = 0.12;
 
@@ -41,6 +46,11 @@ void main() {
   float perPixel = cosine * cosine * cosine / (pixels * pixels);
   vLight = heldBack(light / (perPixel * 6.2831853 * wide * wide), ${BRIGHTEST.toFixed(1)});
   float degree = pixels * 0.0174533;
+  float lens = aPlace.w * pixels / -at.z;
+  vLight *= 1.0 - (halo > 0.0 ? smoothstep(${LENS_SHOWS.mirror.map((v) => v.toFixed(1)).join(', ')}, lens) : smoothstep(${LENS_SHOWS.main.map((v) => v.toFixed(1)).join(', ')}, lens));
+  if (halo > 0.0) {
+    light /= 1.0 + sqrt(max(light.r, light.g) * ${(1 / HELD).toFixed(2)}); // as in the glare of the main view
+  }
   // light / square degree, falling with the square of the angle: that is what the eye scatters
   vHalo = halo * light * ${(HALO.share * (scattered(2) / Math.log(2)) / (2 * Math.PI) * (180 / Math.PI) ** 2).toFixed(4)};
   vWide = vec2(1.0 / wide, 1.0 / degree);

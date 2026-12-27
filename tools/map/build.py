@@ -3,6 +3,7 @@
 
 Steps, in order: fetch route features terrain validate   (default: all)
 For changes of the settings `towns` and `rock_kinds` alone there is the quick step: about
+For changes of `side_roads` alone: side_roads
 """
 import sys
 import time
@@ -12,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pch_map import config  # noqa: E402
 
 STEPS = ["fetch", "route", "features", "terrain", "validate"]
-QUICK = ["about"]           # a part of terrain
+QUICK = ["about", "side_roads"]    # parts of terrain
 
 
 def main():
@@ -44,6 +45,9 @@ def main():
         elif s == "about":
             from pch_map import about
             about.write(sec)
+        elif s == "side_roads":
+            from pch_map import sideroads
+            sideroads.write(sec)
         print(f"   {time.time() - t:.1f}s")
 
 

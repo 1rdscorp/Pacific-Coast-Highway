@@ -26,8 +26,9 @@ export class FloatingOrigin {
   toMapX(localX: number): number { return localX + this.x; }
   toMapZ(localZ: number): number { return localZ + this.z; }
 
-  /** Moves the origin near a map position. Returns true if it moved. */
+  /** Moves the origin near a map position. Returns true if it moved. A position that is no number is none: everything that is drawn or solid would be shifted out of the world for good. */
   focus(mapX: number, mapZ: number, force = false): boolean {
+    if (!Number.isFinite(mapX + mapZ)) return false;
     if (!force && Math.abs(mapX - this.x) < LIMIT && Math.abs(mapZ - this.z) < LIMIT) return false;
     const nx = Math.round(mapX / ORIGIN_STEP) * ORIGIN_STEP;
     const nz = Math.round(mapZ / ORIGIN_STEP) * ORIGIN_STEP;

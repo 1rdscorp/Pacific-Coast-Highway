@@ -14,10 +14,10 @@ import type { Vehicle } from '../vehicles/Vehicle';
 import { Switch } from './Switch';
 
 /** Lamps come on when it is darker than the first number, lux, and go off above the second: the rule for automatic lamps in Europe (UN Regulation 48). */
-const DARK = { on: 1000, off: 7000 };
+export const DARK = { on: 1000, off: 7000 };
 /** And while one sees less far than 1,000 feet, or while it rains harder than so many mm per hour: the law of California. */
-const MIST = { on: 305, off: 400 };
-const DRIZZLE = 0.3;
+export const MIST = { on: 305, off: 400 };
+export const DRIZZLE = 0.3;
 /** Fog comes in patches. So the lamps wait until one has seen so little for a while, and longer until one has seen enough again, seconds. */
 const WAITS = { on: 1.5, off: 8 };
 /**
@@ -29,7 +29,7 @@ const BLACK = { on: 2, off: 6 };
 /** Which way a common windshield faces, for a vehicle whose model has none. */
 const WINDSHIELD = { out: { y: 0.89, z: 0.45 } };
 /** After a jump of time, weather or place all is right at once, without waiting. Fog follows such a jump one frame later, so that holds for so many frames. */
-const FRESH = 2;
+export const FRESH = 2;
 /** Wipers that are switched on by hand rub on dry glass for so many seconds, which is three wipes, and then rest again. */
 const RUBS = 3.5;
 

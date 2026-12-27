@@ -42,7 +42,7 @@ If you change the tool itself, `python -m unittest discover tests/map` tells in 
 ## 4. Fill in the local knowledge
 
 Edit `tools/map/sections/<id>.json`, then run `features` and `terrain` again. If you have only changed `towns` or
-`rock_kinds`, one quick step is enough: `python tools/map/build.py san-simeon about`.
+`rock_kinds`, one quick step is enough: `python tools/map/build.py san-simeon about`. For `side_roads` alone it is the step `side_roads`.
 
 | Setting | What it does |
 |---|---|
@@ -52,6 +52,7 @@ Edit `tools/map/sections/<id>.json`, then run `features` and `terrain` again. If
 | `signs` | Guide signs that cannot be worked out from the road shape |
 | `towns` | Towns whose lights make the sky glow at night: `at` is their middle, `[lat, lon]`, and `people` is how many live there. The glow grows with the number of people and fades with distance. Without it the nights are as dark as far from any town |
 | `rock_kinds` | What the rock beside the road is like, at up to 8 places: `pm` is the postmile, or `at` the place as `[lat, lon]`, and `blocks`, `slabs` and `crumble` are the shares of angular blocks, of large slabs between joints, and of rock that crumbles. Between two places one kind turns into the other. Without it the whole road has the same mixture |
+| `side_roads` | Small roads where traffic turns off the highway and comes from: `pm` is the postmile, `side` is `l` or `r` as seen when driving the route, `length` is how many meters of it traffic uses. OpenStreetMap has their lines, and the tool moves each onto the level strip that the lidar survey shows there, because the lines miss the real road by up to 8 m. Where a car could not drive on, it ends the road and says so. Take those that can be seen in the photo as well, best with trees or a hill around them, and one near each end of the route: there the highway is closed, and everybody turns off |
 | `light_station` | Only if there is a lighthouse: the first part of the names of its two models, for example `point-sur` for `point-sur-lighthouse` and `point-sur-station` in `public/models/models.json` |
 | `naip.seam_latitudes` | Latitudes where the aerial photos change flight day and show a line across the hills |
 | `point_cloud` | The laser survey in which rocks in the sea are looked for, see below. The helper fills it in |

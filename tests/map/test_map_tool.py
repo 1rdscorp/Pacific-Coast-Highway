@@ -14,7 +14,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "map"))
-from pch_map import about, searocks, shoreline  # noqa: E402
+from pch_map import about, searocks, shoreline, sideroads  # noqa: E402
 from pch_map.config import Section  # noqa: E402
 
 SETTINGS = json.loads((ROOT / "tools/map/sections/big-sur.json").read_text())
@@ -122,6 +122,65 @@ class Swell(unittest.TestCase):
         west = shoreline.openness(land, 16)[200, 195]
         self.assertGreater(west, 0.95)
         self.assertAlmostEqual(south, 0.1, delta=0.05)
+
+
+class SideRoads(InFolder):
+    """A highway that goes straight south, with a road to each side."""
+
+    class Map:
+        pos = {"a": (0, 1000), "j": (0, 500), "b": (0, 0), "l1": (40, 500), "l2": (80, 520), "alley": (80, 440), "r1": (-60, 500)}
+        ways = {"1": (["a", "j", "b"], {"highway": "primary", "ref": "CA 1"}), "2": (["j", "l1", "l2"], {"highway": "residential"}),
+                "3": (["l1", "alley"], {"highway": "service"}), "4": (["r1", "j"], {"highway": "track"}), "5": (["j", "a"], {"highway": "footway"})}
+
+    @staticmethod
+    def level(x, z):
+        return np.zeros(np.shape(x))
+
+    def roads(self, *wanted, land=None):
+        sec = self.section(origin={"e": 0, "n": 1000}, side_roads=[dict(zip(("pm", "side", "length"), q)) for q in wanted])
+        z = np.arange(0, 1001, 2.0)
+        return sideroads.side_roads(sec, self.Map(), np.zeros(len(z)), z, 10 - z / 1609.344, land or self.level)
+
+    def test_follows_the_straightest_way_on(self):
+        left, right = self.roads((9.7, "l", 300), (9.7, "r", 50))
+        self.assertEqual([left["side"], right["side"]], ["l", "r"])
+        self.assertEqual(right["points"], [[0, 500], [-50, 500]])
+        self.assertEqual(left["points"][0], [0, 500])
+        # on level ground nothing pulls it aside, but no road has a corner
+        bend, end = np.array([40, 500]), np.array([80, 480])
+        self.assertLess(min(np.hypot(*(np.array(p) - bend)) for p in left["points"]), 3)
+        self.assertLess(np.hypot(*(left["points"][-1] - end)), 3)
+
+    @staticmethod
+    def hillside(x, z):
+        """A slope of 40 percent that falls to the south, into which a road 5 m wide has been cut, 6 m north of the line on the map. It begins at the highway."""
+        middle = 500 - 6 * np.clip((np.abs(x) - 10) / 25, 0, 1)
+        off = np.abs(z - middle)
+        return 0.4 * (500 - z) * np.clip((off - 2.5) / 2, 0, 1) + 0.4 * (500 - middle) * (1 - np.clip((off - 2.5) / 2, 0, 1))
+
+    def test_moves_onto_the_level_strip(self):
+        right, = self.roads((9.7, "r", 60), land=self.hillside)
+        points = np.array(right["points"])
+        self.assertEqual(right["points"][0], [0, 500])
+        self.assertAlmostEqual(points[-1][1], 494, delta=0.6)
+        self.assertLess(points[-1][0], -57)
+
+    def test_ends_where_a_car_cannot_go_on(self):
+        def bank(x, z):
+            return np.where(x < -50, 0.5 * (-50 - x), 0.0)
+
+        right, = self.roads((9.7, "r", 60), land=bank)
+        self.assertAlmostEqual(right["points"][-1][0], -49, delta=2)
+        with self.assertRaises(SystemExit):
+            self.roads((9.7, "r", 60), land=lambda x, z: 0.3 * np.asarray(z))
+
+    def test_says_when_there_is_none(self):
+        with self.assertRaises(SystemExit):
+            self.roads((9.4, "l", 100))
+
+    def test_the_game_has_those_of_the_settings(self):
+        features = json.loads((ROOT / "public/maps/big-sur/features.json").read_text())
+        self.assertEqual([q["side"] for q in features["sideRoads"]], [q["side"] for q in SETTINGS["side_roads"]])
 
 
 if __name__ == "__main__":

@@ -37,7 +37,7 @@ const SPOT = { smaller: 8, least: 0.85, lens: 0.9, reach: 3 };
  * The brighter a lamp is, the more of its light is held back: half of it at so much light at the eye, in the units of the game. Otherwise brake lamps would
  * fill the page.
  */
-const HELD = 0.25;
+export const HELD = 0.25;
 /** So many frames are painted as if it were night, but not shown, so that no shader has to be made ready at the first dusk. */
 const WARM_UP = 3;
 /** A lamp is behind something that is so much nearer to the eye, metres: its own lens and what is around that do not hide it. */
@@ -102,7 +102,7 @@ void main() {
     open += step(-at.z, ahead(textureLod(depths, 0.5 + 0.5 * middle + off, 0.0).r) + ${HIDDEN.toFixed(2)});
   }
   if (open == 0.0) return;
-  float wide = max(${SPOT.least.toFixed(2)}, ${SPOT.lens.toFixed(2)} * lens);
+  float wide = max(${SPOT.least.toFixed(2)}, ${SPOT.lens.toFixed(2)} * max(lens, aLight.w * pixels / -at.z));
   float cosine = -at.z / length(at.xyz);
   // all the pixels together hold the light that arrives: each of them is so many square radians of the view
   float perPixel = cosine * cosine * cosine / (pixels * pixels);

@@ -1,6 +1,6 @@
 // Drives at night in a real browser and looks at what the lamps do: whether the road ahead gets bright where headlights shine and stays dark where they do
-// not, whether signs shine and the trailer goes dark on its own, whether anything has to be compiled when lamps go on, and whether their glare is calm. Takes
-// pictures.
+// not, whether signs shine and the trailer goes dark on its own, whether anything has to be compiled when lamps go on, whether their glare is calm, and
+// whether the headlights of somebody who comes are small spots on the hood. Takes pictures.
 //   node tests/e2e/lamps.mjs out-dir                   low, medium and high, each with the car and the truck
 //   node tests/e2e/lamps.mjs out-dir high/car medium   only some of it
 import { mkdirSync } from 'node:fs';
@@ -15,6 +15,8 @@ const RUNS = (some.length ? some : ['low', 'medium', 'high']).flatMap((run) => {
 });
 /** A straight road between a hillside and the sea, and a speed limit sign so many meters further on. */
 const PLACE = { s: 4960, sign: 5042 };
+/** A left bend in which the hood mirrors whoever comes, and how far away he is, meters. */
+const BEND = { s: 15593, away: 43 };
 /** Hours on the clock: noon, and a night with a moon. */
 const [NOON, NIGHT] = [13, 23];
 
@@ -247,6 +249,33 @@ for (const [quality, vehicle] of RUNS) {
     }
     return t.programs().filter((key) => !arg[0].includes(key)).map((key) => key.slice(0, 120));`, [known]);
   check(`${name}: nothing is compiled when it gets dark, nor for any lamp`, added.length === 0, added);
+
+  // somebody comes, of whom there is only the light that falls on things: what gets bright are his images on the hood
+  if (vehicle === 'car') {
+    const images = await trial(`
+      await t.go(arg.s); t.leave('hood'); await t.set('low');
+      const { lamps } = g.world.ctx;
+      const { end } = lamps;
+      const [here, on] = [0, 1].map((m) => g.section.road.offset(arg.s + arg.away + m, -1.85));
+      const at = new g.camera.position.constructor(g.origin.toLocalX(here.x), here.y + 0.95, g.origin.toLocalZ(here.z));
+      const ahead = at.clone().set(here.x - on.x, 0, here.z - on.z).normalize();
+      const pair = { middle: at, ahead, aside: at.clone().set(-ahead.z, 0, ahead.x), half: 0.95, lit: 1, high: 0, colour: [1.1, 0.99, 0.82] };
+      /** Bright pixels on the hood, for a million that the picture has: there is nothing else in the lowest part of it. */
+      const bright = async (comes) => {
+        lamps.end = function (view) { if (comes) this.addPair(pair); return end.call(this, view); };
+        await t.set('low');
+        const { px, w, h } = t.pixels();
+        let many = 0;
+        for (let k = 0; k < 4 * w * Math.floor(0.13 * h); k += 4) many += Math.min(px[k], px[k + 1], px[k + 2]) > 160;
+        return (many * 1e6) / (w * h);
+      };
+      const images = { without: await bright(false), with: await bright(true) };
+      delete lamps.end;
+      return images;`, BEND);
+    await picture(`${quality}-${vehicle}-comes`);
+    check(`${name}: the hood mirrors the headlights of somebody who comes as small spots: ${images.with.toFixed(0)} millionths of the picture`,
+      images.without === 0 && images.with > 0 && images.with < 70, images);
+  }
 }
 checkConsole(problems);
 await browser.close();

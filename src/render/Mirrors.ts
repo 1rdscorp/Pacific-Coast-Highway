@@ -57,8 +57,8 @@ const NOT_BEHIND_US = new Set([
   'brakelight', 'reverselight', 'indicator_left', 'indicator_right', 'plate', 'taillight', 'markerlight', 'reflector', 'rim',
 ]);
 const LEGS = 'landing_gear';
-/** These are on its sides too, and show the driver in the dark where it ends. */
-const GLOWS_BEHIND_US = new Set(['markerlight', 'taillight']);
+/** These are on its sides too, and show the driver in the dark where it ends, or whether its turn signals work. */
+const GLOWS_BEHIND_US = new Set(['markerlight', 'taillight', 'indicator_left', 'indicator_right']);
 
 /** Where on the canvas the panels show each picture. */
 export type MirrorPlaces = Record<PanelName, Place>;
@@ -144,7 +144,7 @@ export class Mirrors {
       trailer.traverse((part) => {
         if (!(part instanceof THREE.Mesh) || !(part.name === LEGS || NOT_BEHIND_US.has((part.material as THREE.Material).name))) return;
         const seen = THREE.Mesh.prototype.intersectsFrustum.bind(part);
-        const glows = () => vehicle.outside.headlights !== 'off' && GLOWS_BEHIND_US.has((part.material as THREE.Material).name);
+        const glows = () => GLOWS_BEHIND_US.has((part.material as THREE.Material).name) && (part.material as THREE.MeshStandardMaterial).emissiveIntensity > 0;
         part.intersectsFrustum = (view) => (!this.painting || vehicle.dash.truck?.trailer !== 'on' || glows()) && seen(view);
       });
     }

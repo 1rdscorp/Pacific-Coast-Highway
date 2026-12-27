@@ -23,11 +23,13 @@ import type { CabGlass } from './CabGlass';
 import { CarModel, plainCar, WHEEL_NAMES } from './CarModel';
 import type { ModelPlan } from './checkModel';
 import { Cockpit } from './Cockpit';
-import { FORESIGHT, moveSelector, putDown, refusal, showBeams, standsOn, touchDown } from './common';
+import { FORESIGHT, moveSelector, putDown, refusal, showSwitches, standsOn, touchDown } from './common';
+import { HandNoises } from './HandNoises';
 import { putTogether } from './putTogether';
 import { FRONT, MIDDLE, REAR, shell, slipAngle, understeer, wheelSpecs } from './sedanSpec';
 import { SmoothPose } from './SmoothPose';
-import type { Dash, Handling, MirrorView, Outlook, Outside, TyreContact, Vehicle, VehicleBody, VehicleCommand, VehicleContext, VehicleViews } from './Vehicle';
+import { allDark, allOff } from './Vehicle';
+import type { Dash, EngineNote, Handling, MirrorView, Noise, Outlook, Outside, TyreContact, Vehicle, VehicleBody, VehicleCommand, VehicleContext, VehicleViews } from './Vehicle';
 import { WaterAdvice } from './WaterAdvice';
 
 const CAR = PHYSICS.sedan;
@@ -48,10 +50,13 @@ export class Sedan implements Vehicle {
   };
   readonly handling: Handling;
   readonly bodies: readonly VehicleBody[];
-  readonly outside: Outside = { headlights: 'off', wipers: 0 };
+  readonly outside: Outside = allOff();
+  readonly engineNote: EngineNote = { rpm: CAR.engine.idleRpm, load: 0, brake: 0, boost: 0, cut: false };
+  readonly noises: { what: Noise; strength: number }[] = [];
+  private readonly hands = new HandNoises(this.noises);
   readonly dash: Dash = {
     selector: 'P', gear: 0, rpm: CAR.engine.idleRpm, redline: CAR.engine.redline, maxRpm: Math.ceil(CAR.engine.limitRpm / 1000 + 0.5) * 1000,
-    lamps: { lowBeams: false, highBeams: false, parkingBrake: false, abs: false, stability: false, stabilityOff: false, antiLockOff: false, lowAir: false, hotBrakes: false },
+    lamps: allDark(),
     fuel: 0, coolant: 0, odometer: 0,
   };
   readonly tyres: TyreContact[];
@@ -103,7 +108,11 @@ export class Sedan implements Vehicle {
     this.stability = new StabilityControl(CAR.stability, this.chassis);
     this.feet = new Feet(CAR, this.gearbox, this.chassis);
     this.steering = new Steering(CAR.steering, CAR.wheelbase, FRONT, CAR.track.front, understeer(tyre), CAR.tires);
-    this.handling = { steerFor: (curvature, pull) => this.steering.handsFor(curvature, pull), rearAxle: REAR, rearSlip: slipAngle(tyre, 1 - CAR.weightOnFront), wide: () => 0, manner: PHYSICS.autopilot };
+    this.handling = {
+      steerFor: (curvature, pull) => this.steering.handsFor(curvature, pull), rearAxle: REAR, nose: MIDDLE + CAR.bodyAhead + CAR.size.length / 2, tail: this.tail, half: CAR.size.width / 2,
+      sharpest: Math.tan(CAR.steering.maxAngle) / CAR.wheelbase, steers: CAR.steering.wheelRate / CAR.wheelbase, pulls: CAR.pulls, towed: () => null,
+      rearSlip: slipAngle(tyre, 1 - CAR.weightOnFront), wide: () => 0, manner: PHYSICS.autopilot,
+    };
     this.bodies = [{ object: this.object, rigid: this.body, width: size.width, height, length: size.length, middle, restHeight: CAR.centerOfMassHeight }];
     // the model stands on y = 0, half way between its axles; the body turns about its centre of mass
     const sag = this.chassis.wheels.reduce((sum, { spec }) => sum + spec.weight / spec.tyreSpring / 4, 0);
@@ -115,6 +124,18 @@ export class Sedan implements Vehicle {
     this.tyres = this.chassis.wheels.map(() => ({
       touching: false, x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, surface: 'asphalt', width: CAR.wheels.width, load: 0, speed: 0, slide: 0,
     }));
+  }
+
+  get joined(): readonly VehicleBody[] {
+    return this.bodies;
+  }
+
+  get rolling(): readonly TyreContact[] {
+    return this.tyres;
+  }
+
+  get steeringWheel(): number {
+    return -this.steering.angle * CAR.steering.ratio;
   }
 
   get glass(): CabGlass | null {
@@ -164,6 +185,7 @@ export class Sedan implements Vehicle {
   tick(dt: number, input: DriveInput): void {
     const { body, chassis, gearbox, engine, brakes, stability, steering, feet } = this;
     this.vitals.tick(dt, engine, this.speed);
+    this.hands.tick(gearbox.selector, false, input.handbrake);
     const asked = input.throttle > 0.02 || input.brake > 0.02 || input.steer !== 0 || (input.handbrake && gearbox.selector !== 'P');
     if (body.isSleeping()) {
       if (!asked) return; // parked: leave it alone
@@ -200,6 +222,11 @@ export class Sedan implements Vehicle {
     if (this.quiet > 1) body.sleep();
   }
 
+  disturb(): void {
+    this.quiet = 0;
+    if (this.body.isSleeping()) this.body.wakeUp();
+  }
+
   /** How far the nose points up, as a rise per metre. */
   private get pitch(): number {
     return forward.set(0, 0, 1).applyQuaternion(turn.copy(this.body.rotation())).y;
@@ -223,10 +250,13 @@ export class Sedan implements Vehicle {
     dash.selector = gearbox.selector === 'D' && gearbox.manual ? 'M' : gearbox.selector;
     dash.gear = gearbox.selector === 'D' ? gearbox.gear : 0;
     dash.rpm = this.engine.rpm;
+    this.engineNote.rpm = this.engine.rpm;
+    this.engineNote.load = this.engine.load;
+    this.engineNote.cut = this.engine.limited;
     dash.fuel = vitals.fuel;
     dash.coolant = vitals.coolant;
     dash.odometer = vitals.odometer;
-    showBeams(this);
+    showSwitches(this);
     dash.lamps.parkingBrake = this.parking || gearbox.selector === 'P';
     dash.lamps.abs = this.brakes.active;
     dash.lamps.stability = stability.active;
@@ -236,7 +266,7 @@ export class Sedan implements Vehicle {
   present(alpha: number): void {
     this.pose.show(this.object, alpha, this.ctx.origin);
     const tick = this.physics.dt;
-    this.looks.pose((1 - alpha) * tick, tick, -this.steering.angle * CAR.steering.ratio);
+    this.looks.pose((1 - alpha) * tick, tick, this.steeringWheel);
     Object.assign(this.looks.lamps, { brake: this.lampsLit > 0, reverse: this.gearbox.selector === 'R' });
   }
 
@@ -253,6 +283,7 @@ export class Sedan implements Vehicle {
     this.feet.reset();
     this.chassis.reset(speed, g?.surface ?? 'asphalt');
     this.gearbox.reset(speed > 0 ? 'D' : 'P', speed);
+    this.hands.put(this.gearbox.selector);
     this.brakes.reset();
     this.stability.reset();
     this.steering.reset();

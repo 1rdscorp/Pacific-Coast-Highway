@@ -100,7 +100,7 @@ export class Vibration {
     this.before = v ? { x: v.x, z: v.z } : null;
   }
 
-  private shake({ tyres, speed, dash }: Vehicle): Shake {
+  private shake({ rolling: tyres, speed, dash }: Vehicle): Shake {
     let [rough, loose, load, slide, lifted] = [0, 0, 0, 0, 0];
     for (const t of tyres) {
       if (!t.touching) continue;

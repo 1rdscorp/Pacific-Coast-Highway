@@ -56,7 +56,7 @@ export interface Driven { readonly steeringLock: number; readonly dash: { readon
  */
 const HANDS_OFF_BRAKE = 0.2;
 /** Buttons that are also good for something in a menu. */
-const IN_MENUS = new Set<Action>(['pause', 'map', 'help', 'stats']);
+const IN_MENUS = new Set<Action>(['pause', 'map', 'help', 'sound', 'stats']);
 /** Keys that take the vehicle in hand. */
 const DRIVES = new Set<Action>(['throttle', 'brake', 'left', 'right', 'handbrake']);
 
@@ -125,7 +125,10 @@ export class Input {
       this.pressed.press(e.code, this.menu && !drives);
       for (const a of actions) if (this.isMeant(a, actions)) this.events.emit('press', a);
     }, { signal });
-    window.addEventListener('keyup', (e) => this.pressed.release(e.code), { signal });
+    window.addEventListener('keyup', (e) => {
+      this.pressed.release(e.code);
+      if (/^(Meta|OS)/.test(e.code)) this.held.clear(); // on a Mac no other key that is let go says so while this one is down
+    }, { signal });
     window.addEventListener('blur', () => {
       this.front = false;
       this.leave();
@@ -203,6 +206,11 @@ export class Input {
 
   isHeld(a: Action): boolean {
     return this.pressed.key(a) > 0 || (this.pressed.boards().some(({ board }) => this.down.has(`${board} ${a}`)) && this.amount(a) > RELEASED);
+  }
+
+  /** The driver honks. In a menu, from the air and in another window nobody does, however the key is held. */
+  get horn(): boolean {
+    return this.driving && !this.flying && !this.away && this.isHeld('horn');
   }
 
   /** The player does something with it. */

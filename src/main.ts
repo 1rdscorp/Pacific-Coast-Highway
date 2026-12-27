@@ -2,9 +2,11 @@ import { VIEWS } from './cameras/CameraRig';
 import { Conditions } from './conditions/Conditions';
 import { PACES, WEATHERS, type PaceName, type WeatherName } from './config/conditions';
 import type { QualityName } from './config/graphics';
+import { LEVELS, type TrafficLevel } from './config/traffic';
 import { recall, type Choice } from './core/remember';
 import { Game } from './game/Game';
 import { suggestQuality } from './render/suggestQuality';
+import { Sound } from './sound/Sound';
 import { showError } from './ui/ErrorScreen';
 import './ui/ui.css';
 import { VEHICLES, type VehicleId } from './vehicles/catalog';
@@ -18,6 +20,12 @@ const view = wanted('view').flatMap((v) => VIEWS.filter((known) => known === v))
 const weather = wanted('weather').find((w): w is WeatherName => !!w && Object.hasOwn(WEATHERS, w));
 const clock = wanted('time').filter((t) => t !== null && t !== '').map(Number).find((t) => t >= 0 && t < 24);
 const pace = wanted('pace').find((p): p is PaceName => !!p && Object.hasOwn(PACES, p));
+/** Scripts that drive the game by themselves meet nobody unless they ask for it. */
+const traffic = wanted('traffic').find((t): t is TrafficLevel => !!t && Object.hasOwn(LEVELS, t)) ?? (query.has('manual') ? 'none' : 'normal');
+/** They also work in silence, unless they ask for sound. */
+const sound = new Sound(query.has('manual') && !query.has('sound'));
+sound.muted = wanted('sound').find((s) => s === 'on' || s === 'off') === 'off';
+sound.volume = wanted('volume').filter((v) => v !== null && v !== '').map(Number).find((v) => v >= 0 && v <= 1) ?? sound.volume;
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 const host = document.querySelector<HTMLElement>('#ui')!;
 const status = document.body.dataset;
@@ -33,7 +41,7 @@ const fail = (e: unknown, quality?: QualityName): void => {
 try {
   const conditions = new Conditions(weather, clock);
   if (pace) conditions.pace = PACES[pace];
-  const game = new Game(canvas, host, import.meta.env.BASE_URL, chosen ?? suggestQuality(), vehicle, view, conditions);
+  const game = new Game(canvas, host, import.meta.env.BASE_URL, chosen ?? suggestQuality(), vehicle, view, conditions, traffic, sound);
   // for the automated tests and the browser console
   (window as unknown as { pch: Game }).pch = game;
   // The graphics driver was reset, or the computer slept, and everything on the card is gone. Browsers usually bring it back
@@ -49,6 +57,7 @@ try {
   });
   const manual = query.has('manual');
   game.renderer.patient = !manual;
+  if (manual) game.trafficSeed = 1;
   await game.load(query.get('map') ?? undefined);
   if (!manual) {
     let last = performance.now();

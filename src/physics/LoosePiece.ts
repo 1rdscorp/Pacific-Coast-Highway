@@ -119,7 +119,7 @@ export class LoosePiece {
     this.body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(physics.toLocalX(this.at.x), this.at.y, physics.toLocalZ(this.at.z)).setRotation(turn)
       .setAdditionalMassProperties(mass, { x: 0, y: 0, z: 0 }, inertia, { x: 0, y: 0, z: 0, w: 1 })
-      .setAngularDamping(loose.spinDamping).setCcdEnabled(true));
+      .setAngularDamping(loose.spinDamping));
     for (const s of slabs) {
       const diamond = s.shape === 'diamond';
       const half = diamond ? Math.SQRT1_2 / 2 : 0.5; // its sides are shorter than it is wide

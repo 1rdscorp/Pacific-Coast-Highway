@@ -17,7 +17,7 @@ end. In Big Sur that is the ocean side.
 |---|---|
 | `section.json` | Name, direction of travel from start to end, origin, place on earth, kinds of rock, list of terrain packs and the tiles in each |
 | `road.bin` | The road, one record every 2 m |
-| `features.json` | Landmarks, bridges, signs, guardrails, pullouts, bends, buildings |
+| `features.json` | Landmarks, bridges, signs, guardrails, pullouts, bends, buildings, side roads |
 | `shore.bin` | Distance to the shoreline of the mainland on an 8 m grid, for the whole section |
 | `surf.bin` | More about the water near the shore on a 4 m grid: the water line, where waves break, milky water, shelter. Optional |
 | `packs/*.bin` | Terrain, in three rings: `base` (far hills, loaded first), `mid`, `near` |
@@ -33,6 +33,15 @@ Two entries are about the coast and not about files. You can change them by hand
   (`x`, `z`) and the number of `people` of the towns whose lights make the sky glow at night.
 - `rocks`: optional, up to 8 places along the road. `s` is meters from the start, `kind` has the shares of angular blocks, of large slabs between
   joints, and of rock that crumbles. Together they are 1.
+
+### features.json
+
+Most lists in it are places along the road: `s` (or `s0` to `s1`) in meters from its start, and `side`, `l` or `r`, as seen when you drive away from there. `src/map/types.ts` lists every
+entry. One list is optional:
+
+- `sideRoads`: small roads where traffic turns off and comes from. `points` is the middle of such a road as `[x, z]`, from the middle of the highway on. It has to lie
+  where a car can drive: vehicles stand on the ground there, whatever its shape. The game rounds off the corners, works out how a car gets around the junction, and keeps plants and rocks off the way.
+  Without the list everybody stays on the highway.
 
 ### road.bin
 

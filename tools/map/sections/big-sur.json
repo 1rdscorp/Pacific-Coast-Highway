@@ -91,6 +91,54 @@
    "crumble": 0.45
   }
  ],
+ "side_roads": [
+  {
+   "pm": 67.65,
+   "side": "l",
+   "length": 300
+  },
+  {
+   "pm": 64.75,
+   "side": "r",
+   "length": 150
+  },
+  {
+   "pm": 62.15,
+   "side": "r",
+   "length": 300
+  },
+  {
+   "pm": 61.93,
+   "side": "r",
+   "length": 240
+  },
+  {
+   "pm": 61.58,
+   "side": "l",
+   "length": 250
+  },
+  {
+   "pm": 60.87,
+   "side": "r",
+   "length": 70
+  },
+  {
+   "pm": 56.02,
+   "side": "l",
+   "length": 300
+  },
+  {
+   "pm": 53.84,
+   "side": "r",
+   "length": 300
+  },
+  {
+   "pm": 53.34,
+   "side": "l",
+   "length": 400
+  }
+ ],
+ "side_roads_about": "Small roads where traffic turns off the highway and comes from, by postmile: those that can be seen in the aerial photo as well. `length`: how many meters of them traffic uses. Everybody who drives toward one of the closed ends of the map turns off at the last one of them.",
  "rock_kinds_about": "What the rock beside the road is like. From north to south: jointed granite, rough lumps and crumbling cuts, pale walls at Bixby Creek, the slides of Hurricane Point. Between two places one kind turns into the other.",
  "route_start": [
   36.479297,

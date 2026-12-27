@@ -63,8 +63,12 @@ await slot('throttle').focus();
 await press('Delete');
 is('Delete takes a key away', [await line(), await keysOf('throttle')], ['Accelerate still has Up arrow.', ['ArrowUp']]);
 await slot('throttle', 1).click();
-await press('KeyY');
-is('a second key can be added', [await line(), await keysOf('throttle')], ['Accelerate is now Up arrow or Y.', ['ArrowUp', 'KeyY']]);
+await press('Slash');
+is('a second key can be added', [await line(), await keysOf('throttle')], ['Accelerate is now Up arrow or Slash/.', ['ArrowUp', 'Slash']]);
+const aloud = [];
+for (const action of ['signalLeft', 'signalRight', 'zoomIn', 'zoomOut']) aloud.push(await slot(action).evaluate((n) => [n.getAttribute('aria-label'), n.querySelector('[aria-hidden]')?.textContent]));
+is('keys with a sign on them have a word for screen readers', aloud,
+  [['Turn signal left, key: Comma', '< ,'], ['Turn signal right, key: Period', '> .'], ['Zoom in (all around), key: Plus', '+'], ['Zoom out (all around), key: Minus', '-']]);
 await slot('brake').click();
 await page.getByRole('button', { name: /^Take/ }).click();
 is('while it asks, a button takes the key away', [await line(), await keysOf('brake'), (await now()).focus], ['Brake still has Down arrow.', ['ArrowDown'], 'Brake, key: Down arrow']);
@@ -96,24 +100,24 @@ await page.getByRole('button', { name: 'Reset this page' }).click();
 is('everything on the page can be put back', [await line(), await keysOf('help'), await page.evaluate(() => window.pch.input.controls.dial('keyPedals'))], ['Everything on this page is as it was at first.', ['KeyH'], 1]);
 check('then there is nothing to put back', await page.getByRole('button', { name: 'Reset this page' }).isDisabled());
 await slot('throttle').click();
-await press('KeyY');
+await press('Slash');
 await slot('left').click();
 await press('Numpad4');
 await slot('reset').click();
 await press('Backspace');
 await press('Escape');
 let shown = await list('.setup');
-check('the start screen shows the new keys', shown[0] === 'Accelerate: Y or Up arrow' && shown[3] === 'Steer: Num 4 D or Left arrow Right arrow' && shown.includes('Back on the road: Backspace'), shown);
+check('the start screen shows the new keys', shown[0] === 'Accelerate: Slash or Up arrow' && shown[2] === 'Steer: Num 4 D or Left arrow Right arrow' && shown.includes('Back on the road: Backspace'), shown);
 await page.locator('.go .button').first().click();
 await clear();
 await page.keyboard.down('KeyW');
 await frames(3);
 const old = await page.evaluate(() => window.pch.input.drive.throttle);
 await page.keyboard.up('KeyW');
-await page.keyboard.down('KeyY');
+await page.keyboard.down('Slash');
 await frames(60);
 const drives = await page.evaluate(() => ({ throttle: window.pch.input.drive.throttle, mph: window.pch.vehicle.speed * 2.237 }));
-await page.keyboard.up('KeyY');
+await page.keyboard.up('Slash');
 check('the car goes with the new key and not with the old one', old === 0 && drives.throttle === 1 && drives.mph > 10, { old, drives });
 await page.keyboard.down('Numpad4');
 await frames(3);
@@ -127,7 +131,7 @@ await page.reload();
 await page.waitForFunction(() => document.body.dataset.state === 'loaded');
 await clear();
 shown = await list('.setup');
-check('after a reload everything is still there', shown[0] === 'Accelerate: Y or Up arrow' && shown.includes('Back on the road: Backspace'), shown);
+check('after a reload everything is still there', shown[0] === 'Accelerate: Slash or Up arrow' && shown.includes('Back on the road: Backspace'), shown);
 await page.evaluate(() => {
   const g = window.pch;
   g.input.controls.bind('keys', 'reset', 0, null);
@@ -144,14 +148,14 @@ const foreign = async (code, key) => {
 };
 await foreign('KeyW', 'z');
 shown = await list('.setup');
-check('one key is enough to know a French keyboard', shown[0] === 'Accelerate: Z or Up arrow' && shown[3] === 'Steer: Q D or Left arrow Right arrow' && shown.includes('Shift by hand: E A'), shown);
+check('one key is enough to know a French keyboard', shown[0] === 'Accelerate: Z or Up arrow' && shown[2] === 'Steer: Q D or Left arrow Right arrow' && shown.includes('Shift by hand: E A'), shown);
 await page.getByRole('button', { name: 'Change controls' }).click();
-check('the controls screen says so, too', (await slot('throttle').textContent()) === 'Z' && (await slot('map').textContent()) === ',');
+check('the controls screen says so, too', (await slot('throttle').textContent()) === 'Z' && (await slot('map').textContent()) === 'Comma,');
 await slot('camera').click();
 await foreign('Semicolon', 'm');
 is('and calls a new key by the letter that is printed on it', [await line(), await keysOf('camera')], ['Next view is now M.', ['Semicolon']]);
 await foreign('KeyW', 'w');
-check('back on an American keyboard the letters are the usual ones', (await slot('throttle').textContent()) === 'W' && (await slot('camera').textContent()) === ';');
+check('back on an American keyboard the letters are the usual ones', (await slot('throttle').textContent()) === 'W' && (await slot('camera').textContent()) === 'Semicolon;');
 await page.getByRole('button', { name: 'Reset this page' }).click();
 await press('Escape');
 
@@ -235,8 +239,8 @@ const stays = async (still) => {
 is('if it cannot, the page says why', [await stays('pad.vibrationActuator = null'), await stays('delete pad.vibrationActuator'), await stays('pad.vibrationActuator = pad.motors')],
   [[true, 'This gamepad cannot vibrate.'], [true, 'This browser cannot make gamepads vibrate. Chrome and Edge can.'], [false, '']]);
 await page.locator('[data-page=Gamepad]').getByLabel('Look up and down reversed').focus();
-await tap('b15');
-check('and right switches a switch on', await page.evaluate(() => window.pch.input.controls.dial('invertLook')) === 1);
+await tap('b0');
+check('and A turns a switch', await page.evaluate(() => window.pch.input.controls.dial('invertLook')) === 1);
 await tap('b5');
 await tap('b5');
 await frames(2);
@@ -363,7 +367,18 @@ await frames(1);
 const [ended] = await outside();
 check('held down, right goes on to the night', ended - began > 150 && ended - began < 400, { began, ended });
 await picture('time-by-pad');
-await page.evaluate(() => { const { callbacks, built } = window.pch.ui; callbacks.setTime(17); callbacks.setPace('real'); callbacks.setWeather('clear'); built.start.show(window.pch.conditions); });
+await page.evaluate(() => { const { callbacks, built } = window.pch.ui; callbacks.setTime(17); callbacks.setPace('real'); callbacks.setWeather('clear'); built.start.show(window.pch.conditions, window.pch); });
+
+// the switch for the sound stands beside its slider
+await page.getByRole('button', { name: 'Help' }).first().focus();
+/** Which of the two has the focus, whether the switch is on, and how loud the game is. */
+const sound = () => page.evaluate(() => { const { silent, volume } = window.pch.sound; return [document.activeElement.type, !silent, volume]; });
+const heard = [];
+for (const part of ['b13', 'b14', 'b14', 'b15']) { await tap(part); heard.push(await sound()); }
+await page.locator('#sound-on').focus();
+for (let k = 0; k < 2; k++) { await tap('b0'); heard.push(await sound()); }
+is('to the left of the switch for the sound is its slider, and going there turns nothing off. A does', heard,
+  [['checkbox', true, 0.8], ['range', true, 0.8], ['range', true, 0.75], ['range', true, 0.8], ['checkbox', false, 0.8], ['checkbox', true, 0.8]]);
 
 /** Walks to everything in the menu that lies on top, with nothing but the four directions, and back to where it began. */
 const reach = () => page.evaluate(async () => {
@@ -380,11 +395,11 @@ const reach = () => page.evaluate(async () => {
     for (const [n, checked] of choices) if (n.checked !== checked && (checked || n.type === 'checkbox')) n.click();
     for (const [n, , value] of sliders) if (n.value !== value) { n.value = value; n.dispatchEvent(new Event('input', { bubbles: true })); }
   };
-  /** What one gets to from every thing. Sliders and switches keep left and right for themselves. */
+  /** What one gets to from every thing. Sliders keep left and right for themselves. */
   const next = things.map((n) => ['up', 'down', 'left', 'right'].flatMap((way) => {
     n.focus({ preventScroll: true });
     n.scrollIntoView({ block: 'nearest' });
-    const own = (n.type === 'range' || n.type === 'checkbox') && (way === 'left' || way === 'right');
+    const own = n.type === 'range' && (way === 'left' || way === 'right');
     let k = 0;
     do step(scope, way); while (document.activeElement === n && !own && ++k < 12); // it may have to scroll first
     const there = at(document.activeElement);
@@ -398,7 +413,7 @@ const reach = () => page.evaluate(async () => {
 await page.evaluate(() => { const { callbacks } = window.pch.ui; window.real = { ...callbacks }; callbacks.setQuality = () => {}; callbacks.setVehicle = (v) => Promise.resolve(v); });
 const reached = { start: await reach() };
 await press('KeyH');
-for (const tab of ['Controls', 'Dashboard', 'Truck', 'Weather']) { await openPage(tab); reached[tab] = await reach(); }
+for (const tab of ['Controls', 'Dashboard', 'Truck', 'Weather', 'Traffic']) { await openPage(tab); reached[tab] = await reach(); }
 await press('Escape');
 await press('KeyM');
 await page.waitForFunction(() => window.pch.ui.built.map.view);
@@ -529,9 +544,12 @@ await clear();
 // ---------------------------------------------------------------- the names follow the gamepad
 await tap('b9');
 shown = await list('.setup');
-/** The first five things on the start screen, and shifting by hand. */
-const mostly = () => [...shown.slice(0, 5), shown.find((row) => row.startsWith('Shift by hand'))];
-is('the start screen shows its buttons', mostly(), ['Accelerate: right trigger', 'Brake: left trigger', 'Reverse: Stop, then brake again', 'Steer: left stick', 'Parking brake: A button', 'Shift by hand: B button X button']);
+/** The first four things on the start screen, and three others. */
+const mostly = () => [...shown.slice(0, 4), ...['Turn signals', 'Parking brake', 'Shift by hand'].map((does) => shown.find((row) => row.startsWith(does)))];
+is('the start screen shows its buttons', mostly(), ['Accelerate: right trigger', 'Brake: left trigger', 'Steer: left stick', 'Reverse: Stop, then brake again',
+  'Turn signals: direction pad left direction pad right', 'Parking brake: A button', 'Shift by hand: B button X button']);
+const crash = () => page.evaluate(() => [...document.querySelectorAll('.help [data-page=Traffic] section')].find((n) => n.firstChild.textContent === 'After a crash').querySelector('p').textContent);
+is('and the help says which one gets the player out of a crash', (await crash()).split('. ')[0], 'Press Y buttonY');
 await page.evaluate(() => window.pch.ui.toast('Press {reset} to get back on the road, or {fly} to fly'));
 /** Without the spaces at which no line may end. */
 const plainly = async (q) => (await text(q)).replaceAll('\u00a0', ' ');
@@ -547,12 +565,12 @@ await plug(page, 0, DUALSENSE);
 await frames(1);
 await tap('b12');
 shown = await list('.setup');
-is('another gamepad has its own marks', [shown[0], ...mostly().slice(4)], ['Accelerate: right trigger', 'Parking brake: cross button', 'Shift by hand: circle button square button']);
+is('another gamepad has its own marks', [shown[0], ...mostly().slice(5)], ['Accelerate: right trigger', 'Parking brake: cross button', 'Shift by hand: circle button square button']);
 is('in words, because the shapes on them belong to their maker', await page.locator('.setup kbd').filter({ hasText: /^cross button|Cross$/ }).first().evaluate((n) => [n.lastChild.textContent, !!n.querySelector('svg')]), ['Cross', false]);
 await press('KeyH');
 check('the keyboard brings back the keys', (await list('.setup'))[0] === 'Accelerate: W or Up arrow' && (await text('.help .top .button')) === 'CloseH', await text('.help .top .button'));
 await tap('b1');
-check('and the gamepad its buttons, after going back from the help', (await now()).panel === null && (await list('.setup'))[4] === 'Parking brake: cross button', await now());
+check('and the gamepad its buttons, after going back from the help', (await now()).panel === null && (await list('.setup')).includes('Parking brake: cross button'), await now());
 await tap('b1');
 await unplug(page, 0);
 await frames(2);
@@ -608,7 +626,8 @@ await plug(page, 1, G29);
 await frames(1);
 await tap('b3', 1);
 shown = await list('.setup');
-is('with a wheel in hand the page names pedals and paddles', mostly(), ['Accelerate: Gas pedal', 'Brake: Brake pedal', 'Reverse: Stop, then Left paddle', 'Steer: steering wheel', 'Parking brake: cross button', 'Shift by hand: Right paddle Left paddle']);
+is('with a wheel in hand the page names pedals and paddles', mostly(), ['Accelerate: Gas pedal', 'Brake: Brake pedal', 'Steer: steering wheel', 'Reverse: Stop, then Left paddle',
+  'Turn signals: L2 R2', 'Parking brake: cross button', 'Shift by hand: Right paddle Left paddle']);
 await press('KeyH');
 await tap('b7', 1);
 shown = await list('.help [data-page=Controls]');
@@ -637,7 +656,7 @@ check('how far it turns can be set', await text('[data-page=Wheel] .device .angl
 await move(page, 1, { a0: 0.001 });
 await slot('mirrors').click();
 await tap('b19', 1);
-check('its buttons can be given to something else', (await keysOf('mirrors', '046d-c24f')).join() === 'b19' && /^Mirrors is now Plus/.test(await line()), await line());
+check('its buttons can be given to something else', (await keysOf('mirrors', '046d-c24f')).join() === 'b19' && /Plus was Automatic or manual\. Automatic or manual has no button now\.$/.test(await line()), await line());
 await openPage('View');
 await frames(2);
 await page.locator('[data-page=View]').getByLabel('Head movement').focus();
@@ -867,15 +886,39 @@ check('a browser that speaks French is likely to have a French keyboard', french
 await strict.getByRole('button', { name: 'Change controls' }).click();
 const warned = await strict.locator('.lost').innerText();
 await strict.locator('[data-page=Keyboard] [data-action=camera] .slot').first().click();
-await strict.keyboard.press('KeyY');
+await strict.keyboard.press('Slash');
 const kept = await strict.evaluate(() => window.pch.input.controls.of('keys').camera.join());
 await strict.getByRole('tab', { name: 'Gamepad' }).click();
 await strict.evaluate(() => { window.pch.renderer.render = () => {}; window.pch.frame(0.05); });
 const hidden = await strict.locator('[data-page=Gamepad] .note').textContent();
-check('where the browser keeps nothing, keys can be changed all the same, and the page says that it will not last', /does not keep settings/.test(warned) && kept === 'KeyY', { warned, kept });
+check('where the browser keeps nothing, keys can be changed all the same, and the page says that it will not last', /does not keep settings/.test(warned) && kept === 'Slash', { warned, kept });
 check('where it hides gamepads, the page says so', /may not see/.test(hidden), hidden);
 await strict.close();
 
-checkConsole([...problems, ...complaints]);
+// ---------------------------------------------------------------- a browser for which the buttons of a gamepad are no reason to let the game be heard
+const deaf = () => Object.defineProperty(navigator, 'userActivation', { value: { hasBeenActive: false, isActive: false } });
+const { page: silent, problems: remarks } = await open(server.url, {
+  browser, query: 'manual&sound&quality=low&vehicle=car', ui: true, before: async (p) => { await pads(p); await p.addInitScript(deaf); },
+});
+const alone = player(silent);
+/** Drives for some seconds with the right trigger and collects all messages. */
+const messages = async (seconds) => {
+  await silent.evaluate(() => { const { toasts } = window.pch.ui; window.said = []; toasts.show = (text) => { window.said.push(text); }; });
+  await alone.frames(seconds * 20);
+  return silent.evaluate(() => window.said);
+};
+await alone.clear();
+await plug(silent, 0, XBOX);
+await alone.frames(1);
+await silent.locator('.go .button').first().focus();
+await alone.tap('b0');
+await alone.clear();
+await move(silent, 0, { b7: 1 });
+const advice = [await messages(2), await messages(3), await messages(8)];
+is('whoever has only a gamepad in hand is told once what turns the sound on', [advice, await silent.evaluate(() => window.pch.sound.mix)],
+  [[[], ['Press a key on the keyboard, or click once, to turn on the sound'], []], null]);
+await silent.close();
+
+checkConsole([...problems, ...complaints, ...remarks]);
 await browser.close();
 finish(server);

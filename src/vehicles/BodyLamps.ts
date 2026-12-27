@@ -1,30 +1,48 @@
 /**
  * The lamps on one rigid part of a vehicle: a car, a tractor or a trailer. They are found in its model by the names of their materials (docs/MODELS.md):
- * where their lenses are, which way they face and how large they are. The vehicle says whether it brakes or reverses, and world/light/Lamps.ts asks once per
- * frame how bright each lamp is, lets the lenses glow, and lights the world with them.
+ * where their lenses are, which way they face and how large they are. The vehicle says whether it brakes, reverses or signals, and world/light/Lamps.ts asks once
+ * per frame how bright each lamp is, lets the lenses glow, and lights the world with them.
  */
 import * as THREE from 'three';
 import type { Outside } from './Vehicle';
 
-export type LampKind = 'headlight' | 'taillight' | 'markerlight' | 'brakelight' | 'reverselight';
-const KINDS: readonly LampKind[] = ['headlight', 'taillight', 'markerlight', 'brakelight', 'reverselight'];
+/** The turn signals of one side are one kind, in front, at the back and in between. */
+export type SignalLamp = 'indicator_left' | 'indicator_right';
+export type LampKind = 'headlight' | 'taillight' | 'markerlight' | 'brakelight' | 'reverselight' | SignalLamp;
+const KINDS: readonly LampKind[] = ['headlight', 'taillight', 'markerlight', 'brakelight', 'reverselight', 'indicator_left', 'indicator_right'];
+export const isSignal = (kind: LampKind): kind is SignalLamp => kind.startsWith('indicator');
 /** The license plate, which has a small lamp above it. */
 const PLATE = 'plate';
 
 /**
- * What a real lamp of each kind gives, straight ahead: candela of one lamp, and candela per square metre of its lens. Tail and brake lamps were measured on a
- * mid-size sedan of 2018 by the US government (NHTSA), the others are in the middle of what the rule FMVSS 108 allows. `seen` is as bright as a lens is
- * painted at night: more would lose its colour and the smooth edge around it. How bright it really is shows in its glare.
+ * What a real lamp of each kind gives, straight ahead: candela of one lamp, and candela per square metre of its lens. Tail and brake lamps and the turn signal at
+ * the back were measured on a mid-size sedan of 2018 by the US government (NHTSA), the others are in the middle of what the rule FMVSS 108 allows. `seen` is as
+ * bright as a lens is painted at night: more would lose its colour and the smooth edge around it. How bright it really is shows in its glare.
  */
+const SIGNAL = { candela: 290, lens: 21_000, seen: 1.3 };
 const LOOKS: Record<LampKind, { candela: number; lens: number; seen: number }> = {
   headlight: { candela: 1000, lens: 40_000, seen: 14 },
   taillight: { candela: 9, lens: 440, seen: 0.9 },
   markerlight: { candela: 2.5, lens: 400, seen: 1.6 },
   brakelight: { candela: 150, lens: 7300, seen: 4.5 },
   reverselight: { candela: 120, lens: 33_000, seen: 6 },
+  indicator_left: SIGNAL,
+  indicator_right: SIGNAL,
 };
+/**
+ * Turn signals have to be seen beside a headlight: in front they give this many times as much as at the back. Those of two cars that NHTSA has measured gave 700 to
+ * 980 candela. The small ones in the mirrors and on the sides are only for whoever is beside the vehicle.
+ */
+const SIGNALS = { ahead: 2.6, back: 1, aside: 0.05 };
+/** Which way a turn signal shines. */
+type Way = keyof typeof SIGNALS;
+/**
+ * The glass of a turn signal goes round the corner of the body, but the law wants its light straight ahead or straight back. So those that are no further than
+ * this from the first or from the last lamp of a body shine that way, and what is in between shines to the side, metres.
+ */
+const ENDS = 0.6;
 /** By day some lamps have to be brighter than they are to be noticed on a screen, units of the game. */
-const BY_DAY: Partial<Record<LampKind, number>> = { brakelight: 0.6, reverselight: 5 };
+const BY_DAY: Partial<Record<LampKind, number>> = { headlight: 4, taillight: 0.3, brakelight: 0.6, reverselight: 5, indicator_left: 1.6, indicator_right: 1.6 };
 /** Lamps that run by day give so much of the light of a headlight, as seen from in front. */
 export const DAYTIME = 0.8;
 /**
@@ -53,6 +71,8 @@ export interface Lens {
   area: number;
   half: number;
   share: number;
+  /** Of a turn signal: which way it shines. */
+  way?: Way;
 }
 
 export class BodyLamps {
@@ -60,6 +80,9 @@ export class BodyLamps {
   brake = false;
   reverse = false;
   current = true;
+  /** The turn signals of this side are lit at this moment. */
+  left = false;
+  right = false;
   readonly lenses: readonly Lens[];
   /**
    * Where the two headlights are, left and right, and of each kind of lamp at the back the two largest: small round ones in the bumper are not what lights
@@ -67,11 +90,15 @@ export class BodyLamps {
    */
   readonly front: readonly [THREE.Vector3, THREE.Vector3];
   readonly back: Partial<Record<LampKind, readonly [THREE.Vector3, THREE.Vector3]>> = {};
+  /** The largest turn signal of each side that shines ahead, and the largest that shines back. */
+  readonly signals: Readonly<Record<'ahead' | 'back', Readonly<Partial<Record<SignalLamp, THREE.Vector3>>>>>;
   /** How far each kind is lit at this moment, 0 to 1. */
-  readonly lit: Record<LampKind, number> = { headlight: 0, taillight: 0, markerlight: 0, brakelight: 0, reverselight: 0 };
+  readonly lit: Record<LampKind, number> = { headlight: 0, taillight: 0, markerlight: 0, brakelight: 0, reverselight: 0, indicator_left: 0, indicator_right: 0 };
   /** The upper edge of the license plate at the back, if there is one. */
   readonly plate: THREE.Vector3 | null;
-  private readonly glass: Record<LampKind, THREE.MeshStandardMaterial[]> = { headlight: [], taillight: [], markerlight: [], brakelight: [], reverselight: [] };
+  private readonly glass: Record<LampKind, THREE.MeshStandardMaterial[]> = {
+    headlight: [], taillight: [], markerlight: [], brakelight: [], reverselight: [], indicator_left: [], indicator_right: [],
+  };
 
   constructor(model: THREE.Object3D) {
     model.updateWorldMatrix(true, true);
@@ -91,14 +118,19 @@ export class BodyLamps {
     const rear = Math.min(...plates.map(({ z }) => z));
     const box = new THREE.Box3().setFromPoints(plates.filter(({ z }) => z < rear + APART)); // the one in front may have a back, too
     this.plate = plates.length ? box.getCenter(new THREE.Vector3()).setY(box.max.y) : null;
-    this.lenses = KINDS.flatMap((kind) => gathered(pieces.filter((p) => p.kind === kind)));
+    this.lenses = lampsOf(pieces);
     const pair = (kind: LampKind): readonly [THREE.Vector3, THREE.Vector3] | undefined => {
       const largest = (side: 1 | -1) => this.lenses.filter((l) => l.kind === kind && l.at.x * side > MIDDLE).sort((a, b) => b.area - a.area)[0];
       const [left, right] = [largest(1), largest(-1)];
       const [one, other] = [left ?? right, right ?? left];
       return one && other && [one.at, other.at];
     };
-    for (const kind of KINDS) this.back[kind] = pair(kind);
+    for (const kind of KINDS) if (!isSignal(kind)) this.back[kind] = pair(kind);
+    const signals = (way: Way) => Object.fromEntries((['indicator_left', 'indicator_right'] as const).flatMap((kind) => {
+      const largest = this.lenses.filter((l) => l.kind === kind && l.way === way).sort((a, b) => b.area - a.area)[0];
+      return largest ? [[kind, largest.at]] : [];
+    }));
+    this.signals = { ahead: signals('ahead'), back: signals('back') };
     const front = pair('headlight');
     this.front = front && !this.single('headlight') ? front : usualPlaces(model, toBody);
     for (const l of this.lenses) if (this.single(l.kind)) l.share /= 2;
@@ -115,16 +147,16 @@ export class BodyLamps {
    * metre is in the units of the game.
    */
   shine(dt: number, lights: Outside['headlights'], daytime: boolean, unit: number): void {
-    const { lit, current } = this;
+    const { lit, current, left, right } = this;
     const on = current && lights !== 'off';
     const wanted: Record<LampKind, number> = {
       headlight: on ? 1 : current && daytime ? DAYTIME : 0,
       taillight: Number(on), markerlight: Number(on), brakelight: Number(current && this.brake), reverselight: Number(current && this.reverse),
+      indicator_left: Number(current && left), indicator_right: Number(current && right),
     };
     for (const kind of KINDS) {
       lit[kind] += Math.sign(wanted[kind] - lit[kind]) * Math.min(Math.abs(wanted[kind] - lit[kind]), dt / FADES);
-      const { lens, seen } = LOOKS[kind];
-      const bright = lit[kind] * Math.min(seen, Math.max(lens * unit, BY_DAY[kind] ?? 0));
+      const bright = lit[kind] * brightnessOf(kind, unit);
       for (const material of this.glass[kind]) material.emissiveIntensity = bright;
     }
   }
@@ -136,8 +168,15 @@ function usualPlaces(model: THREE.Object3D, toBody: THREE.Matrix4): [THREE.Vecto
   return [1, -1].map((side) => new THREE.Vector3((side * USUAL.aside * (max.x - min.x)), min.y + USUAL.up, max.z - USUAL.behind)) as [THREE.Vector3, THREE.Vector3];
 }
 
-/** Candela of one lamp of a kind, straight ahead. */
+/** How bright the lens of a lit lamp is painted. `unit` is what one candela per square metre is in the units of the game. */
+export function brightnessOf(kind: LampKind, unit: number): number {
+  const { lens, seen } = LOOKS[kind];
+  return Math.min(seen, Math.max(lens * unit, BY_DAY[kind] ?? 0));
+}
+/** Candela of one lamp of a kind, straight ahead. For a turn signal that is one at the back. */
 export const candelaOf = (kind: LampKind): number => LOOKS[kind].candela;
+/** And of a turn signal that shines this way. */
+export const signalCandela = (way: Way): number => SIGNAL.candela * SIGNALS[way];
 
 /** The corners of all triangles that face backwards. */
 function cornersAtTheBack(mesh: THREE.Mesh, into: THREE.Matrix4): THREE.Vector3[] {
@@ -209,6 +248,13 @@ function groups(pieces: Lens[]): Lens[][] {
   return all;
 }
 
+/** All lamps of a body, made out of the triangles of their lenses. */
+export function lampsOf(pieces: readonly Lens[]): Lens[] {
+  const lenses = KINDS.flatMap((kind) => gathered(pieces.filter((p) => p.kind === kind)));
+  aim(lenses);
+  return lenses;
+}
+
 /** Makes lamps out of their pieces. One that is longer than LONG becomes a row of several, all as long as each other: so both of its ends look the same. */
 function gathered(pieces: Lens[]): Lens[] {
   const lenses: Lens[] = [];
@@ -225,6 +271,20 @@ function gathered(pieces: Lens[]): Lens[] {
   const area = lenses.reduce((sum, l) => sum + l.area, 0);
   for (const l of lenses) l.share = l.kind === 'markerlight' ? 1 : (2 * l.area) / area;
   return lenses;
+}
+
+/** Finds out which way each turn signal shines, and how much of a lamp it is: on each side there is one in front, one at the back, and as many as there are in between. */
+function aim(lenses: readonly Lens[]): void {
+  const [first, last] = [Math.max(...lenses.map(({ at }) => at.z)), Math.min(...lenses.map(({ at }) => at.z))];
+  const signals = lenses.filter(({ kind }) => isSignal(kind));
+  for (const l of signals) {
+    l.way = first - l.at.z < ENDS ? 'ahead' : l.at.z - last < ENDS ? 'back' : 'aside';
+    if (l.way !== 'aside') l.facing.set(0, 0, l.way === 'ahead' ? 1 : -1);
+  }
+  for (const l of signals) {
+    const together = signals.filter(({ kind, way }) => kind === l.kind && way === l.way).reduce((sum, { area }) => sum + area, 0);
+    l.share = SIGNALS[l.way!] * (l.way === 'aside' ? 1 : l.area / together);
+  }
 }
 
 function asOne(pieces: Lens[]): Lens {

@@ -95,6 +95,8 @@ export interface BridgeInfo {
 }
 export interface GuardrailSpan { side: Side; s0: number; s1: number }
 export interface Pullout { side: Side; s0: number; s1: number; width: number; surface: 'gravel' | 'asphalt' }
+/** The middle of a small road that leaves the highway, from the middle of that on, [x, z] on the map; and the side on which it is. */
+export interface SideRoadInfo { side: Side; points: [x: number, z: number][] }
 export interface CurveInfo { s0: number; s1: number; radius: number; turn: 1 | -1; mph: number }
 
 export interface SignInfo {
@@ -134,6 +136,8 @@ export interface Features {
   buildings: BuildingInfo[];
   guardrails: GuardrailSpan[];
   pullouts: Pullout[];
+  /** Where traffic turns off and comes from. A map can do without. */
+  sideRoads?: SideRoadInfo[];
   curves: CurveInfo[];
 }
 

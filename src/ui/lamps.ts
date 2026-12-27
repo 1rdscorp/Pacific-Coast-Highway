@@ -17,8 +17,13 @@ const HEADLIGHT = '<path class="line" d="M17.2 7.2h1.6c6.4 0 10.4 3.9 10.4 8.8s-
 /** Red: act at once. Yellow: take care. Green and blue: something is on. */
 export type Tone = 'red' | 'yellow' | 'green' | 'blue';
 
+/** An arrow to the left, over nearly all of its square. */
+const ARROW = 'M1 16L14.6 3v7.2H31v11.6H14.6V29z';
+
 /** The rays of the low beams fall to the road, those of the high beams go straight ahead. Stability is a car that leaves a wavy trail. */
 export const LAMPS: Record<Lamp, { says: string; symbol: string; tone: Tone }> = {
+  leftArrow: { says: 'Left turn signal on', symbol: `<path d="${ARROW}"/>`, tone: 'green' },
+  rightArrow: { says: 'Right turn signal on', symbol: `<path transform="translate(32 0) scale(-1 1)" d="${ARROW}"/>`, tone: 'green' },
   lowBeams: {
     says: 'Headlights on',
     symbol: `${HEADLIGHT}<path class="line" d="M11 7.6l-8.4 3.2M10 13.2l-8.4 3.2M10 18.8L1.6 22M11 24.4l-8.4 3.2"/>`,
@@ -71,10 +76,12 @@ export const LAMPS: Record<Lamp, { says: string; symbol: string; tone: Tone }> =
     tone: 'yellow',
   },
 };
-export const LAMP_NAMES = Object.keys(LAMPS) as Lamp[];
+/** These two blink. Each has a place that is always its own, and all the others share theirs: see `Telltales` and `Instruments`. */
+export const ARROWS = ['leftArrow', 'rightArrow'] as const;
+export const COMING_AND_GOING: readonly Lamp[] = (Object.keys(LAMPS) as Lamp[]).filter((name) => !ARROWS.some((arrow) => arrow === name));
 /** ABS and stability control often work for an instant only. Their lamps stay on at least this long, seconds: two blinks. */
 export const LEAST_LIT: Partial<Record<Lamp, number>> = { abs: 0.72, stability: 0.72 };
 
+export const symbolOf = (name: Lamp): Element => drawing(`<svg viewBox="0 0 32 32" aria-hidden="true">${LAMPS[name].symbol}</svg>`);
 /** A lit lamp on its small dark plate. */
-export const lampPlate = (name: Lamp): HTMLElement => el('span', { class: `lamp ${name} ${LAMPS[name].tone}` },
-  drawing(`<svg viewBox="0 0 32 32" aria-hidden="true">${LAMPS[name].symbol}</svg>`));
+export const lampPlate = (name: Lamp): HTMLElement => el('span', { class: `lamp ${name} ${LAMPS[name].tone}` }, symbolOf(name));

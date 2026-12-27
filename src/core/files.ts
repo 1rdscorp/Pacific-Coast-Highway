@@ -2,8 +2,8 @@
  * Loads files over the network, trying again when the connection fails.
  *
  * Some web hosts refuse to serve raw binary (.bin map data, .glb models). `npm run build:share` therefore stores
- * each one as a small JSON file holding the same bytes as base64 text, and sets VITE_BINARY=json so they are read
- * back here.
+ * each one as a JSON file that holds its bytes as base64 text (tools/share/pack.mjs), and sets VITE_BINARY=json so
+ * they are read back here.
  */
 const AS_JSON = import.meta.env.VITE_BINARY === 'json';
 /** A download that sends nothing for this long has failed. */
@@ -16,11 +16,15 @@ const FEW = 3;
 export const MANY = PAUSES_MS.length + 1;
 /** For pictures loaded by an <img>, which cannot tell a missing file from a lost connection. */
 export const SOME = 4;
+/** For those who ask again by themselves: see WaitingLine.ts. */
+export const ONCE = 1;
 
 type Bytes = Uint8Array<ArrayBuffer>;
 
-/** The server says the file is not there, so asking again is pointless. */
+/** The server says that the file is not there, or that it does not hand it out, so asking again is pointless. */
 class MissingFile extends Error {}
+/** Such answers only mean "not now": it took too long, or somebody has asked for too much at a time. */
+const NOT_NOW = [408, 425, 429];
 /** The connection failed. The file may well arrive later. */
 export class LostDownload extends Error {}
 
@@ -42,6 +46,15 @@ export async function loadJson<T>(url: string, attempts = FEW): Promise<T> {
 
 /** Any file that every host serves as it is, such as pictures. */
 export const loadFile = (url: string, attempts = FEW): Promise<Bytes> => persist(() => download(url), attempts);
+
+/**
+ * What has been packed with gzip, as `npm run build:share` does with the models. Anything else stays as it is, also if a host has packed it for the way and the browser has unpacked it already. Every browser
+ * that can read the map can do this.
+ */
+export async function unpacked(file: Bytes): Promise<Bytes> {
+  if (file[0] !== 0x1f || file[1] !== 0x8b) return file;
+  return new Uint8Array(await new Response(new Blob([file]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+}
 
 /** Repeats `get` until it works or the attempts run out. */
 export async function persist<T>(get: () => Promise<T>, attempts: number): Promise<T> {
@@ -67,7 +80,7 @@ async function download(url: string, count?: (bytes: number) => void): Promise<B
     const r = await fetch(url, { signal: stop.signal });
     // some servers answer with their home page when a file does not exist
     const status = r.ok && r.headers.get('content-type')?.startsWith('text/html') ? 404 : r.status;
-    if (status === 404 || status === 410) throw new MissingFile(`Could not load ${url} (${status})`);
+    if (status >= 400 && status < 500 && !NOT_NOW.includes(status)) throw new MissingFile(`Could not load ${url} (${status})`);
     if (status < 200 || status > 299) throw new LostDownload(`Could not load ${url} (${status})`);
     const pieces: Uint8Array[] = [];
     let length = 0;

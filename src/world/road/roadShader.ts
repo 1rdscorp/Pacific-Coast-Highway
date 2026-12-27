@@ -82,7 +82,7 @@ ${SKY_GLSL}
 vec3 skyInRoad(vec3 normal, vec3 toEye, vec3 light) {
   vec3 dir = (vec4(reflect(-toEye, normal), 0.0) * viewMatrix).xyz;
   dir = normalize(vec3(dir.x, max(dir.y, 0.0) + 0.05, dir.z)); // the facets that one sees lean towards the eye
-  return mix(vLand.rgb * light * RECIPROCAL_PI, skyColour(dir), smoothstep(0.03, 0.14, dir.y));
+  return mix(land.rgb * light * RECIPROCAL_PI, skyColour(dir), smoothstep(0.03, 0.14, dir.y));
 }
 #endif`;
 
@@ -119,6 +119,7 @@ float side;                   // distance from the centre line
 float route;                  // metres from the start of the route
 vec4 broad, mid, fine;        // noise in blotches of about 60 m, 8 m and 1 m
 vec4 age;                     // four random numbers for this stretch of resurfacing
+vec4 land;                    // colour of the land beside the road, and how green it is
 float newJoint;               // distance to where the next stretch begins
 
 // Texture lookups that also work inside if-blocks. Each repeat is shifted across the road a little, so the
@@ -136,6 +137,10 @@ float stripe(float x, float width, float px) {
   return clamp(min(x + 0.5 * px, 0.5 * width) - max(x - 0.5 * px, -0.5 * width), 0.0, px) / px;
 }
 
+// Where edges are smoothed, a triangle may cover some of a pixel but not its middle. What is worked out at its corners is taken from the middle all the same, and far away, where one looks
+// along the road, that can be thousands of times as much: a white flash. So numbers from 0 to 1 are held there.
+vec4 within(vec4 share) { return clamp(share, 0.0, 1.0); }
+
 void roadSetup() {
   at = vRoad.xy;
   stepX = dFdx(at);
@@ -151,9 +156,10 @@ void roadSetup() {
   pixel = max(vec2(length(vec2(stepX.x, stepY.x)), length(vec2(stepX.y, stepY.y))), 1e-5);
   side = abs(at.x);
   route = vStart + at.y;
+  land = within(vLand);
   #ifdef ROAD_SIMPLE
-    broad = vBroad;
-    age = vAge;
+    broad = within(vBroad);
+    age = within(vAge);
   #else
     broad = texture2D(uNoise, vec2(route, 3.0 * at.x) / ${f(BROAD)});
     vec2 stretch = stretchAt(route);

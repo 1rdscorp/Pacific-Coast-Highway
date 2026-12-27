@@ -100,8 +100,12 @@ export class Cockpit {
       needle_oil: truck?.oil ?? 0, needle_boost: truck?.boost ?? 0,
       needle_air_front: truck?.air.front ?? 0, needle_air_rear: truck?.air.rear ?? 0, needle_braking: truck?.air.applied ?? 0,
     });
-    this.display?.picture.update(dt, speedMph, dash);
-    this.display?.sheet.tick(dt);
+    if (this.display) {
+      const { picture, sheet } = this.display;
+      picture.update(dt, speedMph, dash);
+      sheet.tick(dt);
+      if (picture.arrows.update(dash)) sheet.wake(); // they blink together with the lamps outside
+    }
     this.map?.tick(dt);
   }
 

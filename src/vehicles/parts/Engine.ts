@@ -21,6 +21,8 @@ export interface EngineNumbers {
 export const RPM = 60 / (2 * Math.PI);
 /** From this share of full torque on, the engine burns enough to overcome its own drag. */
 const FUELLED = 0.05;
+/** The limiter gives the fuel back for no more than a hundredth of a second at a time. So it is still at work for so many seconds after it has cut it. */
+const LIMITS = 0.1;
 
 export class Engine {
   /** Turning speed, rad/s. */
@@ -30,6 +32,7 @@ export class Engine {
   /** 0 to 1: what the electronics let it do with that. They work on the ignition, which is at once. */
   private spark = 1;
   private cut = false;
+  private limits = 0;
 
   constructor(readonly n: EngineNumbers) {
     this.spin = n.idleRpm / RPM;
@@ -44,6 +47,7 @@ export class Engine {
     this.opening = 0;
     this.spark = 1;
     this.cut = false;
+    this.limits = 0;
   }
 
   /** Once per tick. `wanted` is 0 to 1; `allowed` below 1 is traction control holding it back. */
@@ -56,6 +60,12 @@ export class Engine {
     this.spark = allowed;
     if (rpm > n.limitRpm) this.cut = true;
     else if (rpm < n.limitRpm - n.limiterBand) this.cut = false;
+    this.limits = this.cut && this.opening > FUELLED ? LIMITS : Math.max(0, this.limits - dt);
+  }
+
+  /** The limiter holds it back: at its top speed it gets fuel for a moment, then none, again and again. */
+  get limited(): boolean {
+    return this.limits > 0;
   }
 
   /** Torque at the crankshaft right now, N m. Negative when it holds the car back. */
@@ -71,7 +81,19 @@ export class Engine {
   most(rpm: number): number {
     return table(this.n.torque, rpm);
   }
+
+  /**
+   * How hard it works, for its sound: `torque` as a share of the most that it can give, 0 to 1, or of what it takes to turn it without fuel, 0 to -1. At the limiter, where that jumps between the two all the
+   * time, it is what the engine would do if it were allowed to.
+   */
+  get load(): number {
+    if (this.limited) return this.opening * this.spark;
+    return shareOf(this.torque, table(this.n.torque, this.rpm), table(this.n.drag, this.rpm));
+  }
 }
+
+/** A torque as a share of the most in its direction, from -1 to 1. */
+export const shareOf = (torque: number, most: number, drag: number): number => (torque >= 0 ? Math.min(1, torque / most) : Math.max(-1, torque / drag));
 
 /** Reads a curve given as [x, y] points, straight between them and level beyond the ends. */
 export function table(points: readonly (readonly [number, number])[], x: number): number {

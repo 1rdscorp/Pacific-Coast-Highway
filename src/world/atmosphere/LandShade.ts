@@ -92,6 +92,8 @@ export class LandShade {
   private level = NaN;
   /** Nothing of the picture is right any more. */
   private outdated = true;
+  /** None of the heights that the graphics card has is right any more. */
+  private elsewhere = true;
   private readonly off: () => void;
 
   /** `towards` is the direction to the main light. */
@@ -112,12 +114,12 @@ export class LandShade {
     const jumped = !(way < JUMP);
     this.lookFrom(eye);
     this.lookUp(jumped ? SIZE : Math.max(ROWS.frame, Math.ceil(way * ROWS.metre)));
-    if (jumped) this.texture.clearUpdateRanges(); // all of it goes to the graphics card
     const ground = this.heightAt(eye.x, eye.z);
     const climbed = !(Math.abs(ground - this.level) < LEVELS);
     if (climbed) this.level = Math.round(ground / LEVELS) * LEVELS;
     this.overhead.level = this.level;
     this.outdated ||= jumped || climbed;
+    this.elsewhere ||= jumped;
   }
 
   /** Paints the next strips, so `many` of them, or with Infinity all of it at once. After a jump, or when the level is another one, it is all of it anyway. */
@@ -126,6 +128,8 @@ export class LandShade {
     const { middle, level } = painter.material.uniforms;
     (middle!.value as THREE.Vector2).copy(this.eye).multiplyScalar(overhead.size / PERIOD.land);
     level!.value = this.level;
+    if (this.elsewhere) this.texture.clearUpdateRanges(); // all of them go to it, also if some more were looked up in frames that nobody painted
+    this.elsewhere = false;
     if (many === Infinity || this.outdated) strips.all(gl, painter, overhead.target, LAYERS.land);
     else strips.paint(gl, painter, overhead.target, many, LAYERS.land);
     this.outdated = false;

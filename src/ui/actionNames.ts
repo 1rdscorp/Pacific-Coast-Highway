@@ -23,6 +23,10 @@ export const ACTION_NAMES: Record<Action, string> = {
   headlights: 'Headlights',
   highBeams: 'High beams',
   wipers: 'Windshield wipers',
+  signalLeft: 'Turn signal left',
+  signalRight: 'Turn signal right',
+  hazards: 'Hazard lights',
+  horn: 'Horn',
   camera: 'Next view',
   viewSeat: 'View from the seat',
   viewHood: 'View from the hood',
@@ -45,5 +49,6 @@ export const ACTION_NAMES: Record<Action, string> = {
   pause: 'Menu',
   nextLandmark: 'Next landmark',
   previousLandmark: 'Previous landmark',
+  sound: 'Sound',
   stats: 'Frame rate',
 };

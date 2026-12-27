@@ -39,6 +39,8 @@ export interface Drive {
   busy: number; turns: number;
   /** How unquietly the vehicle pulls to the side, g/s, and most of it, g. */
   rough: number; pull: number;
+  /** Furthest that the steering wheel of the vehicle was turned, degrees. */
+  turned: number;
   upset: boolean;
 }
 
@@ -67,7 +69,7 @@ export function drive(rig: Rig, section: TestSection, hands: Hands, { from, to, 
   const seen: Seen[] = [];
   let [aim, hand, shake, next, key] = [0, 0, 0, 0, 0];
   const dt = 1 / 60;
-  const r: Drive = { metres: 0, mph: 0, rms: 0, worst: 0, at: from, over: 0, busy: 0, turns: 0, rough: 0, pull: 0, upset: false };
+  const r: Drive = { metres: 0, mph: 0, rms: 0, worst: 0, at: from, over: 0, busy: 0, turns: 0, rough: 0, pull: 0, turned: 0, upset: false };
   let [n, moved, turns, wayBefore, before, furthest] = [0, 0, 0, 0, 0, 0];
   let s = from;
   for (let k = 0, t = 0; t < 1500 && s < to; k++, t += dt) {
@@ -139,6 +141,7 @@ export function drive(rig: Rig, section: TestSection, hands: Hands, { from, to, 
     if (Math.abs(at.d - LANE) + width / 2 > 1.8) r.over++;
     r.rough += (((car.chassis.cornering - g) / PHYSICS.world.gravity) * 60) ** 2;
     r.pull = Math.max(r.pull, Math.abs(car.chassis.cornering) / PHYSICS.world.gravity);
+    r.turned = Math.max(r.turned, Math.abs(car.steeringWheel) * (180 / Math.PI));
     r.mph += car.speed * 2.23694;
   }
   const seconds = n / 60;

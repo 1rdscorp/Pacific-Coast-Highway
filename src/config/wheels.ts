@@ -46,22 +46,27 @@ export const USUAL_ROTATION = 900;
 const hat = (axis: number) => [`h${axis}u`, `h${axis}r`, `h${axis}d`, `h${axis}l`] as const;
 const cross = (axis: number) => [`a${axis + 1}-`, `a${axis}+`, `a${axis + 1}+`, `a${axis}-`] as const;
 
-// ---- What the buttons on the wheel are called, and what they do at first. What the direction pad does is in padActions().
+// ---- What the buttons on the wheel are called, and what they do at first. What the direction pad does is in padActions(). The turn signals are on a button to the left
+// and one to the right of the hub, and the horn is where a thumb finds it. Where there are too few buttons for everything, what is left out stays on the keyboard.
 const PLAYSTATION = {
   names: {
     b0: 'Cross', b1: 'Square', b2: 'Circle', b3: 'Triangle', b4: 'Right paddle', b5: 'Left paddle', b6: 'R2', b7: 'L2', b8: 'Share', b9: 'Options', b10: 'R3', b11: 'L3',
-    b19: 'Plus', b20: 'Minus', b23: 'Enter',
   },
   does: {
-    shiftUp: ['b4'], shiftDown: ['b5'], handbrake: ['b0'], engineBrake: ['b1'], stability: ['b1'], camera: ['b2'], reset: ['b3'], autodrive: ['b6'], mirrors: ['b7'],
-    map: ['b8'], pause: ['b9'], gearbox: ['b10'], trailer: ['b11'],
+    shiftUp: ['b4'], shiftDown: ['b5'], handbrake: ['b0'], engineBrake: ['b1'], stability: ['b1'], camera: ['b2'], reset: ['b3'], signalRight: ['b6'], signalLeft: ['b7'],
+    map: ['b8'], pause: ['b9'], trailer: ['b10'], horn: ['b11'],
   },
+};
+/** The newer ones have a few more around their red dial. */
+const WITH_DIAL = {
+  names: { ...PLAYSTATION.names, b19: 'Plus', b20: 'Minus', b23: 'Enter' },
+  does: { ...PLAYSTATION.does, gearbox: ['b19'], mirrors: ['b20'], instruments: ['b23'] },
 };
 const XBOX = {
   names: { b0: 'A', b1: 'B', b2: 'X', b3: 'Y', b4: 'Right paddle', b5: 'Left paddle', b6: 'Menu', b7: 'View', b8: 'RSB', b9: 'LSB' },
-  does: {
-    shiftUp: ['b4'], shiftDown: ['b5'], handbrake: ['b0'], camera: ['b1'], engineBrake: ['b2'], stability: ['b2'], reset: ['b3'], pause: ['b6'], map: ['b7'], autodrive: ['b8'],
-    gearbox: ['b9'],
+  does: { // the map has a button in the menu
+    shiftUp: ['b4'], shiftDown: ['b5'], handbrake: ['b0'], camera: ['b1'], engineBrake: ['b2'], stability: ['b2'], reset: ['b3'], pause: ['b6'], horn: ['b7'],
+    signalRight: ['b8'], signalLeft: ['b9'],
   },
 };
 /** The same letters in another order. */
@@ -75,8 +80,8 @@ const LEFT_FIRST = { names: { b0: 'Left paddle', b1: 'Right paddle' }, does: { s
 const THRUSTMASTER = {
   names: { ...LEFT_FIRST.names, b2: 'Triangle', b3: 'Square', b4: 'Circle', b5: 'Cross', b6: 'Share', b7: 'Options', b8: 'R2', b9: 'L2', b10: 'L3', b11: 'R3' },
   does: {
-    ...LEFT_FIRST.does, reset: ['b2'], engineBrake: ['b3'], stability: ['b3'], camera: ['b4'], handbrake: ['b5'], map: ['b6'], pause: ['b7'], autodrive: ['b8'], mirrors: ['b9'],
-    trailer: ['b10'], gearbox: ['b11'],
+    ...LEFT_FIRST.does, reset: ['b2'], engineBrake: ['b3'], stability: ['b3'], camera: ['b4'], handbrake: ['b5'], map: ['b6'], pause: ['b7'], signalRight: ['b8'],
+    signalLeft: ['b9'], horn: ['b10'], trailer: ['b11'],
   },
 };
 const MOZA = { names: { b12: 'Left paddle', b13: 'Right paddle' }, does: { shiftUp: ['b13'], shiftDown: ['b12'] } };
@@ -98,8 +103,8 @@ const pedals = (name: string, ...rest: Partial<KnownWheel>[]): KnownWheel => Obj
 
 /** By maker and model, as USB numbers them. */
 export const WHEELS: Readonly<Record<string, KnownWheel>> = {
-  '046d-c24f': wheel('Logitech G29', 900, G29, PLAYSTATION),
-  '046d-c266': wheel('Logitech G923', 900, { usage: G29.usage! }, PLAYSTATION),
+  '046d-c24f': wheel('Logitech G29', 900, G29, WITH_DIAL),
+  '046d-c266': wheel('Logitech G923', 900, { usage: G29.usage! }, WITH_DIAL),
   '046d-c29b': wheel('Logitech G27', 900, G29, PADDLES),
   '046d-c299': wheel('Logitech G25', 900, G29, PADDLES),
   '046d-c262': wheel('Logitech G920', 900, G920, XBOX),
@@ -173,7 +178,7 @@ export const WHEELS: Readonly<Record<string, KnownWheel>> = {
  * around up and down go closer and further away, unless up is needed to get out of that view.
  */
 export function padActions([up, right, down, left]: NonNullable<Axes['pad']>, buttons: KnownWheel['does'] = {}): Partial<Record<Action, string[]>> {
-  const free = (['camera', 'trailer', 'instruments'] as const).find((a) => !buttons[a])!;
+  const free = (['camera', 'autodrive', 'trailer', 'instruments'] as const).find((a) => !buttons[a])!;
   return { [free]: [up], lookRight: [right], lookBack: [down], lookLeft: [left], ...(free === 'camera' ? {} : { zoomIn: [up], zoomOut: [down] }) };
 }
 
@@ -192,6 +197,6 @@ export const GAMEPAD_WHEEL: Partial<KnownWheel> = {
 /** And what its buttons do at first. Its paddles are mostly the bumpers. */
 export const AS_GAMEPAD: Readonly<Partial<Record<Action, string[]>>> = {
   left: ['a0-'], right: ['a0+'], throttle: ['b7'], brake: ['b6'], shiftUp: ['b5'], shiftDown: ['b4'], handbrake: ['b0'], camera: ['b1'], engineBrake: ['b2'], stability: ['b2'],
-  reset: ['b3'], map: ['b8'], pause: ['b9'], gearbox: ['b10'], autodrive: ['b11'], trailer: ['b12'], lookRight: ['b15'], lookBack: ['b13'], lookLeft: ['b14'],
+  reset: ['b3'], horn: ['b8'], pause: ['b9'], signalLeft: ['b10'], signalRight: ['b11'], autodrive: ['b12'], lookRight: ['b15'], lookBack: ['b13'], lookLeft: ['b14'],
   zoomIn: ['b12'], zoomOut: ['b13'],
 };

@@ -5,7 +5,7 @@ import type { Ground, GroundSample } from '../map/Ground';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { Feet, Selector } from './parts/Feet';
 import type { Wheel } from './parts/Wheel';
-import type { TyreContact, Vehicle } from './Vehicle';
+import { blinks, type TyreContact, type Vehicle } from './Vehicle';
 
 /**
  * The physics engine looks this far ahead for things that the bodywork is about to hit, metres. Without it a corner that swings
@@ -62,10 +62,12 @@ export function standsOn({ load, surface, water, depth }: Wheel): string {
   return `${water.wet > 0 ? 'wet ' : ''}${surface}${puddle}${water.grip !== 1 ? `, ${share(water.grip)} grip` : ''}`;
 }
 
-/** The two lamps that tell the driver how the headlights are switched. */
-export function showBeams({ dash: { lamps }, outside: { headlights } }: Pick<Vehicle, 'dash' | 'outside'>): void {
-  lamps.lowBeams = headlights === 'low';
-  lamps.highBeams = headlights === 'high';
+/** The lamps that tell the driver how the headlights are switched, and what the turn signals do. */
+export function showSwitches({ dash: { lamps }, outside }: Pick<Vehicle, 'dash' | 'outside'>): void {
+  lamps.lowBeams = outside.headlights === 'low';
+  lamps.highBeams = outside.headlights === 'high';
+  lamps.leftArrow = blinks(outside, 'left');
+  lamps.rightArrow = blinks(outside, 'right');
 }
 
 /** Slower than this a vehicle nearly stands, and the selector can be moved, m/s: a mile and a half an hour. */

@@ -7,11 +7,11 @@
 export type Action =
   | 'throttle' | 'brake' | 'left' | 'right' | 'handbrake' | 'shiftUp' | 'shiftDown' | 'gearbox' | 'stability'
   | 'engineBrake' | 'trailer' | 'mirrors' | 'antiLock' | 'autodrive' | 'reset'
-  | 'headlights' | 'highBeams' | 'wipers'
+  | 'headlights' | 'highBeams' | 'wipers' | 'signalLeft' | 'signalRight' | 'hazards' | 'horn'
   | 'camera' | 'viewSeat' | 'viewHood' | 'viewChase' | 'viewOrbit' | 'instruments'
   | 'lookLeft' | 'lookRight' | 'lookUp' | 'lookDown' | 'lookBack' | 'zoomIn' | 'zoomOut'
   | 'fly' | 'flyUp' | 'flyDown' | 'flyFast'
-  | 'map' | 'help' | 'pause' | 'nextLandmark' | 'previousLandmark' | 'stats';
+  | 'map' | 'help' | 'pause' | 'nextLandmark' | 'previousLandmark' | 'sound' | 'stats';
 
 /** What each action is worked with: keys, or the parts of a gamepad or wheel. The first one is shown on buttons and in messages. */
 export type Bindings = Record<Action, string[]>;
@@ -36,6 +36,10 @@ export const DEFAULT_KEYS: Bindings = {
   headlights: ['Digit5'],
   highBeams: ['Digit6'],
   wipers: ['Digit7'],
+  signalLeft: ['Comma'], // in America these two have < and > on them
+  signalRight: ['Period'],
+  hazards: ['Digit8'],
+  horn: ['KeyY'],
   camera: ['KeyC'],
   viewSeat: ['Digit1'],
   viewHood: ['Digit2'],
@@ -58,6 +62,7 @@ export const DEFAULT_KEYS: Bindings = {
   pause: ['Escape'],
   nextLandmark: ['KeyN'],
   previousLandmark: ['KeyB'],
+  sound: ['Digit0'],
   stats: ['F3', 'Backquote'],
 };
 
@@ -73,10 +78,10 @@ export const DEFAULT_PAD: Bindings = {
   handbrake: ['b0'], // A
   shiftUp: ['b1'], // B
   shiftDown: ['b2'], // X
-  gearbox: ['b15'], // right on the direction pad
-  stability: ['b13'], // down on the direction pad, in the car. Not the left stick, b10: whoever steers hard presses that by accident
+  gearbox: [], // this and the trailer are only on the keyboard: the turn signals need the sides of the direction pad
+  stability: ['b13'], // down on the direction pad, in the car
   engineBrake: ['b4'], // left bumper
-  trailer: ['b14'], // left on the direction pad
+  trailer: [],
   mirrors: ['b13'], // down on the direction pad, in the truck
   antiLock: [],
   autodrive: ['b12'], // up on the direction pad
@@ -84,6 +89,10 @@ export const DEFAULT_PAD: Bindings = {
   headlights: [], // these three look after themselves, and there is no button left for them
   highBeams: [],
   wipers: [],
+  signalLeft: ['b14'], // left on the direction pad
+  signalRight: ['b15'], // right on the direction pad
+  hazards: [],
+  horn: ['b10'], // left stick pressed. Whoever steers hard does that by accident now and then: nothing but the horn may be there
   camera: ['b5'], // right bumper
   viewSeat: [],
   viewHood: [],
@@ -106,18 +115,20 @@ export const DEFAULT_PAD: Bindings = {
   pause: ['b9'], // the small button on the right
   nextLandmark: [],
   previousLandmark: [],
+  sound: [],
   stats: [],
 };
 
 /**
  * Some actions matter only while driving, or only in one of the vehicles, or only while flying. Two of them may share a key if they never meet. Zooming
  * only matters in the view from all around. There it goes before anything on the same button that can wait until the player looks from somewhere else:
- * parking brake and gears cannot, but what is 'aside' can, and so can the switches of one vehicle.
+ * parking brake, gears and horn cannot, but what is 'aside' can, and so can the switches of one vehicle.
  */
 type Group = 'driving' | 'aside' | 'car' | 'truck' | 'flying' | 'around';
 const ONLY: Partial<Record<Action, Group>> = {
   handbrake: 'driving', shiftUp: 'driving', shiftDown: 'driving', gearbox: 'driving', stability: 'car', engineBrake: 'truck', trailer: 'truck', mirrors: 'truck',
-  antiLock: 'truck', autodrive: 'aside', headlights: 'aside', highBeams: 'aside', wipers: 'aside', instruments: 'aside', lookBack: 'aside', flyUp: 'flying', flyDown: 'flying', flyFast: 'flying', zoomIn: 'around', zoomOut: 'around',
+  antiLock: 'truck', autodrive: 'aside', headlights: 'aside', highBeams: 'aside', wipers: 'aside', signalLeft: 'aside', signalRight: 'aside', hazards: 'aside', horn: 'driving',
+  instruments: 'aside', lookBack: 'aside', flyUp: 'flying', flyDown: 'flying', flyFast: 'flying', zoomIn: 'around', zoomOut: 'around',
 };
 const APART: Record<Group, readonly Group[]> = {
   driving: ['flying'], aside: ['flying', 'around'], car: ['truck', 'flying', 'around'], truck: ['car', 'flying', 'around'],

@@ -20,21 +20,21 @@ const keyboard = () => {
 describe('giving keys away', () => {
   it('says what an action has now', () => {
     const { controls, keys } = keyboard();
-    expect(text(keys.give('camera', 0, key('KeyY')))).toBe('Next view is now [Y].');
-    expect(text(keys.give('camera', 1, key('KeyC')))).toBe('Next view is now [Y] or [C].');
-    expect(controls.of('keys').camera).toEqual(['KeyY', 'KeyC']);
-    expect(text(keys.give('camera', 0, key('KeyY')))).toBe('Next view is [Y] already.');
+    expect(text(keys.give('camera', 0, key('Slash')))).toBe('Next view is now [Slash].');
+    expect(text(keys.give('camera', 1, key('KeyC')))).toBe('Next view is now [Slash] or [C].');
+    expect(controls.of('keys').camera).toEqual(['Slash', 'KeyC']);
+    expect(text(keys.give('camera', 0, key('Slash')))).toBe('Next view is [Slash] already.');
     expect(text(keys.give('map', 1, key('KeyM')))).toBe('Route map is [M] already.');
   });
 
   it('says what has lost it, and takes it back', () => {
     const { controls, keys } = keyboard();
-    keys.give('flyUp', 0, key('KeyY'));
+    keys.give('flyUp', 0, key('Slash'));
     const first = keys.give('camera', 0, key('KeyE'));
     expect(text(first)).toBe('[E] was Shift up. Shift up has no key now.');
     expect([keys.isBare('shiftUp'), keys.isBare('camera'), keys.isChanged('shiftUp')]).toEqual([true, false, true]);
     first.undo!();
-    expect([controls.of('keys').camera, controls.of('keys').shiftUp, controls.of('keys').flyUp]).toEqual([['KeyC'], ['KeyE'], ['KeyY']]);
+    expect([controls.of('keys').camera, controls.of('keys').shiftUp, controls.of('keys').flyUp]).toEqual([['KeyC'], ['KeyE'], ['Slash']]);
     const second = keys.give('camera', 0, key('KeyW'));
     expect(text(second)).toBe('[W] was Accelerate. Accelerate still has [ArrowUp].');
     second.undo!();
@@ -43,7 +43,7 @@ describe('giving keys away', () => {
 
   it('takes back what it has changed, and nothing that was set afterwards', () => {
     const { controls, keys } = keyboard();
-    const { undo } = keys.give('camera', 0, key('KeyY'));
+    const { undo } = keys.give('camera', 0, key('Slash'));
     controls.turn('keySteering', 1.5);
     undo!();
     expect([controls.of('keys').camera, controls.dial('keySteering')]).toEqual([['KeyC'], 1.5]);
@@ -58,10 +58,10 @@ describe('giving keys away', () => {
 
   it('shows what has lost its key to one that the player had given away before as if that had just happened', () => {
     const { controls, keys } = keyboard();
-    keys.give('autodrive', 0, key('KeyY'));
-    controls.introduce('keys', { ...DEFAULT_KEYS, nextLandmark: ['KeyY'] }); // as a later version of the game may do
+    keys.give('autodrive', 0, key('Slash'));
+    controls.introduce('keys', { ...DEFAULT_KEYS, nextLandmark: ['Slash'] }); // as a later version of the game may do
     expect([keys.placesOf('nextLandmark'), keys.isBare('nextLandmark'), keys.isChanged('nextLandmark'), keys.isBare('autodrive')]).toEqual([[], true, true, false]);
-    expect(text(keys.reset('nextLandmark'))).toBe('Next landmark is [Y] again. Auto-drive has no key now.');
+    expect(text(keys.reset('nextLandmark'))).toBe('Next landmark is [Slash] again. Auto-drive has no key now.');
   });
 
   it('takes a key away, but never the way out', () => {
@@ -110,7 +110,7 @@ describe('giving keys away', () => {
   it('undoes anything', () => {
     const { controls, keys } = keyboard();
     const actions = Object.keys(DEFAULT_KEYS) as Action[];
-    const codes = ['KeyW', 'KeyE', 'Space', 'KeyT', 'KeyY', 'KeyQ', 'ShiftLeft', 'ArrowUp'];
+    const codes = ['KeyW', 'KeyE', 'Space', 'KeyT', 'Slash', 'KeyQ', 'ShiftLeft', 'ArrowUp'];
     for (let k = 0; k < 400; k++) {
       const before = JSON.stringify(controls.of('keys'));
       const action = actions[(k * 7) % actions.length]!;
@@ -159,7 +159,7 @@ describe('what the game does not take', () => {
   it('keeps what works the menus free from what is there in the menus as well', () => {
     for (const action of ['pause', 'map', 'help'] as const) {
       for (const code of ['Enter', 'NumpadEnter', 'Space', 'ArrowUp', 'ArrowRight', 'Delete', 'Backspace']) expect(press(code, {}, action), `${action} ${code}`).toMatch(/menus/);
-      for (const code of ['Numpad8', 'KeyY', 'PageUp', 'F1']) expect(press(code, {}, action), `${action} ${code}`).toBeNull();
+      for (const code of ['Numpad8', 'Slash', 'PageUp', 'F1']) expect(press(code, {}, action), `${action} ${code}`).toBeNull();
       for (const command of ['press', 'back', 'clear', 'next', 'up', 'left'] as const) expect(whyNotPart(action, command), `${action} ${command}`).toMatch(/menus/);
       expect(whyNotPart(action, null), action).toBeNull();
     }

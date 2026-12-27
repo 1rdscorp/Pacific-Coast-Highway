@@ -408,8 +408,9 @@ for (const [system, wheel, gas, brake] of [['', G29, 'a2', 'a3'], ['windows', G2
   // ---- auto-drive with a wheel that lies there turned
   await arrive(13200);
   await act(0, { a0: 0.2, [gas]: 1 }, 0.3);
-  v = await tap(0, 'b6');
-  check(`R2 switches auto-drive on: "${v.said}"`, v.auto);
+  await act(0, { a5: -1 }, 0.05);
+  v = await act(0, { a5: 0 }, 0.08);
+  check(`up on the direction pad switches auto-drive on: "${v.said}"`, v.auto);
   v = await run(5);
   check(`a wheel that lies turned by 90 degrees does not end it (${Math.abs(v.d - 1.8).toFixed(2)} m off)`, v.auto && Math.abs(v.d - 1.8) < 0.4);
   const past = await page.evaluate(() => window.letGo(0, { pull: 1500, drag: 780 }));
@@ -519,7 +520,7 @@ for (const [system, wheel, gas, brake] of [['', G29, 'a2', 'a3'], ['windows', G2
     seen.add((await run(1)).focus);
   }
   check(`a wheel that looks like a gamepad does not walk through the menu while it is turned: ${[...seen].map((text) => text.slice(0, 20)).join(', ')}`, focus && [...seen].join() === focus);
-  const names = await page.evaluate(() => ['shiftUp', 'throttle', 'map'].map((a) => { const { devices, controls } = window.pch.input; const { board } = devices.list[0]; return devices.partName(board, controls.of(board)[a][0]); }));
+  const names = await page.evaluate(() => ['shiftUp', 'throttle', 'horn'].map((a) => { const { devices, controls } = window.pch.input; const { board } = devices.list[0]; return devices.partName(board, controls.of(board)[a][0]); }));
   check(`and has names on its buttons: ${names.join(', ')}`, names.join() === 'RB,Throttle,View');
   await end();
 }
@@ -546,9 +547,9 @@ for (const [system, wheel, gas, brake] of [['', G29, 'a2', 'a3'], ['windows', G2
   v = await run(12, 'Math.abs(v.speed) < 0.03');
   check(`the brake pedal stops it after ${v.took.toFixed(1)} s`, v.took < 11);
   await act(0, { a3: 1 }, 0.3);
-  v = await tap(0, 'b11');
+  v = await tap(0, 'b10');
   v = await run(0.3);
-  check(`L3 lets the trailer go: "${v.said}"`, v.trailer === 'busy');
+  check(`R3 lets the trailer go: "${v.said}"`, v.trailer === 'busy');
   v = await tap(0, 'b5');
   check(`and the paddle has to wait for its legs: "${v.said}"`, /legs/.test(v.said));
   await run(4);

@@ -62,16 +62,17 @@ function even(line, cells, turn) {
 /**
  * Rows of points for Skin.net(): each plane is followed from `angle` radians above level (see trace) and split into `cells`. `far`
  * is further from the eye than the place where a row begins. A plane with `inner` stops short of the middle: from there on its row
- * follows `inner`, points [x, z] on the map, so that the planes of a rounded front can end on the same points; see front().
+ * follows `inner`, points [x, z] on the map, so that the planes of a rounded front can end on the same points; see front(). The surface above them is looked for up to
+ * `high` metres above the eye.
  */
-export function hang(formula, planes, { angle = -0.6, far = 3, cells = 24, turn = 0.2 }) {
+export function hang(formula, planes, { angle = -0.6, far = 3, cells = 24, turn = 0.2, high = far }) {
   return planes.map((plane) => {
     const line = trace(formula, plane, angle, far);
     if (!plane.inner) return even(line, cells, turn);
     const [stop] = plane.inner;
     const across = plane.to[0] === 1 && plane.at[0] === 0; // the others run lengthwise or fan out, and end above `inner` anyway
     const cut = across ? line.findLastIndex((q) => q.p[0] >= stop[0]) + 1 : line.length;
-    const top = ([x, z]) => [x, root((y) => formula(x, y, z), plane.eye, plane.eye + far), z];
+    const top = ([x, z]) => [x, root((y) => formula(x, y, z), plane.eye, plane.eye + high), z];
     return [...even(line.slice(0, cut), cells, turn).slice(0, -1), ...plane.inner.map(top)];
   });
 }

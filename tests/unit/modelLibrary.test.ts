@@ -1,8 +1,10 @@
 /** What the player is told about a file that is no model, and what happens to one that is, before the game gets it. */
+import { gzipSync } from 'node:zlib';
 import { Document, NodeIO } from '@gltf-transform/core';
 import type * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ModelLibrary } from '../../src/assets/ModelLibrary';
+import { LostDownload } from '../../src/core/files';
 
 /** A model with one empty object of each name. `extension` is one that it cannot do without. */
 async function glb(names: string[], extension?: string): Promise<Uint8Array> {
@@ -68,6 +70,30 @@ describe('the library of models', () => {
     expect(said).toEqual([
       'The game cannot use your car.glb or van.glb and shows a plain shape instead. To find out what is to blame, export it again without some of its objects. Details: no colour']);
     await expect(models.get('car')).rejects.toThrow('no colour');
+  });
+
+  it('reads a model that was packed with gzip, and says about half a package that it is no model', async () => {
+    const packed = new Uint8Array(gzipSync(await glb(['cabin', 'wheel_fl', 'wheel_fr'])));
+    expect((await library(packed).get('car')).children.map((o) => o.name)).toEqual(['cabin', 'wheel_fl', 'wheel_fr']);
+    expect([said, logged]).toEqual([[], []]);
+    await expect(library(packed.slice(0, packed.length >> 1)).get('car')).rejects.toThrow();
+    expect(said).toEqual([expect.stringMatching(/^Model car\.glb is not a GLB file/)]);
+  });
+
+  it('tells nobody about a lost connection if whoever has asked will ask again, and asks only once each time', async () => {
+    const models = library(await glb(['cabin', 'wheel_fl', 'wheel_fr']));
+    const { fetch } = globalThis;
+    let asked = 0;
+    let gone = true;
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (!url.endsWith('.glb')) return fetch(url);
+      asked++;
+      return gone ? new Response('', { status: 503 }) : fetch(url);
+    });
+    await expect(models.get('car', true)).rejects.toThrow(LostDownload);
+    expect([asked, said]).toEqual([1, []]);
+    gone = false;
+    expect((await models.get('car', true)).children.length).toBe(3);
   });
 
   it('puts the names right, names in one line what is missing, and prepares a model once for all who want it', async () => {

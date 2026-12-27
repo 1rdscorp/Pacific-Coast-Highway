@@ -1,6 +1,6 @@
 /** "What is under this point?" for physics, cameras and placing things. Map coordinates. */
 import { lerp, smoothstep } from '../core/math';
-import type { MapSection } from './MapSection';
+import type { MapSection, TileData } from './MapSection';
 import { besideAsphalt } from './roadEdge';
 import type { RoadLocation } from './RoadPath';
 import { sampleTile } from './tileMesh';
@@ -19,12 +19,21 @@ export interface GroundSample {
   d: number | null;
 }
 
+/** A place on the map, or above it. */
+export interface Place { x: number; y: number; z: number }
+
 /** The road counts for points up to this far from its centreline, metres. */
 const REACH = 30;
 /** From further below a bridge deck than this, you get the canyon floor. */
 const UNDER_DECK = 2.5;
+/** Whether something is hidden is looked at so often on the way there, metres, and what is so close to either end does not count. */
+const LOOKS = 5;
+const CLOSE = 3;
 
 export class Ground {
+  /** The tile that was looked at last: the next place is mostly on it as well. */
+  private tile: TileData | null = null;
+
   constructor(readonly section: MapSection) {}
 
   /** Bare terrain height, ignoring the road. Null where nothing is loaded. */
@@ -73,6 +82,40 @@ export class Ground {
     }
     const land = this.terrain(x, z);
     return land ? this.withVerge(at, at ? this.overEdge(at) : Infinity, land.height) : 0;
+  }
+
+  /**
+   * Whether hills and banks leave the view free from one place to the other. Only bare land counts: trees hide more than that, but nobody relies on them. Where no land has been loaded nothing is hidden.
+   * Everybody asks here: drivers who want to know how far they see, the lamps that must not dazzle anybody, and whatever may only go when nobody sees it.
+   */
+  sees(from: Place, to: Place): boolean {
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const dz = to.z - from.z;
+    const far = Math.hypot(dx, dz);
+    for (let m = CLOSE; m < far - CLOSE; m += LOOKS) {
+      const t = m / far;
+      if (this.bare(from.x + dx * t, from.z + dz * t) > from.y + dy * t) return false;
+    }
+    return true;
+  }
+
+  /** Height of the bare land, or far below the sea where none is loaded. Makes no objects, because it is asked hundreds of times in a row. */
+  private bare(x: number, z: number): number {
+    let { tile } = this;
+    if (!tile || x < tile.x0 || z < tile.z0 || x >= tile.x0 + tile.size || z >= tile.z0 + tile.size) {
+      tile = this.section.finestTile(x, z) ?? null;
+      this.tile = tile?.level === 0 ? tile : null; // in place of a coarse one there may be a finer one a moment later
+    }
+    if (!tile) return -Infinity;
+    const { heights, spacing } = tile;
+    const w = this.section.manifest.terrain.cells + 3;
+    const u = (x - tile.x0) / spacing;
+    const v = (z - tile.z0) / spacing;
+    const c = Math.floor(u);
+    const r = Math.floor(v);
+    const k = (r + 1) * w + c + 1;
+    return lerp(lerp(heights[k]!, heights[k + 1]!, u - c), lerp(heights[k + w]!, heights[k + w + 1]!, u - c), v - r);
   }
 
   /** Metres from the outer edge of the drivable strip. There is no verge beside a bridge. */

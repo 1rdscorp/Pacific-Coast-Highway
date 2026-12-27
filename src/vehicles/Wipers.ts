@@ -141,6 +141,11 @@ export class Wipers {
     return (pane.height(a + left * SLOPE, b + up * SLOPE) - pane.height(a - left * SLOPE, b - up * SLOPE)) / (2 * SLOPE);
   }
 
+  /** How far up they are: 0 at rest, 1 at the far end. */
+  get share(): number {
+    return this.motion.share;
+  }
+
   /** Once per frame. `speed` is that of Vehicle.outside. */
   update(dt: number, speed: Outside['wipers']): void {
     const { motion, blades } = this;

@@ -7,11 +7,13 @@
 .help .keys dt { flex: 1 1 7rem; } /* rather this goes on in a second line than the keys */
 .help .keys + .button { margin-top: 0.7rem; }
 .help :is(p, li, dd) { font-size: 0.92rem; text-wrap: pretty; }
-[data-page='Truck'] :is(p, li), [data-page='Weather'] :is(p, li, th, td) { font-size: 1rem; }
+[data-page='Truck'] :is(p, li), [data-page='Weather'] :is(p, li, th, td), [data-page='Traffic'] p { font-size: 1rem; }
 .help ul { display: grid; gap: 0.18rem; }
 /* Whom the map is from, in small print under all columns */
 .help .sources { column-span: all; margin: 0; }
 .sources :is(h3, p) { display: inline; margin-right: 0.5em; font-size: 0.8rem; line-height: 1.25; }
+.legend + p, .help .keys + p { margin-top: 0.6rem; }
+.help section > p + p { margin-top: 0.5rem; } /* and not the rows of the sample plates, which are paragraphs, too */
 .legend li { display: flex; align-items: center; gap: 0.6rem; }
 .legend .lamp { flex: none; width: 1.9rem; height: 1.9rem; border-radius: 0.35rem; }
 
@@ -39,6 +41,8 @@
 .scene .rain { fill: none; stroke: #5d7f8d; stroke-width: 0.8; }
 .scene .water { fill: #3f86a3; }
 .scene .tyre { fill: var(--asphalt); }
+.scene .flash { fill: none; stroke: #d98200; stroke-width: 2.2; stroke-linecap: round; }
+.scene text { font-size: 11px; font-weight: 800; text-anchor: middle; }
 /* A few keys with what they do, side by side under a text */
 .help .in-a-row { display: flex; flex-wrap: wrap; gap: 0.35rem 1.1rem; margin-top: 0.5rem; }
 .help .in-a-row div { gap: 0.4rem; min-height: 0; padding: 0; border: 0; }
@@ -55,11 +59,11 @@
 .help :is(p, li) kbd:not(.bare) { height: 1.4em; min-width: 1.4em; margin: -0.2em 0; }
 
 @media (min-width: 60.0625em) { /* what belongs together */
-  :is([data-page='Truck'], [data-page='Weather']) section:is(:nth-child(3), :nth-child(5)) { break-before: column; }
+  :is([data-page='Truck'], [data-page='Traffic']) section:is(:nth-child(3), :nth-child(5)), [data-page='Weather'] section:is(:nth-child(3), :nth-child(4)) { break-before: column; }
 }
 @media (min-width: 60.0625em) and (max-height: 43.75em) {
   .help .keys div { min-height: 1.8rem; }
-  .help section { margin-bottom: 0.95rem; }
+  .help section { margin-bottom: 0.85rem; }
   [data-page='Weather'] :is(p, li, th, td) { font-size: 0.95rem; }
 }
 @media (max-width: 60em) { .help .page { columns: 2; } }

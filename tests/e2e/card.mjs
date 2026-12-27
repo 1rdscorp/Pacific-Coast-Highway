@@ -1,5 +1,6 @@
 // What the graphics card is asked to do and to hold, for the tests that count it. None of this depends on the computer.
-//   const { page } = await open(url, { before: watchMemory });   then   await countOnly(page), await memory(page), await programs(page), await callsPerFrame(page)
+//   const { page } = await open(url, { before: watchMemory });   then   await countOnly(page), await memory(page), await programs(page), await callsPerFrame(page),
+//   await garbage(page, '/src/traffic/')
 //   await watchShaders(page);   and later   await lateShaders(page)   or, from the first picture on,   await open(url, { before: watchStart })
 
 /** Hand this to open() as `before`: from then on the page keeps a list of everything that it puts on the graphics card. */
@@ -84,6 +85,11 @@ export const countOnly = (page, on = true) => page.evaluate((only) => {
     if (only) card[name] = (...args) => proto[name].apply(card, args.map((v, k) => (k === count ? 0 : v)));
     else delete card[name];
   }
+  // many things with one call: that function belongs to an extension, of which the browser always hands out the same one
+  const many = card.getExtension('WEBGL_multi_draw');
+  if (!many) return;
+  if (only) many.multiDrawElementsWEBGL = () => { window.multiDraws = (window.multiDraws ?? 0) + 1; };
+  else delete many.multiDrawElementsWEBGL;
 }, on);
 
 /**
@@ -102,10 +108,24 @@ export const callsPerFrame = (page, frames = 60) => page.evaluate((frames) => {
       return (before ?? value).apply(card, args);
     };
   }
+  const many = window.multiDraws ?? 0; // countOnly counts these, which are no function of the card itself
   for (let k = 0; k < frames; k++) window.pch.frame(1 / 60);
+  if (window.multiDraws > many) calls.set('multiDrawElements', window.multiDraws - many);
   for (const [name, before] of own) if (before) card[name] = before; else delete card[name];
   return [...calls].map(([name, many]) => [name, many / frames]).sort((a, b) => b[1] - a[1]);
 }, frames);
+
+/** Kilobytes for a frame, on average over so many, that code in this folder makes and that the browser cleans up again. */
+export async function garbage(page, folder, frames = 300) {
+  const tools = await page.context().newCDPSession(page);
+  await tools.send('HeapProfiler.enable');
+  await tools.send('HeapProfiler.startSampling', { samplingInterval: 512, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true });
+  await page.evaluate((frames) => { for (let k = 0; k < frames; k++) window.pch.frame(1 / 60); }, frames);
+  const { profile } = await tools.send('HeapProfiler.stopSampling');
+  await tools.detach();
+  const sum = ({ callFrame: { url }, selfSize, children }) => children.reduce((all, child) => all + sum(child), url.includes(folder) ? selfSize : 0);
+  return sum(profile.head) / frames / 1024;
+}
 
 /** All shader programs: what they are called, what they were made for, and how many textures each reads. */
 export const programs = (page) => page.evaluate(() => window.inPage.programs());

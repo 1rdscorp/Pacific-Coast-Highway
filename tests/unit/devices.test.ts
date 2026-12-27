@@ -99,12 +99,25 @@ describe('the table of wheels', () => {
   });
 
   it('wheels with enough buttons have everything that a drive needs', () => {
-    for (const id of ['046d-c24f', '046d-c266', '046d-c262', '046d-c26e', '046d-c276', '044f-b677']) {
-      const w = WHEELS[id]!;
-      const does = { ...padActions(w.usage!.pad!, w.does), ...w.does };
-      for (const a of ['shiftUp', 'shiftDown', 'handbrake', 'camera', 'reset', 'pause', 'map', 'engineBrake', 'trailer', 'gearbox', 'autodrive', 'stability', 'lookLeft', 'lookRight', 'lookBack'] as const) {
-        expect(does[a], `${w.name}: ${a}`).toHaveLength(1);
+    // from those with the most buttons to those with the fewest: what is not on the last ones is on the keyboard, and the map has a button in the menu
+    const all: readonly Action[] = ['shiftUp', 'shiftDown', 'handbrake', 'camera', 'reset', 'pause', 'engineBrake', 'stability', 'autodrive', 'lookLeft', 'lookRight', 'lookBack', 'signalLeft', 'signalRight', 'horn'];
+    const [more, most]: Action[][] = [['map', 'trailer'], ['gearbox', 'mirrors', 'instruments']];
+    for (const [ids, actions] of [
+      [['046d-c24f', '046d-c266'], [...all, ...more!, ...most!]], [['046d-c276', '046d-c268', '046d-c29a', '044f-b677', '044f-b66e'], [...all, ...more!]], [['046d-c262', '046d-c26e'], all],
+    ] as const) {
+      for (const id of ids) {
+        const w = WHEELS[id]!;
+        const does = { ...padActions(w.usage!.pad!, w.does), ...w.does };
+        for (const a of actions) expect(does[a], `${w.name}: ${a}`).toHaveLength(1);
       }
+    }
+    for (const a of all) expect(AS_GAMEPAD[a], `a wheel like a gamepad: ${a}`).toHaveLength(1);
+  });
+
+  it('have the turn signals on buttons that lie on their sides', () => {
+    for (const { name, names = {}, does = {} } of Object.values(WHEELS)) {
+      const [left, right] = [does.signalLeft, does.signalRight].map((parts) => names[parts?.[0] ?? '']);
+      if (left || right) expect([['L2', 'R2'], ['LT', 'RT'], ['LSB', 'RSB']], name).toContainEqual([left, right]);
     }
   });
 });

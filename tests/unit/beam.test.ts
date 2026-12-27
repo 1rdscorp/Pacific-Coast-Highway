@@ -108,6 +108,14 @@ describe('what throws light back', () => {
     expect(sheeting(1), 'from the side it is a white board').toBeLessThan(6);
   });
 
+  it('it does so for eyes beside the lamp, and not for those on the other side of the thing: the plate of a car shines for whoever follows it, and not for its own driver', () => {
+    const { sine2 } = functionsOf(THROW_BACK_GLSL) as { sine2: (a: number[], b: number[]) => number };
+    const way = (x: number, y: number, z: number): number[] => new THREE.Vector3(x, y, z).normalize().toArray();
+    const [lamp, beside, opposite] = [way(0.05, 0.02, -1), way(0.05, 0.07, -1), way(0, 0.1, 1)];
+    expect(sine2(lamp, beside)).toBeCloseTo(0.0025, 4);
+    expect(sine2(lamp, opposite)).toBe(1);
+  });
+
   it('a sign shines from far ahead, and goes out when one gets close: in the truck much sooner', () => {
     for (const far of [80, 100, 150, 200]) expect(sign(CAR, far), `car at ${far} m`).toBeGreaterThan(35);
     expect(sign(CAR, 25)).toBeLessThan(0.3 * sign(CAR, 100));

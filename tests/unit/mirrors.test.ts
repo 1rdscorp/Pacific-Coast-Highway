@@ -221,10 +221,12 @@ describe("the truck's mirrors", () => {
       part.position.set(0, 0, -12);
       trailer.add(part);
     };
-    for (const [name, material] of [['box', 'wall'], ['wheel_fl_1', 'tyre'], ['wheel_fl_2', 'rim'], ['landing_gear', 'metal'], ['lamps', 'taillight']] as const) add(name, material);
+    for (const [name, material] of [['box', 'wall'], ['wheel_fl_1', 'tyre'], ['wheel_fl_2', 'rim'], ['landing_gear', 'metal'], ['lamps', 'taillight'], ['signal', 'indicator_left'], ['brake', 'brakelight']] as const) add(name, material);
+    const glow = (name: string, on: boolean) => { ((trailer.getObjectByName(name) as THREE.Mesh).material as THREE.MeshStandardMaterial).emissiveIntensity = Number(on); };
+    for (const name of ['lamps', 'signal', 'brake']) glow(name, false);
     trailer.updateMatrixWorld(true);
-    const [dash, outside] = [{ truck: { trailer: 'on' } }, { headlights: 'off' }];
-    const vehicle = { object, bodies: [{ object }, { object: trailer }], views: { mirrors: truck.views.mirrors, driver: truck.views.driver }, dash, outside } as unknown as Vehicle;
+    const dash = { truck: { trailer: 'on' } };
+    const vehicle = { object, bodies: [{ object }, { object: trailer }], views: { mirrors: truck.views.mirrors, driver: truck.views.driver }, dash } as unknown as Vehicle;
     const everywhere = { intersectsObject: () => true } as unknown as THREE.Frustum;
     const inView = () => trailer.children.filter((part) => (part as THREE.Mesh).intersectsFrustum(everywhere)).map((part) => part.name);
     const seen: string[][] = [];
@@ -238,12 +240,17 @@ describe("the truck's mirrors", () => {
       return seen[0];
     };
     expect(painted()).toEqual(['box', 'wheel_fl_1']);
-    expect(inView().length, 'the main view shows all of it').toBe(5);
-    outside.headlights = 'low';
+    expect(inView().length, 'the main view shows all of it').toBe(7);
+    glow('lamps', true);
     expect(painted(), 'lamps on its sides tell in the dark where it ends').toEqual(['box', 'wheel_fl_1', 'lamps']);
-    outside.headlights = 'off';
+    glow('lamps', false);
+    glow('signal', true);
+    expect(painted(), 'and whether they blink').toEqual(['box', 'wheel_fl_1', 'signal']);
+    glow('signal', false);
+    glow('brake', true);
+    expect(painted(), 'on its back').toEqual(['box', 'wheel_fl_1']);
     dash.truck.trailer = 'off';
-    expect(painted()!.length).toBe(5);
+    expect(painted()!.length).toBe(7);
   });
 
   it('are painted in turns, only while somebody can see them, and all at once when they appear', () => {

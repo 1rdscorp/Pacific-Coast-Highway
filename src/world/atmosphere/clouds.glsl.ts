@@ -10,16 +10,30 @@ import { CLOUD_HEIGHTS } from './skyModel';
 
 /** Low clouds: how large their groups, the clouds, their ragged edges and the shreds on these are before the pattern repeats, metres. */
 const SIZES = { groups: 17_000, clouds: 4300, edges: 900, shreds: 300 };
+/**
+ * A cloud is widest at its foot. There it gets so much more cover, 0 to 1, and from there to the top of the layer it loses so much. Otherwise small ones, where the cover comes to nothing within a few
+ * hundred metres, have straight sides like marshmallows.
+ */
+const DOMED = { foot: 0.08, loses: 0.25 };
 /** Out at sea there are so many times fewer than over hills; averaged over two miles, hills begin and end to count at these heights, metres. */
 const HILLS = { atSea: 0.35, from: 60, to: 420, blur: 5 };
-/** How much the edges are eaten away, and how quickly a cloud gets thick from its edge inwards. */
-const EDGE = { eaten: 0.42, steep: 2.6 };
+/**
+ * How much the edges are eaten away at most, and how much of that the lumps of finer noise spare them, which is about half of it on average; and how quickly a cloud gets thick from its edge
+ * inwards. With less difference between lumps and gaps small clouds have the smooth outline of the coarse noise and look like eggs.
+ */
+const EDGE = { eaten: 1.22, spared: 2, steep: 2.6 };
+/** The picture of the clouds is evened out where it is read. So noise that eats the edges may be finer than elsewhere: this share of its usual grain. */
+const FINER = 0.4;
+/**
+ * Where there are few clouds only the highest peaks of the noise stand out, each of them by itself: small white eggs in the sky. So the cover of clouds comes to
+ * nothing sooner than the noise, from `lone` down, and where it is less than `thin` a cloud is only as thick as it would be there.
+ */
+const FEW = { lone: 0.5, thin: 0.4 };
 /**
  * Close overhead, from so many metres to so many, the noise of the clouds is too coarse: it has a number every 67 m, and the straight lines between them would show. There finer noise pushes
- * the shape about, by half of so many metres at most, and eats the edges into shreds. With `middle` there is as much of the clouds as further away. The picture of the clouds is evened out
- * where it is read, so this noise may be finer than elsewhere: `grain` is that share of its usual size.
+ * the shape about, by half of so many metres at most, and eats the edges into shreds. With `middle` there is as much of the clouds as further away.
  */
-const CLOSE = { all: 2500, none: 6000, pushed: 110, eaten: 1.75, middle: 0.588, steep: 2.4, grain: 0.4 };
+const CLOSE = { all: 2500, none: 6000, pushed: 110, eaten: 1.75, middle: 0.617, steep: 2.4 };
 /** Between clouds a step is so many times longer than inside them. */
 const LONG = 2.5;
 /** The deck: height of its foot above the sea, metres, and the distance over which the mist of the rain leaves 37% of it. */
@@ -39,8 +53,11 @@ vec4 cloudShape(vec3 at, float size, float grain) { return textureLod(cloudNoise
 float cloudCover(vec2 place) {
   vec4 groups = cloudShape(vec3((place - cloudDrift.xy) / ${SIZES.groups.toFixed(1)}, 0.37), ${SIZES.groups.toFixed(1)}, 0.0);
   float here = cloudLayer.z * mix(${HILLS.atSea.toFixed(2)}, 1.0, smoothstep(${HILLS.from.toFixed(1)}, ${HILLS.to.toFixed(1)}, hillHeight(place, ${HILLS.blur.toFixed(1)})));
-  return clamp((0.75 * groups.r + 0.35 * groups.b - 1.0 + here) * 2.4 - 0.08, 0.0, 1.0);
+  float cover = clamp((0.75 * groups.r + 0.35 * groups.b - 1.0 + here) * 2.4 - 0.08, 0.0, 1.0);
+  return cover * smoothstep(0.0, ${FEW.lone.toFixed(2)}, cover);
 }
+/** Cover at a height, \`up\` as below. */
+float cloudRoom(float up, float cover) { return cover + ${DOMED.foot.toFixed(2)} - ${DOMED.loses.toFixed(2)} * up; }
 /** Flat at the foot, round at the top. \`up\` is the place between foot and top of the layer, 0 to 1. */
 float cloudProfile(float up, float cover) { return smoothstep(0.0, 0.08, up) * (1.0 - smoothstep(0.3 + 0.45 * cover, 1.0, up)); }
 /** Thickness at a point, 0 to 1. */
@@ -49,10 +66,10 @@ float cloudThick(vec3 at, float up, float grain, bool ragged) {
   if (cover <= 0.0) return 0.0;
   float profile = cloudProfile(up, cover);
   vec3 place = at - vec3(cloudDrift.x, 0.0, cloudDrift.y);
-  float thick = clamp((cloudShape(place / ${SIZES.clouds.toFixed(1)}, ${SIZES.clouds.toFixed(1)}, grain).r * profile - 1.0 + cover) / max(cover, 0.05), 0.0, 1.0);
+  float thick = clamp((cloudShape(place / ${SIZES.clouds.toFixed(1)}, ${SIZES.clouds.toFixed(1)}, grain).r * profile - 1.0 + cloudRoom(up, cover)) / max(cover, ${FEW.thin.toFixed(2)}), 0.0, 1.0);
   if (ragged && thick > 0.0) {
-    vec4 edges = cloudShape(place / ${SIZES.edges.toFixed(1)}, ${SIZES.edges.toFixed(1)}, grain);
-    thick -= ${EDGE.eaten.toFixed(2)} * (1.0 - mix(edges.b, edges.g, 0.6)) * (1.0 - thick) * (1.0 - thick);
+    vec4 edges = cloudShape(place / ${SIZES.edges.toFixed(1)}, ${SIZES.edges.toFixed(1)}, ${FINER.toFixed(2)} * grain);
+    thick -= max(${EDGE.eaten.toFixed(2)} - ${EDGE.spared.toFixed(2)} * mix(edges.b, edges.g, 0.6), 0.0) * (1.0 - thick);
   }
   return clamp(thick * ${EDGE.steep.toFixed(2)}, 0.0, 1.0);
 }
@@ -83,11 +100,11 @@ export const CLOUD_CLOSE_GLSL = /* glsl */ `
 float cloudClose(vec3 at, float up, float grain) {
   float cover = cloudCover(at.xz), profile = cloudProfile(up, cover);
   if (cover <= 0.0 || profile <= 0.02) return 0.0;
-  grain *= ${CLOSE.grain.toFixed(2)};
+  grain *= ${FINER.toFixed(2)};
   vec3 place = at - vec3(cloudDrift.x, 0.0, cloudDrift.y);
   vec4 edges = cloudShape(place / ${SIZES.edges.toFixed(1)}, ${SIZES.edges.toFixed(1)}, grain);
   vec3 pushed = place + ${CLOSE.pushed.toFixed(1)} * (edges.gab - 0.5) * vec3(1.0, 0.6, 1.0);
-  float thick = (cloudShape(pushed / ${SIZES.clouds.toFixed(1)}, ${SIZES.clouds.toFixed(1)}, grain).r * profile - 1.0 + cover) / max(cover, 0.05);
+  float thick = (cloudShape(pushed / ${SIZES.clouds.toFixed(1)}, ${SIZES.clouds.toFixed(1)}, grain).r * profile - 1.0 + cloudRoom(up, cover)) / max(cover, ${FEW.thin.toFixed(2)});
   if (thick < -0.35) return 0.0;
   vec4 shreds = cloudShape(place / ${SIZES.shreds.toFixed(1)}, ${SIZES.shreds.toFixed(1)}, grain);
   float lumps = 0.45 * mix(edges.b, edges.g, 0.6) + 0.275 * (shreds.r + shreds.g);

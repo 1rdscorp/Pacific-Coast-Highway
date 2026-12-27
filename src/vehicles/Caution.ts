@@ -24,8 +24,9 @@ const FOG = 300;
 const slippery = ({ wet }: Weather): number => Math.min(1, wet / PHYSICS.water.soon);
 
 export class Caution {
-  /** How wet the road is to this driver, 0 to 1, and the speed from which it can stop within what it sees, m/s. */
-  private wet = 0;
+  /** How wet the road is to this driver, 0 to 1. */
+  wet = 0;
+  /** The speed from which it can stop within what it sees, m/s. */
   private stops = Infinity;
   /** It has just taken the wheel, of a vehicle that goes this fast, m/s. */
   private fresh = false;

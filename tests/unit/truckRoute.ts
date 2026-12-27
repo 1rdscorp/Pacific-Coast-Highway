@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { expect } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
+import { CANCELS } from '../../src/config/signals';
 import { Truck } from '../../src/vehicles/Truck';
 import type { LoadName } from '../../src/vehicles/truckSpec';
 import { idle, LANE, MPH, report, Rig, TestSection } from './physicsRig';
@@ -25,6 +26,8 @@ export interface Haul {
   /** Hottest drum, degrees F, and lowest air pressure, psi. */
   hottest: number; least: number;
   shifts: number;
+  /** Furthest that the steering wheel was turned, degrees. */
+  turned: number;
   /** Seconds with a wheel of the tractor in more than 1 mm of water, and the most that lifted a drive tyre, 0 to 1. */
   splashes: number; afloat: number;
 }
@@ -41,7 +44,7 @@ export async function haul(load: LoadName, way: 1 | -1, from: number, to: number
   rig.autopilot.direction = way;
   const r: Haul = {
     minutes: 0, slowestMph: Infinity, s: from, stopped: false, upset: false, lateral: 0, lateralAt: 0, across: 0, acrossAt: 0, beyond: 0, beyondAt: 0,
-    pull: 0, pullAt: 0, hottest: 0, least: Infinity, shifts: 0, splashes: 0, afloat: 0,
+    pull: 0, pullAt: 0, hottest: 0, least: Infinity, shifts: 0, turned: 0, splashes: 0, afloat: 0,
   };
   const input = idle();
   const axles = new THREE.Vector3();
@@ -73,6 +76,7 @@ export async function haul(load: LoadName, way: 1 | -1, from: number, to: number
     r.least = Math.min(r.least, truck.brakes.least);
     if (truck.chassis.wheels.some((w) => w.depth > 1)) r.splashes += 1 / 60;
     for (const w of truck.chassis.wheels) if (w.spec.driven) r.afloat = Math.max(r.afloat, w.water.lifted);
+    if (seconds > 10) r.turned = Math.max(r.turned, Math.abs(truck.steeringWheel) * (180 / Math.PI));
     if (truck.dash.gear !== gear) { gear = truck.dash.gear; r.shifts++; }
     if (seconds > 60 && r.s > 300 && r.s < road.length - 300) r.slowestMph = Math.min(r.slowestMph, truck.speed / MPH);
     r.upset ||= truck.upset;
@@ -80,7 +84,7 @@ export async function haul(load: LoadName, way: 1 | -1, from: number, to: number
     if (seconds > 20 && Math.abs(truck.speed) < 0.05) { r.stopped = true; break; }
   }
   r.minutes = seconds / 60;
-  report(`${load} truck, ${way > 0 ? 'south' : 'north'} from ${from} to ${r.s.toFixed(0)}: ${r.minutes.toFixed(1)} min, slowest ${r.slowestMph.toFixed(0)} mph, ${r.shifts} gear changes\n`
+  report(`${load} truck, ${way > 0 ? 'south' : 'north'} from ${from} to ${r.s.toFixed(0)}: ${r.minutes.toFixed(1)} min, slowest ${r.slowestMph.toFixed(0)} mph, ${r.shifts} gear changes, steering wheel turned by up to ${r.turned.toFixed(0)}°\n`
     + `  tractor off the middle of its lane by ${r.lateral.toFixed(2)} m at s ${r.lateralAt.toFixed(0)}; trailer over the centreline by ${r.across.toFixed(2)} m at s ${r.acrossAt.toFixed(0)}, over the asphalt's edge by ${r.beyond.toFixed(2)} m at s ${r.beyondAt.toFixed(0)}\n`
     + `  most ${r.pull.toFixed(2)} g at s ${r.pullAt.toFixed(0)}, hottest drum ${r.hottest.toFixed(0)} F, least air ${r.least.toFixed(0)} psi`
     + `${r.splashes ? `; in water for ${r.splashes.toFixed(0)} s, a drive tire lifted by up to ${(100 * r.afloat).toFixed(0)}%` : ''}`);
@@ -97,4 +101,5 @@ export function expectGood(r: Haul): void {
   expect(r.slowestMph).toBeGreaterThan(14);
   expect(r.hottest).toBeLessThan(300);
   expect(r.least).toBeGreaterThan(80);
+  expect(r.turned, 'no bend switches a turn signal off').toBeLessThan(CANCELS.truck.arms);
 }

@@ -12,7 +12,7 @@ const STEP = 1200;
 const MORE = 0.04;
 
 const server = await serve();
-const { browser, page, problems } = await open(server.url, { width: 960, height: 540, query: `manual&quality=${quality}&vehicle=car`, before: watchMemory });
+const { browser, page, problems } = await open(server.url, { width: 960, height: 540, query: `manual&quality=${quality}&vehicle=car&traffic=busy`, before: watchMemory });
 await countOnly(page);
 await page.evaluate(() => window.pch.resume());
 const tools = await page.context().newCDPSession(page);

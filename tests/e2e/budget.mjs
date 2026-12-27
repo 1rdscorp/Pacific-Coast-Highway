@@ -7,10 +7,12 @@
 //   start             what is downloaded until one can drive, what the card has to hold, and how many textures each shader reads; and that no shader is made in the middle of painting
 //                     when a player starts the game
 //   drive             how long the script works on a frame while auto-drive drives, and how often it calls the graphics card for it
-import { existsSync, statSync } from 'node:fs';
+// All of that with as much traffic on the road as there can be.
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { callsPerFrame, countOnly, lateShaders, makeBeside, memory, programs, TEXTURES, watchMemory, watchShaders, watchStart } from './card.mjs';
+import { asJson } from '../../tools/share/pack.mjs';
+import { callsPerFrame, countOnly, garbage, lateShaders, makeBeside, memory, programs, TEXTURES, watchMemory, watchShaders, watchStart } from './card.mjs';
 import { check, checkConsole, finish, open, serve } from './harness.mjs';
 
 const PUBLIC = fileURLToPath(new URL('../../public', import.meta.url));
@@ -24,13 +26,19 @@ const wanted = asked.length ? asked : PARTS;
  * are drawn again for the shadows. `seat` is how many draw calls the mirrors may add to a frame on average for the driver, who has them in
  * sight all the time, and `behind` the same for whoever follows the vehicle and sees them small.
  * `download` is megabytes until one can drive, without the code of the game; `card` megabytes on the graphics card at 1920 x 1080: pictures and textures, and the corners of all triangles.
+ * `traffic` is megabytes for all models of the traffic, which are only asked for when all that is there: nobody has to wait for them. The first number is what a player of the normal version downloads, the
+ * second one what comes over the line in the page for sharing, where the models are packed (tools/share/pack.mjs).
+ * The models of the traffic take 10 of the megabytes for corners.
  * `calls` is how often the script calls the graphics card for a frame on average, and `script` milliseconds of processor time for a frame, on average and for one frame in a hundred, on a server of
  * 2.1 GHz that has nothing else to do. Those limits are about a sixth above what was measured, because the time is not known any better than that.
+ * `garbage` is kilobytes that everything in src/traffic makes for a frame and throws away. The browser has to clean that up, and that takes time every now and then. No line there makes an object on purpose;
+ * what is counted are numbers that go from one function to another, and it differs by a third from one run to the next. So this only notices when it has become a lot more.
+ * 0.8 of these milliseconds are for traffic and sound: 0.1 for the drivers, 0.1 for solid bodies, 0.4 for the picture, 0.2 for the sound.
  */
 const LIMITS = {
-  low: { frame: [185, 0.75], mirrors: [90, 0.5], seat: 60, behind: 3, download: 25, card: [200, 30], programs: 90, calls: 1950, script: [4.6, 9] },
-  medium: { frame: [430, 3.8], mirrors: [120, 1.0], seat: 90, behind: 5, download: 32, card: [440, 75], programs: 125, calls: 3000, script: [7.2, 13] },
-  high: { frame: [620, 7], mirrors: [260, 2.4], seat: 200, behind: 6, download: 32, card: [720, 100], programs: 125, calls: 4300, script: [10.5, 20] },
+  low: { frame: [185, 0.75], mirrors: [90, 0.5], seat: 60, behind: 3, download: 25, traffic: [3.1, 1.7], garbage: 75, card: [200, 33], programs: 90, calls: 1950, script: [5.4, 10] },
+  medium: { frame: [430, 3.8], mirrors: [120, 1.0], seat: 90, behind: 5, download: 32, traffic: [3.1, 1.7], garbage: 75, card: [440, 75], programs: 125, calls: 3000, script: [8, 14] },
+  high: { frame: [620, 7], mirrors: [260, 2.4], seat: 200, behind: 6, download: 32, traffic: [3.1, 1.7], garbage: 75, card: [720, 100], programs: 125, calls: 4300, script: [11.3, 21] },
 };
 /** The same as `frame` for the shadow picture of the cabin, which is painted again in every frame of a bend while the camera is near. */
 const SUN = [3, 0.1];
@@ -68,7 +76,7 @@ const compare = (what, views, [mostCalls, mostTriangles]) => {
 
 /** Opens the game, and puts into the page what all parts need. */
 async function play({ vehicle = 'car', width = 960, height = 540, before } = {}) {
-  const game = await open(server.url, { width, height, query: `manual&quality=${quality}&vehicle=${vehicle}`, before });
+  const game = await open(server.url, { width, height, query: `manual&quality=${quality}&vehicle=${vehicle}&traffic=full`, before });
   const { page } = game;
   await countOnly(page);
   await page.evaluate(() => {
@@ -81,10 +89,11 @@ async function play({ vehicle = 'car', width = 960, height = 540, before } = {})
       return { calls: gl.info.render.calls, triangles: gl.info.render.triangles / 1e6 };
     };
     window.budget = {
-      /** Goes to a place, and waits until all is there that belongs there. */
-      arrive(s, way) {
+      /** Goes to a place, and waits until all is there that belongs there, the models of the traffic too. */
+      async arrive(s, way) {
         g.goTo(s, way);
-        return window.inPage.arrive({ all: true });
+        await window.inPage.arrive({ all: true });
+        await window.inPage.unpainted(async () => { while (!g.world.cars.models.complete) { g.frame(1 / 60); await window.inPage.wait(3); } });
       },
       look(name, glances) {
         const mode = name.replace(/[A-Z].*/, '');
@@ -247,12 +256,19 @@ async function start() {
     },
   });
   const { page } = game;
+  const isTraffic = ([name]) => name.startsWith('/models/traffic/');
+  const early = files.filter(isTraffic).length;
   await page.evaluate(async () => {
     const g = window.pch;
     await window.budget.arrive(g.landmarks[0].start, 1);
     for (let k = 0; k < 40; k++) g.frame(1 / 60);
   });
-  const data = files.filter(([, bytes]) => bytes !== null); // the rest is the code of the game, which is another matter: `npm run build` tells how much that is
+  const cars = files.filter(isTraffic);
+  const others = cars.reduce((sum, [, bytes]) => sum + bytes / 1e6, 0);
+  const packed = cars.reduce((sum, [name]) => sum + asJson(name, readFileSync(join(PUBLIC, name))).length / 1e6, 0);
+  say(!early && others > 0 && others <= limits.traffic[0] && packed <= limits.traffic[1],
+    `${others.toFixed(2)} MB of models for the traffic (limit ${limits.traffic[0]}), ${packed.toFixed(2)} MB in the page for sharing (limit ${limits.traffic[1]}), and none of them before the first picture${early ? `, except ${early}` : ''}`);
+  const data = files.filter((file) => file[1] !== null && !isTraffic(file)); // the rest is the code of the game, which is another matter: `npm run build` tells how much that is
   const kinds = new Map();
   for (const [name, bytes] of data) {
     const kind = name.split('/')[1];
@@ -322,6 +338,7 @@ async function drive() {
   const all = [];
   const yards = [];
   let most = 0;
+  let waste = 0;
   for (const vehicle of ['car', 'truck-full']) {
     const game = await play({ vehicle });
     const { page } = game;
@@ -379,6 +396,7 @@ async function drive() {
       most = Math.max(most, sum);
       console.log(`${vehicle}, s ${s}, ${sky.join(' ')}: ${sum.toFixed(0)} calls to the graphics card for a frame: ${calls.slice(0, 12).map(([name, many]) => `${many.toFixed(0)} ${name}`).join(', ')}`);
     }
+    waste = Math.max(waste, await garbage(page, '/src/traffic/'));
     times.sort((a, b) => a - b);
     const average = times.reduce((sum, t) => sum + t, 0) / times.length;
     const worst = times[Math.floor(times.length * 0.99)];
@@ -389,6 +407,7 @@ async function drive() {
   yards.sort((a, b) => a - b);
   console.log(`The yardstick, ${YARD} ms on a computer with nothing else to do, took ${yards[yards.length >> 1].toFixed(1)} ms here, ${yards[0].toFixed(1)} at best`);
   say(most <= limits.calls, `the script calls the graphics card ${most.toFixed(0)} times for a frame on average (limit ${limits.calls})`);
+  say(waste <= limits.garbage, `the traffic makes ${waste.toFixed(0)} KB for a frame that is thrown away at once (limit ${limits.garbage})`);
   const [average, worst] = [0, 1].map((k) => Math.max(...all.map((v) => v[k])));
   say(average <= limits.script[0], `the script works ${average.toFixed(1)} ms on a frame on average (limit ${limits.script[0]})`);
   say(worst <= limits.script[1], `and ${worst.toFixed(1)} ms on one frame in a hundred (limit ${limits.script[1]})`);

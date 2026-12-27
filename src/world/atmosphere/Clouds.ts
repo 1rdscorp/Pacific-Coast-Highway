@@ -48,7 +48,7 @@ export class Clouds {
   follow(weather: Weather, eye: { x: number; y: number; z: number }, dt: number): void {
     const { cloudLayer, cloudDrift, cloudKinds } = this.field;
     const closed = deck(weather.clouds);
-    (cloudLayer.value as THREE.Vector4).z = weather.clouds > 0 ? (0.34 + 0.55 * weather.clouds) * (1 - closed) : 0;
+    (cloudLayer.value as THREE.Vector4).z = weather.clouds > 0 ? (0.36 + 0.55 * weather.clouds) * (1 - closed) : 0;
     (cloudKinds.value as THREE.Vector2).set(weather.highClouds, closed);
     const [east, south] = weather.wind;
     const drift = cloudDrift.value as THREE.Vector4;

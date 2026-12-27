@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { loadBytes, loadJson, LostDownload, MANY } from '../core/files';
+import { loadBytes, loadJson, LostDownload, MANY, ONCE, unpacked } from '../core/files';
 import { putRight } from './fromBlender';
 
 /** `made` and `custom` are for tools/models/build.mjs, which must not overwrite your own models. */
@@ -22,18 +22,30 @@ export class ModelLibrary {
    */
   constructor(private readonly base: string, private readonly report?: (message: string) => void, private readonly prepare?: (id: string, model: THREE.Group) => void) {}
 
-  /** A fresh copy of a model. Geometry and materials are shared between copies. */
-  async get(id: string): Promise<THREE.Group> {
+  private get list(): Promise<ModelManifest> {
     if (!this.manifest) {
       this.manifest = loadJson<ModelManifest>(`${this.base}models.json`, MANY);
       this.manifest.catch(() => (this.manifest = null)); // the next model may have better luck
     }
+    return this.manifest;
+  }
+
+  /** Whether models.json has an entry of this name: for those that the game can do without. */
+  async knows(id: string): Promise<boolean> {
+    return id in (await this.list).models;
+  }
+
+  /**
+   * A fresh copy of a model. Geometry and materials are shared between copies. `patient`: whoever asks will ask again if the connection is lost, so there is only one attempt, and the player hears nothing of it.
+   */
+  async get(id: string, patient = false): Promise<THREE.Group> {
     let model = this.cache.get(id);
     if (!model) {
-      model = this.manifest.then(async (m) => {
+      model = this.list.then(async (m) => {
         const entry = m.models[id];
         if (!entry) throw new Error(`models.json has no entry called "${id}"`);
-        const bytes = await loadBytes(this.base + entry.file, MANY);
+        const file = await loadBytes(this.base + entry.file, patient ? ONCE : MANY);
+        const bytes = await unpacked(file).catch(() => file); // half a package is no model either, and the next line says so
         if (new TextDecoder().decode(bytes.subarray(0, 4)) !== 'glTF') {
           throw new Error(`Model ${entry.file} is not a GLB file. In Blender choose File, Export, glTF 2.0, with the format glTF Binary (.glb).`);
         }
@@ -51,8 +63,10 @@ export class ModelLibrary {
       this.cache.set(id, model);
       model.catch((e: unknown) => {
         this.cache.delete(id);
+        const lost = e instanceof LostDownload;
+        if (lost && patient) return;
         console.error(e);
-        this.report?.(e instanceof LostDownload ? 'A model could not be loaded. Check your internet connection.' : reason(e));
+        this.report?.(lost ? 'A model could not be loaded. Check your internet connection.' : reason(e));
       });
     }
     return (await model).clone(true) as THREE.Group;

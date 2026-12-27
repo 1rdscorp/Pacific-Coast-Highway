@@ -76,6 +76,11 @@ export interface GraphicsPreset {
    * also done by day, for the sun and what shines in it.
    */
   glare: { first: 2 | 4; levels: number; byDay: boolean };
+  /**
+   * The vehicles of traffic: up to how many meters a car is drawn with its finest model, and up to how many with the middle one; larger vehicles as much further as they are larger. Up to how many meters
+   * there is a soft shade on the road below them. And how many of them, the nearest ones, light the road with their headlights, and raise spray behind their wheels in the rain.
+   */
+  traffic: { near: number; middle: number; shade: number; beams: number; spray: number };
   /** 0 = none, 1 = everything. */
   plantDensity: number;
   plantDistance: number;
@@ -137,6 +142,7 @@ export const GRAPHICS: Record<QualityName, GraphicsPreset> = {
     shadows: null,
     lamps: { both: 0, shadows: false },
     glare: { first: 4, levels: 5, byDay: false },
+    traffic: { near: 25, middle: 110, shade: 140, beams: 2, spray: 2 },
     plantDensity: 0.3,
     plantDistance: 120,
     ocean: 'simple',
@@ -173,6 +179,7 @@ export const GRAPHICS: Record<QualityName, GraphicsPreset> = {
     shadows: { mapSize: 1024, distance: 160 },
     lamps: { both: 25, shadows: false },
     glare: { first: 2, levels: 6, byDay: true },
+    traffic: { near: 40, middle: 150, shade: 160, beams: 4, spray: 4 },
     plantDensity: 0.65,
     plantDistance: 220,
     ocean: 'full',
@@ -209,6 +216,7 @@ export const GRAPHICS: Record<QualityName, GraphicsPreset> = {
     shadows: { mapSize: 2048, distance: 240 },
     lamps: { both: 30, shadows: true },
     glare: { first: 2, levels: 7, byDay: true },
+    traffic: { near: 50, middle: 180, shade: 180, beams: 6, spray: 6 },
     plantDensity: 1,
     plantDistance: 380,
     ocean: 'full',

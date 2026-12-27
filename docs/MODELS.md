@@ -8,11 +8,11 @@ car, truck or trailer, it says so on the screen, tells you what to change in Ble
 model at all, a plain shape takes its place. For other models look into the browser console: press F12 (on a Mac Cmd+Option+I), then Console.
 
 If a car, the truck, its trailer, a sign post, a postmile, a marker post or the ROAD CLOSED AHEAD sign gets another size, the physics has to
-know: see [Cars](#cars), [The truck](#the-truck), [The trailer](#the-trailer) and [SIGNS.md](SIGNS.md).
+know: see [Cars](#cars), [The truck](#the-truck), [The trailer](#the-trailer), [Traffic](#traffic) and [SIGNS.md](SIGNS.md).
 
 Contents: [Exporting](#exporting-from-blender), [Cars](#cars), [The dashboard](#the-dashboard), [Inside a cabin](#inside-a-cabin),
-[The truck](#the-truck), [The trailer](#the-trailer), [How much detail](#how-much-detail), [Names with a meaning](#names-with-a-meaning),
-[Changing the placeholders](#changing-the-placeholders), [The models](#the-models)
+[The truck](#the-truck), [The trailer](#the-trailer), [Traffic](#traffic), [How much detail](#how-much-detail),
+[Names with a meaning](#names-with-a-meaning), [Changing the placeholders](#changing-the-placeholders), [The models](#the-models)
 
 ## Exporting from Blender
 
@@ -24,7 +24,7 @@ Contents: [Exporting](#exporting-from-blender), [Cars](#cars), [The dashboard](#
 5. File, Export, glTF 2.0, with the format **glTF Binary (.glb)**. Under Data, Mesh, tick **Apply Modifiers**. Hidden objects come along too: to
    leave them out, such as the cutters of Boolean modifiers, tick **Visible Objects** under Include. Leave the rest as it is, with **+Y Up** on and
    compression off.
-6. Save over the file in `public/models`. `npm run models` notices that the file is yours and leaves it alone. To get the placeholder back,
+6. Save over the file in `public/models`. Nothing else is needed for the page that `npm run build:share` makes: it packs all models by itself. `npm run models` notices that the file is yours and leaves it alone. To get the placeholder back,
    delete your file and run it. `npm run models -- sedan` makes only the car, which is quicker.
 
 You need not apply rotation and scale, with one exception: what hangs at an angle on an object that is stretched in one direction gets bent.
@@ -277,6 +277,78 @@ that differ.
 The tires are those of the truck: `radius`, `width` and `dual` under `truck.wheels`. The solid shape that hits things is made of three boxes that follow
 the same numbers: `trailerShells` in `src/vehicles/truckSpec.ts`.
 
+## Traffic
+
+Each kind of vehicle that you meet on the road is one file in `public/models/traffic`, for example `suv.glb`. The [table at the end](#the-models) lists
+them all. There may be 40 of them on the road at once, so they are much simpler than your own car.
+
+**All you need** is a body and wheels. Export them as described [above](#exporting-from-blender), save the file over the one that is there, and run
+
+```bash
+npm run traffic -- suv
+```
+
+which makes the plainer versions for the distance (see below). Then reload the page.
+
+**Place.** The middle of the grid is on the ground, half way between the first and the last axle, and in the middle from left to right. The wheels stand on
+Z = 0. For a trailer it is the middle between its own axles, and its drawbar ends at the place that `hitch` in the settings says. The drawbar does not count
+for its length.
+
+**Objects.** All but the wheels are optional.
+
+| Object | What the game does with it |
+|---|---|
+| `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` | The wheels: front left, front right, rear left, rear right, as the driver sees them. They turn, and the front ones steer. Two tires side by side are one object |
+| `wheel_ml`, `wheel_mr` | The middle axle of a vehicle that has three |
+| `wheel_f`, `wheel_r` | The wheels of a motorcycle. The rest of it leans into bends together with its rider |
+| `people` | Whoever sits in it, without the seats, or on it: the rider of a motorcycle. The game leaves them out while the vehicle is parked at an overlook and they are out for the view, and the rider also when the motorcycle has been knocked over |
+| `kickstand` | What a motorcycle stands on while nobody is on it; the game leaves it out while somebody is. It leans 10 degrees to the left then, so the foot has to reach the ground at that angle: 5 cm above it at 30 cm from the middle |
+| `lod0`, `lod1`, `lod2` | Empties that hold the three versions: see [Distance](#distance) |
+
+**Materials** are plain colors with metallic and roughness. Pictures are not used, but the colors of a color attribute are. These names mean something,
+and all of them are optional:
+
+| Material | What the game does with it |
+|---|---|
+| `paint` | Gets the color of each single vehicle. Which colors there are, and how common, is in `src/config/trafficModels.ts`. Give it any color, and a Coat for lacquer. A color attribute makes it darker in places, such as in the joints between doors |
+| Any with an Alpha below 1, such as `glass` | Is a window |
+| `headlight`, `taillight`, `brakelight`, `reverselight`, `markerlight` | Glow when they are switched on, as on your own car: see [Lamps](#lamps). A `brakelight` less than 35 cm from the middle is the high one at the rear window |
+| `indicator` | Turn signals, front and rear. One name is enough for both sides: the game sees by its place which side it is on. Give them, and the brake lamps, at least 10 square inches of glass that faces straight back, and not only to the side, or by day nobody behind the vehicle sees them. Vehicles with `redSignals` in the settings flash with their brake lamps at the back |
+| `plate` | A flat license plate. The game writes a number on it, from edge to edge |
+| `reflector` | Shines in headlights |
+| `stripe` | Bands along the body. The game gives them another color on every vehicle, so that no two motorhomes look alike: yours, blue, green or gray |
+| `words` | Words or a sign on the bodywork. Only every third vehicle has them |
+| `spoke`, `rim` | At speed the spokes melt away, and the disc of the rim behind them takes on some of their color |
+
+**Faces.** What Blender shows from both sides is drawn from both sides on the road, too, so that a face which looks inward by mistake leaves no hole. That is how
+Blender makes every material, but each triangle has to be drawn twice for it. If you want to spare the player's computer that work, let all faces look
+outward: in Edit Mode press A, then Shift+N (Mesh, Normals, Recalculate Outside). Under Viewport Overlays, Face Orientation shows what is still wrong in red. Then tick
+Backface Culling in the settings of each material, in newer versions of Blender the box Camera there. Leave it off for thin sheets that one sees from behind, such
+as a windshield on a motorcycle.
+
+<a id="distance"></a>
+**Distance.** Seen from far away a vehicle needs fewer triangles. Three empties called `lod0`, `lod1` and `lod2` hold the versions for near by, from
+about 130 ft and from about 500 ft, each with all of its wheels. Good numbers are 10,000, 2,000 and 500 triangles. You only have to make the first one:
+`npm run traffic -- suv` makes the other two out of it, and makes them anew when you run it again. If your model has no such empties, all of it becomes
+`lod0`. A model with only one version works, too, but then it is drawn with all of its triangles at every distance. The game complains above 25,000.
+
+**Half is enough.** The left and the right half may be linked copies of one mesh (Alt+D, then S X -1), and so may the wheels. That keeps the file small.
+
+**Numbers.** Traffic drives, keeps its distance and crashes by the numbers in `src/config/trafficModels.ts`: length, width without mirrors, height, axles,
+wheels and lamps. If your vehicle has another size, change them there. This command measures your model and lists those that differ, in meters, and
+tells you when it finds no lamps by their names:
+
+```bash
+npm test -- trafficModels
+```
+
+**Trucks.** The semi and its trailer are two models, `semi.glb` and `trailer-semi.glb`; so are the pickup and the travel trailer. Where they hang
+together is `hitch` in the same file. The semi was made out of the truck that you drive, with far fewer triangles. If you replace that one, the semi
+of traffic stays as it is.
+
+**If a file does not work,** the game tells you which one and what is wrong with it. Until you have put that right, another vehicle that looks much like it is shown in its place, drawn as large as yours should be,
+or a plain shape if there is none.
+
 ## How much detail
 
 | Model | Reasonable triangle count |
@@ -284,6 +356,7 @@ the same numbers: `trailerShells` in `src/vehicles/truckSpec.ts`.
 | Your car or truck, from outside | 60,000 to 100,000, with `cabin_far` |
 | Its `cabin`, seen by the driver only | 40,000 to 70,000 |
 | Your trailer | 30,000 to 60,000: it is long, but plain |
+| A vehicle of traffic | 10,000 in `lod0`, 2,000 in `lod1`, 500 in `lod2`: up to 40 are on screen |
 | A bridge | up to 60,000 |
 | A tree or bush | 300 to 2,000: hundreds are on screen |
 | A rock | 900 in `lod0`, 240 in `lod1`, 60 in `lod2`: hundreds are on screen |
@@ -298,7 +371,8 @@ Most names are up to you. These do something, besides those of the objects of a 
 
 | Name | Used on | Effect |
 |---|---|---|
-| Objects `lod0`, `lod1`, `lod2` | Plants, rocks | The close, middle and distant version. A model without them is used whole at every distance |
+| Objects `lod0`, `lod1`, `lod2` | Plants, rocks, traffic | The close, middle and distant version. A model without them is used whole at every distance |
+| Objects `people`, `kickstand`, materials `paint`, `indicator`, `rim`, `spoke`, `stripe`, `words` | Traffic | See [Traffic](#traffic), which tells what the names of lamps do there, too |
 | Object `railing_distant` | Bridges | A plain band shown instead of the small railing windows far away: see [BRIDGES.md](BRIDGES.md) |
 | Material `concrete` | Bridges | Gets the game's weathered concrete, if it has no texture of its own |
 | Material `shared:concrete` | Barriers and other roadside models | Gets the game's texture of that name |
@@ -313,7 +387,7 @@ Most names are up to you. These do something, besides those of the objects of a 
 | Material `brakelight` | Cars, truck, trailer | Glows while braking: left, right and high brake lamp |
 | Material `reverselight` | Cars, truck, trailer | Glows in reverse gear, and lights the ground behind |
 | Material `reflector` | Marker posts, guardrails, road closure, truck, trailer | Reflecting sheet and tape. By day it looks like paint, in headlights it shines in its own colors |
-| Material `indicator_left`, `indicator_right` | Cars, truck, trailer | Turn signals, front, rear and in the mirrors, from Stage 6. Left and right as seen by the driver |
+| Material `indicator_left`, `indicator_right` | Cars, truck, trailer | Turn signals, front, rear, on the sides and in the housings of the mirrors. They blink. Left and right as seen by the driver |
 | Material `plate` | Cars, truck, trailer | License plate and its holder. It shines in headlights, and while the lights are on, a small lamp above the one at the back lights it. In the truck's mirrors it is left out, like the lamps on the back |
 | Material `mirror`, `mirror_wide`, `mirror_hood` | Cars, truck | The game draws what is behind on them: see [Cars](#cars) and [The truck](#the-truck). They may also be called by their side, such as `mirror_left` or `mirror_right_wide`, and the one under the windshield `mirror_inside` |
 | Material `interior`, `interior_...` | Cars, truck | Lit like the inside of a cabin: see [Inside a cabin](#inside-a-cabin) |
@@ -329,6 +403,9 @@ in Blender does not matter.
   bumper, only glow. A model without any lights the road all the same, from the usual places.
 - The same goes for the red light of `taillight` and `brakelight` on the road behind, and for `reverselight`: the largest on each side counts. A lamp that goes
   all the way across the back is fine.
+- Each side has its own material for turn signals, because only one side blinks. What is within 60 cm of the first or the last lamp of the vehicle shines ahead or
+  back, even if its glass goes round the corner, and also lights the road there: the largest one on each side. What is between them, in a mirror or on the side
+  of a trailer, is a weak lamp for whoever is beside the vehicle. They need amber glass. Those of the tractor light no road while they are under a trailer.
 - Pieces of a lens less than 12 cm apart are one lamp.
 - Whatever is less than 60 cm in front of the headlights gets none of their light, so the bumper around them stays dark. The bodywork throws no shadow in it.
 - The body of a car or truck needs nothing else. A trailer has its own lamps, which go out when it stands alone.
@@ -366,6 +443,14 @@ The car, the truck and the trailer that are there now are drawn by the scripts i
 | Brand, model name, license plate | Top of `badges.mjs` | Top of `fittings.mjs` | Top of `rear.mjs` |
 | Shape and places | Top of `shape.mjs` | Tops of `cabShape.mjs`, `hoodShape.mjs`, `bumperShape.mjs` and `fairingShape.mjs`; axles, frame and sleeper in `plan.mjs`; windows, doors and lamps in the files with `Panels` in their name | `plan.mjs` |
 | Inside | Folder `cabin`, a file for each part; places and colors at the top of `plan.mjs` | Folder `cabin`: colors in `looks.mjs`, eyes, steering wheel and gauge panel in `plan.mjs`, dials in `cluster.mjs` | |
+
+The vehicles of traffic are drawn by the scripts in `tools/models/traffic`. Each has a file of its own in the folder `kinds`, with its lines, windows, lamps
+and joints as lists of points in meters. The rest of the folder turns such lists into a car: the signs of the makers are in `badges.mjs`, clothes of the
+people behind glass in `people.mjs`, and those of the two in the open car in `traveler.mjs`. Their makers and names are invented: [notes/names.md](notes/names.md)
+tells what was looked up, and which names belong to real vehicles.
+
+`npm run models -- traffic` makes all of them again, and `npm run models -- traffic-suv` only that one. Any model can be made by itself like that: what it is called stands
+in `public/models/models.json`, one line above its `file`. If no model is called what you write there, the command makes all that have it in their name.
 
 The files called `far.mjs` make `cabin_far` out of `cabin`. Leather, soft plastic, wood and stitches are drawn by `shared/surfaces.mjs`, rivets,
 streaks and the tread of the trailer's tires by `trailer/pictures.mjs`. The names are also written in `src/vehicles/Sedan.ts` and `Truck.ts` (`name`)
@@ -429,6 +514,23 @@ Everything else, from bridges to plants, is drawn by the other files in `parts`.
 | `signs/post.glb` | Timber sign post, 89 mm square and 1 m tall from y = 0. Stretched to the height needed. | `post` |
 | `signs/postmile.glb` | Caltrans-style postmile paddle: narrow plate on a slim steel post. The plate is 1 x 1 m and is stretched; the post is 1 m tall. | `face`, `post` |
 | `vehicles/tractor.glb` | The truck: Harraven Homeward, a sleeper-cab tractor 8.65 m long. Front faces +Z, ground at y = 0, origin under the kingpin of the trailer, 5.61 m behind the front axle. See [The truck](#the-truck). | `cabin`, `cabin_far`, `steering_wheel`, `needle_speed`, `needle_revs`, `needle_fuel`, `needle_coolant`, `needle_oil`, `needle_boost`, `needle_air_front`, `needle_air_rear`, `needle_braking`, `fifth_wheel`, `lines_cab`, `lines_hook`, `wiper_left`, `wiper_right`, `wheel_fl`, `wheel_fr`, `wheel_ml`, `wheel_mr`, `wheel_rl`, `wheel_rr` |
+| `traffic/hatch.glb` | Merrowby Dunlin, a compact hatchback, 4.40 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic). | `lod0`, `lod1`, `lod2`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` |
+| `traffic/sedan2.glb` | Tarnwick Godwit, a fastback sedan, 4.72 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic). | `lod0`, `lod1`, `lod2`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` |
+| `traffic/convertible.glb` | Dovemont Sanderling, an open two-door car with two people in it, 4.81 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic). | `lod0`, `lod1`, `lod2`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` |
+| `traffic/suv.glb` | Merrowby Turnstone, a compact SUV, 4.60 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic). | `lod0`, `lod1`, `lod2`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` |
+| `traffic/suv-large.glb` | Stavelock Merganser, a full-size SUV, 5.35 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic). | `lod0`, `lod1`, `lod2`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` |
+| `traffic/van.glb` | Tarnwick Gannet, a minivan, 5.19 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic). | `lod0`, `lod1`, `lod2`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` |
+| `traffic/pickup.glb` | Stavelock Gadwall, a pickup with four doors, 5.89 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic). | `lod0`, `lod1`, `lod2`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` |
+| `traffic/camper.glb` | Merrowby Shearwater, a van with a high roof, made into a camper, 5.94 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic). | `lod0`, `lod1`, `lod2`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` |
+| `traffic/rv-c.glb` | Lindenmoor Nuthatch, a class C motorhome with a bed over the cab, 7.35 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic). | `lod0`, `lod1`, `lod2`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` |
+| `traffic/rv-a.glb` | Lindenmoor Phalarope, a class A motorhome, 10.10 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic). | `lod0`, `lod1`, `lod2`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` |
+| `traffic/trailer-travel.glb` | Lindenmoor Dowitcher, a travel trailer, 6.30 m long without its drawbar. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic). | `lod0`, `lod1`, `lod2`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` |
+| `traffic/motorcycle.glb` | Tarnwick Dotterel, a cruiser with bags, and its rider, 2.41 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic). | `lod0`, `lod1`, `lod2`, `wheel_f`, `wheel_r` |
+| `traffic/box-truck.glb` | Stavelock Grebe, a truck with a box of 19 feet, 7.80 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic). | `lod0`, `lod1`, `lod2`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` |
+| `traffic/dump-truck.glb` | Stavelock Bufflehead, a dump truck with three axles, 8.40 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic). | `lod0`, `lod1`, `lod2`, `wheel_fl`, `wheel_fr`, `wheel_ml`, `wheel_mr`, `wheel_rl`, `wheel_rr` |
+| `traffic/bus.glb` | Harraven Curlew, a tour bus of 39 feet, 12.00 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic). | `lod0`, `lod1`, `lod2`, `wheel_fl`, `wheel_fr`, `wheel_ml`, `wheel_mr`, `wheel_rl`, `wheel_rr` |
+| `traffic/semi.glb` | A sleeper-cab tractor, made from the one that the player drives, 8.65 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic). | `lod0`, `lod1`, `lod2`, `wheel_fl`, `wheel_fr`, `wheel_ml`, `wheel_mr`, `wheel_rl`, `wheel_rr` |
+| `traffic/trailer-semi.glb` | The 53 ft trailer that the player pulls, 16.15 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic). | `lod0`, `lod1`, `lod2`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` |
 | `vehicles/trailer.glb` | The trailer of the semi truck: a 53 ft dry van, 16.15 m long, with a sliding tandem axle. Front faces +Z, ground at y = 0, origin under the kingpin, which is 0.914 m behind the front wall. See [The trailer](#the-trailer). | `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr`, `landing_gear`, `lines_trailer` |
 <!-- models:end -->
 

@@ -23,6 +23,8 @@ export interface SeenLamp {
   colour: LampColour;
   /** Half the width of its lens, metres. */
   half: number;
+  /** Its glare is spread as if half the width of its lens were at least this, metres. */
+  soft?: number;
 }
 export const HEADLIGHT = -1;
 
@@ -31,7 +33,7 @@ export const SEEN_GLSL = /* glsl */ `
 ${LAMP_GLSL}
 attribute vec4 aPlace;  // where it is, and half its size
 attribute vec4 aFacing; // which way it shines, and how narrow
-attribute vec4 aLight;  // candela straight ahead in the units of the game
+attribute vec4 aLight;  // candela straight ahead in the units of the game, and half the width from which its glare spreads, at least
 vec3 lampAtEye(vec3 ray) {
   float far2 = max(dot(ray, ray), 0.01);
   float ahead = -dot(ray, aFacing.xyz) * inversesqrt(far2);
@@ -79,9 +81,9 @@ export class LampList {
     this.spots = Math.min(MOST, spotted.length);
     this.count = Math.min(MOST, spotted.length + others.length);
     for (let k = 0; k < this.count; k++) {
-      const { at, facing, narrow, candela, colour, half } = spotted[k] ?? others[k - spotted.length]!;
+      const { at, facing, narrow, candela, colour, half, soft = 0 } = spotted[k] ?? others[k - spotted.length]!;
       const light = candela * unit;
-      data.set([at.x, at.y, at.z, half, facing.x, facing.y, facing.z, narrow, colour[0] * light, colour[1] * light, colour[2] * light, 0], k * STRIDE);
+      data.set([at.x, at.y, at.z, half, facing.x, facing.y, facing.z, narrow, colour[0] * light, colour[1] * light, colour[2] * light, soft], k * STRIDE);
     }
     if (!this.count) return;
     buffer.clearUpdateRanges();

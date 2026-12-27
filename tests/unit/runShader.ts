@@ -26,8 +26,9 @@ const part = (a: Value, k: number): number => (a as number[])[k % 3]!;
 const between = (a: number, b: number, v: number): number => Math.min(1, Math.max(0, (v - a) / (b - a)));
 
 const product = each((a, b) => a * b);
-/** A matrix times a vector, or anything else times something. */
-const times: Formula = (a, b) => (Array.isArray(a) && Array.isArray(a[0]) ? a[0].map((_, row) => dot(a.map((column) => (column as Value[])[row]!), b!)) : product(a!, b!));
+const isMatrix = (a: Value | undefined): a is Value[][] => Array.isArray(a) && Array.isArray(a[0]);
+/** A matrix times a vector or times another matrix, or anything else times something. */
+const times: Formula = (a, b) => (!isMatrix(a) ? product(a!, b!) : isMatrix(b) ? b.map((column) => times(a, column)) : a[0]!.map((_, row) => dot(a.map((column) => column[row]!), b!)));
 
 const FUNCTIONS: Record<string, Formula> = {
   ...Object.fromEntries((['abs', 'sign', 'sqrt', 'exp', 'log', 'log2', 'pow', 'sin', 'cos', 'asin', 'acos', 'floor', 'min', 'max'] as const).map((name) => [name, each(Math[name])])),
@@ -35,7 +36,8 @@ const FUNCTIONS: Record<string, Formula> = {
   inversesqrt: each((v) => 1 / Math.sqrt(v)), fract: each((v) => v - Math.floor(v)), mod: each((v, by) => v - by * Math.floor(v / by)), clamp: each((v, a, b) => Math.min(b, Math.max(a, v))), step: each((a, v) => Number(v >= a)),
   mix: each((a, b, t) => a + (b - a) * t), smoothstep: each((a, b, v) => between(a, b, v) ** 2 * (3 - 2 * between(a, b, v))),
   cross: (a, b) => [0, 1, 2].map((k) => part(a, k + 1) * part(b, k + 2) - part(a, k + 2) * part(b, k + 1)),
-  dot, length, normalize: (a) => each((v) => v / length(a))(a), vec2: vector(2), vec3: vector(3), vec4: vector(4),
+  dot, length, normalize: (a) => each((v) => v / length(a))(a), vec2: vector(2), vec3: vector(3), vec4: vector(4), int: each(Math.trunc),
+  mat3: (...args) => [0, 3, 6].map((k) => args.slice(k, k + 3)),
 };
 /** What comes first in a sum, and what each sign does. */
 const SIGNS: Record<string, { rank: number; does: Formula }> = {
@@ -46,7 +48,7 @@ const SIGNS: Record<string, { rank: number; does: Formula }> = {
   '+': { rank: 2, does: each((a, b) => a + b) }, '-': { rank: 2, does: each((a, b) => a - b) },
   '*': { rank: 3, does: times }, '/': { rank: 3, does: each((a, b) => a / b) },
 };
-const TYPE = /^(int|float|vec[234])$/;
+const TYPE = /^(bool|int|float|vec[234]|mat3)$/;
 const WORDS = /\/\/.*|\/\*[\s\S]*?\*\/|#.*|[A-Za-z_]\w*|(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?|[-+*/<>=!]=|\|\||&&|\S/g;
 /** Which parts of a vector `xz` or `rgb` are, and these parts of one. */
 const parts = (names: string): number[] => [...names].map((c) => Math.max('xyzw'.indexOf(c), 'rgba'.indexOf(c)));

@@ -3,6 +3,8 @@
  * reloads with the new number. Units are meters, kilograms, seconds, newtons and radians unless a comment says otherwise.
  * (1 g = 9.81 m/s^2, 10 m/s = 22 mph, 0.1 rad = 6 degrees.)
  */
+import type { TrafficModelId } from './trafficModels';
+
 export const PHYSICS = {
   world: {
     gravity: 9.81,
@@ -141,6 +143,8 @@ export const PHYSICS = {
     inertia: { pitch: 2700, yaw: 2950, roll: 600 },
     /** Newtons of air drag at 1 m/s; it grows with the square of the speed. */
     airDrag: 0.372,
+    /** How quickly auto-drive gets going with it on the flat, m/s^2: it has to know that to judge a gap. */
+    pulls: 2.4,
 
     // these have to fit the model in public/models/vehicles/sedan.glb
     size: { width: 1.85, height: 1.45, length: 4.9 },
@@ -490,6 +494,11 @@ export const PHYSICS = {
      */
     bodywork: { nose: 1.28, windshield: 0.35, cabBack: 3.55, end: 7.37, hood: 1.9, frameTop: 1.02, clearance: 0.3, panels: { width: 2.58, top: 0.6 } },
     bodyFriction: 0.5,
+    /**
+     * Whatever stands fast, like a wall, a tree or the end of a guardrail, throws tractor and trailer back at no more than this share of the speed at which they hit it, and never faster than
+     * `most`, m/s (2 mph). The tractor may get to twice that while the two fold up. Metal that crumples gives hardly anything back.
+     */
+    thrownBack: { share: 0.08, most: 1 },
     /** Where the cameras are: meters to the left, up from the road, and ahead of the kingpin. */
     views: {
       /** Low over the hood, just ahead of the windshield, and how far it looks down from there, radians. */
@@ -820,6 +829,9 @@ export const PHYSICS = {
       sight: { reacts: 2, brakes: { dry: 2.8, wet: 2.4 }, low: 76, high: 130, murky: 0.8 },
       /** Air brakes need a firmer foot. */
       alone: 0.6,
+      /** Its brakes need half a second to bite, and it is long: the handbook for truck drivers wants a second for every 10 feet of its length above 40 mph. It keeps a little less, or everybody would cut in. */
+      follows: { seconds: 3.4, stands: 5.5, brakes: 1.1, hardest: 3.9, rain: 1.5 },
+      joins: { angles: [0.3, 0.5], response: 1.6, sideways: 1.5 },
       /** It keeps to the outside of a bend by no more than this, meters. */
       widest: 0.75,
     },
@@ -851,10 +863,13 @@ export const PHYSICS = {
       /** The arms that carry the axle twist it when the trailer leans. Beyond this lean, in radians, that takes much more torque. */
       stiffens: { beyond: 0.0175, rollStiffness: 2460000 },
     },
-    /** Empty, and loaded until the whole rig weighs 80,000 lb. `onKingpin` is the share of the weight that the tractor carries. */
+    /**
+     * Empty, and loaded until the whole rig weighs 80,000 lb. `onKingpin` is the share of the weight that the tractor carries, and `pulls` how quickly auto-drive gets going with it on the flat, m/s^2: it has to
+     * know that to judge a gap.
+     */
     loads: {
-      empty: { mass: 6577, onKingpin: 0.328, centerOfMassHeight: 1.41, inertia: { pitch: 178000, yaw: 186000, roll: 11400 } },
-      full: { mass: 26989, onKingpin: 0.429, centerOfMassHeight: 2.04, inertia: { pitch: 604000, yaw: 612000, roll: 28000 } },
+      empty: { mass: 6577, pulls: 1, onKingpin: 0.328, centerOfMassHeight: 1.41, inertia: { pitch: 178000, yaw: 186000, roll: 11400 } },
+      full: { mass: 26989, pulls: 0.65, onKingpin: 0.429, centerOfMassHeight: 2.04, inertia: { pitch: 604000, yaw: 612000, roll: 28000 } },
     },
     hitch: {
       /** The plate and the frames twist by a radian for this torque, N m, until one edge of the trailer lifts off it: then there is this much play. */
@@ -914,9 +929,104 @@ export const PHYSICS = {
      * headlights reach, meters: 250 and 430 ft, as in California's handbook for drivers. On a wet road and in fog this share of that is left: `murky`.
      */
     sight: { reacts: 1.5, brakes: { dry: 3.4, wet: 3 }, low: 76, high: 130, murky: 0.8 },
-    /** It stops this far before the end of the map. */
-    stopBeforeEnd: 20,
+    /** Its middle stops about this far before the end of the map. The barrier begins 16 m before it, and the nose of the truck is 4 m ahead of its middle. */
+    stopBeforeEnd: 22,
     /** While the player flies the camera around it steers the vehicle until that stands, with the brake pedal this far down, 0 to 1. */
     alone: 0.25,
+    /**
+     * Behind somebody: the time gap that it keeps, and the gap in meters when both stand; how hard it likes to brake for that, and what the pedal would give on the floor if the tires held, m/s^2. On a wet road the time gap
+     * is so many times as long: `rain`.
+     */
+    follows: { seconds: 1.8, stands: 3, brakes: 1.8, hardest: 15, rain: 1.4 },
+    /**
+     * Into its lane from a pullout, from the shoulder or from the wrong side of the road, when there is traffic. `angles` to the road at which it swings out, radians: across the other lane, and when somebody stands
+     * close ahead. When it only has to get into its own lane, `returnAngle` comes first. `response` is `steerResponse` for that, and `sideways` the most pull to the side, m/s^2.
+     */
+    joins: { angles: [0.5, 1], response: 1.7, sideways: 3 },
+  },
+
+  /** Traffic as solid things. */
+  traffic: {
+    /** Bodies exist this far around the player's vehicle, and are let go of beyond the second number. */
+    solid: { from: 80, until: 100 },
+    /**
+     * A blow that changes the speed of a vehicle by more than this within one tick throws it off its path; anything less its tires hold. 0.057 m/s
+     * in 1/120 s is 0.7 g, which is what tires can hold.
+     */
+    holds: 0.057,
+    /**
+     * How much two vehicles bounce apart, 0 to 1: at walking pace, at speed, and how fast the one turns into the other, m/s. The physics engine adds 0.02 to 0.05
+     * by itself. Real cars: 0.44 at 3 mph, 0.26 at 10, about 0.1 to 0.15 from 30 on.
+     */
+    bounce: { slow: 0.6, fast: 0.06, fades: 3.5 },
+    /** Friction of the bodywork against other vehicles, and against the ground when it lies on its side or roof. Against rails it is guardrailFriction. */
+    friction: 0.5,
+    /** Its springs when it is off its path: swings per second, and share of critical damping. */
+    springs: { swings: 1.5, damping: 0.35, travel: 0.14, stop: 12 },
+    /** The same while it drives, for how its body leans in bends and nods when it brakes: swings per second of a car, and of whatever is heavier than `from`, kg. */
+    leaning: { light: 1.3, heavy: 0.8, from: 4000, damping: 0.45 },
+    /** Friction of its tires compared with those of the player's car, when they slide. */
+    grip: 0.75,
+    /**
+     * Rolling drag as a share of the weight, on top of what the ground takes (`rolling` under `surfaces`): of those who drive, and of one that has come off its path, whose engine is only pushed along.
+     */
+    rolling: { driving: 0.0015, loose: 0.01 },
+    /** So much of `power` under `vehicles` drivers get out of the engine on average, going up through the gears: nobody holds it at its best speed all the time. */
+    pulls: 0.85,
+    /**
+     * After a blow it rolls on for so many seconds. Then the driver brakes, with this share of what the tires can hold. Somebody who stands has the foot
+     * on the brake already, and keeps it there unless the blow changes the speed by more than `slips`, m/s.
+     */
+    driver: { stunned: 0.7, brakes: 0.8, slips: 3 },
+    /**
+     * As long as it stands on its wheels the driver steers along the lane meanwhile: toward the point of it that he reaches in so many `seconds`, and at least so many meters ahead, with the front wheels
+     * turned no further than `lock`, degrees.
+     */
+    steers: { seconds: 0.9, atLeast: 9, lock: 25 },
+    /** A wheel bent by a hard blow drags: this share of its grip for every m/s that the blow has changed its speed by, up to `most`. */
+    damaged: { from: 4, perSpeed: 0.03, most: 0.35 },
+    /**
+     * A motorcycle that is hit falls over with this turning speed, radians per second, and loses the share `settles` of its turning in every second or so: it stays lying on its tires and its grips,
+     * instead of rolling on over its bags. Its center of mass under `vehicles` is that of the machine: whoever rode it is not in the saddle any more.
+     */
+    topples: 2.5,
+    settles: 3,
+    /**
+     * No crash throws it upward faster than `rise` (and a little more at speed, for hills), m/s, nor higher than `high` over the ground, meters, or makes it tumble faster than `spins`, radians per second.
+     */
+    flies: { rise: 2, high: 1.2, spins: 7 },
+    /** Off its path and slower than this for so many seconds, it is held where it stands. */
+    rests: { speed: 0.12, turning: 0.06, seconds: 0.6 },
+    /**
+     * As long as all blows together have changed its speed by no more than `damage`, m/s (3.6 is 8 mph), its driver goes on: `rolling` seconds after a blow on the way, `standing` seconds after one while
+     * standing. It is back on its path within `back` seconds. After more than `shrugs` he wants to see what has happened, and stops at the next pullout (`bumped` in traffic.ts). After more than `damage`
+     * it stays where it is, as a wreck with its hazard lights on. A heavy vehicle feels less of the same crash: from `heavy` kg on both numbers fall with the square root of the weight.
+     */
+    goesOn: { shrugs: 1, damage: 3.6, heavy: 2500, rolling: 0.25, standing: 3, back: 2 },
+    /** The ball on which a travel trailer hangs. As `hitch` of the trailer of the player's truck: a trailer on a ball leans freely, but not further than `play`. */
+    ball: { twist: 3000, damping: 600, halfPlate: 0.05, play: 0.5, friction: 0.03, pitch: 0.35, jackknife: 1.3 },
+    /**
+     * Every kind of vehicle in it. `mass` in kg, with people and load; `center`: height of the center of mass, meters; `front`: share of the weight on the first axle, or for a trailer on what it hangs on;
+     * `power` at the wheels, kW; `drag`: force of the air at 1 m/s, N; `most`: hardest braking on a dry road, m/s^2. `accel` and what else depends on the driver stands in traffic.ts.
+     */
+    vehicles: {
+      hatch: { mass: 1500, center: 0.54, front: 0.6, power: 100, drag: 0.4, most: 8.8 },
+      sedan2: { mass: 1580, center: 0.53, front: 0.57, power: 120, drag: 0.38, most: 8.9 },
+      convertible: { mass: 1930, center: 0.5, front: 0.53, power: 230, drag: 0.45, most: 9 },
+      suv: { mass: 1800, center: 0.66, front: 0.57, power: 125, drag: 0.52, most: 8.6 },
+      'suv-large': { mass: 2800, center: 0.76, front: 0.52, power: 230, drag: 0.72, most: 8.2 },
+      pickup: { mass: 2500, center: 0.74, front: 0.57, power: 210, drag: 0.72, most: 8.2 },
+      van: { mass: 2300, center: 0.69, front: 0.56, power: 160, drag: 0.6, most: 8.3 },
+      camper: { mass: 3600, center: 1, front: 0.46, power: 115, drag: 1.05, most: 7.5 },
+      'rv-c': { mass: 5700, center: 1.25, front: 0.35, power: 190, drag: 2.2, most: 6.5 },
+      'rv-a': { mass: 9200, center: 1.35, front: 0.37, power: 200, drag: 3.2, most: 6 },
+      motorcycle: { mass: 450, center: 0.45, front: 0.47, power: 60, drag: 0.38, most: 8 },
+      'box-truck': { mass: 6000, center: 1.35, front: 0.38, power: 145, drag: 2.4, most: 6.5 },
+      'dump-truck': { mass: 23000, center: 1.55, front: 0.29, power: 270, drag: 2.9, most: 5.5 },
+      bus: { mass: 17500, center: 1.35, front: 0.33, power: 270, drag: 3.1, most: 6.5 },
+      semi: { mass: 9300, center: 1.05, front: 0.54, power: 340, drag: 3.4, most: 5.5 },
+      'trailer-travel': { mass: 2700, center: 1.05, front: 0.12, power: 0, drag: 1.2, most: 5 },
+      'trailer-semi': { mass: 20000, center: 1.9, front: 0.38, power: 0, drag: 1, most: 5 },
+    } satisfies Record<TrafficModelId, { mass: number; center: number; front: number; power: number; drag: number; most: number }>,
   },
 };

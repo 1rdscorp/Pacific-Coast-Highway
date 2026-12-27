@@ -53,8 +53,10 @@ export class Skin {
   /** Points where these two only count on the left side of the car. */
   leftOnly = new Set();
 
-  constructor(formula) {
+  /** With a larger `snap`, a cut may be off by that much, but it does not leave slivers beside a row of points that it nearly meets, and those cannot be thinned out. */
+  constructor(formula, { snap = SNAP } = {}) {
     this.formula = formula;
+    this.snap = snap;
   }
 
   /** Slides a point onto the surface and adds it. */
@@ -196,10 +198,10 @@ export class Skin {
     const worth = ([a, b, c]) => crossed(a, b) || crossed(b, c) || crossed(c, a);
     this.halve((a, b, l) => l > fine && crossed(a, b), worth);
     this.p.forEach((_, k) => at(k));
-    const line = new Set(value.flatMap((v, k) => (v !== null && Math.abs(v) < SNAP ? [k] : [])));
+    const line = new Set(value.flatMap((v, k) => (v !== null && Math.abs(v) < this.snap ? [k] : [])));
     this.split((a, b) => {
       const [va, vb] = [value[a], value[b]];
-      if (!crossed(a, b) || Math.abs(va) < SNAP || Math.abs(vb) < SNAP) return null;
+      if (!crossed(a, b) || Math.abs(va) < this.snap || Math.abs(vb) < this.snap) return null;
       const straight = (t) => g(mix(this.p[a], this.p[b], t), mix(this.n[a], this.n[b], t));
       // first find the place along the straight edge, then correct for the bulge of the skin above it
       let k = this.between(a, b, crossing(straight, va, vb, 0));

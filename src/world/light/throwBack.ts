@@ -40,8 +40,8 @@ export function roughGround(nl: number, nv: number, lv: number, grain: number): 
 export const throughWater = (facing: number): number => (1 - WATER) * (1 - Math.min(1, Math.max(0, 1 - facing)) ** 5);
 
 export const THROW_BACK_GLSL = /* glsl */ `
-/** The square of the sine of the angle between two ways that are one unit long. */
-float sine2(vec3 a, vec3 b) { vec3 c = cross(a, b); return dot(c, c); }
+/** The square of the sine of the angle between two ways that are one unit long, and 1 if they lead away from each other. */
+float sine2(vec3 a, vec3 b) { vec3 c = cross(a, b); return dot(a, b) > 0.0 ? dot(c, c) : 1.0; }
 float sheeting(float sine2) { return ${SHEET.most.toFixed(1)} * exp(-pow(sine2 * ${SHEET.narrow.toFixed(1)}, ${SHEET.shape.toFixed(3)})) + ${SHEET.always.toFixed(1)}; }
 float beads(float sine2) { return exp(-sqrt(sine2) * ${(1 / BEADS).toFixed(3)}); }
 float roughGround(float nl, float nv, float lv, float grain) {

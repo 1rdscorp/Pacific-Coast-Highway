@@ -133,22 +133,23 @@ function partOf({ board, code }: Place, action?: Action): PartName {
 export const isGamepad = (board: Board): boolean => board === 'pad' || !!input?.devices.isPad(board);
 
 /** In words, for labels that are only read aloud. */
-export const placeName = (place: Place, action?: Action): string => (place.board === 'keys' ? keyNames.of(place.code, true) : partOf(place, action).says);
+export const placeName = (place: Place, action?: Action, exact = true): string => (place.board === 'keys' ? keyNames.aloud(place.code, exact) : partOf(place, action).says);
 
 const OTHER_SHIFT: Record<string, string> = { ShiftLeft: 'ShiftRight', ShiftRight: 'ShiftLeft' };
 /** One of the two Shift keys does this, and the other does not. */
-const onlyOne = ({ board, code }: Place, action?: Action): boolean => !!action && code in OTHER_SHIFT && !controls.of(board)[action].includes(OTHER_SHIFT[code]!);
+export const onlyOne = ({ board, code }: Place, action?: Action): boolean => !!action && code in OTHER_SHIFT && !controls.of(board)[action].includes(OTHER_SHIFT[code]!);
 
 /** A drawing of a key, or of a button. With `exact`, the left Shift key is told apart from the right one. */
 export function cap(place: Place, action?: Action, exact = onlyOne(place, action)): HTMLElement {
   return place.board === 'keys' ? keycap(place.code, exact) : partCap(partOf(place, action));
 }
 
-/** Arrow keys are drawn, because the road-sign font has no sideways arrows. */
+/** Arrow keys are drawn, because the road-sign font has no sideways arrows. Screen readers get words for those and for all other signs. */
 function keycap(code: string, exact: boolean): HTMLElement {
-  const name = keyNames.of(code, exact);
+  const [name, says] = [keyNames.of(code, exact), keyNames.aloud(code, exact)];
   const way = /^Arrow(Up|Right|Down|Left)$/.exec(code)?.[1];
-  return way ? el('kbd', {}, el('span', { class: 'visually-hidden' }, name), el('i', { class: way.toLowerCase() })) : el('kbd', {}, name);
+  if (!way && says === name) return el('kbd', {}, name);
+  return el('kbd', {}, el('span', { class: 'visually-hidden' }, says), way ? el('i', { class: way.toLowerCase() }) : el('span', { 'aria-hidden': 'true' }, name));
 }
 
 /** In the place of a key that an action has not got. Without `says` it is an empty box. */

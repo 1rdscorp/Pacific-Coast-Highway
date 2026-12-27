@@ -157,7 +157,7 @@ export class Rig {
     const rig = new Rig(section, origin, physics, ctx);
     rig.colliders = new StaticColliders(physics, ctx);
     rig.car = await make(physics, ctx);
-    rig.autopilot = new Autopilot(section.road, rig.car.handling);
+    rig.autopilot = new Autopilot(section.road, rig.car.handling, section.features.guardrails);
     return rig;
   }
 
@@ -224,6 +224,12 @@ export class Rig {
 
   /** One frame of auto-drive. */
   autodrive(dt: number, input: DriveInput): void {
+    this.plan(dt, input);
+    this.frame(dt, input);
+  }
+
+  /** What auto-drive wants in this frame. */
+  plan(dt: number, input: DriveInput): void {
     const { car, ctx: { conditions } } = this;
     if (conditions) {
       conditions.update(dt);
@@ -231,7 +237,6 @@ export class Rig {
       this.autopilot.look(dt, conditions, this.y, car.speed, car.outside.headlights);
     }
     this.autopilot.drive(this.x, this.z, this.heading, this.car.speed, input);
-    this.frame(dt, input);
   }
 
   run(seconds: number, input: DriveInput, dt = 1 / 60): void {

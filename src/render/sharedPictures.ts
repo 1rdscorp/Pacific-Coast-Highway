@@ -36,18 +36,18 @@ leaveOut('envmap_common_pars_fragment', 'uniform samplerCube envMap;');
 chunks.common = SHARED_PICTURES + chunks.common; // every shader of three.js begins with it, before it declares any texture
 
 /**
- * Where the two pictures of the whole game are. Every browser has 32 places for all kinds of shaders together. No shader of three.js can read more than 16 textures, and it hands out places from the
+ * Where the pictures of the whole game are: the two above, and the page that tells where all vehicles of traffic are (traffic/draw/trafficPage.ts), which is new in every frame. Every browser has 32 places for all kinds of shaders together. No shader of three.js can read more than 16 textures, and it hands out places from the
  * first one on, so it never gets here.
  */
-const PLACES = { overhead: 28, lampPattern: 29 };
+const PLACES = { overhead: 28, lampPattern: 29, trafficPage: 30 };
 type Name = keyof typeof PLACES;
 const NAMES = Object.keys(PLACES) as Name[];
 /** What three.js knows about a uniform of a shader: where it is, and how to set it. */
 interface Uniform { addr: WebGLUniformLocation; setValue(): void }
 
 /**
- * Keeps the two pictures of the whole game in their places, and tells every shader once where they are. After that three.js has nothing to do for them any more, where it would otherwise look after
- * both for every material that it puts on. A shader that has not been told yet gets them from three.js, like any other texture.
+ * Keeps the pictures of the whole game in their places, and tells every shader once where they are. After that three.js has nothing to do for them any more, where it would otherwise look after
+ * them for every material that it puts on. A shader that has not been told yet gets them from three.js, like any other texture.
  */
 export class SharedPictures {
   private readonly told = new WeakSet<Program>();
@@ -55,7 +55,7 @@ export class SharedPictures {
   constructor(private readonly gl: THREE.WebGLRenderer) {}
 
   /** Call once per frame, before anything is painted. */
-  put(pictures: Readonly<Record<Name, THREE.Texture | null>>): void {
+  put(pictures: Readonly<Partial<Record<Name, THREE.Texture | null>>>): void {
     const { gl, told } = this;
     const card = gl.getContext() as WebGL2RenderingContext;
     for (const name of NAMES) {
@@ -74,8 +74,9 @@ export class SharedPictures {
 
   private onCard(picture: THREE.Texture): WebGLTexture {
     const { gl } = this;
-    const known = gl.properties.get(picture) as { __webglTexture?: WebGLTexture };
-    if (!known.__webglTexture) {
+    const known = gl.properties.get(picture) as { __webglTexture?: WebGLTexture; __version?: number };
+    const isNew = (picture as Partial<THREE.DataTexture>).isDataTexture && known.__version !== picture.version;
+    if (!known.__webglTexture || isNew) {
       if (picture.renderTarget) gl.initRenderTarget(picture.renderTarget as THREE.WebGLRenderTarget);
       else gl.initTexture(picture);
     }

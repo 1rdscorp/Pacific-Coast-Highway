@@ -36,6 +36,7 @@ measurements instead.
 | Coupling that forgives more | `trailer.hitch.jaws` |
 | An auto-drive that takes bends faster | `truck.autopilot.cornering` |
 | An auto-drive that is more careful, or bolder, in the rain and at night | `truck.autopilot.wet` and `truck.autopilot.sight` |
+| An auto-drive that swings out into its lane more gently, or more sharply | `truck.autopilot.joins`. How big a gap it waits for depends on `pulls` in `trailer.loads.empty` and `.full`, which says how quickly the truck gets going |
 | Wet roads and puddles | `surfaces` and `water`, for the car as well: see [CAR.md](CAR.md#in-the-rain). `truck.tires.tread` and `floats` for when its tires float |
 | A camera closer behind the trailer, or higher | `truck.views.chaseTrailer`; `backing` in it is what is added while you back up. `truck.views.chase` is for the tractor alone |
 | Another place for the driver's eyes, or for looking back out of the window | `truck.views.driver` and `truck.views.back` |
@@ -147,6 +148,11 @@ Real trucks of this length may not drive here. Between Carmel and San Simeon, Hi
 trailers whose rear axle is more than 30 ft behind the kingpin ([truck map][1], [guide][2]). This rig is 73 ft long and has 40 ft
 there. In the tightest bends its rear wheels cut in by more than the lane is wide enough for, so you have to swing out first, as
 drivers do. Auto-drive does that; even so the trailer reaches over the double yellow line by up to 15 inches.
+
+That is also why you hear a hum now and then while auto-drive steers the full truck: on about a tenth of the way some of its left wheels
+run over the dents under the yellow lines, mostly in right-hand bends and for up to 25 seconds at a time. It takes every bend by the same
+rule, and it goes no further to the right because in the tightest places the trailer already passes the guardrail with only 8 inches to
+spare. The car never gets onto them.
 
 ## Where the numbers come from
 

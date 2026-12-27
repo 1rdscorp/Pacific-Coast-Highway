@@ -732,6 +732,97 @@ describe('auto-drive', () => {
   });
 });
 
+describe('the horn', () => {
+  /** Whether it sounds after a few frames. */
+  const honks = (page: Page, menu = false) => { page.run(0.1, undefined, menu); return page.input.horn; };
+
+  it('sounds for as long as its key is held, and no longer', () => {
+    const page = sit();
+    page.key('KeyY', true);
+    expect(honks(page)).toBe(true);
+    page.key('KeyY', true, { repeat: true });
+    page.key('KeyW', true);
+    expect(honks(page), 'whatever else is pressed').toBe(true);
+    page.key('KeyY', false);
+    expect(honks(page)).toBe(false);
+  });
+
+  it('stops in a menu, and what is held there does not honk afterwards until it has been let go once', () => {
+    const page = sit();
+    page.key('KeyY', true);
+    expect([honks(page), honks(page, true)]).toEqual([true, false]);
+    page.key('KeyY', false);
+    page.input.menu = true;
+    page.key('KeyY', true);
+    expect([honks(page, true), honks(page)]).toEqual([false, false]);
+    page.key('KeyY', false);
+    page.key('KeyY', true);
+    expect(honks(page)).toBe(true);
+  });
+
+  it('stops when the window loses the keyboard or is out of sight, also if nobody ever tells that the key came up', () => {
+    const page = sit();
+    page.key('KeyY', true);
+    page.leave();
+    expect([page.input.horn, honks(page)], 'at once').toEqual([false, false]);
+    page.return();
+    expect(honks(page)).toBe(false);
+    withDocument((hide) => {
+      const other = sit();
+      other.key('KeyY', true);
+      hide(true);
+      hide(false);
+      expect(honks(other)).toBe(false);
+    });
+  });
+
+  it('does not get stuck on a Mac, where no key that is let go says so while Cmd is down', () => {
+    const page = sit();
+    page.key('KeyY', true);
+    page.key('MetaLeft', true, { metaKey: true });
+    page.key('MetaLeft', false);
+    expect(honks(page)).toBe(false);
+  });
+
+  it('is not for whoever flies the camera', () => {
+    const page = sit();
+    page.key('KeyY', true);
+    page.input.flying = true;
+    expect(honks(page)).toBe(false);
+  });
+
+  it('is on the left stick of a gamepad, and ends when that is pulled out or its window is left', () => {
+    const pad = new FakePad();
+    const page = sit(pad);
+    pull(page, pad, 0, 1);
+    pull(page, pad, 0, 0);
+    pull(page, pad, 10, 1);
+    expect(honks(page)).toBe(true);
+    page.leave();
+    expect(honks(page)).toBe(false);
+    page.return();
+    expect(honks(page), 'it is still held').toBe(true);
+    pad.plugged = false;
+    expect(honks(page)).toBe(false);
+  });
+});
+
+describe('turn signals on a gamepad', () => {
+  it('are on the sides of the direction pad, in both vehicles and in every view', () => {
+    const pad = new FakePad();
+    const page = sit(pad);
+    pull(page, pad, 0, 1);
+    pull(page, pad, 0, 0);
+    page.pressed.length = 0;
+    for (const [vehicle, around] of [[CAR, false], [CAR, true], [TRUCK, false], [TRUCK, true]] as const) {
+      page.input.fit(vehicle);
+      page.input.around = around;
+      for (const button of [14, 15]) { pull(page, pad, button, 1); pull(page, pad, button, 0); }
+    }
+    expect(page.pressed).toEqual(Array(4).fill(['signalLeft', 'signalRight']).flat());
+  });
+});
+
 describe('menus and windows', () => {
   it('while a menu is open nothing drives, and what was pressed there does nothing afterwards until it has been let go once', () => {
     const pad = new FakePad();

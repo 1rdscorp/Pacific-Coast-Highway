@@ -1,6 +1,6 @@
 # Three.js 0.188 notes
 
-Measured while building Stages 1 to 5, kept for the stages that still need them. Everything here was tested in headless Chromium
+Measured while building Stages 1 to 6, kept for whoever goes on from here. Everything here was tested in headless Chromium
 without a real graphics card.
 
 ## Second views, such as the mirrors
@@ -115,6 +115,10 @@ How it works is told at the top of `Atmosphere.ts`, `SkyMap.ts`, `Clouds.ts`, `S
 - A cube of noise with 64 numbers on each side shows the straight lines between them when it repeats every 4.3 km and one looks up at a cloud 1,100 m overhead: clouds look like polygons. Reading it
   at places that finer noise pushes about by up to 55 m, and eating the edges away with noise that repeats every 300 m, costs two more reads per step, and only for clouds nearer than 6 km
   (`cloudClose` in `clouds.glsl.ts`).
+- Where there are few clouds only single peaks of the noise stand out: smooth white eggs in the sky. Three things help, and none of them costs anything. The cover has to come to nothing before the peaks do (`FEW` in
+  `clouds.glsl.ts`): in a square of ten miles that leaves 40 clouds narrower than 500 yards instead of 100. And the finer noise that eats their edges must count for a lot: with 0.4 times its numbers
+  an egg stayed an egg, with twice its numbers it is a small heap. It may be read two and a half times finer than the pixels of the picture of the clouds (`EDGE` and `FINER`).
+  And the cover has to be a little larger at the foot of a cloud and smaller further up (`DOMED`), or its sides go straight up, because the cover knows nothing of heights.
 - A picture that is painted part by part must be painted as a whole when the eye jumps, as after a click on the route map, and not only when the clock does. Otherwise there are clouds of both places
   in the sky, with a straight seam between them (`ELSEWHERE` in `Atmosphere.ts`, `tests/unit/skyJump.test.ts`).
 - Clouds and fog take another share of the beam of the sun than of the light from all over the sky (`throughLayers` in `src/conditions/brightness.ts`). With one formula for both, by
@@ -174,6 +178,8 @@ How it works is told in `src/world/light/lampShader.ts` (the numbers that all sh
 - Very bright edges lose their smoothing, because MSAA averages before the film curve. At 100 times white there was none left. And small bright lamps flicker while they
   creep over the pixels. So a lens is painted only as bright as looks best, and its true light goes into the glare as a soft spot that always holds the same amount.
 - What is too bright for the picture has to be made weaker as a whole. Where red, green and blue were cut off one by one, amber reflectors turned lemon yellow.
+- The film curve does the same with much amber light, only slowly: twice as much of it looks yellower, and the glare of a turn signal was a lemon ball. With much less green in it
+  the glare was amber, but the road in that light, which is far darker, was red. What helped was a little less green, weaker light, and a wider spot in the glare (`signal` and `SOFT` in `Lamps.ts`).
 - The shadows of the headlights are a fourth picture in the texture of the sun's three. three.js asks a light for the number of its pictures in every frame, so one can
   come and go without a new shader. But it skips them all when `autoUpdate` is off, as on a night without a moon.
 - Whatever tells the front from the back in a shadow picture has to know that lamps are close by, and that their rays are not parallel. The steel of the
@@ -442,6 +448,60 @@ found on the way:
 - A bush that is lit by the shape of the whole plant looks soft, but dead against the sun. What brings it to life is light that comes through the leaves at its edges. And the side in the shade gets more
   than the light of the sky: a quarter of the sunlight on the ground around it wanders there from leaf to leaf (`wanders` in `species.ts`). Without that, trees between you and the sun were black.
 
+## The vehicles of traffic
+
+How it works is told at the top of the files in `src/traffic/draw/`: `trafficShape.ts` (a model becomes one shape), `ShapeStore.ts` (all shapes in one list), `trafficPage.ts` (what every vehicle does,
+as numbers), `TrafficBatch.ts` (which of them are drawn in which picture), `trafficMaterial.ts`, `TrafficView.ts` (levels of detail) and `TrafficLamps.ts`. What was found on the way:
+
+- Forty vehicles made of twenty pieces each are a thousand draws. So color, finish and meaning of every material go into the corners of the triangles, and all vehicles wear one material. Then it does
+  not matter how many there are: two draws in the main view, one for the shade below, one for each slice of the shadows, one in a mirror.
+- The `BatchedMesh` of three.js sends the graphics card a list of what is in view, for every picture anew. From the driver's seat that was 51 of the 132 calls for the traffic. If a vehicle has the same row in all of
+  them, and those out of view are drawn with no triangles, nothing has to be sent but the one page with their places.
+- `TrafficBatch` is not a `BatchedMesh`. It is a mesh that says `isBatchedMesh` and has the few lists that the renderer reads then. Look at `isBatchedMesh` in `WebGLRenderer.js`, `WebGLPrograms.js` and
+  `WebGLIndexedBufferRenderer.js` when three.js is updated.
+- Firefox has no `WEBGL_multi_draw`. three.js makes a draw for each vehicle there, and one with no triangles would cost as much as any other. So there the lists are packed, and the shader looks up the row
+  in a list of its own.
+- A model may be on its way while people already drive. A plain box in its place looks like a fault. So nobody comes along whose model is not there (`ready` in `TrafficModels.ts`, `only` in `Traffic.ts`), except as
+  something that looks much like him: an SUV drawn as large as a pickup will do, but not one as high as a camper. When his own model has come he takes it only far away, because somebody near by who turns into
+  another vehicle is noticed. If no model at all is there at the beginning, the road stays empty, and fills where the player cannot see it. A plain box is only for a file that is missing or broken for good.
+- Models are allowed to come as soon as the land near by is there (`built`). Waiting until nothing at all is being built (`finished`) would mean never on a computer that is slow: while one drives something is
+  always being built far ahead.
+- `node tests/e2e/budget.mjs low drive` counts what the traffic makes for every frame and throws away: 40 to 65 KB with 44 vehicles, although no line of it makes an object. To the browser a number with decimals
+  that one function hands to another is often an object too. How many of them it can spare depends on how long the page has been running, and on the browser: what helped in Node made it worse in Chromium. So
+  measure in the browser, several times, and prefer functions that get points and lists to those that get six numbers.
+- The page lies in place 30 of the textures (`sharedPictures.ts`). It is new in every frame, and three.js only sends a new version of a texture when it puts it in place itself: here that has to be asked for.
+- Dark colors need finer steps than a byte has. Their square roots are stored.
+- Shadows need a material of their own that reads the page (`shadowMaterial`), or they stand where no vehicle is.
+- When a level of detail gives way to the next, both are drawn for 0.3 seconds, and every pixel belongs to one of them. That goes by the clock: by the distance, somebody who follows at 40 yards would look
+  at a net of dots for miles. Mirrors and shadows change at once.
+- White paint in low beams was a white blot, and red paint orange. Most of the light on clean lacquer is mirrored away from the driver, so a quarter of it counts (`LACQUER` in `lampPatch.ts`).
+- The headlights of somebody who comes toward the driver were one ball of light on his own hood, larger than the lamps themselves: a surface that is not perfectly smooth spreads the image of a point, and a lamp
+  is so bright at night that the far edge of that image is still white. So lacquer mirrors only a small share of every lamp, and the two of a vehicle one by one (`LACQUER_MIRRORS`, `lampEach`).
+- Oncoming low beams with their true light were a white ball as wide as the lane from 50 yards on. A screen knows nothing of pupils that close. So the nearer a lamp comes, the less of its light counts for
+  the glare (`DAZZLES` in `TrafficLamps.ts`).
+- By day the glass of a lamp has to do it nearly alone, and only what faces the driver behind counts: a lamp that goes round the corner of the body can have a large lens and be invisible from there. So the test of the
+  models measures the glass that one sees from straight behind and from straight ahead, with rays (`glassSeen` in `trafficModels.test.ts`), and in the plainer level the lamps keep their size (`LAMPS` in
+  `tools/models/traffic/levels.mjs`): lamps of trucks had shrunk to half, and the motorcycle had lost its brake lamp.
+- In fog by day lamps are what one sees first of a car, and the numbers for the night hid them: headlights were held back because of the glare, and their points of light ended at 60 m. By day they count in full and
+  a little more, up to 250 m (`BY_DAY` in `TrafficLamps.ts`).
+- The flat back of a motorhome mirrors one's own two headlights: two white dots on it, one of them right on the tail lamp, like a vehicle that backs up. That is true to life, but on a screen the dots were as bright as
+  lamps. Next to nothing of them is left on traffic (`lampMirror` in `lampPatch.ts`, `MIRRORED` in `trafficMaterial.ts`).
+- What throws light back does so for eyes beside the lamp. The formula takes the square of the sine of the angle between them, and that is 0 again for eyes on the opposite side: the plate of the player's own car
+  was a white blot in the lamps of a follower, and lines on the road shone in the beam of whoever came toward the player (`sine2` in `throwBack.ts`).
+- The mirrors have no draw for windows, so one looked through the windshield of a follower as through a hole. Behind the solid triangles of the middle level lie its windows once more, dark and closed (`shut` in
+  `trafficShape.ts`). A mirror draws both in one go, the main view only the first part.
+- Two motorhomes of a kind one behind the other are noticed at once. The page tells which of 84 looks a vehicle has, by its number: the bands get other colors, whoever sits in it is lighter or darker, and only
+  every third truck has its words (`VARIED_GLSL` in `trafficMaterial.ts`). That costs no triangle and no draw. Sending other vehicles instead would have changed how the whole traffic drives, for the same seed.
+- A `Float32Array` keeps 0.8 as 0.80000001. Lamps that run by day are lit to 0.8, and passed for headlights in a comparison with the number itself.
+- In the mirrors every lamp has a point of light as large as its lens, brighter than the lens itself. That is right for a lamp far away. A follower's headlights were a ball that filled the glass, so the
+  point goes where the lens shows by itself (`LENS_SHOWS` in `LampSpots.ts`).
+- Every pair of headlights that lights the road costs time in every pixel. Only the nearest do, and when others become the nearest their light changes over softly.
+- A pixel that is left out with `discard` cannot tell its neighbors how anything changes from one to the next. So it goes at the end of the shader and not at the beginning.
+- All of it is drawn from the front only. A gap of a few millimeters between two sheets is a bright dash there, because one looks through it at the inside of the other wall, which is not drawn, and out
+  again. It showed from the side at a slant, and not from straight beside: `trafficModels.test.ts` sends its rays through the wheel arches at a slant for that.
+- On light paint that the sun only grazes, below an awning or a tailgate, the edge of a shadow has teeth on Medium and High. They are the pixels of the shadow picture, which cover several centimeters at 10 yards
+  through a long lens. The near level as what throws the shadow makes no difference, and light that fades where it grazes hardly any. Only a larger shadow picture would help, which costs time in every frame.
+
 ## Lettering in the scene
 
 - `FinalPass` turns light into colors with a film curve, and pure white in a texture does not come out white. `src/render/film.ts` has the curve
@@ -460,7 +520,8 @@ Seen from high above, the sea sometimes flashed white in Firefox: one pixel in 6
 - `min(NaN, 4096.0)` is 4096 on many cards, the brightest light of the whole picture. A guard has to look at the bits first: `finite()` in `src/core/finite.ts`. Whoever reads the finished page uses it.
 - The glint of a low sun in chrome is brighter than 65,504, where half floats end, and becomes infinite. That looks right until something hides a part of it: infinity times 0 is NaN. So `finite()` also ends
   what every material paints at 60,000.
-- With several samples per pixel a varying is guessed for places beside the triangle. What is 0 at its rim is a little below 0 there.
+- With several samples per pixel a varying is guessed for places beside the triangle. What is 0 at its rim is a little below 0 there. On the road, which one looks along, it can be thousands of times too large: far
+  away a white ball flashed on the wet road, and in the mirrors, which always have several samples (`within` in `roadShader.ts`, `tests/e2e/numbers.mjs`).
 - Seen almost from their edge, triangles are so thin that the guess is far off. The leaves of the ice plant have a color at every corner, from about half to 1, and on distant cliffs that became less
   than nothing. A formula that squares it made light 15,000 times as bright as a white wall of that, and the glare a green glow over half the cliff. Such a color has to be kept between 0 and 1
   before anything reckons with it (`GROUND_COLOUR` in `PlantMaterial.ts`). `tests/e2e/cliffs.mjs` looks for pixels like that at a cove.
@@ -479,7 +540,7 @@ Seen from high above, the sea sometimes flashed white in Firefox: one pixel in 6
 - Vite reloads the page when a source file is saved. A browser test that is running then breaks off with "Execution context was destroyed".
 - Headless tests cannot reveal flicker from a 24-bit depth buffer: the software renderer stores it as floating point. Keep the
   32-bit float depth texture.
-- `SunShadows.ts`, `sharedPictures.ts` and `drawOrder.ts` rely on private three.js fields, so three is pinned to exactly 0.188.0. Check those files first when updating.
+- `SunShadows.ts`, `sharedPictures.ts`, `drawOrder.ts` and `TrafficBatch.ts` rely on private three.js fields, so three is pinned to exactly 0.188.0. Check those files first when updating.
 - A see-through patch on the ground that bends in a few places only drowns in every bump between them, and `polygonOffset` does not
   save it. `src/vehicles/SoftShadow.ts` counts as a little nearer to the eye than it is.
 - `flat` is a word of GLSL itself. A variable of that name in a piece that is added to all materials of three.js leaves nothing on the page but sky and sea.

@@ -423,6 +423,248 @@
       ],
       "made": "469dbc3c9c0cc140"
     },
+    "traffic-hatch": {
+      "file": "traffic/hatch.glb",
+      "about": "Merrowby Dunlin, a compact hatchback, 4.40 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic).",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2",
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_rl",
+        "wheel_rr"
+      ],
+      "made": "f6c52c82bae6a61b"
+    },
+    "traffic-sedan2": {
+      "file": "traffic/sedan2.glb",
+      "about": "Tarnwick Godwit, a fastback sedan, 4.72 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic).",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2",
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_rl",
+        "wheel_rr"
+      ],
+      "made": "1ae965d91f82c25f"
+    },
+    "traffic-convertible": {
+      "file": "traffic/convertible.glb",
+      "about": "Dovemont Sanderling, an open two-door car with two people in it, 4.81 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic).",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2",
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_rl",
+        "wheel_rr"
+      ],
+      "made": "a941cca70e15edde"
+    },
+    "traffic-suv": {
+      "file": "traffic/suv.glb",
+      "about": "Merrowby Turnstone, a compact SUV, 4.60 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic).",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2",
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_rl",
+        "wheel_rr"
+      ],
+      "made": "7349f3ecb2247cfc"
+    },
+    "traffic-suv-large": {
+      "file": "traffic/suv-large.glb",
+      "about": "Stavelock Merganser, a full-size SUV, 5.35 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic).",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2",
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_rl",
+        "wheel_rr"
+      ],
+      "made": "2eb3b5e6df604057"
+    },
+    "traffic-van": {
+      "file": "traffic/van.glb",
+      "about": "Tarnwick Gannet, a minivan, 5.19 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic).",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2",
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_rl",
+        "wheel_rr"
+      ],
+      "made": "c3a65e43169efb0a"
+    },
+    "traffic-pickup": {
+      "file": "traffic/pickup.glb",
+      "about": "Stavelock Gadwall, a pickup with four doors, 5.89 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic).",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2",
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_rl",
+        "wheel_rr"
+      ],
+      "made": "22a0ba3023bd0f10"
+    },
+    "traffic-camper": {
+      "file": "traffic/camper.glb",
+      "about": "Merrowby Shearwater, a van with a high roof, made into a camper, 5.94 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic).",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2",
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_rl",
+        "wheel_rr"
+      ],
+      "made": "b29a9d235e29f6da"
+    },
+    "traffic-rv-c": {
+      "file": "traffic/rv-c.glb",
+      "about": "Lindenmoor Nuthatch, a class C motorhome with a bed over the cab, 7.35 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic).",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2",
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_rl",
+        "wheel_rr"
+      ],
+      "made": "25f2da3a9f4be32f"
+    },
+    "traffic-rv-a": {
+      "file": "traffic/rv-a.glb",
+      "about": "Lindenmoor Phalarope, a class A motorhome, 10.10 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic).",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2",
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_rl",
+        "wheel_rr"
+      ],
+      "made": "2e9e58037b44b32a"
+    },
+    "traffic-trailer-travel": {
+      "file": "traffic/trailer-travel.glb",
+      "about": "Lindenmoor Dowitcher, a travel trailer, 6.30 m long without its drawbar. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic).",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2",
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_rl",
+        "wheel_rr"
+      ],
+      "made": "707a2e6d85fe3336"
+    },
+    "traffic-motorcycle": {
+      "file": "traffic/motorcycle.glb",
+      "about": "Tarnwick Dotterel, a cruiser with bags, and its rider, 2.41 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic).",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2",
+        "wheel_f",
+        "wheel_r"
+      ],
+      "made": "ac606c02b8562673"
+    },
+    "traffic-box-truck": {
+      "file": "traffic/box-truck.glb",
+      "about": "Stavelock Grebe, a truck with a box of 19 feet, 7.80 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic).",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2",
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_rl",
+        "wheel_rr"
+      ],
+      "made": "31c7946709267fff"
+    },
+    "traffic-dump-truck": {
+      "file": "traffic/dump-truck.glb",
+      "about": "Stavelock Bufflehead, a dump truck with three axles, 8.40 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic).",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2",
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_ml",
+        "wheel_mr",
+        "wheel_rl",
+        "wheel_rr"
+      ],
+      "made": "028475096cd40ff7"
+    },
+    "traffic-bus": {
+      "file": "traffic/bus.glb",
+      "about": "Harraven Curlew, a tour bus of 39 feet, 12.00 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic).",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2",
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_ml",
+        "wheel_mr",
+        "wheel_rl",
+        "wheel_rr"
+      ],
+      "made": "aacc0f5830bd9b6b"
+    },
+    "traffic-semi": {
+      "file": "traffic/semi.glb",
+      "about": "A sleeper-cab tractor, made from the one that the player drives, 8.65 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic).",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2",
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_ml",
+        "wheel_mr",
+        "wheel_rl",
+        "wheel_rr"
+      ],
+      "made": "ca2bf1997c199378"
+    },
+    "traffic-trailer-semi": {
+      "file": "traffic/trailer-semi.glb",
+      "about": "The 53 ft trailer that the player pulls, 16.15 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic).",
+      "nodes": [
+        "lod0",
+        "lod1",
+        "lod2",
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_rl",
+        "wheel_rr"
+      ],
+      "made": "415ec312c02f0a3a"
+    },
     "trailer": {
       "file": "vehicles/trailer.glb",
       "about": "The trailer of the semi truck: a 53 ft dry van, 16.15 m long, with a sliding tandem axle. Front faces +Z, ground at y = 0, origin under the kingpin, which is 0.914 m behind the front wall. See [The trailer](#the-trailer).",

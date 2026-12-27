@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Conditions } from '../../src/conditions/Conditions';
 import type { WeatherName } from '../../src/config/conditions';
 import { GRAPHICS } from '../../src/config/graphics';
-import { BodyLamps } from '../../src/vehicles/BodyLamps';
-import type { Outside, Vehicle, VehicleBody } from '../../src/vehicles/Vehicle';
+import { BodyLamps, candelaOf } from '../../src/vehicles/BodyLamps';
+import { allOff, type Outside, type Vehicle, type VehicleBody } from '../../src/vehicles/Vehicle';
 import type { Atmosphere } from '../../src/world/atmosphere/Atmosphere';
 import type { ViewInfo } from '../../src/world/context';
 import { towards } from '../../src/world/light/beam';
@@ -33,6 +33,13 @@ const car = () => body(lens('paint', [0, 0.8, 0], [1.8, 0.8, 4.8]), ...pair('hea
   ...pair('brakelight', [0.7, 0.86, -2.3]), lens('brakelight', [0, 1.4, -1.1], [0.3, 0.02, 0.01]), lens('taillight', [0, 0.92, -2.3], [1.7, 0.04, 0.01]),
   ...pair('reverselight', [0.5, 0.86, -2.3], [0.06, 0.06, 0.01]),
   lens('plate', [0, 0.8, -2.4], [0.3, 0.15, 0.01]), lens('plate', [0, 0.45, 2.4], [0.3, 0.15, 0.01]));
+/** Turn signals in front, at the back and in the middle of both sides, all of which look more to the side than ahead or back. */
+const signals = (length: number): THREE.Mesh[] => ([['indicator_left', 1], ['indicator_right', -1]] as const).flatMap(([name, side]) => ([[length / 2, 0.06], [0, 0.03], [-length / 2, 0.08]] as const).map(([z, high]) => {
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.2, high), new THREE.MeshStandardMaterial({ name, emissive: 0xffffff, emissiveIntensity: 0 }));
+  mesh.position.set(side * 0.9, 0.8, z);
+  mesh.rotation.y = side * 1.3;
+  return mesh;
+}));
 
 describe('the lamps of a body', () => {
   it('are where their lenses are: the large ones light the road, not the small ones in the bumper', () => {
@@ -90,7 +97,7 @@ describe('the lamps of a body', () => {
   it('are lit when they should be', () => {
     const { lamps } = car();
     const lit = (set: Partial<BodyLamps>, lights: Outside['headlights'], daytime = false) => {
-      Object.assign(lamps!, { brake: false, reverse: false, current: true }, set);
+      Object.assign(lamps!, { brake: false, reverse: false, left: false, right: false, current: true }, set);
       lamps!.shine(1, lights, daytime, 1);
       return Object.entries(lamps!.lit).filter(([, v]) => v > 0).map(([name]) => name).join();
     };
@@ -100,7 +107,36 @@ describe('the lamps of a body', () => {
     expect(lit({}, 'low')).toBe('headlight,taillight,markerlight');
     expect(lit({ brake: true }, 'off')).toBe('brakelight');
     expect(lit({ reverse: true }, 'high')).toBe('headlight,taillight,markerlight,reverselight');
-    expect(lit({ brake: true, reverse: true, current: false }, 'high'), 'a trailer that stands alone').toBe('');
+    expect(lit({ brake: true, reverse: true, left: true, right: true, current: false }, 'high'), 'a trailer that stands alone').toBe('');
+    expect([lit({ left: true }, 'off'), lit({ right: true }, 'off'), lit({ left: true, right: true }, 'off')])
+      .toEqual(['indicator_left', 'indicator_right', 'indicator_left,indicator_right']);
+  });
+
+  it('for signaling a turn shine straight ahead, straight back and to the side, whichever way their glass looks', () => {
+    const { lamps } = body(lens('paint', [0, 0.8, 0], [1.8, 0.8, 4.8]), ...pair('headlight', [0.65, 0.72, 2.3]), ...pair('taillight', [0.7, 0.86, -2.3]), ...signals(4.2));
+    for (const [kind, side] of [['indicator_left', 1], ['indicator_right', -1]] as const) {
+      const own = lamps!.lenses.filter((l) => l.kind === kind).sort((a, b) => b.at.z - a.at.z);
+      expect(own.map(({ way }) => way)).toEqual(['ahead', 'aside', 'back']);
+      expect(own.map(({ at }) => Math.sign(at.x))).toEqual([side, side, side]);
+      expect([own[0]!.facing.z, own[2]!.facing.z]).toEqual([1, -1]);
+      expect(own[1]!.facing.x * side).toBeGreaterThan(0.9);
+      const [ahead, aside, back] = own.map(({ share }) => share * candelaOf(kind));
+      expect(back, 'the law wants 130 to 750 candela there').toBeGreaterThan(130);
+      expect(back).toBeLessThan(750);
+      expect(ahead, 'and at least 500 beside a headlight').toBeGreaterThan(500);
+      expect(aside).toBeLessThan(0.1 * back!);
+      expect([lamps!.signals.ahead[kind]!.z, lamps!.signals.back[kind]!.z]).toEqual([2.1, -2.1].map((v) => expect.closeTo(v, 1)));
+    }
+  });
+
+  it('for signaling a turn are bright enough to be seen in the sun, and do not lose their color at night', () => {
+    const [left] = signals(4);
+    const { lamps } = body(left!);
+    lamps!.left = true;
+    const bright = (unit: number) => { lamps!.shine(1, 'off', false, unit); return (left!.material as THREE.MeshStandardMaterial).emissiveIntensity; };
+    for (const unit of [2.5e-5, 1e-3, 1.4]) expect([bright(unit) >= 1, bright(unit) <= 2], `${unit}`).toEqual([true, true]);
+    lamps!.left = false;
+    expect(bright(2.5e-5)).toBe(0);
   });
 });
 
@@ -121,7 +157,7 @@ describe('the light of lamps', () => {
     return { lamps, view, frame, atmosphere };
   };
   const vehicle = (own: VehicleBody, headlights: Outside['headlights'] = 'low') => ({
-    object: own.object, bodies: [own], outside: { headlights, wipers: 0 }, dash: { selector: 'D' }, views: { driver: new THREE.Vector3(0.37, 0.68, 0) },
+    object: own.object, bodies: [own], outside: { ...allOff(), headlights }, dash: { selector: 'D' }, views: { driver: new THREE.Vector3(0.37, 0.68, 0) },
   }) as unknown as Vehicle;
   const row = (k: number) => Array.from(lampValues.subarray(4 * k, 4 * k + 4));
   /** Light of the headlights at a place in the scene, on a surface that faces them, worked out as in the shader and from the same numbers: how bright it is, and the way back to them. */
@@ -197,6 +233,59 @@ describe('the light of lamps', () => {
     const reversing = light({ brake: false, reverse: true }).filter((l) => l.back && l.green > 0.5 * l.red);
     expect(reversing.length).toBe(1);
     expect(light({ reverse: false }).filter((l) => !l.back).length, 'the lamp over the plate').toBe(1);
+  });
+
+  it('of the turn signals is amber, ahead and behind, and takes no more than two of the few places for all lamps', () => {
+    const { frame } = eyes(23, 1.4);
+    const parts = () => [lens('paint', [0, 0.8, 0], [1.8, 0.8, 4.8]), ...signals(4.4)];
+    const light = (bodies: VehicleBody[], signal: Outside['signal'], flash = true) => {
+      const v = vehicle(bodies[0]!, 'off');
+      Object.assign(v.outside, { signal, flash });
+      Object.assign(v, { bodies });
+      frame(v);
+      return Array.from({ length: counts[1]! }, (_, k) => {
+        const [from, to, facing, colour] = [0, 1, 2, 3].map((r) => row(ROWS * (PAIRS + k) + r)) as [number[], number[], number[], number[]];
+        return { x: [from[0]!, to[0]!].map((x) => Math.sign(x)), z: from[2]!, facing: facing[2]!, red: colour[0]!, tint: colour[1]! / colour[0]!, blue: colour[2]! / colour[0]! };
+      }).sort((a, b) => b.z - a.z);
+    };
+    const own = body(...parts());
+    const [ahead, back, ...more] = light([own], 'left');
+    expect(more).toEqual([]);
+    expect([ahead!.z, ahead!.facing, back!.z, back!.facing]).toEqual([2.2, 1, -2.2, -1].map((v) => expect.closeTo(v, 1)));
+    expect([ahead!.x, back!.x]).toEqual([[1, 1], [1, 1]]);
+    expect(ahead!.red).toBeGreaterThan(2 * back!.red);
+    for (const { tint, blue } of [ahead!, back!]) {
+      expect(tint, 'neither red').toBeGreaterThan(0.12);
+      expect(tint, 'nor yellow').toBeLessThan(0.35);
+      expect(blue).toBeLessThan(0.05);
+    }
+    expect(light([own], 'right').map(({ x }) => x)).toEqual([[-1, -1], [-1, -1]]);
+    const both = light([own], 'both');
+    expect(both.map(({ x }) => x)).toEqual([[1, -1], [1, -1]]);
+    expect(both[1]!.red).toBeCloseTo(2 * back!.red, 5);
+    expect(light([own], 'both', false), 'in the dark half of a flash').toEqual([]);
+
+    const trailer = body(...parts());
+    trailer.object.position.z = -12;
+    expect(light([own, trailer], 'left').map(({ z }) => z), 'the last lamps of the whole rig').toEqual([2.2, -14.2].map((v) => expect.closeTo(v, 1)));
+    trailer.lamps!.current = false;
+    expect(light([own, trailer], 'left').map(({ z }) => z), 'without a trailer those of the tractor').toEqual([2.2, -2.2].map((v) => expect.closeTo(v, 1)));
+  });
+
+  it('of a tractor under its trailer leaves the few places to others: only its headlights, its turn signals in front and its reverse lamps light anything', () => {
+    const { frame } = eyes(23, 1.4);
+    const parts = () => [...pair('taillight', [0.7, 0.86, -2.2]), ...pair('brakelight', [0.8, 0.86, -2.2]), ...pair('reverselight', [0.5, 0.86, -2.2]), lens('plate', [0, 0.8, -2.2], [0.3, 0.15, 0.01])];
+    const [tractor, trailer] = [body(...pair('headlight', [0.65, 0.72, 2.2]), ...parts()), body(...parts())];
+    trailer.object.position.z = -12;
+    Object.assign(tractor.lamps!, { brake: true, reverse: true });
+    trailer.lamps!.brake = true;
+    const places = () => {
+      frame(Object.assign(vehicle(tractor), { bodies: [tractor, trailer] }));
+      return Array.from({ length: counts[1]! }, (_, k) => Math.round(row(ROWS * (PAIRS + k))[2]!)).sort((a, b) => b - a);
+    };
+    expect(places(), 'its reverse lamps, and the brake lamps and the plate of the trailer').toEqual([-2, -14, -14]);
+    trailer.lamps!.current = false;
+    expect(places(), 'and without the trailer brake lamps and plate of the tractor').toEqual([-2, -2, -2]);
   });
 
   it('hardly comes back from the lines on a wet road', () => {
@@ -284,5 +373,15 @@ describe('the light of lamps', () => {
     const far = { at: new THREE.Vector3(0, 5, 900), facing: new THREE.Vector3(0, 1, 0), narrow: 0, candela: 40, colour: [1, 1, 1], half: 0.05 } as const;
     frame(vehicle(own, 'off'), () => lamps.see(far, true));
     expect(lamps.seen.spots, 'a lamp far away is a point').toBe(1);
+    const signaled = body(lens('paint', [0, 0.8, 0], [1.8, 0.8, 4.8]), ...signals(4.4));
+    const signaling = vehicle(signaled, 'off');
+    Object.assign(signaling.outside, { signal: 'left', flash: true });
+    frame(signaling);
+    expect(lamps.seen.count, 'in front, at the back and on the side').toBe(3);
+    const [light, place] = ['aLight', 'aPlace'].map((name) => lamps.seen.geometry.getAttribute(name));
+    for (let k = 0; k < 3; k++) {
+      expect(light!.getY(k) / light!.getX(k), 'amber').toBeCloseTo(0.24, 1);
+      expect(light!.getW(k), 'spread out, or it would be a yellow point').toBeGreaterThan(1.5 * place!.getW(k));
+    }
   });
 });

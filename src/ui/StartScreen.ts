@@ -1,7 +1,8 @@
-/** Where a drive begins: pick a vehicle, a landmark, a direction, the time of day, the weather and the picture quality. Also the pause menu. */
+/** Where a drive begins: pick a vehicle, a landmark, a direction, the time of day, the weather, the traffic, the volume and the picture quality. Also the pause menu. */
 import { onTheDay } from '../conditions/Conditions';
 import type { PaceName, WeatherName } from '../config/conditions';
 import { GRAPHICS, type QualityName } from '../config/graphics';
+import type { TrafficLevel } from '../config/traffic';
 import { METRES_PER_MILE } from '../core/math';
 import type { MapSection } from '../map/MapSection';
 import type { Catalog, Landmark } from '../map/types';
@@ -11,7 +12,9 @@ import { el } from './dom';
 import { ControlsList, firstControls } from './keyList';
 import { shortcut } from './prompts';
 import shieldUrl from './shield.svg';
+import { SoundPicker, type Loudness, type SoundActions } from './SoundPicker';
 import { TimePicker, type Outside } from './TimePicker';
+import { TrafficPicker } from './TrafficPicker';
 import { VehiclePicker } from './VehiclePicker';
 import { WeatherPicker } from './WeatherPicker';
 import { approach, bound, course, vehicleWord } from './words';
@@ -20,7 +23,7 @@ import { approach, bound, course, vehicleWord } from './words';
 const WAYS_OUT = { resume: 'Resume', drive: 'Drive' };
 export type WayOut = keyof typeof WAYS_OUT;
 
-export interface StartActions {
+export interface StartActions extends SoundActions {
   /** Drive from the chosen landmark in the chosen direction. */
   drive(): void;
   resume(): void;
@@ -32,7 +35,13 @@ export interface StartActions {
   time(hours: number): void;
   pace(name: PaceName): void;
   weather(name: WeatherName): void;
+  traffic(level: TrafficLevel): void;
+  /** Tells the player something that has no room in the menu. */
+  say(text: string): void;
 }
+
+/** Who else is on the road. */
+export interface Around { readonly trafficLevel: TrafficLevel }
 
 export class StartScreen {
   readonly root: HTMLElement;
@@ -46,9 +55,11 @@ export class StartScreen {
   private readonly listTitle = el('legend');
   private readonly time: TimePicker;
   private readonly weather: WeatherPicker;
+  private readonly traffic: TrafficPicker;
   private readonly controls: ControlsList;
+  private readonly sound: SoundPicker;
 
-  constructor(private readonly section: MapSection, catalog: Catalog, quality: QualityName, vehicle: VehicleId, private readonly actions: StartActions) {
+  constructor(private readonly section: MapSection, catalog: Catalog, quality: QualityName, vehicle: VehicleId, private readonly actions: StartActions, loudness: Loudness) {
     this.landmarks = section.features.landmarks;
     this.vehicles = new VehiclePicker(vehicle, (id) => {
       this.controls.write();
@@ -56,6 +67,8 @@ export class StartScreen {
     });
     this.time = new TimePicker(actions, onTheDay(section.manifest.place));
     this.weather = new WeatherPicker((name) => actions.weather(name));
+    this.traffic = new TrafficPicker((level) => actions.traffic(level), (text) => actions.say(text));
+    this.sound = new SoundPicker(actions, loudness);
     this.controls = new ControlsList(() => firstControls(this.vehicles.chosen));
     const button = (way: WayOut, go: () => void) =>
       el('button', { class: 'button primary', type: 'button', onclick: go }, el('span', {}, WAYS_OUT[way]), el('i', { class: 'road' }));
@@ -92,20 +105,21 @@ export class StartScreen {
         el('button', { class: 'button outline', type: 'button', onclick: () => actions.map() }, 'Map', shortcut('map')),
       ),
     );
-    const conditions = el('section', { class: 'plate conditions', 'aria-label': 'Time and weather', onkeydown: (e) => this.enterLeaves(e as KeyboardEvent) },
-      this.time.root, this.weather.root);
-    const setup = el('aside', { class: 'plate setup', 'aria-label': 'Controls and picture quality' },
+    const conditions = el('section', { class: 'plate conditions', 'aria-label': 'Time, weather and traffic', onkeydown: (e) => this.enterLeaves(e as KeyboardEvent) },
+      this.time.root, this.weather.root, this.traffic.root);
+    const setup = el('aside', { class: 'plate setup', 'aria-label': 'Controls, sound and picture quality' },
       el('h2', {}, 'Controls'), this.controls.node,
       el('div', { class: 'more' },
         this.change,
         el('button', { class: 'button outline small', type: 'button', onclick: () => actions.help() }, 'Help', shortcut('help')),
       ),
-      el('fieldset', { class: 'quality' }, el('legend', {}, 'Picture quality'),
+      this.sound.root,
+      el('fieldset', { class: 'quality' }, el('legend', {}, 'Picture', el('span', {}, ' quality')),
         ...Object.values(GRAPHICS).map(({ name: setting, label }) => {
           const [title, suits] = label.split(/ \(|\)/);
           return el('label', {},
-            el('input', { type: 'radio', name: 'quality', value: setting, checked: setting === quality, onchange: () => actions.quality(setting) }),
-            el('b', {}, title!), el('span', {}, suits!));
+            el('input', { type: 'radio', name: 'quality', value: setting, checked: setting === quality, title: suits!, onchange: () => actions.quality(setting) }),
+            el('b', {}, title!), el('span', {}, suits!)); // that has no room in a low window, so it is in the title, too
         }),
       ),
     );
@@ -137,10 +151,12 @@ export class StartScreen {
     drive.className = paused ? 'button outline' : 'button primary';
   }
 
-  /** Call it regularly while the menu is open: it shows the time and the weather that there are. */
-  show(outside: Outside): void {
+  /** Call it regularly while the menu is open: it shows the time, the weather and the traffic that there are, and whether the sound is on. */
+  show(outside: Outside, { trafficLevel }: Around): void {
     this.time.show(outside);
     this.weather.show(outside.weather, outside.coming);
+    this.traffic.show(trafficLevel);
+    this.sound.show();
   }
 
   /** The button for the controls screen gets the focus. */

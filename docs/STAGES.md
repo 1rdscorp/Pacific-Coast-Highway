@@ -8,11 +8,14 @@ Each stage is tested, then stops for you to try before the next begins.
 | 2. Car | Mid-size sedan, about 3,500 lb: tires, suspension, weight transfer, brakes, automatic with manual shifting ([CAR.md](CAR.md)). Also a rev counter and warning lamps, tire marks and dust, and signs and marker posts that give way | Done |
 | 3. Semi truck | Sleeper tractor and 53 ft trailer, 35,000 or 80,000 lb, 10-speed, air brakes, engine brake, brake fade, off-tracking, jackknife and rollover, mirrors, coupling ([TRUCK.md](TRUCK.md)). Also a dashboard for all that, brake smoke, and a choice of vehicle on the start screen | Done |
 | 4. Cameras and controls | Views from the driver's seat, with working gauges, screens and mirrors, from the hood, from behind and from all around. Keyboard, gamepad, steering wheel with pedals ([CONTROLS.md](CONTROLS.md)). A screen to change every key and button and to set how sensitive it all is. Also cabins to sit in, reverse by hand, vibration, and menus that work with a gamepad | Done |
-| 5. Graphics | Ocean with surf, foam and spray on the rocks, 501 of them from survey data. Cliffs, boulders, plants and asphalt after the real ones. Every hour of a day in June, with sun, moon, stars and clouds. Headlights and all other lamps, and signs and reflectors that shine in them. Clear weather, a fog bank that you can drive up out of, and rain: slippery roads, puddles, spray, and wipers on a wet windshield. Low, Medium and High | Ready to try |
-| 6. Traffic and sound | Cars, RVs, motorcycles and trucks; engine, tire, wind, ocean and brake sounds | Next |
-| 7. Game modes | Free drive, delivery, driving school | |
+| 5. Graphics | Ocean with surf, foam and spray on the rocks, 501 of them from survey data. Cliffs, boulders, plants and asphalt after the real ones. Every hour of a day in June, with sun, moon, stars and clouds. Headlights and all other lamps, and signs and reflectors that shine in them. Clear weather, a fog bank that you can drive up out of, and rain: slippery roads, puddles, spray, and wipers on a wet windshield. Low, Medium and High ([GRAPHICS.md](GRAPHICS.md)) | Done |
+| 6. Traffic and sound | Cars, pickups, a camper van, motorhomes, motorcycles, trucks and buses, with as many on the road as you choose. They keep their lane and their distance, brake for whatever is in their way, use turn signals, stop at pullouts and turn off into side roads ([notes/traffic.md](notes/traffic.md)). Engines that follow speed and gas pedal, tires, wind, ocean, rain, air brakes, engine brake, horns and turn signals ([SOUNDS.md](SOUNDS.md), [notes/sound.md](notes/sound.md)). Also turn signals, hazard lights and a horn for you, crashes that leave wrecks, auto-drive that keeps its distance, and a volume slider | Ready to try |
+| 7. Game modes | Free drive, delivery, driving school | Next |
 
-Invented names: the car is a Dovemont Whimbrel, the truck a Harraven Homeward. Both were compared with long lists
-of real and fictional makes and models. That is no legal advice: have them searched before you sell the game.
+Invented names: the car is a Dovemont Whimbrel, the truck a Harraven Homeward. The vehicles of the traffic come from these two makers and from four more, Merrowby, Tarnwick,
+Stavelock and Lindenmoor, and are named after birds. They wear at most a small badge, and the game never shows their names. Every name was searched on the web and compared with the list of vehicle makes that the US
+government keeps, and those that belong to a real vehicle were replaced: [notes/names.md](notes/names.md) has the table. **No trademark register was searched.** That is no legal advice either: have all names, badges and
+the lettering on the vehicles checked before you sell the game.
 
-What was learned on the way is in [notes/rapier.md](notes/rapier.md) (physics engine) and [notes/three.md](notes/three.md) (graphics).
+What was learned on the way is in [notes/rapier.md](notes/rapier.md) (physics engine), [notes/three.md](notes/three.md) (graphics), [notes/traffic.md](notes/traffic.md) (how the others drive) and
+[notes/sound.md](notes/sound.md) (sound).

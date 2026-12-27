@@ -20,7 +20,9 @@ from . import fetch, surf
 from .about import about
 from .compose import VERGE, build_levels
 from .config import LEVELS, PACK_RINGS, STATION, TILE_CELLS, TILE_VERTS, tile_size
+from .osm import Osm
 from .rockpaint import RockPaint
+from .sideroads import bare_land, side_roads
 
 VERSION = 1
 HEIGHT_STEP = [0.01, 0.02, 0.03, 0.06, 0.12, 0.25, 0.5]     # metres per stored unit, by level
@@ -496,6 +498,7 @@ def write_road(sec, r, f, feats, levels, road, packs, sea):
                       "surface": q["surface"]} for q in feats["pullouts"]],
         "curves": [{"s0": c["i0"] * STATION, "s1": c["i1"] * STATION, "radius": round(c["radius"]), "turn": c["turn"], "mph": c["mph"]}
                    for c in feats["curves"]],
+        "sideRoads": side_roads(sec, Osm(fetch.osm(sec), sec.crs), r["x"], r["z"], f["postmile"], bare_land(sec)),
     }
     (sec.out / "features.json").write_text(json.dumps(features, separators=(",", ":")))
     section = {

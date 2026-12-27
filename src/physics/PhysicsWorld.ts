@@ -17,6 +17,8 @@ const GROUND = 1;
 const BARRIER = 2;
 const VEHICLE = 4;
 const LOOSE = 8;
+const TRAFFIC = 16;
+const BOXES = 32;
 const EVERYTHING = 0xffff;
 const groups = (member: number, touches: number): number => ((member << 16) | touches) >>> 0;
 
@@ -28,6 +30,15 @@ export const COLLIDES = {
   wheels: groups(VEHICLE, GROUND),
   /** Signs that have been knocked off fall on the ground, but cannot jam under a car: LoosePiece.ts pushes them out of its way. */
   loose: groups(LOOSE, GROUND | BARRIER),
+  /** Traffic on its path only meets the player and wrecks. It drives above ground and past guardrails without touching them, and never blocks itself. */
+  guided: groups(TRAFFIC, VEHICLE),
+  /** Traffic off its path. What stands beside the road does not meet its shells, but plain boxes around them (TrafficBody.ts). */
+  astray: groups(VEHICLE, EVERYTHING & ~BARRIER),
+  boxes: groups(BOXES, BARRIER),
+  /** The upper edge of a rail, which only those boxes feel (solidGround.ts). */
+  railEdge: groups(BARRIER, BOXES),
+  /** A wreck that has come to rest is held where it lies, so the ground has nothing to say. Traffic runs into it like the player. */
+  resting: groups(VEHICLE, VEHICLE | TRAFFIC),
 };
 
 export class PhysicsWorld {
@@ -43,6 +54,9 @@ export class PhysicsWorld {
     this.zeroZ = origin.z;
     this.world = new RAPIER.World({ x: 0, y: -PHYSICS.world.gravity, z: 0 });
     this.world.timestep = this.dt;
+    // Nothing is held up in the middle of a tick because it is about to touch something fixed. That protects from next to nothing here, but a loaded truck whose bumper has dipped to a centimetre above the
+    // road would now and then stop dead (docs/notes/rapier.md)
+    this.world.maxCcdSubsteps = 0;
   }
 
   static async create(origin: FloatingOrigin): Promise<PhysicsWorld> {

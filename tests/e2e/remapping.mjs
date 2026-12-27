@@ -49,11 +49,11 @@ for (const key of ['Space', 'Enter']) {
 is('a new key that is held a little longer does not ask again', held, [[['Space'], false], [['Enter'], false]]);
 await press('Enter');
 check('after that it works in the menu as always', await asks(), await line());
-await page.keyboard.down('KeyY');
+await page.keyboard.down('Slash');
 await page.keyboard.down('KeyM');
 await page.keyboard.up('KeyM');
-await page.keyboard.up('KeyY');
-is('a second key that is pressed together with the new one does nothing', [await keysOf('camera'), (await now()).panel], [['KeyY'], 'controls']);
+await page.keyboard.up('Slash');
+is('a second key that is pressed together with the new one does nothing', [await keysOf('camera'), (await now()).panel], [['Slash'], 'controls']);
 await slot('camera').click();
 await page.keyboard.down('KeyC');
 await page.evaluate(() => { for (const type of ['blur', 'focus']) window.dispatchEvent(new Event(type)); }); // meanwhile nobody tells the page that a key comes up
@@ -97,7 +97,7 @@ for (const from of ['shiftDown', 'viewChase']) {
 }
 is('the arrow keys stop at the end of a list and do not run into the sliders', [walked, await dial('keySteering'), await dial('keyPedals')], [['Accelerate, key: W', 'Next view, key: C'], 1, 1]);
 await slot('camera').click();
-await press('KeyY');
+await press('Slash');
 const steering = page.locator('[data-page=Keyboard]').getByLabel('Steering', { exact: true });
 await steering.fill('1.5');
 check('whoever moves a slider has left the last news behind, and Undo with it', /^Choose a key/.test(await line()) && !(await undo.isVisible()), await line());

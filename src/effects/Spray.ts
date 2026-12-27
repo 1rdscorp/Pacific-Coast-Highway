@@ -1,6 +1,6 @@
 /**
- * The mist that the tyres of a vehicle raise on a wet road. How much there is of it says sprayRules.ts, and what it looks like sprayShader.ts. As with dust,
- * there is only room for so many puffs, and if all tyres together ask for more, there are fewer and denser ones.
+ * The mist that tyres raise on a wet road: those of the player's vehicle, and those of the nearest others (TrafficWheels.ts). How much there is of it says sprayRules.ts, and what it looks like
+ * sprayShader.ts. As with dust, there is only room for so many puffs, and if all tyres together ask for more, there are fewer and denser ones.
  */
 import * as THREE from 'three';
 import { gust } from '../conditions/gusts';
@@ -22,12 +22,18 @@ const CARRIED = 0.6;
 const FROM = { behind: 0.35, up: 0.12 };
 const WARM_UP = 3;
 
-interface Wheel { touched: boolean; x: number; z: number; owed: number }
+/** What is remembered of a tyre: where it was in the last frame, and how much of the next puff has gathered. */
+export interface Wheel { touched: boolean; x: number; z: number; owed: number }
+/** A tyre of another vehicle, or all of one side that throw up water together: which way it goes, one metre long, and 1 on the left, -1 on the right. */
+export interface Rolling extends TyreContact { readonly wheel: Wheel; readonly ahead: THREE.Vector3; readonly side: 1 | -1 }
+/** What a tyre asks for in this frame. */
+interface Asked { kind: Mist; amount: number; puffs: number }
 
 export class Spray {
   readonly ring: RecordRing;
   readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
   private readonly wheels: Wheel[] = [];
+  private readonly asked: Asked[] = [];
   private readonly any = random(9);
   private readonly unshift: () => void;
   private time = 0;
@@ -54,31 +60,28 @@ export class Spray {
     this.unshift = ctx.origin.events.on('shift', ({ dx, dz }) => this.ring.shift(dx, dz, [BIRTH]));
   }
 
-  /** Once per frame. `dt` is the time that has passed for the vehicle. */
-  update(vehicle: Vehicle, dt: number): void {
+  /** Once per frame. `dt` is the time that has passed for the vehicle, and `others` are tyres of the traffic near by. */
+  update(vehicle: Vehicle, dt: number, others: readonly Rolling[] = NOBODY): void {
     const { tyres } = vehicle;
     const { jumps } = this.ctx.conditions;
     if (jumps !== this.jumps) this.clearAt = this.time; // all of a sudden it is another weather, and has been for long
     this.jumps = jumps;
     if (this.time < this.clearAt) this.time += dt;
     let alive = 0;
-    const asked = tyres.map((t, i) => {
-      this.wheels[i] ??= { touched: false, x: 0, z: 0, owed: this.any() };
-      const kind = MIST[t.dual ? 'truck' : 'car'];
-      const amount = mist(t) * (i > 1 ? BEHIND : 1);
-      const puffs = amount > LEAST ? kind.perMetre * t.speed : 0;
-      alive += puffs * kind.seconds[1];
-      return { kind, amount, puffs };
-    });
+    for (let i = 0; i < tyres.length; i++) alive += this.ask(i, tyres[i]!, i > 1 ? BEHIND : 1);
+    for (let i = 0; i < others.length; i++) alive += this.ask(tyres.length + i, others[i]!, 1);
     if (alive > 0) {
       const share = Math.min(1, this.ring.capacity / alive);
       forward.set(0, 0, 1).applyQuaternion(vehicle.object.quaternion);
-      asked.forEach(({ kind, amount, puffs }, i) => {
-        const [w, t] = [this.wheels[i]!, tyres[i]!];
-        w.owed += puffs * share * dt;
-        for (; w.owed >= 1; w.owed--) this.puff(w, t, i, kind, amount / Math.sqrt(share));
-        Object.assign(w, { touched: t.touching, x: t.x, z: t.z });
+      tyres.forEach((t, i) => {
+        this.wheels[i] ??= { touched: false, x: 0, z: 0, owed: this.any() };
+        this.roll(this.wheels[i]!, t, i % 2 ? 1 : -1, this.asked[i]!, share, dt); // the left wheels come first
       });
+      for (let i = 0; i < others.length; i++) {
+        const t = others[i]!;
+        forward.copy(t.ahead);
+        this.roll(t.wheel, t, t.side > 0 ? -1 : 1, this.asked[tyres.length + i]!, share, dt);
+      }
       this.ring.send();
       this.mesh.geometry.instanceCount = this.ring.count;
       this.mesh.visible = this.ring.count > 0;
@@ -94,6 +97,24 @@ export class Spray {
     const [east, south] = this.ctx.conditions.now.wind;
     (uniforms.wind!.value as THREE.Vector2).set(east, south).multiplyScalar(CARRIED * gust(this.time));
     showBodies(this.mesh.material, vehicle.bodies);
+  }
+
+  /** Notes how many puffs a tyre wants, and gives how many of them would hang in the air at once. */
+  private ask(k: number, t: TyreContact, share: number): number {
+    const asked = (this.asked[k] ??= { kind: MIST.car, amount: 0, puffs: 0 });
+    asked.kind = MIST[t.dual ? 'truck' : 'car'];
+    asked.amount = mist(t) * share;
+    asked.puffs = asked.amount > LEAST ? asked.kind.perMetre * t.speed : 0;
+    return asked.puffs * asked.kind.seconds[1];
+  }
+
+  /** Lets a tyre raise its share of puffs. `outside` is 1 for one that has the side of its vehicle to the right of its way, and -1 to the left. */
+  private roll(w: Wheel, t: TyreContact, outside: 1 | -1, { kind, amount, puffs }: Asked, share: number, dt: number): void {
+    w.owed += puffs * share * dt;
+    for (; w.owed >= 1; w.owed--) this.puff(w, t, outside, kind, amount / Math.sqrt(share));
+    w.touched = t.touching;
+    w.x = t.x;
+    w.z = t.z;
   }
 
   /** The vehicle has been put somewhere else. */
@@ -122,13 +143,12 @@ export class Spray {
     return 0;
   }
 
-  private puff(w: Wheel, t: TyreContact, i: number, kind: Mist, amount: number): void {
+  private puff(w: Wheel, t: TyreContact, outside: 1 | -1, kind: Mist, amount: number): void {
     const { any, ring, time, ctx: { origin } } = this;
     const o = this.room();
     if (o === null) return;
     const far = this.way(w, t);
     const back = any() * far + FROM.behind + 0.3 * any();
-    const outside = i % 2 ? 1 : -1; // the left wheels come first; to the right of the way is +
     const [rightX, rightZ] = [-way.z, way.x];
     const beside = (any() - 0.5) * (t.width + (t.dual ?? 0)) + (t.dual ? outside * 0.25 * any() : 0);
     const [x, z] = [origin.toLocalX(t.x) - way.x * back + rightX * beside, origin.toLocalZ(t.z) - way.z * back + rightZ * beside];
@@ -153,5 +173,6 @@ export class Spray {
   }
 }
 
+const NOBODY: readonly Rolling[] = [];
 const forward = new THREE.Vector3();
 const way = new THREE.Vector3();

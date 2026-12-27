@@ -1,4 +1,4 @@
-/** Where plants must not stand: on the road, through rails, under bridges, in houses or in front of signs. */
+/** Where plants must not stand: on the road and on the small roads that traffic uses, through rails, under bridges, in houses or in front of signs. */
 import { growsFrom } from '../../map/roadEdge';
 import type { RoadPath, RoadPoint } from '../../map/RoadPath';
 import type { BuildingInfo, Features, SignInfo } from '../../map/types';
@@ -9,7 +9,11 @@ const EYE_HEIGHT = 1.15; // of a driver in a low car, above the road
 const PANEL_BOTTOM = 0.8; // of the lowest signs, above their ground
 const SIGHT_STEP = 7; // metres between the eye positions checked along the way to a sign
 const ROAD_REACH = 34; // further than the widest pullout plus the largest tree
+const SIDE_ROAD = 2.4; // half the width of a small road that leaves the highway
+const TRUNK = 0.8; // more than this of a tree may not reach over such a road: only its leaves do
 
+/** A straight piece of a side road: where it begins, which way it goes, and how far. */
+interface Piece { x: number; z: number; ux: number; uz: number; length: number }
 interface Sight { x: number; z: number; foot: number; eyes: { x: number; y: number; z: number }[] }
 interface House { x: number; z: number; cos: number; sin: number; halfW: number; halfL: number }
 
@@ -36,6 +40,8 @@ export class Keepout {
   private readonly stations: number[] = [];
   private nearSights: Sight[] = [];
   private nearHouses: House[] = [];
+  private readonly pieces: Piece[];
+  private nearPieces: Piece[] = [];
 
   constructor(private readonly road: RoadPath, features: Features) {
     // one byte per road station: 1 = guardrail on the left, 2 = on the right
@@ -45,6 +51,11 @@ export class Keepout {
     }
     this.sights = features.signs.map((q) => sightLine(road, q));
     this.houses = features.buildings.map(house);
+    this.pieces = (features.sideRoads ?? []).flatMap(({ points }) => points.slice(1).map(([bx, bz], k) => {
+      const [x, z] = points[k]!;
+      const length = Math.hypot(bx - x, bz - z);
+      return { x, z, ux: (bx - x) / length, uz: (bz - z) / length, length };
+    }));
   }
 
   /** Call before asking about spots in a square: picks out the few things that matter there. */
@@ -59,6 +70,7 @@ export class Keepout {
     }
     this.nearSights = this.stations.length ? this.sights.filter((q) => Math.hypot(q.x - cx, q.z - cz) < r + GROWING.signSight + 5) : [];
     this.nearHouses = this.houses.filter((q) => Math.hypot(q.x - cx, q.z - cz) < r + Math.hypot(q.halfW, q.halfL) + 4);
+    this.nearPieces = this.pieces.filter((q) => far(q, cx, cz) < r + SIDE_ROAD + TRUNK);
   }
 
   /** Whether the road comes near the current square. */
@@ -105,6 +117,7 @@ export class Keepout {
   roadside(x: number, z: number, radius: number, out: RoadSide, creeps = false): RoadSide | null {
     out.across = out.gap = out.past = Infinity;
     out.grown = 0;
+    for (const piece of this.nearPieces) if (far(piece, x, z) < SIDE_ROAD + Math.min(radius, TRUNK)) return null;
     const { road } = this;
     const at = this.locate(x, z);
     if (!at) return out;
@@ -156,6 +169,12 @@ export class Keepout {
     }
     return false;
   }
+}
+
+/** Metres from a spot to a piece of a side road. */
+function far({ x, z, ux, uz, length }: Piece, px: number, pz: number): number {
+  const along = Math.min(length, Math.max(0, (px - x) * ux + (pz - z) * uz));
+  return Math.hypot(px - x - ux * along, pz - z - uz * along);
 }
 
 /** Where drivers are when they should be able to read a sign. */

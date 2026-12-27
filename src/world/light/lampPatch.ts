@@ -6,7 +6,8 @@
  * What a material can say about itself:
  *   - `throwsBack(material)`: it is reflecting sheet, as on signs, marker posts and the tape on a trailer.
  *   - In its own shader code, `lampBeads`: candela per lux and square metre that glass beads in white paint throw back; `lampShare`: the part of the light of lamps
- *     that gets to it, for what is inside a cabin; `lampWater`: the share of it that lies under smooth water, as in a puddle.
+ *     that gets to it, for what is inside a cabin; `lampWater`: the share of it that lies under smooth water, as in a puddle; `lampMirror`: the share that is
+ *     left of the images of lamps in a smooth surface; `lampEach`: the two headlights of a vehicle count one by one however far away they are.
  *     After the lamps, `lampLost` is the light that would have come back without that water.
  */
 import * as THREE from 'three';
@@ -30,6 +31,21 @@ const BURNS = 8;
 const SHINES = 0.8;
 /** Bumps on a surface count less with distance, and beyond the second number not at all, metres. Light that comes in so low would make them flicker. */
 const BUMPS = [7, 28] as const;
+/** Share of the light of lamps that clean lacquer does not mirror away from whoever sits behind them: a white car in low beams would be a white blot, and a red one orange. */
+export const LACQUER = 0.25;
+/**
+ * Share that is left of the images of lamps in lacquer, where one sees the two headlights of somebody who comes toward the driver as two, one for each. A smooth surface spreads the image of a point of
+ * light, and a lamp is a thousand times as bright as white paper at night: on the hood it would be a ball of light larger than the lamps themselves.
+ */
+const LACQUER_MIRRORS = 0.03;
+/** And in place of BURNS: whoever is right behind a white car in low beams still sees where its bumper begins. */
+const LACQUER_BURNS = 3;
+/**
+ * The same for sheeting: what comes to it goes back to the lamp for the most part, and there is little left for whoever looks from elsewhere. The white pieces of the tape on a trailer would be one white
+ * bar with the red ones, and nobody could read a license plate.
+ */
+const SHEET_LEFT = 0.25;
+const SHEET_BURNS = 1.5;
 
 const PARS = /* glsl */ `
 #ifdef STANDARD
@@ -37,7 +53,15 @@ ${LAMP_GLSL}
 ${THROW_BACK_GLSL}
 uniform float lampSheet;
 float lampBeads = 0.0;
-float lampShare = 1.0;
+#ifdef USE_CLEARCOAT
+  #define LAMP_BURNS ${LACQUER_BURNS.toFixed(1)}
+  float lampShare = ${LACQUER.toFixed(2)}, lampMirror = ${LACQUER_MIRRORS.toFixed(3)};
+  bool lampEach = true;
+#else
+  #define LAMP_BURNS ${BURNS.toFixed(1)}
+  float lampShare = 1.0, lampMirror = 1.0;
+  bool lampEach = false;
+#endif
 float lampWater = 0.0;
 vec3 lampLost = vec3(0.0);
 #endif`;
@@ -52,7 +76,9 @@ const LIT = /* glsl */ `
 void lampLit(vec3 light, vec3 to, float apart, vec3 plain, vec3 position, vec3 normal, vec3 view, vec3 coat, PhysicalMaterial material, inout ReflectedLight lit) {
   float facing = max(dot(plain, to), 0.0);
   vec3 before = lit.directDiffuse;
-  vec3 soft = light * lampSoft(max(light.r, light.g) * facing, ${BURNS.toFixed(1)});
+  bool sheet = lampSheet > 0.0;
+  vec3 soft = light * (sheet ? ${SHEET_LEFT.toFixed(2)} : 1.0);
+  soft *= lampSoft(max(soft.r, soft.g) * facing, sheet ? ${SHEET_BURNS.toFixed(1)} : LAMP_BURNS);
   IncidentLight lamp;
   lamp.color = soft;
   lamp.direction = to;
@@ -95,6 +121,10 @@ float lampShade(vec3 place) {
 const LOOP = /* glsl */ `
 #if defined( STANDARD ) && defined( RE_Direct )
 if (lampCounts.x + lampCounts.y > 0.0 && lampShare > 0.0) {
+  vec3 lampImage = reflectedLight.directSpecular;
+  #ifdef USE_CLEARCOAT
+    vec3 lampOnCoat = clearcoatSpecularDirect;
+  #endif
   mat3 toScene = mat3(viewMatrix); // from the right it turns the axes of the camera back into those of the scene
   vec3 lampAt = (geometryPosition - viewMatrix[3].xyz) * toScene;
   float lampFar = dot(geometryPosition, geometryPosition);
@@ -107,7 +137,7 @@ if (lampCounts.x + lampCounts.y > 0.0 && lampShare > 0.0) {
     if (forth < ${CLEAR.toFixed(2)} || far2 > colour.w * colour.w) continue;
     vec2 slope = vec2(dot(away, aside.xyz), dot(away, cross(aside.xyz, ahead.xyz))) / forth;
     float apart = abs(aside.w);
-    bool asOne = far2 > lampCounts.z && lampSheet == 0.0; // for sheeting the angle between lamp and eye counts, and that is another one for each lamp
+    bool asOne = far2 > lampCounts.z && lampSheet == 0.0 && !lampEach; // for sheeting the angle between lamp and eye counts, and that is another one for each lamp
     vec2 candela = asOne ? vec2(2.0 * headlight(slope, ahead.w), 0.0)
       : vec2(headlight(slope + vec2(apart / forth, 0.0), ahead.w), headlight(slope - vec2(apart / forth, 0.0), ahead.w));
     if (candela.x + candela.y <= 0.0) continue;
@@ -129,6 +159,10 @@ if (lampCounts.x + lampCounts.y > 0.0 && lampShare > 0.0) {
     if (light.r + light.g <= 0.0) continue;
     lampLit(light, toScene * to, sine2(to, toCamera), lampFlat, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
   }
+  reflectedLight.directSpecular = mix(lampImage, reflectedLight.directSpecular, lampMirror);
+  #ifdef USE_CLEARCOAT
+    clearcoatSpecularDirect = mix(lampOnCoat, clearcoatSpecularDirect, lampMirror);
+  #endif
 }
 #endif
 `;

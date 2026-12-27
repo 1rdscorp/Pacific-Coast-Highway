@@ -21,7 +21,10 @@ still shows its key, with the word "key" before it: X is a button, key X is on t
 | Z | Truck: mirrors on the screen |
 | P | Auto-drive |
 | R | Back onto the road |
-| 5, 6, 7 | Headlights, high beams, windshield wipers: on, off. They also look after themselves: see [Lights and wipers](#lights-and-wipers) |
+| 5, 6, 7 | Headlights, high beams, windshield wipers: on, off. They also look after themselves: see [Lights, horn and wipers](#lights-horn-and-wipers) |
+| Comma, period | Turn signal left, right: on, off. An American keyboard has < and > on these two keys |
+| 8 | Hazard lights: on, off |
+| Y | Horn, for as long as you hold it |
 | C | Next view: behind, driver's seat, hood, all around |
 | 1, 2, 3, 4 | Driver's seat, hood, behind, all around |
 | J, L, I, K | Look left, right, up, down. In the view from all around they turn the camera |
@@ -31,6 +34,7 @@ still shows its key, with the word "key" before it: X is a button, key X is on t
 | F | Fly with a free camera, and back again. The driving keys move it, E and Q go up and down, Shift makes it faster |
 | N, B | Next, previous landmark |
 | M, H, Escape | Route map, help, menu |
+| 0 | All sound off, and on again. It works in the menus, too |
 | F3 or the backquote key | Frame rate and the load on every tire |
 
 Drag with the mouse to look around. Scrolling goes closer or farther away in the view from all around, and sets the speed while you fly.
@@ -38,7 +42,7 @@ Drag with the mouse to look around. Scrolling goes closer or farther away in the
 After a click outside the game, or in another tab or window, no key reaches the game any more. It opens the menu then, or the vehicle would roll on by
 itself. Only auto-drive goes on. **Resume** takes you back to the road.
 
-### Lights and wipers
+### Lights, horn and wipers
 
 Headlights come on by themselves when it gets dark, in fog and in rain. On a dark road the high beams join them above 25 mph and go off again below 15 mph,
 but never in fog or rain. The wipers go by the water that hits the windshield. In the same rain they wipe now and then while you stand, all the time in town,
@@ -50,6 +54,23 @@ you switch off stay off until daylight. Every new drive begins with all of it au
 stop.
 
 A green lamp on the dashboard says that the headlights are on, a blue one that the high beams are.
+
+**Turn signals** go off by themselves, as in a real car: once you have turned the steering wheel far enough to that side, about 90 degrees in the car and 200
+in the truck, and then steer straight again. The bends of Highway 1 are too gentle for that, and so is a lane change: press the key again there. The other key
+changes to the other side. Two green arrows blink in time with the lamps, at both ends of the engine speed bar and on the display between the dials. If you
+have switched the instruments off, a short message says what you have done. Many real trucks leave it to the driver to switch them off; this one does not.
+
+**Hazard lights** blink on both sides. They go over a turn signal, which comes back when you switch them off. When you start again from another place, press
+R to get back onto the road, or take another vehicle, all of these are off. While a menu is open they stand still.
+
+The **horn** sounds while you hold the key, and never while a menu is open, while you fly, or while another window is in front.
+
+### Sound
+
+How loud the game is you set with the slider next to **Sound** on the start screen or in the menu (Escape). While you move it you hear the game at that volume, although it stands still. The switch beside it, and the
+key 0, turn everything off and on again. If the slider is all the way down, the switch is off, and turning the sound on puts the slider back to where it was at first. The game remembers both.
+
+Browsers allow no sound before you have clicked something or pressed a key. If you only ever touch the gamepad, some of them stay silent until you do. The game says so once, three seconds into the drive.
 
 ### Time of day and weather
 
@@ -65,6 +86,29 @@ If you start again from another place, the chosen weather is there from the begi
   menu is open. The navigation screens in the cabins show the time as well.
 - **Weather:** clear, fog, or rain. The fog lies low on the coast: at Hurricane Point you drive out of it into the sun, above a white sea. In the
   rain the road is wet and slippery, and puddles stand on it. The page **Weather** of the help (H) says how to drive then.
+
+### Traffic
+
+Under the weather you choose how many others are on the road: None, Light, Normal, Busy or Full. Normal is what the State of California counts there on an average day, Busy is a Saturday in summer. It works
+at once, also in the middle of a drive, and the game remembers it. The page **Traffic** of the help (H) says how to get along with the others.
+
+The others brake for you, wait behind you and drive around you when the other lane is free. A brush they shrug off. After a light bump they switch the hazard lights on, stop at the next pullout to look at the
+damage, and drive on a minute or two later. After a real crash, from about 12 mph more than the other one drives, he stays where he comes to rest, with his hazard lights on, and the wreck is there as long as
+somebody could see it go. A motorcycle falls over at any touch and stays there, without its rider: the game does not show people who are hurt.
+
+**Back on the road** (R) puts you in your lane, and whoever would be in the way there is gone, with all wrecks nearby. If a queue stands ahead of you, all of it goes, together with whatever holds it up. When you
+have stood for half a minute behind something that does not move, the game tells you that this key helps.
+
+If you wait beside the road with the turn signal on, on the side where your lane is, somebody stops after about 15 seconds, flashes his lights and lets you in. When you have to get across the other lane, one
+comes to a stop there as well. They do not wait for ever: after about 20 seconds, or 40 when both have to wait, they drive on, and for a minute nobody does it again.
+
+**Auto-drive** keeps its distance to whoever is ahead, stops behind them and goes on when they do. It does not overtake: if something blocks the road for good, take over and drive around it,
+or press R. When you switch it on beside your lane, in a pullout or on the wrong side of the road, it puts the turn signal on, says "Waiting for a gap", and sets off when it is in nobody's way. The truck needs a
+much longer gap than the car. It switches itself off when the vehicle has turned over.
+
+Where auto-drive finds no room to turn into the lane, for example because a guardrail begins right there, it stays where it is and says "Something is in the way".
+
+The automatic high beams go down for others, 500 feet before somebody who comes toward you and 300 feet behind somebody ahead. A dark car parked beside the road does not count.
 
 ## Gamepad
 
@@ -85,13 +129,14 @@ The press that wakes a gamepad up does nothing else, so you can take one up in t
 | Y | Back onto the road |
 | Right bumper | Next view |
 | Left bumper | Truck: engine brake |
-| Direction pad | Up: auto-drive. Right: automatic or manual. Left: let the trailer go. Down: mirrors in the truck, stability control in the car. In the view from all around, up and down go closer and farther away instead |
+| Left stick pressed | Horn |
+| Direction pad | Left, right: turn signals. Up: auto-drive. Down: mirrors in the truck, stability control in the car. In the view from all around, up and down go closer and farther away instead |
 | Small left button, small right button | Route map, menu |
 
-While you fly, B and X go up and down, and A makes it faster. What has no button here, such as flying or the next landmark, stays on the keyboard.
-You can give any of it a button.
+While you fly, B and X go up and down, and A makes it faster. What has no button here stays on the keyboard, such as flying, the next landmark, hazard
+lights (8), automatic or manual shifting (T) and letting the trailer go (G). You can give any of it a button.
 
-In the menus the direction pad or the left stick moves around, A chooses, B goes back, the bumpers turn the pages and the right stick scrolls. Left and
+In the menus the direction pad or the left stick moves around, A chooses and turns a switch, B goes back, the bumpers turn the pages and the right stick scrolls. Left and
 right move a slider, such as the time of day: hold them to go on. On the page **View** of the controls screen the right stick looks around in the picture.
 
 If the vehicle drifts to one side although you do not touch the stick, raise **Dead zone** on the **Gamepad** page. If it feels nervous, lower
@@ -102,6 +147,16 @@ If the vehicle drifts to one side although you do not touch the stick, raise **D
 Plug the wheel in, start its maker's software if it has one, then press any button on it, turn it and press each pedal once. The game knows the
 common wheels of Logitech, Thrustmaster, Fanatec and MOZA by name. If something has to be done before yours can work, the message that comes when you
 plug it in says so, and so does the page **Wheel and pedals**. That page also shows what every button does.
+
+The turn signals are on two buttons to the left and right of the hub, and up on the direction pad is auto-drive:
+
+| Wheel | Turn signals | Horn | Stays on the keyboard |
+|---|---|---|---|
+| Logitech G29, G923 for PlayStation | L2, R2 | L3 | Nothing that you need while driving. The trailer is on R3, automatic or manual on Plus, the truck's mirrors on Minus, the instruments on Enter |
+| Logitech G PRO, RS50, Driving Force GT, Thrustmaster T150, T300, T500 | L2, R2 (LT, RT) | L3 (LSB) | Automatic or manual (T), the truck's mirrors (Z), the instruments on the screen (U). The trailer is on R3 (RSB) |
+| Logitech G920, G923 for Xbox, and wheels that browsers take for a gamepad | LSB, RSB | View | Automatic or manual (T), letting the trailer go (G), the map (M), which has a button in the menu as well |
+
+On other wheels the game does not know which buttons there are. Turn signals and horn are on the keyboard then, until you give them a button.
 
 For any other wheel, and for one that does not work right, choose **Set it up step by step** there. The game asks you to turn the wheel, press the
 pedals, pull the paddles and choose a button for the menu, and finds out by itself what is what, how far your wheel turns and how far your pedals go. You
@@ -147,7 +202,8 @@ in your browser. If your browser does not keep settings, the screen says so.
 - **A key that did something else** does the new thing from now on, and the line at the top says what has lost it. Two things can share a key
   if they never meet: one of them while driving and the other while flying, or one in the car and the other in the truck. X, E and Q do that from the
   beginning.
-- **A newer version of the game** leaves your keys as they are. If it has something new on one of them, the new thing has no key until you choose one.
+- **A newer version of the game** leaves your keys as they are. If it has something new on one of them, the new thing has no key until you choose one. What you
+  have never changed goes with the game: turn signals and horn have taken the place of the gear switch and the trailer on gamepads.
 - **Back to what it was:** **Undo** takes back the last change, the round arrow beside a key puts back that one, and **Reset this page** puts back
   everything on the page, the sliders too.
 - **Try it out** on the pages for gamepads and wheels lets you press and move everything while the menu holds still, and shows what it does.
@@ -156,7 +212,7 @@ in your browser. If your browser does not keep settings, the screen says so.
   use. The car and the truck each keep their own setting for how much you see. The truck starts a little wider, so its left mirror is in sight.
 
 Some keys cannot be used, because the browser or the computer needs them: Ctrl, Alt, Cmd or the Windows key, Tab, F5, F11, F12, Caps Lock, Num Lock and a
-few more. The map, the help and the menu also open from other menus, so they cannot have what works those: Enter, Space, the arrow keys, Delete and
+few more. The map, the help, the menu and the switch for the sound also work in other menus, so they cannot have what works those: Enter, Space, the arrow keys, Delete and
 Backspace, or on a gamepad A, B, X, the bumpers, the direction pad and the left stick. And Escape always opens the menu, so that there is a way out.
 
 ## Reverse by hand

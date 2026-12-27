@@ -12,6 +12,8 @@ import type { Vehicle } from '../vehicles/Vehicle';
 
 export class VehicleSky {
   private readonly materials = new Set<THREE.MeshStandardMaterial>();
+  /** Of all other vehicles. */
+  private others: readonly THREE.MeshStandardMaterial[] = [];
 
   /** The player has got this vehicle. */
   carry({ bodies }: Vehicle): void {
@@ -26,11 +28,19 @@ export class VehicleSky {
     }
   }
 
+  /** This is what the traffic wears. */
+  dress(materials: readonly THREE.MeshStandardMaterial[]): void {
+    this.others = materials;
+  }
+
   /** Call before anything is painted. `brightness` is what the light in the picture has to be multiplied by. */
   wear(sky: THREE.Texture | null, brightness: number): void {
-    for (const material of this.materials) {
-      material.envMap = sky;
-      material.envMapIntensity = brightness;
-    }
+    for (const material of this.materials) wear(material, sky, brightness);
+    for (const material of this.others) wear(material, sky, brightness);
   }
+}
+
+function wear(material: THREE.MeshStandardMaterial, sky: THREE.Texture | null, brightness: number): void {
+  material.envMap = sky;
+  material.envMapIntensity = brightness;
 }

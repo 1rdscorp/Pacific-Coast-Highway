@@ -8,6 +8,7 @@ import type { Vehicle } from '../vehicles/Vehicle';
 import { ChaseCamera } from './ChaseCamera';
 import { FlyCamera } from './FlyCamera';
 import { HoodCamera } from './HoodCamera';
+import { Jolt } from './Jolt';
 import { OrbitCamera } from './OrbitCamera';
 import { PortraitCamera } from './PortraitCamera';
 import { SeatCamera } from './SeatCamera';
@@ -31,6 +32,8 @@ const ACROSS = { least: 64, most: 126 };
  * field of view. Depth has steps there, and they grow by the same factor, to half a metre at a distance of 1 km: far shorelines can flicker.
  */
 const SEAT_NEAR = 0.32;
+/** How much a blow shakes each view when the dial for the movements of the head stands in its middle. Whoever looks on from further away stands still. */
+const SHAKES: Record<CameraMode, number> = { seat: 1, hood: 1, chase: 0.45, orbit: 0, fly: 0 };
 
 export class CameraRig {
   private current: CameraMode = 'chase';
@@ -53,6 +56,7 @@ export class CameraRig {
   private readonly left = new THREE.Vector3();
   private borrowed = false;
   private readonly wish = new Wish();
+  private readonly jolt = new Jolt();
   /** The nearest that the renderer lets a camera see, metres. */
   private readonly near: number;
 
@@ -118,8 +122,14 @@ export class CameraRig {
     this.takeBack(true);
   }
 
+  /** Something has hit the vehicle and pushed it that way, one metre long, which has changed its speed by so much, m/s. */
+  shake(push: THREE.Vector3, deltaV: number): void {
+    this.jolt.hit(push, deltaV, this.camera);
+  }
+
   /** From now on the camera is moved by this class again, whoever has placed it. */
   private takeBack(jump: boolean): void {
+    if (jump) this.jolt.stop();
     this.jump = jump;
     this.borrowed = false;
     this.left.copy(this.camera.position);
@@ -149,6 +159,7 @@ export class CameraRig {
     else if (view === 'seat') this.seat.update(camera, dt, vehicle, wish, input.controls.dial('headMovement'), this.jump);
     else (view === 'hood' ? this.hood : view === 'orbit' ? this.orbit : this.behind(vehicle)).update(camera, dt, vehicle, wish, this.jump);
     this.jump = false;
+    this.jolt.update(dt, camera, this.posing ? 0 : SHAKES[view] * Math.min(1.5, 2 * input.controls.dial('headMovement')));
     camera.updateMatrixWorld(true);
     this.left.copy(camera.position);
   }

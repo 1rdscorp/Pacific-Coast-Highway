@@ -3,7 +3,7 @@
  * at idle and stops it at the top, and an engine brake, which makes it work as an air compressor that is driven by the wheels.
  */
 import { clamp, damp } from '../../core/math';
-import { RPM, table } from './Engine';
+import { RPM, shareOf, table } from './Engine';
 
 export interface DieselNumbers {
   /** Torque with the pedal on the floor and the turbocharger at work: [rpm, N m]. */
@@ -108,5 +108,11 @@ export class Diesel {
   /** Most it could give at this speed, N m. */
   most(rpm: number): number {
     return table(this.n.torque, rpm);
+  }
+
+  /** How hard it works, for its sound: as in Engine.ts, and without the engine brake, which is `retarding`. */
+  get load(): number {
+    const { n, rpm } = this;
+    return shareOf(this.torque + table(n.brake, rpm) * this.retarding, table(n.torque, rpm), table(n.drag, rpm));
   }
 }

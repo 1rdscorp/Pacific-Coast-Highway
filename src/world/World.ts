@@ -9,6 +9,9 @@ import { Ground } from '../map/Ground';
 import type { MapSection } from '../map/MapSection';
 import type { Breakable } from '../physics/Breakable';
 import type { Trunk } from '../physics/TreeColliders';
+import type { TrafficModels } from '../traffic/draw/TrafficModels';
+import { TrafficView } from '../traffic/draw/TrafficView';
+import type { TrafficVehicle } from '../traffic/types';
 import type { Vehicle } from '../vehicles/Vehicle';
 import { Atmosphere } from './atmosphere/Atmosphere';
 import { Hills } from './atmosphere/Hills';
@@ -43,6 +46,10 @@ export class World {
   clearing = false;
   /** The vehicle of the player, whose lamps light the world. */
   vehicle: Vehicle | null = null;
+  /** Everybody else on the road, and whether there will be anybody: then their models are worth a download. */
+  traffic: readonly TrafficVehicle[] = [];
+  expectsTraffic = false;
+  readonly cars: TrafficView;
   private readonly plants: Plants;
   private readonly bridges: Bridges;
   /** Rock faces in front of the smooth land. Null on Low. */
@@ -53,7 +60,7 @@ export class World {
   private readonly unshift: () => void;
   private readonly view: ViewInfo;
 
-  constructor(gl: THREE.WebGLRenderer, scene: THREE.Scene, origin: FloatingOrigin, section: MapSection, graphics: GraphicsPreset, conditions: Conditions, assets: string, models: ModelLibrary) {
+  constructor(gl: THREE.WebGLRenderer, scene: THREE.Scene, origin: FloatingOrigin, section: MapSection, graphics: GraphicsPreset, conditions: Conditions, assets: string, models: ModelLibrary, trafficModels: TrafficModels) {
     const root = new THREE.Group();
     root.name = 'map';
     root.position.set(-origin.x, 0, -origin.z);
@@ -80,6 +87,7 @@ export class World {
     this.bridges = new Bridges(this.ctx);
     this.crags = graphics.crags && new Crags(this.ctx, this.terrain, graphics.crags);
     this.rocks = new Rocks(this.ctx, this.terrain, graphics.rocks);
+    this.cars = new TrafficView(this.ctx, trafficModels, () => this.traffic, () => this.expectsTraffic && this.built);
     this.parts.push(
       this.terrain,
       ...(this.crags ? [this.crags] : []),
@@ -92,6 +100,7 @@ export class World {
       new Signs(this.ctx, this.breakables),
       new Buildings(this.ctx),
       this.plants,
+      this.cars,
       new Rain(this.ctx, () => this.vehicle),
       new Splashes(this.ctx, () => this.vehicle),
       new Drips(this.ctx, () => this.vehicle),

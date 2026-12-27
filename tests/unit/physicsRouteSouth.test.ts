@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { CANCELS } from '../../src/config/signals';
 import { LONG_MS, report } from './physicsRig';
 import { describeRide, driveRoute } from './physicsRoute';
 
@@ -16,6 +17,7 @@ it('auto-drives the entire route north to south without leaving its lane or the 
   expect(r.pull).toBeLessThan(0.35);
   expect(r.over).toBeLessThan(1);
   expect(r.slowestMph).toBeGreaterThan(20);
+  expect(r.turned, 'no bend switches a turn signal off').toBeLessThan(CANCELS.car.arms);
   expect(r.minutes).toBeGreaterThan(15);
   expect(r.minutes).toBeLessThan(22);
   expect(r.shifts).toBeGreaterThan(10);

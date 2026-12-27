@@ -39,6 +39,14 @@ describe('CREDITS.md', () => {
     expect([...new Set(scans)].filter((address) => !credits.includes(address))).toEqual([]);
   });
 
+  it('names every sound that is made from the old film recordings, whose license somebody has doubted', () => {
+    const [, words] = /replaces the eight files that are made from them: ([^.]+)\./.exec(credits)!;
+    const names = (text: string): string[] => [...text.matchAll(/`([\w-]+)`/g)].map((m) => m[1]!).sort();
+    const made = [...credits.matchAll(/^\|.*\| USC School of Cinematic Arts \|.*\|([^|]+)\|$/gm)].flatMap((m) => names(m[1]!));
+    expect(made).toHaveLength(8);
+    expect(names(words!)).toEqual(made.sort());
+  });
+
   it('goes into every build, next to the full license texts, and so does the license of every map', () => {
     const out: Record<string, string> = {};
     const plugins = (config as { plugins: { generateBundle?: (this: unknown) => void }[] }).plugins;

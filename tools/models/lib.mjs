@@ -111,7 +111,7 @@ export class Model {
       const { array, itemSize } = g.attributes.color;
       const steps = { small: 255, fine: 65535 }[material.userVertexColors];
       const kind = { small: Uint8Array, fine: Uint16Array }[material.userVertexColors];
-      const colors = kind ? kind.from(array, (v) => Math.round(v * steps)) : new Float32Array(array);
+      const colors = kind ? kind.from(array, (v) => Math.round(Math.min(1, v) * steps)) : new Float32Array(array);
       p.setAttribute('COLOR_0', acc(itemSize === 4 ? 'VEC4' : 'VEC3', colors).setNormalized(!!kind));
     }
     const count = g.attributes.position.count;

@@ -27,7 +27,8 @@ const look = () => page.evaluate(() => {
   const { dash } = v;
   const wheels = [...v.chassis.wheels, ...(v.trailer?.chassis.wheels ?? [])];
   let bodies = 0;
-  g.physics.world.forEachRigidBody((b) => { if (b.isDynamic() && b.mass() > 500) bodies++; });
+  // those of the traffic have been made in advance, and say whose they are
+  g.physics.world.forEachRigidBody((b) => { if (b.isDynamic() && b.mass() > 500 && !b.userData) bodies++; });
   const shown = (name) => g.scene.children.filter((o) => o.name === name).length;
   return {
     name: v.name, load: v.load ?? null, mph: v.speed * 2.23694, gear: dash.selector, number: dash.gear, ...g.where(), upset: v.upset, down: v.wheelsDown,

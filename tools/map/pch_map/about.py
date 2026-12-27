@@ -43,13 +43,19 @@ def about(sec, x, z, postmile):
     return {"place": place, **({"rocks": rocks} if rocks else {})}
 
 
+def read_road(sec, *names):
+    """Channels of a road.bin that is there already."""
+    known = json.loads((sec.out / "section.json").read_text())["road"]["channels"]
+    rows = np.frombuffer(zlib.decompress((sec.out / "road.bin").read_bytes(), -15), np.uint8).reshape(4, -1).T
+    channels = np.frombuffer(rows.tobytes(), "<f4").reshape(len(known), -1)
+    return [channels[known.index(name)] for name in names]
+
+
 def write(sec):
     """Puts the settings of today into a section.json that is there already."""
     path = sec.out / "section.json"
     section = json.loads(path.read_text())
-    rows = np.frombuffer(zlib.decompress((sec.out / "road.bin").read_bytes(), -15), np.uint8).reshape(4, -1).T
-    channels = np.frombuffer(rows.tobytes(), "<f4").reshape(len(section["road"]["channels"]), -1)
-    x, z, postmile = (channels[section["road"]["channels"].index(name)] for name in ("x", "z", "postmile"))
+    x, z, postmile = read_road(sec, "x", "z", "postmile")
     for name in ("place", "rocks"):
         section.pop(name, None)
     # in the same place as when the whole map is built

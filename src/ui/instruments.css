@@ -3,7 +3,7 @@
 .dials {
   /* Nothing on the plate can change its size, so the browser leaves the rest of the page alone when a number changes. */
   contain: strict; width: 12.9rem; height: 4.8rem;
-  display: grid; grid-template: 0.85rem 1fr / 5.65rem 1fr 3.6rem; align-items: baseline; column-gap: 0.35rem; padding: 0.5rem 0.5rem 0;
+  display: grid; grid-template: 1.05rem 1fr / 5.65rem 1fr 3.6rem; align-items: baseline; column-gap: 0.35rem; padding: 0.5rem 0.5rem 0;
   border-radius: 0.6rem; background: #20282bf0; color: var(--white); box-shadow: var(--lift);
   line-height: 1; font-variant-numeric: tabular-nums;
 }
@@ -24,10 +24,16 @@
 .bar { display: block; overflow: hidden; background: #ffffff38; }
 .bar i { display: block; height: 100%; background: var(--lit, var(--white)); transform-origin: 0 0; will-change: transform; }
 
+/* The rev counter between the arrows of the turn signals. One can just see where these are while they are dark. */
+.upper { grid-column: 1 / -1; display: grid; grid-template-columns: 1.3rem 1fr 1.3rem; align-items: center; gap: 0.35rem; }
+.signal { height: 1.3rem; fill: #ffffff24; }
+.signal.lit { fill: #6fe0ac; }
+.signal svg { display: block; width: 100%; height: 100%; }
+
 /* The rev counter: a ramp that fills up, with a gap at every thousand. The last gap lies beyond the end. */
 .revs {
   --gap: 0.11rem;
-  position: relative; grid-column: 1 / -1; display: grid; grid-template-columns: var(--redline) 1fr; height: 0.85rem;
+  position: relative; display: grid; grid-template-columns: var(--redline) 1fr; height: 0.85rem;
   margin-right: calc(-1 * var(--gap)); clip-path: polygon(0 38%, 100% 0, 100% 100%, 0 100%);
 }
 .revs .red { --lit: #ff5f4c; background: #a5372d; }

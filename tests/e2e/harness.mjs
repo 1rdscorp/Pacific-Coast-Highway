@@ -65,8 +65,9 @@ const chromium = () => playwright.chromium.launch({ args: ['--use-gl=angle', '--
 /**
  * `before(page)` runs ahead of loading, for example to intercept downloads. The menus are hidden for pictures of
  * the world; tests of the interface pass `ui: true`. `browser` is one that has been started already, and `locale` is what it speaks.
+ * A test that drives the game by itself (`manual`) finds everybody on the road at once, as plain boxes if need be. With `patient` they come when there are models to draw them with, as in the game.
  */
-export async function open(url, { width = 1280, height = 720, query = 'manual&quality=high', scale = 1, ui = false, before, browser: own, locale } = {}) {
+export async function open(url, { width = 1280, height = 720, query = 'manual&quality=high', scale = 1, ui = false, patient = false, before, browser: own, locale } = {}) {
   const browser = own ?? await chromium();
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale, locale });
   page.setDefaultTimeout(PATIENCE);
@@ -82,6 +83,7 @@ export async function open(url, { width = 1280, height = 720, query = 'manual&qu
     throw new Error(`Game did not load: ${e.message}\n${problems.join('\n')}`);
   });
   if (!ui) await page.addStyleTag({ content: '#ui { display: none }' });
+  if (!patient && query.includes('manual')) await page.evaluate(() => window.pch?.traffic?.only(() => true));
   return { browser, page, problems };
 }
 

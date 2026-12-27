@@ -11,9 +11,9 @@ import type { Conditions } from '../../conditions/Conditions';
 import type { GraphicsPreset } from '../../config/graphics';
 import { lerp, smoothstep } from '../../core/math';
 import type { BodyLamps, LampKind } from '../../vehicles/BodyLamps';
-import { candelaOf, DAYTIME } from '../../vehicles/BodyLamps';
+import { candelaOf, DAYTIME, isSignal, signalCandela } from '../../vehicles/BodyLamps';
 import { dimDashboards } from '../../vehicles/cockpit/glow';
-import type { Vehicle } from '../../vehicles/Vehicle';
+import { blinks, type Vehicle } from '../../vehicles/Vehicle';
 import type { Atmosphere } from '../atmosphere/Atmosphere';
 import type { ViewInfo } from '../context';
 import { HEADLIGHT, LampList, type SeenLamp } from './LampList';
@@ -41,16 +41,17 @@ const LEAST = 1e-3;
 
 /**
  * Colours of light: a white LED of 5,500 kelvin, red and amber ones. The brightness of the white one is 1. Red light that looks as bright to the eye would
- * need 4.7 times as much of the red of a screen, and everything in it would burn out. So on the road red and amber are shown weaker than they are.
+ * need 4.7 times as much of the red of a screen, and everything in it would burn out. So on the road red and amber are shown weaker than they are. The more
+ * light there is, the yellower the picture shows amber. Turn signals are the strongest amber lamps, so theirs has less green and is weaker still: `signal`.
  */
-export const LAMP_COLOURS = { white: [1.1, 0.99, 0.82], red: [1.1, 0.015, 0.01], amber: [1.5, 0.45, 0.02] } as const;
+export const LAMP_COLOURS = { white: [1.1, 0.99, 0.82], red: [1.1, 0.015, 0.01], amber: [1.5, 0.45, 0.02], signal: [1.1, 0.26, 0.01] } as const;
 export type LampColour = readonly [red: number, green: number, blue: number];
 
 /** How far lamps light anything, metres: headlights, and the others by what they give. */
-const REACH = { headlight: 600, brakelight: 18, taillight: 10, reverselight: 26 };
+export const REACH = { headlight: 600, brakelight: 18, taillight: 10, reverselight: 26, signal: 20 };
 /** How narrow the light of a lens is, and what lies nearer than this behind it is the bodywork around it, metres. */
-const NARROW = { brakelight: 7, taillight: 7, reverselight: 2.5 };
-const CLEAR = 0.3;
+export const NARROW = { brakelight: 7, taillight: 7, reverselight: 2.5, signal: 7 };
+export const CLEAR = 0.3;
 /**
  * The law wants 8 lux on every spot of a license plate. The lamp for it is this far from the middle of its upper edge, metres, and nobody sees its light
  * further away.
@@ -60,9 +61,19 @@ const DOWN = new THREE.Vector3(0, -1, 0);
 const AHEAD = new THREE.Vector3(0, 0, 1);
 /**
  * How narrow each kind of lens looks: marker lamps are made to be seen from the side, too, but 20 degrees above its axis a reverse lamp has less than half of
- * its light.
+ * its light. A turn signal on the side of a vehicle can be seen from nearly everywhere beside it.
  */
-const LENS_NARROW: Record<LampKind, number> = { headlight: 14, taillight: 4, markerlight: 3, brakelight: 8, reverselight: 14 };
+export const LENS_NARROW: Record<LampKind, number> = { headlight: 14, taillight: 4, markerlight: 3, brakelight: 8, reverselight: 14, indicator_left: 14, indicator_right: 14 };
+export const NARROW_ASIDE = 1;
+/**
+ * All the light of a turn signal in the place of its small lens would be a yellow point. So its glare is spread as if half its lens were at least so wide, metres, and has only
+ * this share of its light: with all of it the hazard lights would hide half of the car from whoever drives behind it at night.
+ */
+export const SOFT = { half: 0.18, share: 0.6 };
+export const LENS_COLOURS: Record<LampKind, LampColour> = {
+  headlight: LAMP_COLOURS.white, taillight: LAMP_COLOURS.red, markerlight: LAMP_COLOURS.amber, brakelight: LAMP_COLOURS.red, reverselight: LAMP_COLOURS.white,
+  indicator_left: LAMP_COLOURS.signal, indicator_right: LAMP_COLOURS.signal,
+};
 /** Frames in which the points of light are drawn even if there are none, so that their shader is ready. */
 const WARM_UP = 3;
 
@@ -129,6 +140,11 @@ export class Lamps {
     dimDashboards(lux);
   }
 
+  /** The light of lamps falls on things. By day nobody would see it. */
+  get shining(): boolean {
+    return this.night > 0;
+  }
+
   addPair(pair: HeadlightPair): void {
     this.pairs.push(pair);
   }
@@ -154,26 +170,32 @@ export class Lamps {
     const daytime = dash.selector !== 'P';
     bodies.forEach(({ object, lamps }, k) => {
       if (!lamps) return;
+      lamps.left = blinks(outside, 'left');
+      lamps.right = blinks(outside, 'right');
       lamps.shine(dt, outside.headlights, daytime, this.atmosphere.units(1));
       if (!k && lamps.lit.headlight > 0 && outside.headlights !== 'off') this.headlights(object, lamps);
-      this.behind(object, lamps, 'brakelight', LAMP_COLOURS.red);
-      this.behind(object, lamps, 'reverselight', LAMP_COLOURS.white);
-      if (!lamps.brake) this.behind(object, lamps, 'taillight', LAMP_COLOURS.red);
       this.lenses(object, lamps);
+      this.behind(object, lamps, 'reverselight', LAMP_COLOURS.white);
+      if (!k) this.signal(object, lamps, 'ahead');
+      // under a trailer nobody sees what the lamps of the tractor light, and there are few places for lamps. Only its reverse lamps are needed: most trailers have none
+      if (bodies[k + 1]?.lamps?.current) return;
+      this.behind(object, lamps, 'brakelight', LAMP_COLOURS.red);
+      if (!lamps.brake) this.behind(object, lamps, 'taillight', LAMP_COLOURS.red);
+      this.signal(object, lamps, 'back');
       if (lamps.plate && lamps.lit.taillight > 0) this.overPlate(object, lamps.plate, lamps.lit.taillight);
     });
   }
 
   /** The glare of everything that is lit on a body. */
   private lenses({ position, quaternion }: THREE.Object3D, lamps: BodyLamps): void {
-    for (const { kind, at, facing, half, share } of lamps.lenses) {
+    for (const { kind, at, facing, half, share, way: shines } of lamps.lenses) {
       const lit = lamps.lit[kind];
       if (lit <= 0) continue;
       const beam = kind === 'headlight' && lit > DAYTIME;
       this.see({
         at: at.clone().applyQuaternion(quaternion).add(position), facing: (beam ? AHEAD.clone() : facing.clone()).applyQuaternion(quaternion),
-        narrow: beam ? HEADLIGHT - this.high : LENS_NARROW[kind], candela: share * lit * (beam ? 1 : candelaOf(kind)), half,
-        colour: kind === 'markerlight' ? LAMP_COLOURS.amber : kind === 'headlight' || kind === 'reverselight' ? LAMP_COLOURS.white : LAMP_COLOURS.red,
+        narrow: beam ? HEADLIGHT - this.high : shines === 'aside' ? NARROW_ASIDE : LENS_NARROW[kind],
+        candela: share * lit * (beam ? 1 : candelaOf(kind) * (isSignal(kind) ? SOFT.share : 1)), half, soft: isSignal(kind) ? SOFT.half : 0, colour: LENS_COLOURS[kind],
       });
     }
   }
@@ -197,6 +219,20 @@ export class Lamps {
     this.addGlow({
       from: place(pair[0]), to: place(pair[1]), facing: new THREE.Vector3(0, 0, -1).applyQuaternion(object.quaternion),
       narrow: NARROW[kind], clear: CLEAR, reach: REACH[kind], candela: (lamps.single(kind) ? 1 : 2) * lamps.lit[kind] * candelaOf(kind), colour,
+    });
+  }
+
+  /** The light of the turn signals that shine ahead or back. Hazard lights on the left and on the right count as one. */
+  private signal(object: THREE.Object3D, { lit, signals }: BodyLamps, way: 'ahead' | 'back'): void {
+    const [left, right] = (['indicator_left', 'indicator_right'] as const).map((kind) => {
+      const at = lit[kind] > 0 && signals[way][kind];
+      return at ? { at: at.clone().applyQuaternion(object.quaternion).add(object.position), lit: lit[kind] } : null;
+    });
+    const [one, other] = [left ?? right, right ?? left];
+    if (!one || !other) return;
+    this.addGlow({
+      from: one.at, to: other.at, facing: new THREE.Vector3(0, 0, way === 'ahead' ? 1 : -1).applyQuaternion(object.quaternion),
+      narrow: NARROW.signal, clear: CLEAR, reach: REACH.signal, candela: ((left?.lit ?? 0) + (right?.lit ?? 0)) * signalCandela(way), colour: LAMP_COLOURS.signal,
     });
   }
 

@@ -112,7 +112,7 @@ export function turning(load: LoadName): { understeer: number; rearSlip: number 
 }
 
 /** Corners of a box with its upright edges cut off, so that nothing catches on them: x, y, z, x, y, z... */
-function block(width: number, y0: number, y1: number, z0: number, z1: number, cut: number): number[] {
+export function block(width: number, y0: number, y1: number, z0: number, z1: number, cut: number): number[] {
   const points: number[] = [];
   for (const [x, z] of [[width / 2, z0 + cut], [width / 2 - cut, z0], [width / 2 - cut, z1], [width / 2, z1 - cut]] as const) {
     for (const side of [1, -1]) for (const y of [y0, y1]) points.push(side * x, y, z);

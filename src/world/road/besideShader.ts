@@ -45,7 +45,6 @@ Layer besideLayer(float past) {
   Layer o;
   float strip = bareStrip();
   float width = vRoad.w - vRoad.z;
-  vec3 land = vLand.rgb;
   // tyres press two smooth tracks into the wider pullouts; they follow its outline
   float fromTrack = side - vRoad.z - 0.32 * width + 0.7 * (broad.b - 0.5) + 0.3 * (mid.r - 0.5);
   float tracks = exp(-pow2((fromTrack + 0.8) / 0.28)) + exp(-pow2((fromTrack - 0.8) / 0.28));
@@ -55,7 +54,7 @@ Layer besideLayer(float past) {
   float tone = 1.0 + patchy * (1.0 - smoothstep(0.0, 1.8, vFlags.z));
   // off the shoulder it is dirt with a few stones, and darker
   tone *= mix(${f(verge.dirt)}, 1.0, smoothstep(0.3, 0.8, vBare));
-  vec3 paint = mix(land, ${rgb(gravel.colour)}, 0.85) * tone;
+  vec3 paint = mix(land.rgb, ${rgb(gravel.colour)}, 0.85) * tone;
   #ifdef ROAD_SIMPLE
     vec3 stones = TILE(uGravel, ${f(gravel.tile)}).rgb / ${rgb(gravel.mean)};
     o.high = clamp(0.5 * stones.g, 0.0, 1.0);
@@ -63,9 +62,9 @@ Layer besideLayer(float past) {
     // grass wears the grain and the colour that it has on the land beside it (terrain/groundShaderLow.ts), or one would see where that begins
     const mat2 GRAIN = ${repeats(low.groundTile, low.groundTurn)};
     float blades = 2.0 * textureGrad(uGrain, GRAIN * vPlace, GRAIN * placeX, GRAIN * placeY).g;
-    vec3 grass = mix(${vec3(SCANS.drygrass.paint)}, ${vec3(SCANS.greengrass.paint)}, smoothstep(0.15, 0.75, vLand.a));
+    vec3 grass = mix(${vec3(SCANS.drygrass.paint)}, ${vec3(SCANS.greengrass.paint)}, smoothstep(0.15, 0.75, land.a));
     float own = ${f(ownColour.amount)} * uDetail * (1.0 - ${ramp(ownColour.gone, 'length(vHazeRay)')});
-    grass = mix(land, grass * dot(land, LUMA) / dot(grass, LUMA), own) * mix(1.0, blades, ${f(low.contrast)} * uDetail);
+    grass = mix(land.rgb, grass * dot(land.rgb, LUMA) / dot(grass, LUMA), own) * mix(1.0, blades, ${f(low.contrast)} * uDetail);
     o.colour = mix(mix(stones, vec3(1.0), 0.55 * tracks) * paint, grass, grown);
     o.rough = ${f(gravel.roughness)};
     o.bump = vec2(0.0);
@@ -78,12 +77,12 @@ Layer besideLayer(float past) {
     // the first blades stand between the stones
     float reach = past - strip + 0.5 * (0.5 - bare.high) + 0.5 * (fine.a - 0.5);
     if (reach > -0.2) {
-      bool green = vLand.a + 0.7 * (mid.r - 0.5) + 0.3 * (fine.g - 0.5) > 0.5;
+      bool green = land.a + 0.7 * (mid.r - 0.5) + 0.3 * (fine.g - 0.5) > 0.5;
       Soil grass;
       if (green) grass = ${scan('greengrass')};
       else grass = ${scan('drygrass')};
       float grown = smoothstep(-0.2, 0.25, reach + 0.6 * (grass.high - 0.5));
-      vec3 own = mix(land, grass.paint * dot(land, LUMA) / dot(grass.paint, LUMA), ${f(ownColour.amount)});
+      vec3 own = mix(land.rgb, grass.paint * dot(land.rgb, LUMA) / dot(grass.paint, LUMA), ${f(ownColour.amount)});
       o.colour = mix(o.colour, own * grass.tint * (0.8 + 0.4 * fine.r), grown);
       o.rough = mix(o.rough, 0.95, grown);
       o.bump = mix(o.bump, grass.bump, grown);

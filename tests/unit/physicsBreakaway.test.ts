@@ -327,6 +327,7 @@ describe('signs', () => {
     const speeds: number[] = [];
     let lift = 0;
     let wheels = 4;
+    rig.car.noises.length = 0;
     drive(4.5, input, () => {
       const at = rig.road.locate(rig.x, rig.z)!;
       speeds.push(rig.car.speed);
@@ -337,6 +338,7 @@ describe('signs', () => {
     report(`8 signs in a row: ${(speeds[0]! / MPH).toFixed(0)} mph before, ${(speeds.at(-1)! / MPH).toFixed(0)} mph after, `
       + `at most ${(jolt / MPH).toFixed(1)} mph at once, body moved ${(lift * 1000).toFixed(0)} mm`);
     expect(row.every(broken)).toBe(true);
+    expect(rig.car.noises.filter((n) => n.what === 'sign').map((n) => n.strength > 0.8), 'each of them is heard once').toEqual(row.map(() => true));
     expect(rig.road.locate(rig.x, rig.z)!.s).toBeGreaterThan(TRIALS + 60);
     expect(jolt).toBeLessThan(3 * MPH);
     expect(lift).toBeLessThan(0.08);
@@ -432,6 +434,7 @@ describe('marker posts', () => {
     const from = road.offset(at.s - own * 14, at.d - own * 2.2);
     const run = (ticking: boolean) => {
       breakaway.restore();
+      rig.car.noises.length = 0;
       rig.onTick = ticking ? () => breakaway.tick(rig.car) : null;
       rig.putAt(from.x, from.y, from.z, Math.atan2(post.x - from.x, from.z - post.z), 13);
       const seen: { angle: number; over: boolean; speed: number }[] = [];
@@ -443,6 +446,7 @@ describe('marker posts', () => {
     };
     const free = run(false);
     const seen = run(true);
+    expect(rig.car.noises.filter((n) => n.what === 'post'), 'it slaps against the bumper once').toHaveLength(1);
     const flat = seen.filter((q) => q.over).map((q) => q.angle);
     expect(flat.length).toBeGreaterThan(5);
     expect(Math.min(...flat), 'down while the car is over it').toBeGreaterThan(1.1);
@@ -472,7 +476,7 @@ describe('two tall boxes', () => {
       rigid.setLinvel({ x: p.tx * speed, y: p.grade * speed, z: p.tz * speed }, true);
       return { rigid, width: 2.5, height, length, middle: new THREE.Vector3(), object: new THREE.Object3D(), restHeight: under + height / 2 };
     });
-    const vehicle = { bodies: boxes } as unknown as Vehicle;
+    const vehicle = { bodies: boxes, noises: [] } as unknown as Vehicle;
     return {
       vehicle,
       move: () => {

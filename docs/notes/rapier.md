@@ -7,7 +7,8 @@ Measured on this version with small Node and Chromium scripts while building Sta
 
 npm @dimforge/rapier3d-compat 0.21.0 is the current 'latest' tag. It wraps Rust rapier 0.36.0 and parry 0.31.1. License is Apache-2.0 (commercial use OK, credit it in CREDITS.md). rapier.mjs is 4.34 MB, 1.65 MB gzipped. The separate .wasm in @dimforge/rapier3d is 1.17 MB gzipped / 0.85 MB brotli.
 
-Two behaviors differ from older tutorials. Bodies fall asleep after about 0.5 s, and fast bodies always run CCD against fixed colliders.
+Two behaviors differ from older tutorials. Bodies fall asleep after about 0.5 s, and fast bodies always run CCD (continuous collision detection) against fixed colliders, whether they ask for it or not.
+The game switches that off for the whole world, see "A truck that stops dead on a level road".
 
 ## ColliderDesc.heightfield: argument order, mapping, scale and cell diagonal
 
@@ -71,9 +72,68 @@ without it and none with it. 0.1 let some through, 0.3 snagged more. Rounded hul
 
 A ribbon has no thickness, so a car that meets its end head-on drives along inside it. Free ends need a solid block behind the face.
 
-Open: one rail, on the right from 3,634 to 3,812 m, holds the sedan that comes with the game (tried every 4 m at 45, 60 and 80 mph) but not every car of
-another size. One of 1.98 x 1.75 x 4.95 m got up to 6 m past it at 60 mph and 25 degrees, and a small hatchback got through at 80 mph. This
-matters once there is traffic (Stage 6), and to people who bring a car of their own.
+### What a rail looks at
+
+When a body touches a triangle of such a mesh, Rapier 0.21 first finds the shortest way out, and then turns that into a direction that the triangle allows: for a ribbon, straight to the side. After that it
+looks at one face of the body only, the one that is turned most squarely to that direction, and if this has more than four corners, at the first four. If the rail does not lie within that face, there is no
+contact at all, and nothing holds the body. That happens to
+
+- **a shape whose sides slope inward above the waist.** As soon as it leans far enough, its upper side is the squarer one, and that begins higher than the rail. The upper sides of a camper van slope by 4.5
+  degrees, so half of that is enough;
+- **a face with more than four corners**, like the side of a motorhome with a bed over the cab, or the underside of a car that lies on its side, if the corners of the car are cut off;
+- **any box that leans by more than 45 degrees.** Its roof is the squarer face then. A truck that leans over a rail sinks through it, although it would fall back to the road.
+
+So the traffic meets rails with plain boxes, and rails have a narrow strip along the upper edge that faces upward at 45 degrees (`EDGE` in `solidGround.ts`). It begins 7 cm behind the face, because it lifts whoever
+touches it upright. One mesh with a face and an upper side that share an edge does not work: at that edge a push against the way of travel is allowed as well, and vehicles stop dead.
+
+Open: the player's vehicles are hulls with many faces. The sedan that comes with the game is held at the rail on the right from 3,634 to 3,812 m at 80 mph and 25 degrees, but a car of 1.98 x 1.75 x 4.95 m got past it
+in 8 of 16 runs, and one of 1.75 x 1.5 x 4 m in 12 of 16. This matters to people who bring a car of their own. With a plain box for rails (only tried in a test) neither of them got past, and the sedan
+slid along as it does without.
+
+## A truck that stops dead on a level road
+
+Now and then a loaded truck that had hit a car went from 52 to 9 mph within one tick, with nothing under it but the road: 4 of 48 crashes at 60 mph. Its nose had dipped until the bumper was a centimeter above
+the asphalt. CCD ends the motion of a tick at the first touch with something fixed, and the rest of the tick is lost. So the tractor kept its speed for some ticks but moved less than that, the last time 4 mm
+instead of 19 cm, while the trailer went on by 13 cm. In the next tick both had lost their speed. With two CCD steps in a tick (`maxCcdSubsteps`, 1 by default) the four stops on the road were gone as well, but
+with four of them one of 96 crashes ended in a blow of 753 mph.
+
+`maxCcdSubsteps = 0` in `PhysicsWorld.ts` switches it off, for every body and whatever `setCcdEnabled` says, and the dead stops on the road are gone. All tests of rails, bridges, signs, rocks and
+drives off the road pass without it. One thing did need it a little: see [Through the ground](#through-the-ground). In 126 crashes into rails for each speed and angle as many cars got through in all, 92 instead of 91. At 25 degrees and 100 mph or more it was a few more, 6 and 8 instead
+of 3 and 4:
+
+| Speed, angle | With CCD | Without |
+|---|---|---|
+| 80 mph, 15 and 25 degrees | 0 and 0 | 0 and 0 |
+| 100 mph, 15 and 25 degrees | 0 and 3 | 0 and 6 |
+| 120 mph, 15 and 25 degrees | 0 and 4 | 0 and 8 |
+| 80, 100 and 120 mph, 40 degrees | 29, 35 and 20 | 30, 33 and 15 |
+
+What keeps cars on this side of a rail is `setSoftCcdPrediction`, which looks ahead for contacts and holds nothing up.
+
+## Through the ground
+
+The ground is solid from above only. A car that falls down a cliff and comes down fast on an edge can be so deep inside after one tick that nothing pushes it out any more, and it falls on inside the hill. Of
+637 falls of more than 15 m that happened in 7, down to 42 m deep, and with CCD in 3 of 638. The truck never did it in 400 falls.
+
+So the game looks after every tick (`src/physics/catchFallen.ts`): when the middle of the player's vehicle is more than half a meter under the ground beside the road, it is put back on top and loses the speed with
+which it was falling into the ground. In 313 falls of more than 15 m at 75 to 140 mph, 24 of them in the worst places, that happened to 13 cars, once to each. They went on rolling down the slope without a new kick, and none stayed
+under the ground.
+
+## The truck and what stands fast
+
+Head-on into a wall at 75 mph the loaded truck flew back at 41 mph, for 83 m. All of that came within one tick. Rapier works out the contact and the hitch one after the other in a few rounds. The contact only knows the 8 tonnes of
+the tractor, and the 28 of the trailer reach it through the hitch, so the two are still pushing against each other when the rounds are used up, and what is left over is speed. With the hitch open both stop with 6 mph at
+most. More rounds help too little:
+
+| Into the wall, loaded, two starts each | 40 mph | 60 mph | 75 mph |
+|---|---|---|---|
+| As it is (10 extra rounds) | 7 and 11 mph back | 11 and 27 | 41 and 21 |
+| 30 extra rounds | 4 and 9 | 16 and 22 | 32 and 9 |
+| `numInternalPgsIterations = 10` for everything | 5 and 4 | 7 and 2 | 2 and 10 |
+| With `Rebound.ts` | 4 and 4 | 4 and 3 | 2 and 6 |
+
+`src/vehicles/parts/Rebound.ts` looks after every tick with a blow from something fixed. If tractor or trailer goes back faster than `thrownBack` in `config/physics.ts` allows, it takes back the same share of the blow
+from both, of their speeds and of their turning, so the hitch stays closed. Blows from other vehicles are left alone, and so is everything that does not throw the truck back, like sliding along a rail.
 
 ## Ray-cast cost with 25 heightfields of 129x129 and 30 road meshes of 1,008 triangles
 
@@ -226,9 +286,43 @@ also cuts it into pieces of 3 by 3 m, and `CragColliders.ts` makes those within 
   end up on their side or roof in 42 of 116 crashes, and did in 30 before.
 - **Wheels feel these pieces too.** It makes no difference to those numbers, because the body meets the rock first.
 
+## Traffic as solid things (Stage 6)
+
+Every vehicle of the traffic within 80 m of the player is an ordinary dynamic body with its real weight (`src/physics/TrafficBody.ts`). On its path nothing pulls at it, no gravity and no ground, and before every
+tick it gets exactly the velocity that takes it to its next place. Any other velocity after the tick means that somebody has hit it, and the engine has then already shared the momentum. If that changes its speed by more than
+0.057 m/s in one tick (0.7 g, what tires can hold) it comes loose: gravity, ground and rails count, and it stands on simple wheels until it lies still. Then it is held where it is.
+
+- **Kinematic bodies do not work.** Whoever runs into one meets a wall: 30 mph into the back of a standing car gave the player 30.8 mph and the car nothing, and a head-on crash 560 g.
+- **Noise:** 0.0000013 m/s in 36 minutes on the whole route. Nobody comes loose by himself.
+- **A sleeping body is a wall as well.** The player's car falls asleep one second after it is parked. Hit at 2 mph some seconds later it got 0.02 mph instead of 1.6, and waking it after the blow is too late. So
+  `vehicle.disturb()` is called before every tick as long as anything that moves is near. A short test does not find this: after 0.4 s of sleep nothing goes wrong.
+- **A hitch stays open while tractor and trailer are guided.** Closed, its stiff spring against leaning changes their speeds by up to 0.15 m/s, and the pair throws itself off the road. It closes in the tick in which one
+  of them is hit, and opens again when both have come to rest.
+- **Shapes:** convex hulls with upright ends. Sloping fronts wedge under each other. A motorcycle is as wide as its handlebars at that height: narrower it lies so flat that the car climbs over it.
+  It rests on both tires and its grips at 66 degrees. With the bars around its engine and the lower edges of its bags it rested at 45, and looked as if it leaned into a bend. The underside of its tires has four
+  corners: with eight, Rapier looked at those of one end only, and it sank through the road. Trucks are solid down to
+  0.45 m all around, or cars drive in under them.
+- **`numSolverContacts()` and `contactImpulse()` were 0** for contacts with trimeshes after the step. `numContacts()` and `collider.contactCollider(other, distance)` work, and `contactPairsWith` lists what is near, not what
+  touches.
+- **How a crash is noticed** (`src/physics/Crashes.ts`): the change of speed of a body, less its own forces and gravity, is what contacts did. That holds for traffic, rails, rocks and trees alike. Tractor and trailer have to be added
+  up, because the hitch pulls at both. Blows among the others, which one only hears, are found in `src/physics/OtherBlows.ts` from what each body of the traffic knows about its last tick.
+- **How much they bounce** depends on the speed: 0.4 at walking pace, 0.1 from 20 mph on, as in real crash tests. The bodies are told before they meet (`expect`).
+- **Cost:** 20 guided bodies take 0.08 ms per frame at 60 fps, a loose one 0.05 ms. Making one takes 0.33 ms, so they are made while the game loads and used again. Forty that are switched off cost nothing that can be measured.
+- **Tried:** 1,000 crashes by chance with 829 hits. No NaN, nobody fell through the ground, nobody passed through anybody.
+- **Guardrails and railings:** a vehicle that is off its path meets what stands beside the road with a plain box around each of its shells, because rails do not hold the shells: see
+  [What a rail looks at](#what-a-rail-looks-at). Fourteen kinds were knocked loose just before 12 rails, at 30, 45 and 60 mph and at 10 and 25 degrees, 72 runs each. A dump truck got over the rail once, at 60 mph and
+  25 degrees, and nobody else. With the shells it had been the camper van 43 times and the class C motorhome 30 times, some of them at 30 mph and hardly leaning.
+  At 60 mph and 25 degrees heavy ones roll over a rail when they come backward or sideways. Backward it was the dump truck in 20 of 33 runs, and the box truck, the bus and the motorhomes in 10 of 120. Their center
+  of mass is 1.25 to 1.55 m high, and the rail 0.8 m. Nobody went through or over the railing of a bridge, except for a bus that was put down across the end of one.
+- **How high they fly:** hard shapes wedge under each other, and a loaded truck threw one car in 25 to 4.5 to 6 m over the road at 35 mph more. No vehicle that has been hit gets more upward speed than takes it
+  to 1.2 m over the ground (`flies` in `config/physics.ts`). In 256 such crashes the highest over the road was 3.5 m, measured at the point
+  between its wheels: that is on top when it lies on its roof.
+- **How far struck vehicles roll:** the driver brakes 0.7 s after the blow. Of 160 that were hit from behind, of every kind and at 15 to 45 mph more than they drove, 120 stayed on the road and stood after 3 to 9 s
+  and at most 132 m, also where it goes down by 7%. Eleven still moved after 10 s, all of them beside the road: down a slope of grass, on their roof, down a cliff, or in the sea.
+
 ## Recommended timestep and solver settings
 
-world.timestep = 1/120 fixed, with everything else at its default (numSolverIterations 4, maxCcdSubsteps 1, lengthUnit 1).
+world.timestep = 1/120 fixed, with everything else at its default (numSolverIterations 4, lengthUnit 1) but maxCcdSubsteps, which is 0.
 
 Vertical acceleration rms on a rough road at 25 m/s, against a 480 Hz reference:
 
@@ -262,7 +356,7 @@ What else came up:
 - One sign in ten never fell asleep on heightfields and road meshes: it trembled at about 0.02 m/s and 0.3 rad/s. Compare the
   pose every quarter of a second and call body.sleep().
 - On banks too steep for their friction they creep on for ever, so the damping has to grow with time.
-- With setCcdEnabled(true) none of 583 signs fell through the ground at 10 to 80 mph.
+- None of 163 signs fell through the ground at 60 to 140 mph. If one does, it is put back on top (`check` in `LoosePiece.ts`).
 
 ## Which Content-Security-Policy does the -compat package need?
 

@@ -8,6 +8,7 @@ import { timeToShift } from '../../ui/shiftLight';
 import { Afterglow, steady } from '../../ui/steady';
 import { clamp } from '../../core/math';
 import type { Dash, TruckDash } from '../Vehicle';
+import { Arrows } from './Arrows';
 import { BottomLine } from './BottomLine';
 import { block, fit, INK, symbol, write, type Pen } from './pen';
 import type { Picture } from './Sheet';
@@ -28,10 +29,13 @@ const HEAT_SCALE = 1.22;
 const DEGREES = 10;
 /** The engine brake lets go for a moment at every change of gear. That is not worth telling, seconds. */
 const GEAR_CHANGE = 0.9;
-/** The rig from the side is so many units long. When the trailer is off, the tractor stands so many further ahead. */
-const RIG = { units: 222, apart: 22 };
-/** Beside the gear stand words, and below them the rig: where both begin, the height of the letters, and the upper edge of either, millimetres. */
-const BESIDE = { x: 43, letters: 7.5, words: 2, rig: 11.4 };
+/** The rig from the side is so many units long. */
+const RIG_UNITS = 222;
+/** Middles of the arrows for the turn signals: from the edge on their side, and from the upper one. The gear stands between two places, x. */
+const ARROW = { edge: 7.5, y: 10.8 };
+const GEAR = [16, 46] as const;
+/** Beside the gear stand words, and below them the rig: where both begin and end, the height of the letters, and the upper edge of either, millimetres. */
+const BESIDE = { x: 50, to: 84, letters: 7.5, words: 2, rig: 12 };
 
 /** On the scale of a bar: where it begins, and its colour. */
 type Zone = [begins: number, colour: string];
@@ -40,6 +44,7 @@ type Zone = [begins: number, colour: string];
 export interface Has { air: boolean; braking: boolean }
 
 export class TruckDisplay implements Picture {
+  readonly arrows = new Arrows();
   private readonly bottom = new BottomLine();
   private readonly holding = new Afterglow(GEAR_CHANGE);
   private selector: Dash['selector'] = 'P';
@@ -70,13 +75,15 @@ export class TruckDisplay implements Picture {
   looks(): string {
     const { figures, has, truck } = this;
     const air = [has.air || figures.air, has.braking || figures.braking]; // what a needle shows is not on it
-    return [this.selector, this.gear, this.shift, truck?.trailer, this.steps, this.holds, figures.heat, ...air, this.bottom.looks()].join(' ');
+    return [this.selector, this.gear, this.shift, truck?.trailer, this.steps, this.holds, figures.heat, ...air, this.arrows.looks(), this.bottom.looks()].join(' ');
   }
 
   draw(pen: Pen, width: number, height: number): void {
     fit(pen, width, height, SIZE);
-    block(pen, 2, 2, 37, 17.5, this.shift ? INK.yellow : INK.text);
-    write(pen, this.selector + (this.gear || ''), 20.5, 10.8, 12.5, { colour: INK.ground, align: 'center', most: 33 });
+    this.arrows.draw(pen, SIZE.width, ARROW.y, ARROW.edge);
+    const [from, to] = GEAR;
+    block(pen, from, 2, to - from, 17.5, this.shift ? INK.yellow : INK.text);
+    write(pen, this.selector + (this.gear || ''), (from + to) / 2, 10.8, 12.5, { colour: INK.ground, align: 'center', most: to - from - 4 });
     if (this.truck) {
       this.drawTrailer(pen, this.truck.trailer);
       this.drawRows(pen, this.truck);
@@ -126,20 +133,16 @@ export class TruckDisplay implements Picture {
     write(pen, number, END, y, 8.5 * size, { colour, align: 'right', most: END - to - 2 });
   }
 
-  /** The rig from the side, and over it how the gears are chosen. That gives way to a word about the trailer while there is none, or while its legs move. */
+  /** The rig from the side, and over it how the gears are chosen. While there is no trailer, or its legs move, words say so instead. */
   private drawTrailer(pen: Pen, trailer: TruckDash['trailer']): void {
-    const { x, letters, words, rig } = BESIDE;
-    const wide = END - x;
-    if (trailer === 'busy') {
-      write(pen, 'TRAILER', x, words + letters / 2, letters);
-      write(pen, 'WAIT', x, rig + letters / 2, letters, { colour: INK.yellow });
+    const { x, to, letters, words, rig } = BESIDE;
+    const most = to - x;
+    if (trailer !== 'on') {
+      write(pen, 'TRAILER', x, words + letters / 2, letters, { most });
+      write(pen, trailer === 'busy' ? 'WAIT' : 'OFF', x, rig + letters / 2, letters, { colour: trailer === 'busy' ? INK.yellow : INK.text });
       return;
     }
-    const off = trailer === 'off';
-    const scale = wide / (RIG.units + RIG.apart);
-    if (off) write(pen, 'NO TRAILER', x, words + letters / 2, letters, { most: wide });
-    else if (this.gear) write(pen, this.selector === 'M' ? 'MANUAL' : 'AUTO', x, words + letters / 2, letters, { weight: 600 });
-    symbol(pen, van(true) + (off ? LEGS.down : LEGS.up), x, rig, scale, off ? INK.faint : INK.text);
-    symbol(pen, TRACTOR, x + (off ? RIG.apart * scale : 0), rig, scale, INK.text);
+    if (this.gear) write(pen, this.selector === 'M' ? 'MANUAL' : 'AUTO', x, words + letters / 2, letters, { weight: 600, most });
+    symbol(pen, van(true) + LEGS.up + TRACTOR, x, rig, most / RIG_UNITS, INK.text);
   }
 }

@@ -5,7 +5,7 @@
 .display > *, .signs > * { position: absolute; }
 .signs { display: contents; }
 .next, .tools, .hint, .signs, .car, .where { transition: opacity 0.2s; }
-.night .lamp { filter: brightness(0.78); }
+.night :is(.lamp, .signal) { filter: brightness(0.78); }
 .display .faint, .toast.shown.faint { opacity: 0.15; } /* in front of the mirror that the driver is looking at */
 
 .next {

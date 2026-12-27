@@ -29,6 +29,9 @@ const KEYS: Row[] = [
   ['P', 'autodrive'],
   ['R', 'reset'],
   ['5, 6, 7', 'headlights', 'highBeams', 'wipers'],
+  ['Comma, period', 'signalLeft', 'signalRight'],
+  ['8', 'hazards'],
+  ['Y', 'horn'],
   ['C', 'camera'],
   ['1, 2, 3, 4', 'viewSeat', 'viewHood', 'viewChase', 'viewOrbit'],
   ['J, L, I, K', 'lookLeft', 'lookRight', 'lookUp', 'lookDown'],
@@ -38,6 +41,7 @@ const KEYS: Row[] = [
   ['F', 'fly'],
   ['N, B', 'nextLandmark', 'previousLandmark'],
   ['M, H, Escape', 'map', 'help', 'pause'],
+  ['0', 'sound'],
   ['F3 or the backquote key', 'stats'],
 ];
 const PAD: Row[] = [
@@ -49,7 +53,8 @@ const PAD: Row[] = [
   ['Y', 'reset'],
   ['Right bumper', 'camera'],
   ['Left bumper', 'engineBrake'],
-  ['Direction pad', 'autodrive', 'gearbox', 'trailer', 'mirrors', 'stability', 'zoomIn', 'zoomOut'],
+  ['Left stick pressed', 'horn'],
+  ['Direction pad', 'signalLeft', 'signalRight', 'autodrive', 'mirrors', 'stability', 'zoomIn', 'zoomOut'],
   ['Small left button, small right button', 'map', 'pause'],
 ];
 /** These stand in a sentence. */
@@ -57,7 +62,7 @@ const FLYING: Action[] = ['flyUp', 'flyDown', 'flyFast'];
 
 /** What the document calls keys and parts of a gamepad where the screen has a sign, or says it in another way. */
 const KEY_WORDS: Record<string, string> = {
-  Escape: 'Escape', Backquote: 'the backquote key', ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
+  Escape: 'Escape', Backquote: 'the backquote key', Comma: 'Comma', Period: 'period', ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
 };
 const PAD_WORDS: Record<string, string> = { 'View button': 'small left button', 'Menu button': 'small right button' };
 const names = new KeyNames('en-US');
@@ -87,10 +92,10 @@ describe('the document about the controls', () => {
     expect(parts.map((text) => text[0]!.toUpperCase() + text.slice(1))).toEqual(firsts(PAD));
     const all = (Object.keys(DEFAULT_PAD) as Action[]).filter((a) => DEFAULT_PAD[a].length);
     expect([...about(PAD), ...FLYING].sort()).toEqual(all.sort());
-    const pad = (['autodrive', 'gearbox', 'trailer', 'mirrors', 'stability', 'zoomIn', 'zoomOut'] as const).map((a) => says(a).split(' ').at(-1));
-    expect(pad).toEqual(['up', 'right', 'left', 'down', 'down', 'up', 'down']);
+    const pad = (['signalLeft', 'signalRight', 'autodrive', 'mirrors', 'stability', 'zoomIn', 'zoomOut'] as const).map((a) => says(a).split(' ').at(-1));
+    expect(pad).toEqual(['left', 'right', 'up', 'down', 'down', 'up', 'down']);
     expect(table('Gamepad').find(([buttons]) => buttons === 'Direction pad')![1])
-      .toContain('Up: auto-drive. Right: automatic or manual. Left: let the trailer go. Down: mirrors in the truck, stability control in the car. '
+      .toContain('Left, right: turn signals. Up: auto-drive. Down: mirrors in the truck, stability control in the car. '
         + 'In the view from all around, up and down go closer and farther away instead');
     expect(DOCUMENT).toContain('While you fly, B and X go up and down, and A makes it faster.');
     expect(FLYING.map(padWord)).toEqual(['B', 'X', 'A']);
@@ -100,7 +105,7 @@ describe('the document about the controls', () => {
     const files = readdirSync('src/ui', { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.ts'));
     const screen = files.map((file) => readFileSync(`src/ui/${file}`, 'utf8')).join('\n');
     const bold = [...DOCUMENT.matchAll(/\*\*(.+?)\*\*/gs)].map(([, words]) => words!.replace(/\s+/g, ' '));
-    const headings = ['In the menus', 'A key that did something else', 'A newer version of the game']; // of paragraphs, as all that end with a point or a colon
+    const headings = ['In the menus', 'A key that did something else', 'A newer version of the game', 'Turn signals', 'horn']; // of paragraphs, as all that end with a point or a colon
     const named = bold.filter((words) => !/[.:]$/.test(words) && !headings.includes(words));
     expect(named.length).toBeGreaterThan(15);
     for (const name of named) expect(screen, name).toContain(name === 'Wheel and pedals' ? "name: PAGES.wheel, rest: ' and pedals'" : `'${name}'`);

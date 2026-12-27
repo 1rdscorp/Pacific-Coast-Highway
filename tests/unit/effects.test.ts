@@ -7,7 +7,9 @@ import { Dust } from '../../src/effects/Dust';
 import { makeDustMaterial, showBodies } from '../../src/effects/dustShader';
 import { RecordRing } from '../../src/effects/RecordRing';
 import { SkidMarks } from '../../src/effects/SkidMarks';
+import { TrafficWheels } from '../../src/effects/TrafficWheels';
 import { TyreEffects } from '../../src/effects/TyreEffects';
+import type { TrafficVehicle } from '../../src/traffic/types';
 import { brakeSmoke, dustAmount, markStrength, smokeAmount } from '../../src/effects/tyreRules';
 import type { Surface } from '../../src/map/types';
 import { tractorParts, trailerParts } from '../../src/vehicles/truckShape';
@@ -29,7 +31,7 @@ const tyre = (part: Partial<TyreContact> = {}): TyreContact =>
 const pair = (part: Partial<TyreContact> = {}): TyreContact =>
   tyre({ dual: 0.34, left: { x: 1, y: 0, z: 0 }, width: 0.28, load: 38000, heat: 200, ...part });
 
-const vehicle = (tyres: TyreContact[]): Vehicle => ({ object: new THREE.Group(), tyres, bodies: [] }) as unknown as Vehicle;
+const vehicle = (tyres: TyreContact[]): Vehicle => ({ object: new THREE.Group(), tyres, rolling: tyres, bodies: [] }) as unknown as Vehicle;
 
 /** Rolls tyres along z for some seconds at their own speed. `each` may change them and is called before every frame. */
 function roll(tyres: TyreContact[], seconds: number, show: () => void, each: (time: number) => void = () => {}): void {
@@ -551,5 +553,35 @@ describe('tyre effects', () => {
     b.tyres[0]!.z = a.tyres[0]!.z;
     roll(b.tyres as TyreContact[], 0.5, () => effects.update(b, DT));
     for (const p of pieces(effects.marks)) expect(p.from[0]).toBeCloseTo(p.to[0]!, 5);
+  });
+});
+
+describe('the wheels of other vehicles', () => {
+  const other = (far: number, more: Partial<TrafficVehicle> = {}) => ({
+    model: 'box-truck', position: new THREE.Vector3(0, 0, far), quaternion: new THREE.Quaternion(), speed: 20, presence: 1, ...more,
+  }) as unknown as TrafficVehicle;
+
+  it('raise spray near by on a wet road, the nearest ones only, behind their last axle on both sides', () => {
+    const wheels = new TrafficWheels(2);
+    const all = [other(60), other(20), other(200), other(-30), other(40)];
+    expect(wheels.near(all, 0, 0, 0), 'not on a dry road').toHaveLength(0);
+    const near = wheels.near(all, 0, 0, 1);
+    expect(near.map(({ z }) => Math.round(z)).sort((a, b) => a - b)).toEqual([-32, -32, 18, 18]);
+    expect(near.map(({ x, side }) => Math.sign(x) * side)).toEqual([1, 1, 1, 1]); // the left is +x
+    expect(near[0]!.dual).toBeGreaterThan(0.2);
+    expect(wheels.near([other(10, { quaternion: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 1.5) })], 0, 0, 1)[0]!.touching, 'not one that lies on its side').toBe(false);
+  });
+
+  it('go on where they were while others come and go', () => {
+    const wheels = new TrafficWheels(2);
+    const [a, b, c] = [other(20), other(40), other(60)];
+    wheels.near([a, b, c], 0, 0, 1);
+    const of = (v: TrafficVehicle) => wheels.near([a, b, c], 0, 0, 1).find(({ z }) => Math.abs(z - v.position.z) < 5)!;
+    const wheel = of(b).wheel;
+    wheel.owed = 0.77;
+    a.position.z = 500; // it is gone, and the third one takes its place
+    expect(of(b).wheel).toBe(wheel);
+    expect(of(c).wheel).not.toBe(wheel);
+    expect(of(c).wheel.touched, 'its water does not begin where that of the other one ended').toBe(false);
   });
 });

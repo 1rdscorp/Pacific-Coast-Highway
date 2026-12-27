@@ -10,7 +10,7 @@ import { Outdoors } from '../../src/game/Outdoors';
 import type { MapSection } from '../../src/map/MapSection';
 import type { CabGlass } from '../../src/vehicles/CabGlass';
 import { pours } from '../../src/vehicles/glassWater';
-import type { Outside, Vehicle } from '../../src/vehicles/Vehicle';
+import { allOff, type Outside, type Vehicle } from '../../src/vehicles/Vehicle';
 import { FogBank } from '../../src/world/atmosphere/FogBank';
 import { Hills } from '../../src/world/atmosphere/Hills';
 import { coarsestTerrain, hasMap, loadRoad } from './helpers';
@@ -94,7 +94,7 @@ describe('brightness', () => {
 /** Somebody who drives in this weather, as far as lamps and wipers are concerned: in the car, unless `glass` and `truck` say otherwise. */
 class Drive {
   readonly outdoors = new Outdoors();
-  readonly outside: Outside = { headlights: 'off', wipers: 0 };
+  readonly outside: Outside = allOff();
   height = 60;
   alone = true;
   /** Every change since the beginning: after how many seconds, and what there is from then on. */
@@ -264,7 +264,7 @@ describe('headlights and wipers', () => {
     const d = drive('clear', 13);
     d.conditions.setWeather('rain');
     d.pass(60);
-    expect(d.outside).toEqual({ headlights: 'low', wipers: 1 });
+    expect(d.outside).toMatchObject({ headlights: 'low', wipers: 1 });
     const [wipers, lamps] = [d.changes.find((c) => c.wipers)!.at, d.changes.find((c) => c.headlights === 'low')!.at];
     expect(wipers).toBeGreaterThan(0.5);
     expect(wipers).toBeLessThan(4);

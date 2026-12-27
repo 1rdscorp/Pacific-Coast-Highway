@@ -1,5 +1,6 @@
 // Values that are no numbers: whether any shader does something that GLSL gives no answer to, such as a power of a negative number, on any pixel that one can see. By day and at night, in every
-// weather, over the sea, at the cliffs, on the road, among plants, and in both vehicles. On many graphics cards one such pixel is enough for a white flash over half the page.
+// weather, over the sea, at the cliffs, on the road, among plants, and in both vehicles. On many graphics cards one such pixel is enough for a white flash over half the page. And whether a pixel of the wet
+// road, or of the mirrors, is far brighter than any lamp while one drives: that is a white ball in the dark.
 //   node tests/e2e/numbers.mjs [low|medium|high] [firefox] [scene ...]
 //
 // Chromium's software renderer hides such faults, so its shaders get checks written into them: strictCard.mjs. Firefox really has pixels there that are no numbers, and so the picture itself is looked
@@ -38,6 +39,9 @@ const scenes = Object.entries(SCENES).filter(([name]) => { const wanted = asked.
 const LOOKS = 2;
 /** The glare may be so many times as bright as the brightest pixel of the page before it. */
 const GLARE = 1.05;
+
+/** Where the wet road is looked at while one drives, metres along the route; in so many frames, so many seconds apart; and no lamp is as bright as this, units of the game. */
+const DRIVE = { from: 9400, looks: 12, every: 0.4, most: 100 };
 
 const own = inFirefox ? await firefox() : undefined;
 if (typeof own === 'string') {
@@ -109,6 +113,38 @@ for (const [name, scene] of scenes) {
   if (!inFirefox) check(`${name}: every shader knows what it does`, !found.size, `\n     ${[...found].join('\n     ')}`);
   check(`${name}: every pixel is a number, and so is every one of the glare`, !seen.odd && !seen.spread, seen);
   check(`${name}: nothing flashes`, !seen.flash, seen.flash);
+}
+if (!inFirefox && scenes.length === Object.keys(SCENES).length) {
+  for (const hour of [13, 22.75]) {
+    await go([DRIVE.from, 'seat', hour, 'rain']);
+    const seen = await page.evaluate(async ({ looks, every }) => {
+      const g = window.pch;
+      const { gl, mirrors } = g.renderer;
+      const low = g.quality === 'low';
+      if (low) g.renderer.spare = true; // Low smooths edges, too, where there is time to spare
+      g.setAutodrive(true);
+      const brightest = (picture) => {
+        const px = new Uint16Array(4 * picture.width * picture.height);
+        gl.readRenderTargetPixels(picture, 0, 0, picture.width, picture.height, px);
+        let most = 0;
+        for (let k = 0; k < px.length; k++) if (k % 4 < 3 && px[k] < 0x8000 && px[k] > most) most = px[k];
+        return most >> 10 ? 2 ** ((most >> 10) - 15) * (1 + (most & 1023) / 1024) : 0;
+      };
+      const most = { page: 0, mirrors: 0 };
+      await window.inPage.unpainted(() => { for (let k = 0; k < 480; k++) g.frame(1 / 60); });
+      for (let look = 0; look < looks; look++) {
+        await window.inPage.unpainted(() => { for (let k = 0; k < every * 60; k++) g.frame(1 / 60); });
+        for (let k = 0; k < 3; k++) g.frame(1 / 60);
+        most.page = Math.max(most.page, brightest(g.renderer.target));
+        for (const { age, picture } of mirrors.mirrors) if (picture && age < 10) most.mirrors = Math.max(most.mirrors, brightest(picture));
+        await window.inPage.wait();
+      }
+      g.setAutodrive(false);
+      if (low) g.renderer.spare = false;
+      return most;
+    }, DRIVE);
+    check(`driving in the rain at ${hour < 20 ? 'noon' : 'night'}: nothing on the page or in the mirrors is brighter than a lamp`, seen.page < DRIVE.most && seen.mirrors < DRIVE.most && seen.mirrors > 0, seen);
+  }
 }
 if (!inFirefox) {
   console.log(`looked at ${(await watched(page)).length} shaders`);

@@ -13,11 +13,11 @@ import type { Picture } from '../../src/vehicles/cockpit/Sheet';
 import { Telltales } from '../../src/vehicles/cockpit/Telltales';
 import { TruckDisplay } from '../../src/vehicles/cockpit/TruckDisplay';
 import { warning } from '../../src/vehicles/cockpit/warnings';
-import type { Dash, Lamp, TruckDash } from '../../src/vehicles/Vehicle';
+import { allDark, type Dash, type Lamp, type TruckDash } from '../../src/vehicles/Vehicle';
 import { TestTrack } from '../../tools/car/TestTrack';
 import { hasMap, loadRoad, manifest, repeat } from './helpers';
 
-const DARK: Record<Lamp, boolean> = { lowBeams: false, highBeams: false, parkingBrake: false, abs: false, stability: false, stabilityOff: false, antiLockOff: false, lowAir: false, hotBrakes: false };
+const DARK = allDark();
 const car = (more: Partial<Dash> = {}): Dash => ({
   selector: 'D', gear: 8, rpm: 1500, redline: 6600, maxRpm: 8000, lamps: { ...DARK }, fuel: 0.8, coolant: 192, odometer: 11204.02, ...more,
 });
@@ -155,7 +155,8 @@ describe('the driver\'s displays', () => {
       ['LOW AIR', ['parkingBrake'], 'lowAir', 0, truck()],
       ['LOW AIR', ['parkingBrake', 'antiLockOff', 'hotBrakes'], 'lowAir', 30, truck({ drum: 750 })],
       ['PARKING BRAKE', [], 'parkingBrake', 20, car()],
-      ['PARK BRAKE', ['stabilityOff'], 'parkingBrake', 20, car()],
+      ['PARKING BRAKE', ['stabilityOff'], 'parkingBrake', 20, car()],
+      ['PARK BRAKE', ['lowBeams', 'stabilityOff'], 'parkingBrake', 20, car()],
       ['FUEL LOW', ['parkingBrake'], null, 0, car({ fuel: 0.05 })],
       ['FUEL LOW', ['parkingBrake', 'stabilityOff'], null, 0, car({ fuel: 0.05 })],
       ['FUEL', ['parkingBrake', 'stabilityOff', 'antiLockOff'], null, 0, car({ fuel: 0.05 })],
@@ -163,7 +164,7 @@ describe('the driver\'s displays', () => {
     for (const [says, lamps, same, mph, dash] of cases) {
       const name = `${says} beside ${lamps.join(' and ') || 'nothing'}`;
       for (const lamp of [...lamps, ...(same ? [same] : [])]) dash.lamps[lamp] = true;
-      const [display, wide] = dash.truck ? [new TruckDisplay({ air: true, braking: true }), 100] : [new CarDisplay(), 84];
+      const [display, wide] = dash.truck ? [new TruckDisplay({ air: true, braking: true }), 100] : [new CarDisplay(), 98];
       display.update(1 / 60, mph, dash);
       for (const word of [says.split(' ').at(-1)!, ...lamps]) expect(display.looks(), name).toContain(word);
       const { words, fields, symbols } = drawing(display, wide);
@@ -180,7 +181,7 @@ describe('the driver\'s displays', () => {
 
   it('have the miles again when a single lamp is left, whatever was lit first', () => {
     for (const [display, wide, off, dash] of [
-      [new CarDisplay(), 84, 'stabilityOff', car], [new TruckDisplay({ air: true, braking: true }), 100, 'antiLockOff', (more: Partial<Dash>) => truck({}, more)],
+      [new CarDisplay(), 98, 'stabilityOff', car], [new TruckDisplay({ air: true, braking: true }), 100, 'antiLockOff', (more: Partial<Dash>) => truck({}, more)],
     ] as const) {
       const after = (seconds: number, ...lamps: Lamp[]) => {
         for (let k = 0; k < seconds * 60; k++) display.update(1 / 60, 0, dash({ lamps: { ...DARK, ...Object.fromEntries(lamps.map((name) => [name, true])) } }));
@@ -204,7 +205,7 @@ describe('the driver\'s displays', () => {
 
   it('light up the gear when it is time to change up by hand', () => {
     for (const [display, wide, { redline, truck: more }] of [
-      [new CarDisplay(), 84, car()], [new TruckDisplay({ air: true, braking: true }), 100, truck({}, { redline: 2100 })],
+      [new CarDisplay(), 98, car()], [new TruckDisplay({ air: true, braking: true }), 100, truck({}, { redline: 2100 })],
     ] as const) {
       /** Colour of the field with the gear, at a share of the red line. */
       const field = (share: number, selector: Dash['selector']) => {
@@ -223,7 +224,7 @@ describe('the driver\'s displays', () => {
   it('of the car shows the speed in yellow when it is too fast', () => {
     const display = new CarDisplay();
     display.update(1 / 60, 67, car());
-    const figures = () => drawing(display, 84).words.filter(({ text }) => /^[67]$/.test(text)).map(({ colour }) => colour);
+    const figures = () => drawing(display, 98).words.filter(({ text }) => /^[67]$/.test(text)).map(({ colour }) => colour);
     const [looks, usual] = [display.looks(), figures()];
     display.tooFast = true;
     expect(display.looks(), 'and that is drawn').not.toBe(looks);
@@ -241,9 +242,9 @@ describe('the driver\'s displays', () => {
     expect(says('on', 'D', 4)).toEqual(['D4', 'AUTO']);
     expect(says('on', 'M', 4)).toEqual(['M4', 'MANUAL']);
     expect(says('on', 'P', 0)).toEqual(['P']);
-    expect(says('off', 'D', 4)).toEqual(['D4', 'NO TRAILER']);
-    expect(says('off', 'M', 4)).toEqual(['M4', 'NO TRAILER']);
-    expect(says('off', 'P', 0)).toEqual(['P', 'NO TRAILER']);
+    expect(says('off', 'D', 4)).toEqual(['D4', 'TRAILER', 'OFF']);
+    expect(says('off', 'M', 4)).toEqual(['M4', 'TRAILER', 'OFF']);
+    expect(says('off', 'P', 0)).toEqual(['P', 'TRAILER', 'OFF']);
     expect(says('busy', 'P', 0)).toEqual(['P', 'TRAILER', 'WAIT']);
   });
 

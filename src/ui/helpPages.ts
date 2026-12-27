@@ -1,9 +1,9 @@
-/** What the help panel says, page by page: every key, what the dashboard shows, how to handle the truck, and how to drive in rain, in fog and at night. */
-import type { Dash } from '../vehicles/Vehicle';
+/** What the help panel says, page by page: every key, what the dashboard shows, how to handle the truck, how to drive in rain, in fog and at night, and how to get along with the others. */
+import { allDark, type Dash } from '../vehicles/Vehicle';
 import { drawing, el } from './dom';
 import { Instruments } from './Instruments';
-import { allControls, ControlsList, outsideControls } from './keyList';
-import { LAMP_NAMES, LAMPS, lampPlate } from './lamps';
+import { allControls, automaticControls, ControlsList, signalControls } from './keyList';
+import { ARROWS, COMING_AND_GOING, LAMPS, lampPlate } from './lamps';
 import { withKeys } from './prompts';
 import { CAR, LEGS, TRACTOR, van } from './silhouettes';
 import { STOPS } from './stoppingDistances';
@@ -12,7 +12,7 @@ import type { Page } from './TabbedPanel';
 /** The full truck on a long grade: hot brakes, and an engine brake that is at work. */
 const EXAMPLE: Dash = {
   selector: 'D', gear: 7, rpm: 1700, redline: 2100, maxRpm: 2500,
-  lamps: { lowBeams: false, highBeams: false, parkingBrake: false, abs: false, stability: false, stabilityOff: false, antiLockOff: false, lowAir: false, hotBrakes: false },
+  lamps: allDark(),
   truck: {
     air: { front: 112, rear: 104, applied: 22 }, lowAir: 60, mostAir: 150, drum: 460, fades: 374, half: 558,
     engineBrake: 2, engineBrakeSteps: 3, retarding: true, trailer: 'on', oil: 60, boost: 0,
@@ -53,6 +53,12 @@ const SCENES = {
   // a tyre that rolls to the right, up onto a wedge of water
   floating: scene('<path class="asphalt" d="M0 74h300v18H0z"/><path class="water" d="M118 74c26 0 32-4 44-9s26-3 138-3v12z"/><path class="tyre" d="M128 7a31 31 0 1 0 0 62 31 31 0 1 0 0-62zm0 12a19 19 0 1 1 0 38 19 19 0 1 1 0-38z"/>'
     + '<path class="arrow" transform="translate(206 38)" d="M-16-3.2H2v-6.3L17 0 2 9.5V3.2h-18z"/><path class="arrow" transform="translate(80 52) rotate(-90)" d="M-16-3.2H2v-6.3L17 0 2 9.5V3.2h-18z"/>'),
+  // not to scale: at 45 mph three seconds are 200 feet
+  distance: scene(`${HILLS}<g transform="translate(0 30)">${ROAD}<g transform="translate(16 28.6)">${CAR}</g><g transform="translate(206 0)">${van(false)}${LEGS.up}</g></g>`
+    + '<path class="arrow" d="M76 58l11-7v4.6h97V51l11 7-11 7v-4.6H87V65z"/><text x="135.5" y="46">3 seconds</text>'),
+  // two that have met head-on. Yellow lamps flash at all corners
+  crash: scene(`${HILLS}<g transform="translate(0 30)">${ROAD}<g transform="translate(66 18.4) rotate(-3.5 14 22) scale(1.65)">${CAR}</g><g transform="translate(231 18.4) rotate(3.5 -14 22) scale(-1.65 1.65)">${CAR}</g></g>`
+    + `<path class="flash" d="${[-1, 1].map((way) => `M${148.5 + way * 90} 56h${way * 7}m${way * -8.5}-6l${way * 5}-5m${way * -5} 17l${way * 5} 5`).join('')}"/>`),
 };
 
 /** Rain that the wind drives a little to the left, always the same. */
@@ -80,8 +86,8 @@ const terms = (list: [string, string][], kind: string): HTMLElement =>
 export function helpPages(attribution: string[], change: () => void): Page[] {
   const sample = new Instruments();
   sample.update(9, 34, EXAMPLE); // so long that every needle has settled
-  const outside = new ControlsList(outsideControls);
-  outside.node.classList.add('in-a-row');
+  const byHand = new ControlsList(automaticControls);
+  byHand.node.classList.add('in-a-row');
   for (const { plate } of [sample, sample.truck]) plate.setAttribute('aria-hidden', 'true');
   return [
     {
@@ -100,7 +106,9 @@ export function helpPages(attribution: string[], change: () => void): Page[] {
         section('In the driver\'s seat',
           el('p', {}, ...withKeys('When you can read the dashboard, speed and gauges leave the screen. {instruments} brings them back. '
             + 'Warnings stand between the dials.')), terms(DIALS, 'dials-in-words')),
-        section('Lamps', el('ul', { class: 'legend' }, ...LAMP_NAMES.map((name) => el('li', {}, lampPlate(name), LAMPS[name].says)))),
+        section('Lamps', el('ul', { class: 'legend' }, el('li', {}, ...ARROWS.map(lampPlate), 'Turn signals, or both: hazard lights'),
+          ...COMING_AND_GOING.map((name) => el('li', {}, lampPlate(name), LAMPS[name].says))),
+          el('p', {}, 'A turn signal goes off by itself after a turn, but not after a lane change.')),
         section('Postmiles (PM)', el('p', {}, 'The numbers on the white paddles beside the road: miles from the south end of the county.')),
         section('Truck gauges', sample.truck.plate, terms(GAUGES, 'gauges')),
       ],
@@ -146,7 +154,6 @@ export function helpPages(attribution: string[], change: () => void): Page[] {
           el('p', {}, 'Water stands in the wheel tracks where the road is level, at low points and along the edges. From about 45 mph on it lifts your tires off '
             + 'the road. Then steering and brakes do next to nothing. If only one side is in the water, the car pulls that way.'),
           steps('Let go of {throttle}.', 'Hold the steering wheel straight, and do not brake hard.', 'Wait until the tires grip again. That takes a second or less.')),
-        section('Auto-drive', el('p', {}, ...withKeys('It slows down for rain, fog and darkness by itself. {autodrive} switches it on.'))),
         section('The truck in the rain',
           el('p', {}, ...withKeys('The empty truck is the difficult one. Its tires carry little, so they slide and float first, and if they lock in a bend it '
             + 'folds up. Leave the anti-lock brakes on: {antiLock} switches them. The full truck tips over in bends as it does on a dry road.'))),
@@ -155,7 +162,27 @@ export function helpPages(attribution: string[], change: () => void): Page[] {
             + '430 feet, but in thick fog they only blind you. Fog also leaves the road a little damp: allow a few more feet to stop.')),
         section('Lights and wipers',
           el('p', {}, 'They look after themselves. On a dark road high beams come on above 25 mph. You can also switch them by hand:'),
-          outside.node),
+          byHand.node),
+      ],
+    },
+    {
+      name: 'Traffic',
+      content: [
+        section('How much traffic',
+          el('p', {}, ...withKeys('Choose it on the start screen or in the menu, {pause}: from an empty road to a holiday weekend. It works at once, also in the middle of a drive.'))),
+        section('Keeping your distance', SCENES.distance,
+          el('p', {}, 'When the one ahead passes a sign, count three seconds until you pass it. Take twice as long on a wet road, and in the truck.')),
+        section('After a crash', SCENES.crash,
+          el('p', {}, ...withKeys('Press {reset}. It puts you back in your lane, and whoever is in the way there is gone, wrecks too.')),
+          el('p', {}, 'After a light bump the others drive on. After a real crash they stay where they are, with their hazard lights on.')),
+        section('Auto-drive',
+          el('p', {}, ...withKeys('{autodrive} switches it on. Steer or brake to take over. It waits for a gap before it pulls out, keeps its distance, and slows down for rain, fog and darkness.')),
+          el('p', {}, ...withKeys('It follows, but it does not overtake. If somebody blocks the road for good, take over and drive around them, or press {reset}.'))),
+        section('Signals and horn', new ControlsList(signalControls).node,
+          el('p', {}, 'Whoever slows down ahead with a blinking light is about to turn off or stop. No gap to pull out? Signal and wait: soon somebody lets you in.')),
+        section('Letting others by',
+          el('p', {}, 'If five or more follow you, pull into the next pullout and let them by: that is the law in California. If you stop in your lane, they honk and drive around you as soon as the '
+            + 'other lane is free.')),
       ],
     },
   ];

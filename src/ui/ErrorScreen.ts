@@ -25,7 +25,7 @@ function advise(message: string, { started, quality }: Doing): Advice {
     return {
       title: 'This browser cannot draw the game',
       steps: [
-        'Update your browser. Current versions of Chrome, Edge, Firefox and Safari all work.',
+        'Update your browser, or use an up-to-date Chrome, Edge or Firefox.',
         'Turn on graphics acceleration in the browser’s system settings, then restart the browser.',
         'If it still fails, update your graphics driver.',
       ],

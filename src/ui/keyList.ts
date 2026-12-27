@@ -3,7 +3,7 @@ import type { Action } from '../config/controls';
 import type { VehicleId } from '../vehicles/catalog';
 import { el } from './dom';
 import { wholeStick, wholeWheel, type PartName } from './partNames';
-import { cap, dialNow, inHand, isGamepad, noKey, partCap, placesOf, prompts, withKeys, type Place } from './prompts';
+import { cap, dialNow, inHand, isGamepad, noKey, onlyOne, partCap, placeName, placesOf, prompts, withKeys, type Place } from './prompts';
 
 interface Row {
   does: string;
@@ -21,15 +21,15 @@ const pedalsAndWheel = (): Row[] => {
   return [
     { does: 'Accelerate', actions: ['throttle'] },
     { does: using === 'keys' ? 'Brake, harder when held' : 'Brake', actions: ['brake'] },
-    { does: 'Reverse', how: using === 'keys' ? 'Stop, then hold the brake' : again ? 'Stop, then brake again' : 'Stop, then {shiftDown}' },
     { does: 'Steer', actions: ['left', 'right'] },
-    { does: 'Parking brake', actions: ['handbrake'] },
+    { does: 'Reverse', how: using === 'keys' ? 'Stop, then hold the brake' : again ? 'Stop, then brake again' : 'Stop, then {shiftDown}' },
   ];
 };
+const PARKING_BRAKE: Row = { does: 'Parking brake', actions: ['handbrake'] };
 
 /**
- * What a new player needs with this vehicle, for the start screen, the most important things first: a low window has no room for the last ones. The map and
- * help have buttons there, and the menu has one on the driving display.
+ * What a new player needs with this vehicle, for the start screen, the most important things first: a low window has no room for the last ones. Down to auto-drive the list
+ * is there in every window of a laptop (start.css sees to that). The map and help have buttons there, and the menu has one on the driving display.
  */
 export const firstControls = (vehicle: VehicleId): Row[] => {
   const truck = vehicle !== 'car';
@@ -39,17 +39,27 @@ export const firstControls = (vehicle: VehicleId): Row[] => {
     { does: 'Change view', actions: ['camera'] },
     { does: 'Back on the road', actions: ['reset'] },
     { does: 'Auto-drive', actions: ['autodrive'] },
+    { does: 'Turn signals', actions: ['signalLeft', 'signalRight'] },
+    { does: 'Horn', actions: ['horn'] },
+    PARKING_BRAKE,
     ...(truck ? [{ does: 'Mirrors', actions: ['mirrors'] }, { does: 'Uncouple the trailer', actions: ['trailer'] }] satisfies Row[] : []),
     { does: 'Shift by hand', actions: ['shiftUp', 'shiftDown'] },
     ...(truck ? [] : [{ does: 'Stability control', actions: ['stability'] }] satisfies Row[]),
   ];
 };
 
-/** What is switched on at the outside of a vehicle. */
-export const outsideControls = (): Row[] => [
+/** What looks after itself, and can be switched by hand as well. */
+export const automaticControls = (): Row[] => [
   { does: 'Headlights', actions: ['headlights'] },
   { does: 'High beams', actions: ['highBeams'] },
   { does: 'Windshield wipers', actions: ['wipers'] },
+];
+
+/** What one tells the others on the road with. */
+export const signalControls = (): Row[] => [
+  { does: 'Turn signals, left and right', actions: ['signalLeft', 'signalRight'] },
+  { does: 'Hazard lights', actions: ['hazards'] },
+  { does: 'Horn', actions: ['horn'] },
 ];
 
 /** Everything, for the help panel. The controls screen has the same groups. */
@@ -58,6 +68,7 @@ export const allControls = (): Group[] => [
     title: 'Driving',
     rows: [
       ...pedalsAndWheel(),
+      PARKING_BRAKE,
       { does: 'Shift up, down by hand', actions: ['shiftUp', 'shiftDown'] },
       { does: 'Automatic or manual shifting', actions: ['gearbox'] },
       { does: 'Stability control (car)', actions: ['stability'] },
@@ -96,16 +107,22 @@ export const allControls = (): Group[] => [
       { does: 'Set the speed', how: 'Scroll' },
     ],
   },
-  { title: 'Lights and wipers', rows: outsideControls() },
+  {
+    title: 'Lights, horn and wipers',
+    rows: [
+      { does: 'Headlights, high beams, wipers', actions: ['headlights', 'highBeams', 'wipers'] },
+      ...signalControls(),
+    ],
+  },
   {
     title: 'Getting around',
     rows: [
       { does: 'Back on the road', actions: ['reset'] },
       { does: 'Route map', actions: ['map'] },
-      { does: 'Next landmark', actions: ['nextLandmark'] },
-      { does: 'Previous landmark', actions: ['previousLandmark'] },
+      { does: 'Next, previous landmark', actions: ['nextLandmark', 'previousLandmark'] },
       { does: 'Menu', actions: ['pause'] },
       { does: 'Help', actions: ['help'] },
+      { does: 'Sound on, off', actions: ['sound'] },
       { does: 'Frame rate', actions: ['stats'] },
     ],
   },
@@ -129,7 +146,7 @@ function capsFor(actions: Action[]): Node[] {
   for (let k = 0; k < Math.max(...places.map((list) => list.length)); k++) {
     const now = places.map((list) => list[k]);
     const caps = now.map((place, i) => place && cap(place, actions[i]));
-    if (!caps.filter((c) => c && isNew(c.textContent!)).length) continue;
+    if (!now.filter((place, i) => place && isNew(placeName(place, actions[i], onlyOne(place, actions[i])))).length) continue;
     const whole = bothWays(now, actions.includes('left'));
     const each = caps.flatMap((c, i) => [!k && isApart(now[i]) && !isApart(now[i - 1]) ? 'Key' : null, c ?? noKey(k ? '' : 'No key')]);
     // what belongs together stays together if there is no room for all of it side by side

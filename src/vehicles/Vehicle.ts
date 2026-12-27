@@ -78,7 +78,14 @@ export interface TyreContact {
   lifted?: number;
 }
 
-export type Lamp = 'lowBeams' | 'highBeams' | 'parkingBrake' | 'abs' | 'stability' | 'stabilityOff' | 'antiLockOff' | 'lowAir' | 'hotBrakes';
+/** The two arrows are those of the turn signals. */
+export type Lamp = 'leftArrow' | 'rightArrow' | 'lowBeams' | 'highBeams' | 'parkingBrake' | 'abs' | 'stability' | 'stabilityOff' | 'antiLockOff' | 'lowAir' | 'hotBrakes';
+
+/** None of them is lit, as when a vehicle has just been made. */
+export const allDark = (): Record<Lamp, boolean> => ({
+  leftArrow: false, rightArrow: false, lowBeams: false, highBeams: false, parkingBrake: false, abs: false, stability: false, stabilityOff: false, antiLockOff: false,
+  lowAir: false, hotBrakes: false,
+});
 
 /** What a truck's dashboard has on top of a car's. */
 export interface TruckDash {
@@ -102,13 +109,25 @@ export interface TruckDash {
   boost: number;
 }
 
+/** Which turn signals are switched on. Hazard lights are both. */
+export type Signal = 'off' | 'left' | 'right' | 'both';
+
 /** What is switched on at the outside of a vehicle. Brake and reverse lamps go by themselves. */
 export interface Outside {
   /** With the headlights go the tail lamps, the marker lamps and the one over the license plate. */
   headlights: 'off' | 'low' | 'high';
   /** Speed of the wipers, 0 for off: 1 now and then, 2 all the time, 3 fast. */
   wipers: 0 | 1 | 2 | 3;
+  signal: Signal;
+  /** Turn signals blink: true while their lamps are lit. */
+  flash: boolean;
+  /** The driver holds the horn. */
+  horn: boolean;
 }
+/** Whether the turn signals of one side are lit at this moment. */
+export const blinks = ({ signal, flash }: Outside, side: 'left' | 'right'): boolean => flash && (signal === side || signal === 'both');
+/** Everything is off, as when a vehicle has just been made. */
+export const allOff = (): Outside => ({ headlights: 'off', wipers: 0, signal: 'off', flash: false, horn: false });
 
 /** What the instruments show. */
 export interface Dash {
@@ -120,7 +139,7 @@ export interface Dash {
   /** Where the red zone starts, and the end of the scale. */
   redline: number;
   maxRpm: number;
-  /** Warning lamps that are lit. `abs` and `stability` are lit while they are working. */
+  /** Lamps that are lit. `abs` and `stability` are lit while they are working, and the arrows blink together with the lamps outside. */
   lamps: Record<Lamp, boolean>;
   /** Fuel in the tank, 0 to 1. */
   fuel: number;
@@ -131,6 +150,31 @@ export interface Dash {
   truck?: TruckDash;
 }
 
+/** What the engine does, for the sound of it. */
+export interface EngineNote {
+  rpm: number;
+  /** Pull at the crankshaft as a share of the most that it can give at this speed, 0 to 1; or of what it takes to turn it without fuel, 0 to -1. */
+  load: number;
+  /** How hard the engine brake pulls, and how hard the turbocharger blows, 0 to 1. A car has neither. */
+  brake: number;
+  boost: number;
+  /** Its limiter holds it back: at its top speed it gets fuel for a moment, then none, again and again. `load` is then what it would do if it were allowed to. */
+  cut: boolean;
+}
+
+/**
+ * Something short that can be heard: air that the foot brake lets go; the button of the parking brake pushed in or pulled out; the air dryer, when the compressor stops; the lever of the gearbox; a gear that
+ * goes in; the trailer that locks onto the plate or comes off it; a switch for lamps or wipers that the driver presses (the game tells of that one); and a sign that it breaks off, or a marker post of plastic
+ * that it drives over.
+ */
+export type Noise = 'brakeAir' | 'parkingBrakeOff' | 'parkingBrakeOn' | 'airDryer' | 'lever' | 'gear' | 'coupled' | 'uncoupled' | 'switch' | 'sign' | 'post';
+
+/**
+ * A trailer, for auto-drive. Metres from the centre of mass of the vehicle that pulls it back to the kingpin; from there forward to its front wall, back to its end, and back to its axles; half of its width; and how
+ * far it is turned to the right compared with that vehicle, radians.
+ */
+export interface Towed { readonly pin: number; readonly ahead: number; readonly behind: number; readonly base: number; readonly half: number; readonly turned: number }
+
 /** What auto-drive has to know about a vehicle to steer it. */
 export interface Handling {
   /**
@@ -138,8 +182,18 @@ export interface Handling {
    * right) while its tyres have to pull sideways this hard, m/s^2. On a banked road that is less than the bend alone would ask.
    */
   steerFor(curvature: number, pull: number): number;
-  /** Metres from the centre of mass back to its rear axle. */
+  /** Metres from the centre of mass back to its rear axle, and forward to its front bumper. */
   rearAxle: number;
+  nose: number;
+  /** And back to its own end; and half of its width. */
+  tail: number;
+  half: number;
+  /** The tightest that it can turn, 1 / metres; how much that changes in a second at most, because the steering wheel takes its time; and how quickly it gets going on the flat, m/s^2. */
+  sharpest: number;
+  steers: number;
+  pulls: number;
+  /** The trailer, while it is on. Good until the next call. */
+  towed(): Towed | null;
   /** Angle at which the rear tyres run in a bend, radians per m/s^2 of sideways pull. */
   rearSlip: number;
   /** Metres that it has to keep to the outside of a bend of this curvature, because its trailer cuts the corner. */
@@ -216,17 +270,26 @@ export interface Vehicle {
   readonly handling: Handling;
   /** How far its steering wheel turns from the middle to the end stop, radians. A real steering wheel has to know that. */
   readonly steeringLock: number;
+  /** How far it is turned now, radians to the right. */
+  readonly steeringWheel: number;
   readonly bodies: readonly VehicleBody[];
+  /** Those that are joined: all of them, but not a trailer that has been left somewhere. */
+  readonly joined: readonly VehicleBody[];
   /** Forward speed in m/s, negative in reverse. */
   readonly speed: number;
   readonly dash: Dash;
-  /** Set by the game (game/Outdoors.ts). */
+  readonly engineNote: Readonly<EngineNote>;
+  /** What was to be heard since the last frame, and how strong it was, 0 to 1. The vehicle adds to it, and the game empties it when it has been heard. */
+  readonly noises: { what: Noise; strength: number }[];
+  /** Set by the game: lamps and wipers by game/Outdoors.ts, the turn signals by TurnSignals.ts, and the horn by whoever holds it. */
   readonly outside: Outside;
   /** The gauges on the dashboard of its model, or null if that has none. */
   readonly cockpit: Cockpit | null;
   /** The windows of its cabin and the wipers on them, or null if its model has none. */
   readonly glass: CabGlass | null;
   readonly tyres: readonly TyreContact[];
+  /** Those of the bodies that are joined: on them it rolls. */
+  readonly rolling: readonly TyreContact[];
   /** Number of wheels touching something. */
   readonly wheelsDown: number;
   /** True when it is lying on its side or roof. */
@@ -242,6 +305,11 @@ export interface Vehicle {
   command(what: VehicleCommand): string | null;
   /** One physics tick, called just before the physics world steps. */
   tick(dt: number, input: DriveInput): void;
+  /**
+   * Something that moves comes near, so it must not sleep: for the physics engine a sleeping body is a wall in the tick in which it is hit, and nobody works out
+   * its wheels while it is pushed. Call it before every `tick` for as long as that is so.
+   */
+  disturb(): void;
   /** Called after each physics step, to remember where it was and is. */
   afterStep(): void;
   /** Moves the visible model to `alpha` (0..1) of the way between the last two ticks. */

@@ -78,24 +78,25 @@ function planes(at, faces, group) {
   return own;
 }
 
-/** Where the ends a and b of an edge would best meet, and what that costs. Among places that are equally good the middle is. */
-function meeting(at, own, a, b) {
+/** Where the ends a and b of an edge would best meet, and what that costs, `dear` times as much as elsewhere. Among places that are equally good the middle is. */
+function meeting(at, own, a, b, dear) {
   const [p, q, all] = [at[a], at[b], added(own[a], own[b])];
   const middle = p.map((v, k) => (v + q[k]) / 2);
   const long = Math.hypot(...minus(p, q));
   const corner = nearest(all);
   const places = [middle, p, q, ...(corner && Math.hypot(...minus(corner, middle)) < 2 * long ? [corner] : [])];
-  const costs = places.map((place) => square(all, place));
+  const costs = places.map((place) => dear * square(all, place));
   const least = Math.min(...costs);
   return { a, b, all, place: places[costs.findIndex((cost) => cost <= least + 1e-12)], cost: least, long };
 }
 
-/** Draws together as many edges as can be without one getting in the way of another. Returns the triangles as they are then. */
-function drawnTogether(at, own, faces, most) {
+/** Draws together as many edges as can be without one getting in the way of another. Returns the triangles as they are then. `dear` are the prices of the triangles, see meeting(). */
+function drawnTogether(at, own, faces, most, dear) {
   const round = at.map(() => []); // the triangles round every corner
   faces.forEach((face, k) => face.forEach((corner) => round[corner].push(k)));
   const edges = new Map(faces.flatMap(pairs).map(([a, b]) => [nameOf(a, b), [a, b]]));
-  const list = [...edges.values()].map(([a, b]) => meeting(at, own, a, b)).filter(({ cost }) => cost < most).sort((p, q) => p.cost - q.cost || p.long - q.long);
+  const price = round.map((own) => Math.max(1, ...own.map((k) => dear[k])));
+  const list = [...edges.values()].map(([a, b]) => meeting(at, own, a, b, Math.max(price[a], price[b]))).filter(({ cost }) => cost < most).sort((p, q) => p.cost - q.cost || p.long - q.long);
   const busy = new Set();
   const left = [...faces];
   for (const { a, b, all, place } of list) {
@@ -123,13 +124,14 @@ function drawnTogether(at, own, faces, most) {
 /**
  * `off` is how far the surface may move on average, metres. Edges where it bends by more than `crease` radians stay sharp. Colours and pictures are lost.
  * With `groups` [{ start, count }], as mergeGeometries() makes them, parts of a shape stay apart, and no gaps open between them. The copy has the same groups.
+ * A group may have an `off` of its own.
  */
 export function coarser(shape, off, crease = 0.6, groups = []) {
   let { at, faces, group } = taken(shape, groups);
   const own = planes(at, faces, group);
   for (let before = Infinity; faces.length < before;) {
     before = faces.length;
-    ({ faces, group } = whole(drawnTogether(at, own, faces, off ** 2), group));
+    ({ faces, group } = whole(drawnTogether(at, own, faces, off ** 2, group.map((g) => (off / (groups[g]?.off ?? off)) ** 2)), group));
   }
   const sorted = [...faces.keys()].sort((a, b) => group[a] - group[b]);
   const position = new THREE.BufferAttribute(Float32Array.from(sorted.flatMap((k) => faces[k]).flatMap((k) => at[k])), 3);

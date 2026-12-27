@@ -37,11 +37,12 @@ that are left in the code only keep the calculation stable, or tell how the shap
 | More slowing when you lift off | `engine.drag` |
 | Gentler or sharper pedals with the keys | `pedals`: how far a pedal is down after so many seconds |
 | More slippery gravel, dirt or grass | `surfaces`, near the top of the file |
-| A wet road that is more slippery, or less | `surfaces.asphalt.wet`: `grip` for the whole road, `slide` for what is left of that once a tire slides. `water.perSpeed` for how much worse it gets with speed |
+| A wet road that is more slippery, or less | `surfaces.asphalt.wet`: `grip` for the whole road, `slide` for what is left of that once a tire slides. The drivers of the traffic go by `grip` as well. `water.perSpeed` for how much worse it gets with speed |
 | More puddles, or none | `water.puddles`: `many` is 1 as delivered and 0 without any, `deepest` is in millimeters, `onGravel` how many times deeper they are beside the asphalt, and `onBridge` the film on bridges |
 | A road that is drier in fog, or damper | `damp` under `fog` in `src/config/conditions.ts`: 0 is dry, 1 is wet all over |
 | Tires that float sooner, as worn ones do | `sedan.tires.tread`: 6.5 mm as delivered, 1.6 is worn out |
 | An auto-drive that is more careful, or bolder, in the rain and at night | `autopilot.wet` and `autopilot.sight` |
+| An auto-drive that swings out into its lane more gently, or more sharply | `autopilot.joins`. How big a gap it waits for depends on `sedan.pulls`, which says how quickly the car gets going: change it when the car gets much faster or slower |
 | Rocks beside the road that do not stop the car | raise `scenery.smallestRock`: it drives over smaller ones |
 
 If you replace the model with your own car, set `size`, `wheelbase`, `track`, `wheels.radius`, `bodyAhead`, `groundClearance` and
@@ -97,7 +98,8 @@ steering wheel straight, do not brake hard, and wait. The first time, the game s
 
 **Auto-drive** goes 8 to 12% slower on a wet road. It never goes faster than it can see and stop. At night the high beams, which come on by themselves on a dark
 road, are enough for 55 mph, and low beams for 41. In rain and fog there are only low beams: 34 mph. In fog so thick that one sees 160 ft it goes 31 mph, by
-day too. When the weather changes it slows down gently, and also when it takes the wheel from somebody who drives faster than that.
+day too. When the weather changes it slows down gently, and also when it takes the wheel from somebody who drives faster than that. Behind others it keeps 1.8 seconds and 10 feet, and 2.5 seconds on a wet road:
+`autopilot.follows`. The truck has its own numbers there.
 
 **Beside the road** the tires feel what you see: gravel where people stop, and elsewhere a strip of dirt along the asphalt and then grass. Gravel holds only 8% less
 in the rain, bare earth and grass a third less, and damp sand even a little more than dry.
