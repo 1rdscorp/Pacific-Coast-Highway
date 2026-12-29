@@ -40,6 +40,10 @@
   box-shadow: 0 0 0 0.16rem var(--white), inset 0 0 0 0.16rem var(--white);
 }
 
+.map-goal { position: absolute; left: 0; top: 0; pointer-events: none; }
+.map-goal::before { content: ''; position: absolute; left: -0.1rem; top: -2rem; width: 0.2rem; height: 2rem; background: var(--ink); }
+.map-goal::after { content: ''; position: absolute; left: 0.1rem; top: -2rem; width: 1.3rem; height: 0.95rem; background: var(--yellow); box-shadow: inset 0 0 0 0.14rem var(--ink); }
+
 /* North arrow and scale */
 .map-scale {
   position: absolute; right: 1.1rem; bottom: 1.1rem; display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.7rem 0.35rem; border-radius: 0.4rem;

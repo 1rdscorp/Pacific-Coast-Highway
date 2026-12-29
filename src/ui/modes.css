@@ -1,0 +1,110 @@
+/* Free Drive, Delivery and Driving School: the choice, the lists, the briefing, the live score and the result. */
+
+.modes { display: grid; grid-template-columns: 1fr 0.9fr 1.35fr; margin-bottom: 0.9rem; padding: 0.16rem; border-radius: 0.55rem; background: #0000003d; }
+.modes label { position: relative; display: grid; place-content: center; min-height: 2.05rem; border-radius: 0.42rem; cursor: pointer; }
+.modes b { font-size: 1rem; font-weight: 800; }
+.modes input { appearance: none; position: absolute; inset: 0; margin: 0; border-radius: inherit; cursor: pointer; }
+.modes label:hover { background: #ffffff1f; }
+.modes label:has(:checked) { background: var(--yellow); color: var(--ink); }
+
+/* The lists stand where vehicles, landmarks and directions are otherwise. */
+.journey:not([data-mode='free']) :is(.vehicles, .places, .headings), .journey:not([data-mode='delivery']) .jobs, .journey:not([data-mode='school']) .lessons { display: none; }
+.start[data-mode='school'] .conditions, .start:not([data-mode='school']) .brief { display: none; }
+.tasks { display: grid; gap: 0.35rem; padding-top: 0.6rem; border-top: 0.13rem solid color-mix(in srgb, var(--white) 50%, transparent); }
+.tasks legend { float: left; margin-bottom: 0.35rem; font-weight: 800; }
+.task {
+  clear: both; position: relative; display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 0.85rem; min-height: 3.35rem; padding: 0.35rem 0.8rem 0.3rem;
+  border-radius: 0.5rem; box-shadow: inset 0 0 0 0.11rem color-mix(in srgb, var(--white) 50%, transparent); line-height: 1.2; cursor: pointer;
+}
+.task input { appearance: none; position: absolute; inset: 0; margin: 0; border-radius: inherit; cursor: pointer; }
+.task b { font-size: 1.08rem; font-weight: 800; }
+.task-blurb { grid-column: 1; font-size: 0.92rem; }
+.mark { grid-area: 1 / 2 / span 2; display: grid; justify-items: end; gap: 0.1rem; }
+.mark small { font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.task:hover { background: #ffffff1a; }
+.task:has(input:checked) { background: var(--white); color: var(--ink); box-shadow: none; }
+
+.stars { display: inline-flex; }
+.stars svg { width: 1.15rem; height: 1.15rem; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.stars .earned { fill: var(--yellow); stroke: var(--ink); }
+.journey .task:not(:has(input:checked)) .earned { stroke: var(--yellow); }
+
+.brief { padding: 1.05rem 1.3rem 1.15rem; line-height: 1.35; }
+.brief h2 { font-size: 1.4rem; font-weight: 800; line-height: 1.15; }
+.brief h3 { margin: 0.6rem 0 0.15rem; font-size: 1rem; font-weight: 800; }
+.brief p { margin-top: 0.4rem; font-size: 0.97rem; }
+.brief .with { margin-top: 0; font-size: 0.92rem; }
+.brief li { position: relative; padding-left: 0.9rem; font-size: 0.95rem; }
+.brief li::before { content: ''; position: absolute; left: 0; top: 0.5em; width: 0.4rem; height: 0.4rem; border-radius: 50%; background: var(--green); }
+
+/* On the road: the time that is left and the points, on the green sign at the top. */
+.next .live { display: flex; gap: 0.9rem; padding-left: 0.9rem; border-left: 0.13rem solid color-mix(in srgb, var(--white) 60%, transparent); font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.next .live small { margin-left: 0.25rem; font-size: 0.8em; font-weight: 600; }
+.next .live .late { color: var(--yellow); }
+
+.result { place-self: center; display: grid; gap: 0.75rem; width: min(100%, 34rem); max-height: 100%; padding: 1.5rem 1.7rem 1.5rem; overflow: auto; }
+.result header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.result header p { font-size: 1rem; }
+.result h2 { font-size: 1.95rem; font-weight: 800; line-height: 1.1; }
+.result .stars svg { width: 2.5rem; height: 2.5rem; stroke-width: 1.2; }
+.points { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.5rem; }
+.points b { font-size: 2.6rem; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+.points .aside { margin-left: auto; font-size: 0.95rem; }
+.result table { width: 100%; border-collapse: collapse; }
+.result tr + tr :is(th, td) { border-top: 1px solid var(--hairline); }
+.result :is(th, td) { padding: 0.24rem 0; font-size: 1rem; font-weight: 400; text-align: left; }
+.result th { width: 32%; font-weight: 600; }
+.result td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.result .lost td:last-child { font-weight: 800; }
+.tip { padding: 0.55rem 0.8rem; border-radius: 0.45rem; background: #0067471f; }
+.ways { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.ways .button { flex: 1 0 auto; }
+.ways .primary { flex: 1 0 100%; }
+
+/* Shallow windows */
+@media (max-height: 53.5em) and (min-width: 42.5625em) {
+  .journey header > p { display: none; }
+  .journey h1 { align-self: center; grid-row: span 2; }
+  .shield { width: 3rem; }
+  .modes { margin-bottom: 0.65rem; }
+  .brief { font-size: 0.95rem; line-height: 1.25; }
+}
+@media (max-height: 41.25em) and (min-width: 42.5625em) {
+  .modes { margin-bottom: 0.5rem; }
+  .modes label { min-height: 1.8rem; }
+  .shield { width: 2.5rem; }
+  .task { min-height: 2.9rem; padding-block: 0.25rem 0.2rem; }
+  .result { gap: 0.5rem; padding-block: 1rem; }
+  .result :is(th, td) { padding-block: 0.12rem; }
+}
+/* Shallower still: the sign of the highway shrinks, so that everything one chooses stays in sight. */
+@media (max-height: 38em) and (min-width: 42.5625em) {
+  .journey { padding-top: 0.6rem; }
+  .journey header { padding-bottom: 0.4rem; }
+  .journey h1 { font-size: 1.4rem; }
+  .shield { width: 1.9rem; }
+  .modes { margin-bottom: 0.4rem; padding: 0.1rem; }
+  .modes label { min-height: 1.6rem; }
+  .vehicles { margin-bottom: 0.45rem; }
+  .places { padding-top: 0.3rem; }
+  .place, .paused .place { padding-block: 0.12rem; }
+  .journey > .button { min-height: 2.4rem; margin-bottom: 0.45rem; }
+  .go { padding-block: 0.45rem 0.6rem; }
+  .tasks { gap: 0.25rem; padding-top: 0.35rem; }
+  .tasks legend { margin-bottom: 0.2rem; }
+  .task { min-height: 2.6rem; padding-block: 0.12rem 0.1rem; line-height: 1.12; }
+  .brief { font-size: 0.86rem; }
+  .brief p, .brief li { font-size: 0.86rem; line-height: 1.2; }
+}
+@media (max-width: 60em) {
+  .modes b { font-size: 0.92rem; }
+  .brief { padding: 0.95rem 1rem 1rem; }
+}
+@media (max-width: 42.5em) {
+  .next .live { padding-left: 0; border: 0; }
+}
+@media (forced-colors: active) {
+  .modes label, .task { border: 1px solid; }
+}
+
+.hint { text-wrap: balance; }

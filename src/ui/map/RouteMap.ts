@@ -37,6 +37,9 @@ export class RouteMap {
   private readonly names = el('div', { class: 'map-names' });
   private readonly car = el('i', { class: 'map-car' });
   private readonly pin = el('i', { class: 'map-pin', hidden: true });
+  private readonly invites = new Live(el('p'));
+  /** Where a delivery or a lesson goes to. */
+  private readonly goal = el('i', { class: 'map-goal', hidden: true });
   private readonly scaleBar = el('i');
   private readonly title = new LiveLine();
   private readonly postmile = new Live(el('b'));
@@ -62,7 +65,7 @@ export class RouteMap {
       onpointerleave: () => this.preview(null),
       onclick: (e) => this.point(e as PointerEvent, true),
     },
-      this.canvas, el('p', { class: 'map-sea', 'aria-hidden': 'true' }, 'Pacific Ocean'), this.names, this.car, this.pin,
+      this.canvas, el('p', { class: 'map-sea', 'aria-hidden': 'true' }, 'Pacific Ocean'), this.names, this.goal, this.car, this.pin,
       el('p', { class: 'map-scale', 'aria-hidden': 'true' }, el('b', {}, 'N'), this.scaleBar, `${SCALE_MILES} mi`),
     );
     this.root = el('section', { class: 'cover', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'map-title', hidden: true },
@@ -70,7 +73,7 @@ export class RouteMap {
         this.land,
         el('header', { class: 'map-title' },
           el('h2', { id: 'map-title' }, 'Route map'),
-          el('p', {}, 'Choose a place, or any spot on the road, to drive from there.'),
+          this.invites.node,
         ),
         el('button', { class: 'button', type: 'button', onclick: () => actions.close() }, 'Close', wayBack('map')),
         el('div', { class: 'map-readout' },
@@ -180,6 +183,12 @@ export class RouteMap {
     this.put(this.car, p.x, p.z);
     this.car.style.rotate = `${p.heading + (direction > 0 ? 0 : Math.PI)}rad`;
     this.strip.showCar(s);
+    const { task } = this.state;
+    this.goal.hidden = !task;
+    this.invites.text(task ? 'The flag marks where to go. Choose a place on the road, and you drive from there without a score.' : 'Choose a place, or any spot on the road, to drive from there.');
+    if (!task) return;
+    const to = this.section.road.at(task.goal);
+    this.put(this.goal, to.x, to.z);
   }
 
   private put(marker: HTMLElement, x: number, z: number): void {

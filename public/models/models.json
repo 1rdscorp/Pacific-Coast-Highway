@@ -249,6 +249,11 @@
       ],
       "made": "b6e090a496b925cf"
     },
+    "road-cone": {
+      "file": "roadside/road-cone.glb",
+      "about": "Orange traffic cone of the driving school and the deliveries. 0.71 m tall, its base 0.36 m square, ground at y = 0. The material called \"reflector\" is the part that shines in headlights.",
+      "made": "cfa43b33111d077d"
+    },
     "delineator": {
       "file": "roadside/delineator.glb",
       "about": "Flexible white marker post for the outside of bends. 1.2 m tall, front faces +Z, ground at y = 0. The material called \"reflector\" is the part that shines in headlights.",

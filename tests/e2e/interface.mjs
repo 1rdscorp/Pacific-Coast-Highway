@@ -958,9 +958,9 @@ for (const [width, height, text = 16] of [...WINDOWS, [320, 568], ...LARGE]) {
   await page.setViewportSize({ width, height });
   await textSize(text);
   const seen = [];
-  for (let k = 0; k < 5; k++) {
+  for (let k = 0; k < 6; k++) {
     await picture(`help-${k}-${width}-${text}`);
-    if ((k === 2 || k === 3) && width === 1280 && text === 16) help.push(await helpPage());
+    if ([2, 3, 4].includes(k) && width === 1280 && text === 16) help.push(await helpPage());
     const { sideways, down } = await page.evaluate(() => {
       const sheet = document.querySelector('.pages');
       return { sideways: sheet.scrollWidth - sheet.clientWidth, down: sheet.scrollHeight - sheet.clientHeight };
@@ -971,7 +971,7 @@ for (const [width, height, text = 16] of [...WINDOWS, [320, 568], ...LARGE]) {
     await press('ArrowRight');
   }
   if (width === 1280 && text === 16) help.push(await helpPage());
-  await press('ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft');
+  await press('ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft');
   const narrow = width <= 680 || text > 16;
   const fits = seen.every((q) => q.sideways === 0 && (narrow || q.down === 0) && q.outside.length === 0 && q.cutOff.length === 0);
   check(`the help pages fit a window of ${width} by ${height}${largeText(text)}${narrow ? ', where they scroll' : ''}`, fits, seen);
@@ -983,14 +983,15 @@ await page.getByRole('tab', { name: 'Dashboard' }).click();
 const tab = await page.getByRole('tab', { name: 'Dashboard' }).evaluate((n) => { const { color, backgroundColor } = getComputedStyle(n); return `${window.rgb(color)} on ${window.rgb(backgroundColor)}`; });
 check('the name of the chosen page can be read while the mouse is on it', tab === `${WHITE} on 20,25,27`, tab);
 help.splice(1, 0, await helpPage());
-check('it has five pages, for arrow keys and for the mouse', help.map((p) => `${p.pages} ${p.tab}`).join() === '1 Controls,1 Dashboard,1 Truck,1 Weather,1 Traffic', help);
+check('it has six pages, for arrow keys and for the mouse', help.map((p) => `${p.pages} ${p.tab}`).join() === '1 Controls,1 Dashboard,1 Truck,1 Modes,1 Weather,1 Traffic', help);
 check('they explain the gauges, also those in the cabin, bends, going downhill, coupling and backing up',
   /In the driver's seat.*Truck gauges/.test(help[1].parts) && help[2].parts === 'Taking bends,Going downhill,Uncoupling the trailer,Backing up,Coupling the trailer', help);
-check('and how to drive on wet roads, in fog and in the dark', help[3].parts === 'Time and weather,Wet roads,Deep puddles,The truck in the rain,Fog and darkness,Lights and wipers', help[3]);
+check('and how to drive on wet roads, in fog and in the dark', help[4].parts === 'Time and weather,Wet roads,Deep puddles,The truck in the rain,Fog and darkness,Lights and wipers', help[4]);
+check('and the deliveries and the driving school', help[3].parts === 'Free Drive,Delivery,Points,Driving School,Backing a trailer,Starting again', help[3]);
 const about = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.help [data-page=Traffic] section')].map((n) => [n.firstChild.textContent, n.textContent])));
 check('and how to get along with the others: what helps after a crash, and that auto-drive does not overtake',
-  help[4].parts === 'How much traffic,Keeping your distance,After a crash,Auto-drive,Signals and horn,Letting others by' && /Press R\. .*back in your lane.*wrecks/.test(about['After a crash'])
-    && /P switches it on.*does not overtake.*press R/.test(about['Auto-drive']) && /Hazard lights8Horn/.test(about['Signals and horn']), { about, help: help[4] });
+  help[5].parts === 'How much traffic,Keeping your distance,After a crash,Auto-drive,Signals and horn,Letting others by' && /Press R\. .*back in your lane.*wrecks/.test(about['After a crash'])
+    && /P switches it on.*does not overtake.*press R/.test(about['Auto-drive']) && /Hazard lights8Horn/.test(about['Signals and horn']), { about, help: help[5] });
 await press('Escape', 'KeyH');
 check('the page that was open is still open the next time', (await helpPage()).tab === 'Dashboard' && (await now()).focus.startsWith('BUTTON Close'), await helpPage());
 await press('Escape');

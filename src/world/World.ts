@@ -29,6 +29,7 @@ import { Rocks } from './rocks/Rocks';
 import { Signs } from './signs/Signs';
 import { Bridges } from './structures/Bridges';
 import { Buildings } from './structures/Buildings';
+import { Cones } from './structures/Cones';
 import { Guardrails } from './structures/Guardrails';
 import { Terrain } from './terrain/Terrain';
 import { Drips } from './weather/Drips';
@@ -50,6 +51,8 @@ export class World {
   traffic: readonly TrafficVehicle[] = [];
   expectsTraffic = false;
   readonly cars: TrafficView;
+  /** For deliveries and in the driving school. */
+  readonly cones: Cones;
   private readonly plants: Plants;
   private readonly bridges: Bridges;
   /** Rock faces in front of the smooth land. Null on Low. */
@@ -88,6 +91,7 @@ export class World {
     this.crags = graphics.crags && new Crags(this.ctx, this.terrain, graphics.crags);
     this.rocks = new Rocks(this.ctx, this.terrain, graphics.rocks);
     this.cars = new TrafficView(this.ctx, trafficModels, () => this.traffic, () => this.expectsTraffic && this.built);
+    this.cones = new Cones(this.ctx, this.breakables);
     this.parts.push(
       this.terrain,
       ...(this.crags ? [this.crags] : []),
@@ -99,6 +103,7 @@ export class World {
       new Guardrails(this.ctx, this.breakables),
       new Signs(this.ctx, this.breakables),
       new Buildings(this.ctx),
+      this.cones,
       this.plants,
       this.cars,
       new Rain(this.ctx, () => this.vehicle),

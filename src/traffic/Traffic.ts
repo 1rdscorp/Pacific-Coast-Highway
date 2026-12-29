@@ -189,6 +189,11 @@ export class Traffic {
     return unseen(at, this.setting.around, this.setting.ground);
   }
 
+  /** Nobody stops in the pullout at this place: the player wants to. It has to be told before `begin`. With null that is over. */
+  keepFree(at: { s: number; d: number } | null): void {
+    this.setting.pullouts.keepFree(at);
+  }
+
   /** The queue that stands in this lane ahead of a place along the route goes at once. Gives how far it has reached, metres. */
   clearQueue(s: number, way: 1 | -1): number {
     const metres = standing(this.highway, s, way, queue);

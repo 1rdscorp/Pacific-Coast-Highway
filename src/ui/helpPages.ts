@@ -1,4 +1,5 @@
 /** What the help panel says, page by page: every key, what the dashboard shows, how to handle the truck, how to drive in rain, in fog and at night, and how to get along with the others. */
+import { STARS } from '../config/modes';
 import { allDark, type Dash } from '../vehicles/Vehicle';
 import { drawing, el } from './dom';
 import { Instruments } from './Instruments';
@@ -29,6 +30,16 @@ const GAUGES: [name: string, says: string][] = [
   ['Brake heat', 'The hottest brake. In the yellow an emergency stop takes longer, in the red much longer.'],
   ['Engine brake', 'The step that is on. Green while it holds the truck back.'],
   ['Trailer', 'On, off, or wait while its legs move.'],
+];
+
+/** What costs points, from `COSTS` in src/config/modes.ts. */
+const POINTS: [what: string, says: string][] = [
+  ['Speeding', 'More than 5 mph over the limit, for longer than 3 seconds.'],
+  ['Hard braking', '5 points every time. Look far ahead, and slow down early.'],
+  ['Damage', 'A point for every percent. At 100% it is over.'],
+  ['Hot brakes', 'As long as the gauge is in the yellow or red.'],
+  ['Being late', 'A point for every 6 seconds.'],
+  ['Cones', '8 points for each one that you knock over.'],
 ];
 
 /** The small dials on the dashboards, by what is written on them. What cannot happen to engine and tank follows from `vitals` in src/config/physics.ts. */
@@ -138,6 +149,27 @@ export function helpPages(attribution: string[], change: () => void): Page[] {
             'Back up slowly. The yellow box on the screen says where the kingpin is, the steel pin under the front of the trailer.',
             'Within 12 inches of the middle it locks by itself. Wait until the legs are up.',
             'Missed it? Pull ahead and try again, or press {reset} to get the whole truck back.')),
+      ],
+    },
+    {
+      name: 'Modes',
+      content: [
+        section('Free Drive',
+          el('p', {}, 'Drive wherever you like, with the vehicle, the hour, the weather and the traffic that you have chosen. Nobody counts anything.')),
+        section('Delivery',
+          el('p', {}, ...withKeys('Bring the load to the place on the green sign before the time is up, and stop with all of the truck between the cones. The flag on the map, {map}, shows where that is.')),
+          el('p', {}, 'Rain, fog and dense traffic give you more time. The clock starts when you set off, and stands still in the menu.')),
+        section('Points', terms(POINTS, 'points-in-words'),
+          el('p', {}, `You begin with 100. ${STARS.pass} are enough, ${STARS.two} earn two stars, and ${STARS.three} earn three.`)),
+        section('Driving School',
+          el('p', {}, 'Five lessons, on an empty road and in clear weather. The yellow box says what to do, and the plate beside your speed shows the speed that counts. Afterward your own weather and traffic are back.')),
+        section('Backing a trailer',
+          steps('Look at the bay from all around, with {viewOrbit}. Drag to turn the view.',
+            'To send the trailer to the right, steer left. Go no faster than a walk.',
+            'As soon as the trailer turns, steer the other way to follow it.',
+            'If it folds, pull ahead until it is straight, and begin again.')),
+        section('Starting again',
+          el('p', {}, ...withKeys('{reset} puts you back on the road for 10 points, and brings you back to a place that you have passed. To start afresh or to give up, open the menu, {pause}.'))),
       ],
     },
     {

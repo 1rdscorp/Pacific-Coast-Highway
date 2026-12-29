@@ -3,12 +3,13 @@
 A driving simulator of California's Highway 1 that runs in the browser. The first map is the real Big Sur coast, 14.7 miles
 (23.6 km) from Garrapata State Park to Point Sur Lighthouse, built from OpenStreetMap, 1 m lidar and aerial photos.
 
-**Status: Stage 6 of 7, traffic and sound.** The whole route is in, with a 3,500 lb sedan and an 80,000 lb tractor-trailer that you can sit in and drive
+**Status: Stage 7 of 7, game modes.** Drive freely, haul loads on time, or go to the driving school, which teaches lane control, mountain curves, downhill braking, backing a trailer and
+parking: [docs/MODES.md](docs/MODES.md). The whole route is in, with a 3,500 lb sedan and an 80,000 lb tractor-trailer that you can sit in and drive
 with the keyboard, a gamepad, or a steering wheel with pedals. Cars, pickups, motorhomes, motorcycles, trucks and buses share the road with you, as many as
 you choose: they keep their lane and their distance, brake for you, and signal before they turn. You hear your engine and theirs, tires, wind, the ocean, air brakes,
 the engine brake, horns and turn signals. Drive at any hour from sunrise to night, with working headlights, in clear weather,
 in coastal fog, or in rain that makes the road slippery. Surf breaks on the rocks, and cliffs, plants and asphalt look like those on this
-coast. [docs/STAGES.md](docs/STAGES.md) lists what comes next.
+coast. [docs/STAGES.md](docs/STAGES.md) lists what each stage has added.
 
 ## Run it
 
@@ -43,6 +44,8 @@ that. [docs/SOUNDS.md](docs/SOUNDS.md) tells how to make something louder or qui
 
 If the graphics card gives up before the start screen is there, open <http://localhost:5173/?quality=low>: that always starts on Low.
 
+At the top of the start screen you choose between Free Drive, Delivery and Driving School. A delivery and a lesson are scored with points and up to three stars, and the browser keeps your best results.
+
 On the start screen you also choose the time of day and the weather: clear, fog, or rain that makes the road slippery. You can
 change both in the middle of a drive: press Escape. The new weather then moves in little by little while you drive on. The clock can
 stand still, run in real time, or let an hour go by in two minutes. Below the weather you choose how much traffic there is, from an empty road to a holiday weekend.
@@ -52,7 +55,7 @@ Browsers allow no sound before your first click or key. The slider next to **Sou
 
 ## Controls
 
-Choose the car or the truck, empty or full, on the start screen. These are the keys you need first; **Change controls** there shows them all and lets you
+Choose the car or the truck, empty or full, on the start screen. Deliveries and lessons bring their own. These are the keys you need first; **Change controls** there shows them all and lets you
 change them. Headlights, high beams and windshield wipers look after themselves; 5, 6 and 7 switch them by hand, and 8 the hazard lights.
 [docs/CONTROLS.md](docs/CONTROLS.md) has the full list, and explains gamepads and steering wheels.
 
@@ -91,12 +94,14 @@ stays put until you accelerate. With the full truck, go down hills with the engi
 | `src/config/traffic.ts` | How many others there are at each setting, which kinds of vehicles, and how people drive them: how fast, how close, how patient |
 | `src/config/trafficModels.ts` | The vehicles of the traffic: sizes, wheels, lamps and colors. How heavy and strong they are stands in `physics.ts` |
 | `src/config/sound.ts`, `voices.ts`, `engineSounds.ts` | How loud everything is, what the sounds are made of and when one hears them, and the engines. `engineLoudness.ts` is made by `npm run engines` |
+| `src/config/modes.ts` | What costs points in deliveries and lessons, how much time there is, and when stars are earned |
 | `src/config/signals.ts` | The turn signals: how fast they blink, and when they go off by themselves |
 | `src/map/` | Loading and streaming map sections, the road's geometry, and where puddles stand on it |
 | `src/conditions/` | The clock, where sun and moon stand, the weather of the moment, and how wet the road is |
 | `src/world/` | What you see: terrain, rocks, road, bridges, signs, sea, plants. Sky, clouds, haze, fog and the light from them are in `atmosphere/`, headlights and all other lamps in `light/`, falling rain and its splashes in `weather/` |
 | `src/vehicles/` | The car, the truck with its trailer, and auto-drive. Tires, springs, engines, gearboxes and brakes are in `parts/`, gauges and dashboard screens in `cockpit/` |
 | `src/traffic/` | The other drivers: who comes and goes, how they follow, pull over, turn off and drive around things. The picture of their vehicles is in `draw/`: [docs/notes/traffic.md](docs/notes/traffic.md) |
+| `src/modes/` | Free Drive, Delivery and Driving School: who watches the drive, takes off points and knows the bays. Where the deliveries go and what the lessons are stands in `courses/` |
 | `src/physics/`, `src/cameras/`, `src/input/` | Solid ground, rails, signs and traffic, and what a crash does; views; keyboard, gamepads and steering wheels |
 | `src/render/` | Drawing the picture, the glare of bright lamps and their glow in fog, the mirrors, the light inside the cabins, and the water on their windows |
 | `src/effects/` | Tire marks, dust, brake smoke, and on wet roads spray and tracks in the water |
@@ -122,7 +127,7 @@ stays put until you accelerate. With the full truck, go down hills with the engi
 | `npm run build:share` | The same in `dist-share/`, for web hosts that refuse binary files or send everything as it is: map data and models become text, and the models are packed first |
 | `npm run measure` | Tests the car (0 to 60, braking, skidpad...) on dry and wet roads and compares it with real ones: [docs/CAR.md](docs/CAR.md) |
 | `npm run measure -- truck` | The same for the truck (hills, air brakes, hot drums, tipping over...): [docs/TRUCK.md](docs/TRUCK.md) |
-| `npm test` | Checks the map, the models, the car, the truck, the traffic and the sounds, crashes into every guardrail, and drives the whole route in both directions with both, in the rain and at night too, and long stretches of it among others. That takes about half an hour: 34 minutes on a computer with four processors that was busy with other things as well |
+| `npm test` | Checks the map, the models, the car, the truck, the traffic and the sounds, crashes into every guardrail, and drives the whole route in both directions with both, in the rain and at night too, and long stretches of it among others. A robot makes every delivery and takes every lesson. That takes about half an hour: 34 minutes on a computer with four processors that was busy with other things as well |
 | `npm run test:weather` | Drives the whole route with every vehicle in every weather, by day and by night: 30 rides in about an hour |
 | `npm run test:browser` | Plays the real game in a hidden browser, for an hour or more. With `-- views truck` it runs only the tests with these names. It needs [Playwright](https://playwright.dev/), once: `npm install --no-save playwright`, then `npx playwright install chromium`. After `npx playwright install firefox` one of the tests runs in Firefox, too |
 | `node tests/e2e/budget.mjs high` | Counts what the picture quality `low`, `medium` or `high` asks of a computer: what is drawn, downloaded and kept in memory, at every hour and in every weather. `node tests/e2e/memory.mjs` tells whether anything is left behind in memory. Both need Playwright too |
@@ -137,6 +142,7 @@ If you show the game in a frame on another web page and give that frame a `sandb
 ## More
 
 - [Low, Medium and High: what they show and what they need](docs/GRAPHICS.md)
+- [Free Drive, Delivery and Driving School: points, loads and lessons](docs/MODES.md)
 - [Keyboard, gamepad and steering wheel](docs/CONTROLS.md)
 - [The car, and how to tune it](docs/CAR.md)
 - [The truck, and how to tune it](docs/TRUCK.md)

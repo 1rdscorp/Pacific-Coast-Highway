@@ -99,6 +99,7 @@ export const PHYSICS = {
        */
       sign: { post: 4.8, plate: 11, snap: 2000, hold: 4000 }, // timber posts 89 mm square, aluminum plates
       paddle: { post: 1.6, plate: 8, snap: 120, hold: 250 }, // a thin steel post
+      cone: { post: 6.4, plate: 0, snap: 0, hold: 20 }, // a traffic cone of 10 lb: it stands on the ground, and nothing holds it
       /** Slower than this a vehicle pushes a sign over instead of knocking it off, m/s. */
       snapSpeed: 2,
       /** Pushed over further than this at the height of the bumper, it comes loose after all, meters. */
@@ -121,6 +122,7 @@ export const PHYSICS = {
       spring: {
         sign: { swings: 4.5, damping: 0.3 },
         paddle: { swings: 6, damping: 0.12 },
+        cone: { swings: 6, damping: 0.5 },
         marker: { swings: 3.2, damping: 0.2 },
       },
     },

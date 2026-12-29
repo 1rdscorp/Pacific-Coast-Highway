@@ -23,6 +23,7 @@ const TESTS = [
   ['hours', 'hours'],
   ['lamps', 'lamps'],
   ['signals', 'signals'],
+  ['modes', 'modes'],
   ['traffic', 'traffic'],
   ['crashes', 'crashes'],
   ['sound'],

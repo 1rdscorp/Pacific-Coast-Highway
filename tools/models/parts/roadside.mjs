@@ -146,7 +146,23 @@ function signOnPosts(m, face, plate, y, words, size, gap) {
   m.mesh('sign', [[paints, paintwork(m, { roughness: 0.5 })], [paint(face, put(plate(0.025), 0, y, 0.004)), sheeting(m, { roughness: 0.5 })]]);
 }
 
+/** Bright orange, for whatever stands on the road for a while. */
+const ORANGE = 0xe8460f;
+
 export default [{
+  id: 'road-cone',
+  file: 'roadside/road-cone.glb',
+  about: 'Orange traffic cone of the driving school and the deliveries. 0.71 m tall, its base 0.36 m square, ground at y = 0. The material called "reflector" is the part that shines in headlights.',
+  build(m) {
+    const [bottom, top, height, base] = [0.135, 0.032, 0.71, 0.03];
+    const radius = (y) => lerp(bottom, top, (y - base) / (height - base));
+    const ring = (from, to, more = 0) => cylinder(radius(from) + more, radius(to) + more, to - from, 14, 0, (from + to) / 2);
+    m.mesh('road-cone', [
+      [paint(ORANGE, box(0.36, base, 0.36, 0, base / 2, 0), ring(base, height)), paintwork(m, { roughness: 0.6 })],
+      [paint(WHITE, ring(0.4, 0.55, 0.002), ring(0.6, 0.66, 0.002)), sheeting(m, { roughness: 0.4 })],
+    ]);
+  },
+}, {
   id: 'delineator',
   file: 'roadside/delineator.glb',
   about: 'Flexible white marker post for the outside of bends. 1.2 m tall, front faces +Z, ground at y = 0. The material called "reflector" is the part that shines in headlights.',

@@ -28,6 +28,7 @@ export class VehiclePicker {
 
   /** The chosen vehicle is on its way. */
   expect(vehicle: VehicleId): void {
+    this.chosen = vehicle; // a delivery or a lesson may have asked for it
     this.mark(vehicle);
     this.status.text(`Loading the ${vehicleWord(vehicle)}`);
   }

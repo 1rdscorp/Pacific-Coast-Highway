@@ -132,7 +132,7 @@ export class Breakaway {
     if (away.lengthSq() < 1e-6) away.copy(velocity).setY(0); // it only touches from above
     away.normalize();
     const closing = velocity.dot(away);
-    if (thing.kind !== 'marker' && (closing > snapSpeed || depth > give)) {
+    if (thing.kind === 'cone' || (thing.kind !== 'marker' && (closing > snapSpeed || depth > give))) {
       this.snap(item, vehicle, closing, rest);
       return;
     }
@@ -158,11 +158,14 @@ export class Breakaway {
     const { thing, lean } = item;
     const { point, away } = contact;
     if (thing.kind === 'marker') return;
-    this.noises.push({ what: 'sign', strength: clamp(closing / LOUD, 0, 1) });
+    const cone = thing.kind === 'cone';
+    thing.struck?.();
+    this.noises.push({ what: cone ? 'post' : 'sign', strength: clamp(closing / LOUD, 0, 1) });
     const { ground } = this.world.ctx;
     const { stump } = PHYSICS.scenery.breakaway;
     const [cos, sin] = [Math.cos(thing.yaw), Math.sin(thing.yaw)];
     const heights = thing.posts.map((p, k) => {
+      if (cone) return 0; // it leaves nothing behind
       const [x, z] = [thing.x + p.x * cos + p.z * sin, thing.z - p.x * sin + p.z * cos];
       const uneven = Math.abs(Math.sin(thing.x * 7.3 + thing.z * 3.1 + k * 2.4)); // no two break at the same height
       return clamp(ground.height(x, z, thing.y + 1) - thing.y, -0.6, 0.6) + stump.least + stump.more * uneven;

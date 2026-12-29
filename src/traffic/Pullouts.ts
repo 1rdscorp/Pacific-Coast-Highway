@@ -40,6 +40,8 @@ export interface Spot { enter: number; stop: number; y: number }
 
 export class Pullouts {
   readonly all: Record<1 | -1, Pullout[]>;
+  /** Nobody stops in this one: it is kept free for the player. */
+  private kept: Pullout | null = null;
 
   constructor(road: Highway, sideRoads: SideRoads) {
     this.all = { [1]: find(road.south, sideRoads), [-1]: find(road.north, sideRoads) };
@@ -49,9 +51,15 @@ export class Pullouts {
   next(way: 1 | -1, from: number, to: number): Pullout | null {
     for (const p of this.all[way]) {
       if (p.from >= to) break;
-      if (p.from >= from) return p;
+      if (p.from >= from && p !== this.kept) return p;
     }
     return null;
+  }
+
+  /** From now on the one at this place along the route is kept free, on the right (d above 0) or on the left. With null all of them are for everybody again. */
+  keepFree(at: { s: number; d: number } | null): void {
+    const way = at && at.d < 0 ? -1 : 1;
+    this.kept = at && (this.all[way].find(({ lane, from, to }) => lane.s(at.s) >= from && lane.s(at.s) <= to) ?? null);
   }
 
   /** The one that somebody stands in whose front bumper is at this place of the lane, or null. */
@@ -80,6 +88,7 @@ export class Pullouts {
 
   /** Puts somebody there who has stood there for a while: behind the last one. Tells whether there was room. */
   park(place: Pullout, c: Driver, chance: Chance): boolean {
+    if (place === this.kept) return false;
     const size = c.long > LONG ? 'long' : 'car';
     const part = size === 'long' ? place.wide : place;
     if (!part) return false;

@@ -25,9 +25,9 @@
 .letters div { display: flex; gap: 0.6rem; }
 .letters dt { flex: none; width: 1.1em; font-weight: 800; text-align: center; }
 .gauges { display: grid; gap: 0.4rem; }
-.dials-in-words div { margin-top: 0.4rem; font-size: 0.92rem; }
-.dials-in-words :is(dt, dd) { display: inline; }
-.dials-in-words dt { margin-right: 0.3em; font-weight: 800; }
+:is(.dials-in-words, .points-in-words) div { margin-top: 0.4rem; font-size: 0.92rem; }
+:is(.dials-in-words, .points-in-words) :is(dt, dd) { display: inline; }
+:is(.dials-in-words, .points-in-words) dt { margin-right: 0.3em; font-weight: 800; }
 .gauges dt { font-weight: 800; }
 
 /* Going downhill, and the trailer */

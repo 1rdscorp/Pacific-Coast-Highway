@@ -9,12 +9,14 @@ import type { PaceName, WeatherName } from '../config/conditions';
 import type { Action } from '../config/controls';
 import type { QualityName } from '../config/graphics';
 import type { TrafficLevel } from '../config/traffic';
-import { remember } from '../core/remember';
+import { recall, remember } from '../core/remember';
 import type { Cabin } from '../game/DisplaySwitch';
 import type { Device } from '../input/Devices';
 import type { Input } from '../input/Input';
 import type { MapSection } from '../map/MapSection';
 import type { Catalog, Compass, Landmark } from '../map/types';
+import type { Modes } from '../modes/Modes';
+import type { Live, ModeId, Result } from '../modes/types';
 import type { VehicleId } from '../vehicles/catalog';
 import type { Dash } from '../vehicles/Vehicle';
 import { Arrangement } from './Arrangement';
@@ -29,6 +31,7 @@ import { MirrorFrames } from './MirrorFrames';
 import { PadMenu } from './PadMenu';
 import { codesOf } from './prompts';
 import { RouteMap } from './map/RouteMap';
+import { ResultPanel } from './ResultPanel';
 import { StartScreen, type Around, type WayOut } from './StartScreen';
 import type { Loudness } from './SoundPicker';
 import { PACE_TEXTS, type Outside } from './TimePicker';
@@ -39,6 +42,8 @@ import { WEATHER_TEXTS } from './WeatherPicker';
 export interface UiCallbacks {
   /** Start (or restart) driving at a landmark. `direction` is +1 along the route, -1 back. */
   start(options: { landmark: string; direction: 1 | -1 }): void;
+  /** Begins a delivery or a lesson. Its vehicle is there. */
+  task(mode: 'delivery' | 'school', id: string): void;
   resume(): void;
   /** Teleport to a distance along the route, metres (from the route map), facing south (+1) or north (-1). */
   jump(s: number, direction: 1 | -1): void;
@@ -67,6 +72,8 @@ export interface HudState {
   place: string;
   postmile: number;
   next: { name: string; miles: number } | null;
+  /** The delivery or the lesson that goes on, and where on the route it goes to. */
+  task: (Live & { goal: number }) | null;
   autodrive: boolean;
   view: CameraMode;
   /** Whether speed, gears, gauges and warning lamps are on the screen. */
@@ -99,7 +106,7 @@ const DOWNLOAD_CHECK_MS = 2000;
 
 export class Ui {
   private screen: 'loading' | 'start' | 'driving' | 'paused' = 'loading';
-  private panel: 'map' | 'help' | 'controls' | null = null;
+  private panel: 'map' | 'help' | 'controls' | 'result' | null = null;
   /** The controls screen was opened from the help panel, and goes back there. */
   private overHelp = false;
   /** The controls screen shows the view from the driver's seat. */
@@ -115,7 +122,10 @@ export class Ui {
   /** The truck's mirrors. */
   readonly mirrors = new MirrorFrames();
   private readonly statsBox = el('pre', { class: 'stats', hidden: true });
-  private built: { section: MapSection; start: StartScreen; map: RouteMap; help: HelpPanel; controls: ControlsPanel } | null = null;
+  private built: { section: MapSection; start: StartScreen; map: RouteMap; help: HelpPanel; controls: ControlsPanel; result: ResultPanel } | null = null;
+  private modes: Modes | null = null;
+  /** How the last delivery or lesson went. */
+  private outcome: Result | null = null;
   private readonly padMenu: PadMenu;
   private last: HudState | null = null;
   /** How far everything on the screen is dimmed, 0 to 1. */
@@ -166,9 +176,13 @@ export class Ui {
   }
 
   /** The map is loaded: offer the start menu. */
-  ready(section: MapSection, catalog: Catalog): void {
+  ready(section: MapSection, catalog: Catalog, modes: Modes): void {
     const start = new StartScreen(section, catalog, this.quality, this.vehicle, {
-      drive: () => this.leave('drive', () => this.callbacks.start({ landmark: start.landmark.id, direction: start.direction })),
+      drive: () => {
+        if (start.mode === 'free') this.leave('drive', () => this.callbacks.start({ landmark: start.landmark.id, direction: start.direction }));
+        else this.begin(start.mode, start.task);
+      },
+      mode: (mode) => remember('mode', mode),
       resume: () => this.resume(),
       map: () => this.toggleMap(),
       controls: () => this.toggleControls(),
@@ -188,7 +202,8 @@ export class Ui {
       say: (text) => this.toast(text),
       volume: (volume) => this.callbacks.setVolume(volume),
       sound: (on) => this.callbacks.setSound(on),
-    }, this.loudness);
+    }, this.loudness, modes);
+    this.modes = modes;
     const map = new RouteMap(section, {
       visit: (landmark) => this.driveTo(landmark),
       jump: (s) => this.jumpTo(s),
@@ -200,10 +215,41 @@ export class Ui {
       close: () => this.toggleControls(),
       seat: (on) => (this.seated = this.callbacks.seat(on)),
     });
-    this.built = { section, start, map, help, controls };
-    this.toasts.root.before(start.root, map.root, help.root, controls.root);
+    const result = new ResultPanel({
+      again: () => this.begin(this.outcome!.mode, this.outcome!.id),
+      next: () => this.begin(this.outcome!.mode, this.outcome!.next!.id),
+      menu: () => this.show('paused', null),
+      close: () => this.show('driving', null),
+    });
+    this.built = { section, start, map, help, controls, result };
+    this.toasts.root.before(start.root, map.root, help.root, controls.root, result.root);
+    const mode = recall('mode');
+    if ((mode === 'delivery' && modes.jobs.length) || (mode === 'school' && modes.lessons.length)) start.turnTo(mode);
     this.loading.remove();
     this.show('start', null);
+  }
+
+  /** Sets off with a delivery or a lesson, in the vehicle that it needs. */
+  private begin(mode: Exclude<ModeId, 'free'>, id: string): void {
+    const { start } = this.built!;
+    if (this.panel) this.show('paused', null); // the menu says what we are waiting for
+    start.turnTo(mode, id);
+    this.changeVehicle(this.modes!.vehicleFor(mode, id));
+    this.leave('drive', () => {
+      this.callbacks.task(mode, id);
+      this.playing();
+    });
+  }
+
+  /** A delivery or a lesson is over. */
+  result(result: Result): void {
+    this.outcome = result;
+    this.show('driving', 'result');
+  }
+
+  /** The player still looks at how it went. */
+  get showsResult(): boolean {
+    return this.panel === 'result';
   }
 
   /** Start or resume pressed: put the menus away. The fog stays until the land around the car has arrived. */
@@ -447,7 +493,7 @@ export class Ui {
   /** The one place that changes what is on screen. */
   private show(screen: Ui['screen'], panel: Ui['panel']): void {
     if (!this.built) return;
-    const { start, map, help, controls } = this.built;
+    const { start, map, help, controls, result } = this.built;
     const screenBefore = this.screen;
     const panelBefore = this.panel;
     if (panel && !panelBefore) {
@@ -462,6 +508,7 @@ export class Ui {
     if (panel !== 'map') map.close();
     if (panel !== 'help') help.close();
     if (panel !== 'controls') controls.close();
+    if (panel !== 'result') result.close();
     this.refresh();
 
     if (screen !== screenBefore) {
@@ -471,7 +518,8 @@ export class Ui {
         start.open(screen === 'paused');
       }
     }
-    if (panel === 'map' && panelBefore !== 'map') map.open();
+    if (panel === 'result') result.open(this.outcome!);
+    else if (panel === 'map' && panelBefore !== 'map') map.open();
     else if (panel === 'help' && panelBefore !== 'help') {
       // whoever drives the truck for the first time should first read what is different
       const first = screen === 'driving' && this.display.vehicle === 'truck' && !this.truckExplained;

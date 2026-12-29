@@ -8,8 +8,8 @@ import { PHYSICS } from '../config/physics';
  * Its own frame stands on the ground under its middle: +x runs across the plates, +y up and +z out of their printed side.
  */
 export interface Breakable {
-  /** A road sign, a postmile paddle on its thin steel post, or a plastic marker post, which bends but never breaks. */
-  kind: 'sign' | 'paddle' | 'marker';
+  /** A road sign, a postmile paddle on its thin steel post, a plastic marker post, which bends but never breaks, or a traffic cone, which only stands there. */
+  kind: 'sign' | 'paddle' | 'marker' | 'cone';
   /** Map position, and three.js rotation.y. */
   x: number; y: number; z: number;
   yaw: number;
@@ -25,6 +25,8 @@ export interface Breakable {
   move(motion: THREE.Matrix4): void;
   /** Shows it standing as if nothing had happened. */
   stand(): void;
+  /** It has been knocked over. For whoever counts that. */
+  struck?(): void;
 }
 
 /** One post or plate as a box with a weight. A diamond is a square box standing on its corner, measured from corner to corner. */

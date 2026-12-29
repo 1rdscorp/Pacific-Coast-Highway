@@ -1,4 +1,6 @@
 /** What you see while driving: the vehicle's instruments; where you are; what comes next. Each sits on its own small sign. */
+import { METRES_PER_MILE } from '../core/math';
+import { clock } from '../modes/Delivery';
 import type { Dash } from '../vehicles/Vehicle';
 import type { HudState } from './Ui';
 import { el, Live } from './dom';
@@ -18,7 +20,11 @@ export class DrivingDisplay {
   private readonly instruments = new Instruments();
   private readonly nextName = new Live(el('span'));
   private readonly nextMiles = new Live(el('b'));
-  private readonly nextSign = new Live(el('p', { class: 'sign next' }, this.nextName.node, this.nextMiles.node));
+  /** In a delivery or a lesson: the time that is left, and the points. */
+  private readonly left = new Live(el('span'));
+  private readonly points = new Live(el('span'));
+  private readonly live = new Live(el('span', { class: 'live', hidden: true }, this.left.node, el('span', {}, this.points.node, el('small', {}, 'points'))));
+  private readonly nextSign = new Live(el('p', { class: 'sign next' }, this.nextName.node, this.nextMiles.node, this.live.node));
   private readonly limitMph = new Live(el('b'));
   private readonly autodrive = new Live(el('p', { class: 'auto' }, 'Auto-drive'));
   private readonly postmile = new Live(el('b'));
@@ -81,8 +87,19 @@ export class DrivingDisplay {
     this.place.text(flying ? 'Free camera' : state.place);
     this.course.text(flying ? `${feet(state.altitude)} above the sea` : bound(state.course));
 
-    this.nextSign.hide(!state.next);
-    if (state.next) {
+    const { task } = state;
+    this.nextSign.hide(!state.next && !task);
+    this.live.hide(!task);
+    if (task) {
+      this.nextName.text(task.next);
+      this.nextMiles.hide(task.metres === null); // an empty one would leave a gap
+      this.left.hide(task.left === null);
+      if (task.metres !== null) this.nextMiles.text(distance(task.metres / METRES_PER_MILE));
+      this.left.text(task.left === null ? '' : task.left >= 0 ? clock(task.left) : `${clock(-task.left)} late`);
+      this.left.node.classList.toggle('late', task.left !== null && task.left < 0);
+      this.points.text(String(task.score));
+    } else if (state.next) {
+      this.nextMiles.hide(false);
       this.nextName.text(state.next.name);
       this.nextMiles.text(distance(state.next.miles));
     }
