@@ -98,7 +98,7 @@ const look = () => page.evaluate(() => {
 
 for (const [name, scene] of scenes) {
   await go(scene);
-  const found = new Set();
+  let found = new Set();
   const seen = { odd: 0, spread: 0, flash: false };
   await roughly(page, inFirefox);
   for (let k = 0; k < (inFirefox ? 3 * LOOKS : LOOKS); k++) {
@@ -110,6 +110,17 @@ for (const [name, scene] of scenes) {
     seen.spread += spread;
     // at night the light of lamps is put into the glare besides, so only the free camera, which has none in view, can tell
     if (typeof scene[1] !== 'string' && glow > GLARE * most) seen.flash = `${glow.toFixed(2)} against ${most.toFixed(2)}`;
+  }
+  // In the first pictures of a new page the software renderer now and then says that something is wrong, and cannot say what: reading every pixel of 126 such pictures found nothing. A fault
+  // in a shader is there again when one comes back to the same place; that was not, in 2,100 pictures
+  if ([...found].some((what) => what.endsWith(': ?'))) {
+    console.log(`     ${name}: once more, because of ${[...found].join(', ')}`);
+    found = new Set([...found].filter((what) => !what.endsWith(': ?')));
+    await go(scene);
+    for (let k = 0; k < 2 * LOOKS; k++) {
+      await next();
+      for (const [shader, where] of await faults(page, paint)) found.add(`${shader}: ${where}`);
+    }
   }
   await roughly(page, false);
   if (!inFirefox) check(`${name}: every shader knows what it does`, !found.size, `\n     ${[...found].join('\n     ')}`);

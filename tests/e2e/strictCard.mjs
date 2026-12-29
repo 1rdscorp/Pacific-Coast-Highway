@@ -119,8 +119,6 @@ void main() {
       draw.apply(this, args);
       if (strict.rough && about?.only) this.uniform1i(about.only, 0);
       if (!strict.watching || !about?.only) return;
-      // Chromium's software renderer now and then counts pixels of a drawing that is still under way: in the first picture of a new page one answer in some hundred was a yes though no pixel was wrong
-      this.finish();
       own.colorMask.call(this, false, false, false, false);
       own.depthMask.call(this, false);
       const look = (only) => {
