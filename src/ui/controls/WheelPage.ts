@@ -23,9 +23,9 @@ const TREMBLES = 3;
 /** What helps if a pedal does less than it should, and what people with a wheel will look for in vain. */
 const PEDALS = 'If full gas or full braking never comes, set it up step by step. That also finds out how far your pedals go.';
 const CLUTCH = 'A clutch pedal is not used.';
-/** What the page says about the motor of the wheel. In a browser there is no way to it. */
-const PUSHES: Record<Motor, string> = {
-  'no wire': 'Your wheel does not push back here, because browsers cannot do that. The Windows version of this game can.',
+const NO_WIRE = 'Your wheel does not push back here: browsers cannot do that. The Windows version of this game can. ';
+/** What the page says about the motor of the wheel, where there is a way to it. */
+const PUSHES: Record<Exclude<Motor, 'no wire'>, string> = {
   looking: 'Looking for the motor of your wheel.',
   none: "This wheel does not push back. If it should: switch its base on, close other games, and start the wheel's own software, such as MOZA Pit House.",
   new: 'Your wheel can push back. Let go of it, then switch the feedback on: it turns a little to one side and back, so that the game knows which way its motor works.',
@@ -54,7 +54,7 @@ export class WheelPage {
   private readonly setUp: HTMLButtonElement;
   private readonly pedals = el('p', { class: 'limits' }, PEDALS);
   /** About the motor: what it does, and the button that switches it on. */
-  private readonly pushes = new Live(el('p', { class: 'note', role: 'status' }));
+  private readonly pushes = new Live(el('p', { role: 'status' }));
   private readonly tryOut: HTMLButtonElement;
   private readonly tryWord = new Live(el('span'));
   private readonly strength: HTMLElement;
@@ -90,7 +90,7 @@ export class WheelPage {
     this.side = el('div', { class: 'band' },
       el('div', { class: 'device' }, this.name.node, this.picture.node, this.picture.angle.node),
       el('div', { class: 'feel' }, this.note.node, el('div', { class: 'motor' }, this.pushes.node, this.tryOut), this.rotation.node, ...sliders,
-        this.choices, this.pedals, el('p', { class: 'limits' }, CLUTCH), this.doing.node));
+        this.choices, this.pedals, el('p', { class: 'limits' }, (input.force.motor === 'no wire' ? NO_WIRE : '') + CLUTCH), this.doing.node));
     this.content = [this.assistant.node, this.side, this.list.node];
   }
 
@@ -160,13 +160,14 @@ export class WheelPage {
   /** `there`: a steering wheel is plugged in. */
   private showMotor(there: boolean): void {
     const { motor, trouble } = this.input.force;
+    this.pushes.node.parentElement!.hidden = !there || motor === 'no wire';
+    this.strength.hidden = motor === 'no wire';
+    if (motor === 'no wire') return;
     this.pushes.text(trouble && motor !== 'trying' ? TROUBLES[trouble] : PUSHES[motor]);
-    this.pushes.node.parentElement!.hidden = !there;
     this.tryOut.hidden = motor !== 'new' && motor !== 'ready';
     this.tryWord.text(motor === 'ready' ? 'Try it again' : 'Switch the feedback on');
     this.tryOut.classList.toggle('primary', motor === 'new');
     this.tryOut.classList.toggle('outline', motor !== 'new');
-    this.strength.hidden = motor === 'no wire';
   }
 
   update(dt: number): void {

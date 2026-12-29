@@ -86,7 +86,7 @@ await plain.page.evaluate(() => { for (let k = 0; k < 4; k++) window.pch.frame(1
 await plain.page.getByRole('button', { name: 'Change controls' }).click();
 await plain.page.getByText('Wheel and pedals', { exact: true }).first().click();
 await plain.page.evaluate(() => { for (let k = 0; k < 4; k++) window.pch.frame(1 / 60); });
-const words = await plain.page.locator('.motor').innerText();
-check('in a browser the page says that the Windows version can do that, and has no slider for it', /browsers cannot/.test(words) && !(await plain.page.getByText('How hard your wheel pushes back').isVisible()), words);
+const words = await plain.page.locator('.limits').allInnerTexts().then((all) => all.join(' '));
+check('in a browser the page says that the Windows version can do that, and has no button and no slider for it', /browsers cannot/.test(words) && !(await plain.page.locator('.motor').isVisible()) && !(await plain.page.getByText('How hard your wheel pushes back').isVisible()), words);
 await browser.close();
 finish(server);
