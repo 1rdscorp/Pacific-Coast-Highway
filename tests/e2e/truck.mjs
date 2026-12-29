@@ -119,8 +119,14 @@ v = await play(4, 'v.dash.truck.retarding'); // it lets go for a moment while a 
 check(`V twice more: highest step, and it holds back after ${v.took.toFixed(1)} s`, v.truck.engineBrake === 3 && v.truck.retarding);
 v = await press('KeyV');
 check('V once more: off', v.truck.engineBrake === 0);
+// by now it has rolled out of the bend, and there a guardrail would stop it. The brakes are tried where it still is in its lane
+await arrive('goTo', 21000, 1);
+v = await hold(['KeyW'], 20, 'v.speed > 9');
+const fast = v.mph;
 v = await hold(['KeyS'], 8, 'Math.abs(v.speed) < 0.05');
-check(`S stops it after ${v.took.toFixed(1)} s, ${v.truck.air.front.toFixed(0)} psi left`, Math.abs(v.mph) < 0.2 && v.truck.air.front < 124);
+const { d } = await page.evaluate(() => window.pch.where());
+check(`S stops it from ${fast.toFixed(0)} mph after ${v.took.toFixed(1)} s, in its lane, ${v.truck.air.front.toFixed(0)} psi left`,
+  fast > 19 && Math.abs(v.mph) < 0.2 && v.took < 6 && d > 1.3 && d < 2.6 && v.truck.air.front < 124, { fast, took: v.took, d });
 await play(1);
 
 // ---- on the level, away from the traffic of the hills: leave the trailer, drive off, come back
