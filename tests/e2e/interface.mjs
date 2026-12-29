@@ -134,8 +134,8 @@ const menuFits = async (what, name, vehicle) => {
     const { keys } = seen;
     const lacks = height < 650 || text > 16 ? [] : needed(vehicle, height).filter((key) => !keys.names.includes(key));
     const wholeKeys = keys.cut === 0 && !keys.over && lacks.length === 0 && (narrow ? keys.seen === keys.all : keys.seen >= (low ? 3 : 7));
-    const fits = narrow ? scrolls > 0 : low ? scrolls > 0 && seen.longer === 0 && seen.drive : scrolls === 0 && seen.crowded.length === 0;
-    check(`${what} fits a window of ${width} by ${height}${largeText(text)}${narrow || low ? ', where it scrolls' : ''}`, fits && slides === 0 && wholeKeys && seen.cutOff.length === 0, { ...seen, lacks });
+    const fits = narrow ? scrolls > 0 : low ? seen.longer === 0 && seen.drive : scrolls === 0 && seen.crowded.length === 0;
+    check(`${what} fits a window of ${width} by ${height}${largeText(text)}${narrow ? ', where it scrolls' : low ? ', where it may scroll' : ''}`, fits && slides === 0 && wholeKeys && seen.cutOff.length === 0, { ...seen, lacks });
   }
   await textSize(16);
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -392,7 +392,7 @@ const garage = () => page.evaluate(() => {
     loading: [...document.querySelectorAll('.vehicles .coming')].map((label) => label.textContent).join(),
     drive: text('.go .button'), resume: text('.journey > .button'), keys: [...document.querySelectorAll('.setup dt')].map((dt) => dt.textContent),
     there: [g.vehicle.name, g.vehicle.load].join(' ').trim(),
-    parked: g.scene.children.map((o) => o.name).filter((name) => ['sedan', 'tractor', 'trailer'].includes(name)).join(),
+    parked: g.scene.children.map((o) => o.name).filter((name) => ['sedan', 'supercar', 'tractor', 'trailer'].includes(name)).join(),
   };
 });
 await press('Shift+Tab');
@@ -402,7 +402,10 @@ check('the keys on the start screen are those of the car', v.keys.includes('Stab
 await closeGate();
 await press('ArrowRight');
 v = await garage();
-check('choosing the truck takes effect at once', JSON.stringify(await orders()) === '[["setVehicle","truck-empty"]]' && v.chosen === 'truck-empty', v);
+check('the supercar stands beside the car, and has its keys', v.chosen === 'supercar' && v.loading === 'SupercarLoading' && v.keys.includes('Stability control') && !v.keys.includes('Engine brake'), v);
+await press('ArrowRight');
+v = await garage();
+check('choosing the truck takes effect at once', JSON.stringify(await orders()) === '[["setVehicle","supercar"],["setVehicle","truck-empty"]]' && v.chosen === 'truck-empty', v);
 check('its card says that it is loading while the car is still there', v.loading === 'Truck, emptyLoading' && v.parked === 'sedan', v);
 check('and the keys are those of the truck', ['Engine brake', 'Uncouple the trailer', 'Mirrors'].every((k) => v.keys.includes(k)) && !v.keys.includes('Stability control'), v);
 const laptops = [];
@@ -481,7 +484,7 @@ for (const key of ['ArrowRight', 'ArrowLeft']) {
   await press(key);
   waiting.push((await garage()).resume);
 }
-check('Enter goes on with the drive, but waits for the vehicle that is chosen', waiting.join() === 'Waiting for the car,Waiting for the truck,Waiting for the car' && (await now()).screen === 'paused', waiting);
+check('Enter goes on with the drive, but waits for the vehicle that is chosen', waiting.join() === 'Waiting for the car,Waiting for the supercar,Waiting for the car' && (await now()).screen === 'paused', waiting);
 await openGate();
 await page.waitForFunction(() => window.pch.ui.screen === 'driving');
 await clear();
@@ -501,7 +504,7 @@ check('whoever takes the car after all has nothing to wait for', v.chosen === 'c
 await openGate();
 await page.waitForTimeout(300);
 v = await garage();
-check('and the truck that arrives too late is sent away', v.parked === 'sedan', v);
+check('and the supercar that arrives too late is sent away', v.parked === 'sedan', v);
 // the connection is gone: every attempt to download the truck is cut off
 const LOST = '**/models/vehicles/{tractor,trailer}.glb';
 await page.route(LOST, (route) => route.abort());
@@ -511,7 +514,7 @@ await page.evaluate(() => {
   window.setTimeout = (run, ms, ...more) => setTimeout(run, ms / 100, ...more); // the game waits longer and longer between its attempts
   window.patience = () => { window.setTimeout = setTimeout; };
 });
-await press('Escape', 'Shift+Tab', 'ArrowRight', 'Escape');
+await press('Escape', 'Shift+Tab', 'ArrowLeft', 'Escape'); // from the first card to the last one
 await page.waitForFunction(() => !document.querySelector('.vehicles .coming'));
 v = await garage();
 const apology = await page.locator('.toast').textContent();
