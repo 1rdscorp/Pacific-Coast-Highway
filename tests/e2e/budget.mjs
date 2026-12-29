@@ -2,7 +2,7 @@
 // a change makes the game heavier. Only the time of the script does.
 //   node tests/e2e/budget.mjs [low|medium|high] [part ...]
 // The parts can run at the same time, each with a PORT and a VITE_CACHE of its own:
-//   car, truck-full   what the graphics card has to draw by day, in every view of this vehicle, whose mirrors show the world a second time
+//   car, supercar, truck-full   what the graphics card has to draw by day, in every view of this vehicle, whose mirrors show the world a second time
 //   skies             the same at night with lamps, in fog and in rain, for both; and that nothing has to wait for a shader after the start
 //   start             what is downloaded until one can drive, what the card has to hold, and how many textures each shader reads; and that no shader is made in the middle of painting
 //                     when a player starts the game
@@ -16,7 +16,7 @@ import { callsPerFrame, countOnly, garbage, lateShaders, makeBeside, memory, pro
 import { check, checkConsole, finish, open, serve } from './harness.mjs';
 
 const PUBLIC = fileURLToPath(new URL('../../public', import.meta.url));
-const PARTS = ['car', 'truck-full', 'skies', 'start', 'drive'];
+const PARTS = ['car', 'supercar', 'truck-full', 'skies', 'start', 'drive'];
 const [quality = 'high', ...asked] = process.argv.slice(2);
 const wanted = asked.length ? asked : PARTS;
 
@@ -213,7 +213,7 @@ async function skies() {
   const rows = [];
   let shaders = 0, begun = false;
   await watchShaders(page);
-  for (const vehicle of ['car', 'truck-full']) {
+  for (const vehicle of ['car', 'supercar', 'truck-full']) {
     await page.evaluate((id) => window.pch.setVehicle(id), vehicle);
     for (const [s, way] of UNDER_SKIES) {
       await page.evaluate(([s, way]) => window.budget.arrive(s, way), [s, way]);
@@ -418,7 +418,7 @@ for (const part of wanted) {
   if (part === 'skies') await skies();
   else if (part === 'start') await start();
   else if (part === 'drive') await drive();
-  else if (part === 'car' || part === 'truck-full') await views(part);
+  else if (part === 'car' || part === 'supercar' || part === 'truck-full') await views(part);
   else say(false, `there is no part called ${part}: ${PARTS.join(', ')}`);
 }
 finish(server);

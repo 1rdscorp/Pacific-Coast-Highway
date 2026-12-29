@@ -32,6 +32,8 @@ const SCENES = {
   'plants in fog': [17000, 'chase', 9, 'fog'],
   'headlights in fog': [9300, 'orbit', 22.75, 'fog'],
   'the truck in the rain at dusk': [6000, 'chase', 21, 'rain', 'truck-full'],
+  'the supercar at night': [9300, 'seat', 22.75, 'clear', 'supercar'],
+  'the supercar in the rain': [6000, 'chase', 15, 'rain', 'supercar'],
   'the truck in fog at night': [13100, 'seat', 22.75, 'fog', 'truck-full'],
 };
 const scenes = Object.entries(SCENES).filter(([name]) => { const wanted = asked.filter((a) => a in SCENES); return !wanted.length || wanted.includes(name); });

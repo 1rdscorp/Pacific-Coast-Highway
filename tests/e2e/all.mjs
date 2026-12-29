@@ -12,6 +12,7 @@ const TESTS = [
   ['assistant', 'assistant'],
   ['trouble'],
   ['drive', 'drive'],
+  ['supercar', 'supercar'],
   ['truck', 'truck'],
   ['views', 'views'],
   ['cockpit', 'cockpit'],

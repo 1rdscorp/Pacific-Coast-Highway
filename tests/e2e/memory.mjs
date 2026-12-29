@@ -55,7 +55,7 @@ if (wanted.includes('changes')) {
     }, [q, v]);
     await visit(9300);
   };
-  const states = [{ q: 'low', v: 'truck-full' }, { q: 'medium', v: 'car' }, { q: 'high', v: 'truck-empty' }, { q: 'low', v: 'car' }];
+  const states = [{ q: 'low', v: 'truck-full' }, { q: 'medium', v: 'car' }, { q: 'high', v: 'truck-empty' }, { q: 'low', v: 'supercar' }];
   const home = { q: quality, v: 'car' };
   for (const state of [...states, home]) await change(state); // once round, so that whatever is kept on purpose is there
   const before = await held();
