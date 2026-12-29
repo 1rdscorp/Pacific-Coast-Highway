@@ -3,7 +3,7 @@ name: Windows version
 on:
   workflow_dispatch:
   push:
-    paths: ['windows/**', '.github/workflows/windows.yml']
+    paths: ['windows/**', 'src/**', 'public/**', 'index.html', 'CREDITS.md', 'package*.json', '.github/workflows/windows.yml']
 permissions:
   contents: read
 concurrency:

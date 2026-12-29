@@ -48,7 +48,7 @@ makes `windows/out/Pacific-Coast-Highway-Setup-<version>.exe`, on Linux or on Wi
 
 It downloads Electron, the browser window around the game, and compares it with the checksum that Electron's makers have released (`windows/electron.json`).
 
-GitHub does the same by itself after every change in the folder `windows`, and then installs the result on a real Windows, starts the game, and takes it away again: see **Actions**, **Windows version**. The installer
+GitHub does the same by itself after every change of the game, and then installs the result on a real Windows, starts the game, and takes it away again: see **Actions**, **Windows version**. The installer
 lies there under **Artifacts**.
 
 | File | What it is |
