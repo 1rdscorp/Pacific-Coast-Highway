@@ -55,12 +55,12 @@ With the truck only the tractor has to stay between the lines, and it may use th
 ## Change them, or add your own
 
 - **How points are taken off**, how generous the time is and when stars are earned: `src/config/modes.ts`. All numbers of the tables above stand there.
-- **Which deliveries and lessons there are**: `src/modes/courses/bigSur.ts`. A delivery is a start, a vehicle and a bay. A lesson is a list of steps: drive to a place, or park in a bay.
+- **Which deliveries and lessons there are**: `public/maps/big-sur/course.json`. A delivery is a start, a vehicle and a bay. A lesson is a list of steps: drive to a place, or park in a bay.
 
 `s` is meters along the route from its north end, and `d` meters to the right of the yellow line as seen when driving south. So the ocean side has positive numbers. A lane is 1.8 m from the
 middle. To find a place, drive there and press F3: one of the lines shows `s` and `d`.
 
 A bay needs level ground. `npm test` has a robot that drives the real vehicles through every delivery and every lesson (`tests/unit/deliveries.test.ts` and `lessons.test.ts`), so it tells you when a new bay
-cannot be reached. A new map section gets its own file in `src/modes/courses/`; without one the start screen offers only Free Drive.
+cannot be reached. A new map section gets its own `course.json`; without one the start screen offers only Free Drive.
 
 The score is kept in the browser, under `pch.records`. Clearing the data of the page clears it.

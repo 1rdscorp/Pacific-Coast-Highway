@@ -84,7 +84,7 @@ screen then lets you choose it. It also opens directly with `?map=san-simeon` at
 Bridge models are built to fit their canyons, so run `npm run models` as well. And copy `LICENSE.txt` from `public/maps/big-sur` into the
 new folder, with the new name in its first line: the credit for OpenStreetMap has to go along with the map.
 
-Deliveries and lessons for the new section go into a file of their own in `src/modes/courses/`, beside `bigSur.ts`, and into the list in `index.ts` there: [MODES.md](MODES.md#change-them-or-add-your-own). Without them
+Deliveries and lessons for the new section go into a file of their own, `course.json`, beside its `section.json`. Name it in the same entry: `"course": "san-simeon/course.json"`. Take that of Big Sur as a pattern: [MODES.md](MODES.md#change-them-or-add-your-own). Without them
 the start screen offers only Free Drive.
 
 ## 6. What else goes by Big Sur

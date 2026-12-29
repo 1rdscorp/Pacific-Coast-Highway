@@ -289,7 +289,7 @@ export class Game {
       PhysicsWorld.create(this.origin),
     ]);
     this.section = section;
-    this.modes.open(entry.id, section.road);
+    this.modes.open(entry.id, section.road, section.course);
     this.conditions.moveTo(section.manifest.place);
     this.physics = physics;
     this.colliders = new StaticColliders(physics, { section });

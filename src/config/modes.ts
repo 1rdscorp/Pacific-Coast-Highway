@@ -1,6 +1,6 @@
 /**
  * The game modes: how a delivery and a lesson are scored. Both begin with 100 points and lose some for whatever goes wrong. Where the deliveries go and where the lessons are held belongs to the map:
- * src/modes/courses/.
+ * its course.json, which docs/MODES.md explains.
  */
 
 /** From so many points on a drive has been passed, and so many earn two and three stars. */

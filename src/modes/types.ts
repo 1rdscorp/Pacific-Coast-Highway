@@ -52,7 +52,7 @@ export interface LessonSpec {
   tip: string;
 }
 
-/** What a map offers besides driving around. */
+/** What a map offers besides driving around: its course.json. docs/MODES.md explains it. */
 export interface Course { jobs: readonly JobSpec[]; lessons: readonly LessonSpec[] }
 
 /** A corner or a side of the vehicle, on the map. */

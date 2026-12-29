@@ -6,6 +6,7 @@
  */
 import { Emitter } from '../core/events';
 import { loadBytes, loadJson } from '../core/files';
+import type { Course } from '../modes/types';
 import { decodeRoad, decodeShore, shoreMetres } from './decode';
 import { RoadPath } from './RoadPath';
 import { decodeSurf, guessSurf, type SurfMap } from './surf';
@@ -69,6 +70,7 @@ export class MapSection {
     readonly url: string,
     readonly manifest: SectionManifest,
     readonly features: Features,
+    readonly course: Course,
     readonly road: RoadPath,
     readonly shore: Uint8Array,
     private readonly surfFile: Uint8Array | null,
@@ -84,13 +86,13 @@ export class MapSection {
     progress?.(0.05, 'Reading the map');
     const manifest = await loadJson<SectionManifest>(manifestUrl);
     if (manifest.format !== 1) throw new Error(`Map format ${manifest.format} is newer than this build understands`);
-    const [roadFile, shoreFile, features, surfFile] = await Promise.all([
+    const [roadFile, shoreFile, features, surfFile, course] = await Promise.all([
       loadBytes(dir + manifest.road.file), loadBytes(dir + manifest.shore.file), loadJson<Features>(dir + manifest.features),
-      manifest.surf ? loadBytes(dir + manifest.surf.file) : null,
+      manifest.surf ? loadBytes(dir + manifest.surf.file) : null, entry.course ? loadJson<Course>(base + entry.course) : { jobs: [], lessons: [] },
     ]);
     progress?.(0.25, 'Laying the road');
     const [channels, shore] = await Promise.all([decodeRoad(roadFile, manifest.road), decodeShore(shoreFile, manifest.shore)]);
-    const section = new MapSection(dir, manifest, features, new RoadPath(channels, manifest.road.spacing, manifest.road.verge), shore, surfFile);
+    const section = new MapSection(dir, manifest, features, course, new RoadPath(channels, manifest.road.spacing, manifest.road.verge), shore, surfFile);
     progress?.(0.35, 'Raising the hills');
     await Promise.all(section.packs.filter((p) => p.info.ring === 'base').map((p) => section.loadPack(p)));
     progress?.(0.5, 'Raising the hills');

@@ -5,6 +5,7 @@ import { decodeHeights, decodeRoad, openPack } from '../../src/map/decode';
 import type { MapSection, TileData } from '../../src/map/MapSection';
 import { RoadPath } from '../../src/map/RoadPath';
 import type { Features, SectionManifest, TileRef } from '../../src/map/types';
+import type { Course } from '../../src/modes/types';
 
 export const MAPS = resolve(__dirname, '../../public/maps');
 export const SECTION_DIR = resolve(MAPS, 'big-sur');
@@ -19,6 +20,8 @@ export const manifest = (): SectionManifest => JSON.parse(readFileSync(resolve(S
 /** Where Big Sur is on earth, on the day of the drive. */
 export const SPOT = onTheDay(manifest().place);
 export const features = (): Features => JSON.parse(readFileSync(resolve(SECTION_DIR, 'features.json'), 'utf8')) as Features;
+/** The deliveries and lessons there. */
+export const COURSE = JSON.parse(readFileSync(resolve(SECTION_DIR, 'course.json'), 'utf8')) as Course;
 
 /**
  * Does something again and again until that has worked, and tells how many times it took. A loop that nothing ends would keep all the other tests waiting for ever, without

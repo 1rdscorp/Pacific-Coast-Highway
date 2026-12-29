@@ -101,7 +101,7 @@ stays put until you accelerate. With the full truck, go down hills with the engi
 | `src/world/` | What you see: terrain, rocks, road, bridges, signs, sea, plants. Sky, clouds, haze, fog and the light from them are in `atmosphere/`, headlights and all other lamps in `light/`, falling rain and its splashes in `weather/` |
 | `src/vehicles/` | The car, the truck with its trailer, and auto-drive. Tires, springs, engines, gearboxes and brakes are in `parts/`, gauges and dashboard screens in `cockpit/` |
 | `src/traffic/` | The other drivers: who comes and goes, how they follow, pull over, turn off and drive around things. The picture of their vehicles is in `draw/`: [docs/notes/traffic.md](docs/notes/traffic.md) |
-| `src/modes/` | Free Drive, Delivery and Driving School: who watches the drive, takes off points and knows the bays. Where the deliveries go and what the lessons are stands in `courses/` |
+| `src/modes/` | Free Drive, Delivery and Driving School: who watches the drive, takes off points and knows the bays. Where the deliveries go and what the lessons are stands in `public/maps/big-sur/course.json` |
 | `src/physics/`, `src/cameras/`, `src/input/` | Solid ground, rails, signs and traffic, and what a crash does; views; keyboard, gamepads and steering wheels |
 | `src/render/` | Drawing the picture, the glare of bright lamps and their glow in fog, the mirrors, the light inside the cabins, and the water on their windows |
 | `src/effects/` | Tire marks, dust, brake smoke, and on wet roads spray and tracks in the water |

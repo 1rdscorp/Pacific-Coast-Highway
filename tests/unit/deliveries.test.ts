@@ -1,9 +1,9 @@
 /** Every delivery can be made: auto-drive takes the truck there, a driver pulls it in between the cones, and there is time enough, but not too much. */
+import { COURSE } from './helpers';
 import { describe, expect, it } from 'vitest';
 import { Conditions } from '../../src/conditions/Conditions';
 import { STARS } from '../../src/config/modes';
 import { clamp } from '../../src/core/math';
-import { BIG_SUR } from '../../src/modes/courses/bigSur';
 import { Delivery, timeFor } from '../../src/modes/Delivery';
 import { Chauffeur } from './chauffeur';
 import { LANE, LONG_MS, report } from './physicsRig';
@@ -12,7 +12,7 @@ const OUTSIDE = { weather: 'clear', traffic: 'none' } as const;
 
 /** Auto-drive as far as the place, then by hand. */
 export async function deliver(id: string): Promise<{ c: Chauffeur; allowed: number }> {
-  const job = BIG_SUR.jobs.find((j) => j.id === id)!;
+  const job = COURSE.jobs.find((j) => j.id === id)!;
   let allowed = 0;
   const c = await Chauffeur.in(job.vehicle, ({ road, car }) => new Delivery(job, road, (allowed = timeFor(job, road, car.handling.manner, OUTSIDE))), new Conditions('clear', 12));
   const { rig, session } = c;
@@ -32,7 +32,7 @@ export async function deliver(id: string): Promise<{ c: Chauffeur; allowed: numb
   return { c, allowed };
 }
 
-describe.each(BIG_SUR.jobs.map(({ id }) => id))('%s', (id) => {
+describe.each(COURSE.jobs.map(({ id }) => id))('%s', (id) => {
   it('gets there in time and in one piece', async () => {
     const { c, allowed } = await deliver(id);
     const { over, live } = c.session!;

@@ -17,6 +17,7 @@ end. In Big Sur that is the ocean side.
 |---|---|
 | `section.json` | Name, direction of travel from start to end, origin, place on earth, kinds of rock, list of terrain packs and the tiles in each |
 | `road.bin` | The road, one record every 2 m |
+| `course.json` | Deliveries and lessons, written by hand: [MODES.md](MODES.md#change-them-or-add-your-own). `index.json` names it, not `section.json`, which the map tool writes anew |
 | `features.json` | Landmarks, bridges, signs, guardrails, pullouts, bends, buildings, side roads |
 | `shore.bin` | Distance to the shoreline of the mainland on an 8 m grid, for the whole section |
 | `surf.bin` | More about the water near the shore on a 4 m grid: the water line, where waves break, milky water, shelter. Optional |

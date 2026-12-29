@@ -8,7 +8,6 @@ import type { TrafficLevel } from '../config/traffic';
 import type { RoadPath } from '../map/RoadPath';
 import type { Manner } from '../vehicles/Autopilot';
 import type { VehicleId } from '../vehicles/catalog';
-import { courseOf } from './courses';
 import { Delivery, timeFor } from './Delivery';
 import { Lesson } from './Lesson';
 import { Records } from './Records';
@@ -43,11 +42,11 @@ export class Modes {
 
   constructor(private readonly host: Host) {}
 
-  /** The map has been loaded. */
-  open(map: string, road: RoadPath): void {
+  /** The map has been loaded, and this is what it offers. */
+  open(map: string, road: RoadPath, course: Course): void {
     this.map = map;
     this.road = road;
-    this.course = courseOf(map);
+    this.course = course;
   }
 
   get jobs(): readonly JobSpec[] { return this.course.jobs; }

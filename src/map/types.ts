@@ -11,6 +11,8 @@ export interface CatalogEntry {
   status: 'ready' | 'planned';
   /** Path of section.json relative to maps/. Only for ready sections. */
   path?: string;
+  /** Likewise the deliveries and lessons there. A section without them has only Free Drive. */
+  course?: string;
 }
 export interface Catalog {
   format: number;

@@ -2,19 +2,18 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { STARS } from '../../src/config/modes';
 import { Bay } from '../../src/modes/Bay';
-import { BIG_SUR } from '../../src/modes/courses/bigSur';
 import { Lesson } from '../../src/modes/Lesson';
 import { bendsBetween } from '../../src/modes/roadTime';
 import type { RoadPath } from '../../src/map/RoadPath';
 import type { BaySpec, StepSpec } from '../../src/modes/types';
 import { Chauffeur, placeIn } from './chauffeur';
-import { loadRoad } from './helpers';
+import { COURSE, loadRoad } from './helpers';
 import { LONG_MS, MPH, report } from './physicsRig';
 
 let road: RoadPath;
 beforeAll(async () => { road = await loadRoad(); });
 
-const lesson = (id: string) => BIG_SUR.lessons.find((l) => l.id === id)!;
+const lesson = (id: string) => COURSE.lessons.find((l) => l.id === id)!;
 async function drive(id: string, how: (c: Chauffeur, steps: readonly StepSpec[]) => void) {
   const spec = lesson(id);
   const c = await Chauffeur.in(spec.vehicle, () => new Lesson(spec, road));

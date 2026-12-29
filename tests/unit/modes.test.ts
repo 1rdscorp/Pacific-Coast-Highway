@@ -4,13 +4,12 @@ import { DEFAULT_KEYS } from '../../src/config/controls';
 import { COSTS, DELIVERY, SCHOOL, STARS } from '../../src/config/modes';
 import type { RoadPath } from '../../src/map/RoadPath';
 import { Bay } from '../../src/modes/Bay';
-import { BIG_SUR } from '../../src/modes/courses/bigSur';
 import { clock, Delivery } from '../../src/modes/Delivery';
 import { Lesson } from '../../src/modes/Lesson';
 import { Modes, type Host, type Outside } from '../../src/modes/Modes';
 import { starsFor } from '../../src/modes/ScoreCard';
 import type { Moment, Result, Session, Spot, StartSpec } from '../../src/modes/types';
-import { loadRoad } from './helpers';
+import { COURSE, loadRoad } from './helpers';
 
 const DT = 1 / 60;
 const MPH = 0.44704;
@@ -35,7 +34,7 @@ function moment(change: Change = {}): Moment {
     vehicle: { upset, dash: { truck: car ? null : { ...truck, drum } } } as unknown as Moment['vehicle'], ...rest,
   };
 }
-const job = BIG_SUR.jobs[0]!;
+const job = COURSE.jobs[0]!;
 const delivery = (allowed = 600) => new Delivery(job, road, allowed);
 const lasts = (session: Session, seconds: number, change: Change | ((t: number) => Change) = {}) => {
   for (let t = 0; t < seconds; t += DT) session.update(moment(typeof change === 'function' ? change(t) : change));
@@ -139,7 +138,7 @@ describe('the end of a delivery', () => {
 });
 
 describe('lessons', () => {
-  const lesson = (id: string) => new Lesson(BIG_SUR.lessons.find((one) => one.id === id)!, road);
+  const lesson = (id: string) => new Lesson(COURSE.lessons.find((one) => one.id === id)!, road);
 
   it('lanes: over the yellow line and too fast', () => {
     const l = lesson('lanes');
@@ -168,13 +167,13 @@ describe('lessons', () => {
     const l = lesson('backing');
     l.update(moment({ s: 10212, d: 6.6 }));
     expect(l.live.hint).not.toMatch(/passed it/);
-    expect(l.putBack()).toEqual(BIG_SUR.lessons.find((one) => one.id === 'backing')!.start);
+    expect(l.putBack()).toEqual(COURSE.lessons.find((one) => one.id === 'backing')!.start);
   });
 });
 
 describe('the course', () => {
   it('every bay lies on ground that a vehicle can stand on, and no cone stands in a lane where others drive', () => {
-    for (const { id, bay } of BIG_SUR.jobs) {
+    for (const { id, bay } of COURSE.jobs) {
       const { cones } = new Bay(bay, road);
       for (const { x, z } of cones) expect(Math.abs(road.nearest(x, z).d), id).toBeGreaterThan(3.7);
       const heights = cones.map(({ x, z }) => { const at = road.nearest(x, z); return road.height(at.s, at.d) - road.at(at.s).y; });
@@ -182,14 +181,24 @@ describe('the course', () => {
     }
   });
 
+  it('is written as the game expects it: it is a file that people change by hand', () => {
+    const [vehicles, sides] = [['car', 'truck-empty', 'truck-full'], ['left', 'right', 'front', 'back']];
+    const on = (s: number) => s > 0 && s < road.length;
+    for (const { id, vehicle, start } of [...COURSE.jobs, ...COURSE.lessons]) expect([vehicles.includes(vehicle), Math.abs(start.direction), on(start.s)], id).toEqual([true, 1, true]);
+    for (const { id, vehicle, start, bay } of COURSE.jobs) expect([vehicle.startsWith('truck'), Math.sign(bay.s - start.s)], id).toEqual([true, start.direction]);
+    const bays = [...COURSE.jobs.map(({ bay }) => bay), ...COURSE.lessons.flatMap(({ steps }) => steps.flatMap((step) => (step.do === 'park' ? [step.bay] : [])))];
+    for (const { s, length, width, rows = [] } of bays) expect([on(s), length > 5, width > 2, rows.every((side) => sides.includes(side))], `bay at ${s}`).toEqual([true, true, true, true]);
+    for (const { id, steps } of COURSE.lessons) for (const step of steps) expect(step.do === 'park' || (step.do === 'drive' && on(step.to)), id).toBe(true);
+  });
+
   it('says everything in words that are there: all {actions} have a name, and no lesson lacks a text', () => {
-    for (const { brief, counts, tip, steps } of BIG_SUR.lessons) {
+    for (const { brief, counts, tip, steps } of COURSE.lessons) {
       for (const text of [...brief, ...counts, tip, ...steps.map((step) => step.says)]) {
         expect(text.length).toBeGreaterThan(4);
         for (const [, action] of text.matchAll(/\{(\w+)\}/g)) expect(Object.keys(DEFAULT_KEYS), text).toContain(action);
       }
     }
-    expect(new Set([...BIG_SUR.jobs, ...BIG_SUR.lessons].map(({ id }) => id)).size).toBe(10);
+    expect(new Set([...COURSE.jobs, ...COURSE.lessons].map(({ id }) => id)).size).toBe(10);
   });
 });
 
@@ -202,7 +211,7 @@ describe('Modes', () => {
       keepFree: (at) => { seen.free = at; }, toast: () => {}, result: (result) => { seen.results.push(result); },
     };
     const modes = new Modes(host);
-    modes.open('big-sur', road);
+    modes.open('big-sur', road, COURSE);
     return { modes, now, seen };
   }
   const manner = {} as never;
@@ -235,7 +244,7 @@ describe('Modes', () => {
 
   it('a map without a course has neither', () => {
     const { modes } = game();
-    modes.open('malibu', road);
+    modes.open('malibu', road, { jobs: [], lessons: [] });
     expect([modes.jobs.length, modes.lessons.length]).toEqual([0, 0]);
   });
 });
