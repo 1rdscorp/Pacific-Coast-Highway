@@ -190,7 +190,7 @@ export function helpPages(attribution: string[], change: () => void): Page[] {
           el('p', {}, ...withKeys('The empty truck is the difficult one. Its tires carry little, so they slide and float first, and if they lock in a bend it '
             + 'folds up. Leave the anti-lock brakes on: {antiLock} switches them. The full truck tips over in bends as it does on a dry road.'))),
         section('Fog and darkness',
-          el('p', {}, 'Go only as fast as you can stop within what you see. Low beams reach 250 feet, enough for 40 mph with the car and 35 with the truck. High beams reach '
+          el('p', {}, 'Go only as fast as you can stop within what you see. Low beams reach 250 feet, enough for 40 mph with a car and 35 with the truck. High beams reach '
             + '430 feet, but in thick fog they only blind you. Fog also leaves the road a little damp: allow a few more feet to stop.')),
         section('Lights and wipers',
           el('p', {}, 'They look after themselves. On a dark road high beams come on above 25 mph. You can also switch them by hand:'),

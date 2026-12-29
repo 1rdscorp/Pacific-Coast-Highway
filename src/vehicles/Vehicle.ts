@@ -263,6 +263,8 @@ export interface VehicleViews {
 
 export interface Vehicle {
   readonly name: string;
+  /** Which engine one hears: src/config/engineSounds.ts. */
+  readonly engineName: 'sedan' | 'supercar' | 'truck';
   /** Visible model. Lives in the scene, LOCAL coordinates, already smoothed between physics ticks. */
   readonly object: THREE.Object3D;
   readonly views: VehicleViews;

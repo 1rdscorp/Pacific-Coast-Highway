@@ -1,5 +1,5 @@
 /**
- * The engine of the player's vehicle. From the driver's seat it is all around. From outside it comes from two places, the engine in front and the end of the exhaust, so a camera behind the car hears another
+ * The engine of the player's vehicle. From the driver's seat it is all around. From outside it comes from two places, the engine and the end of the exhaust, so a camera behind the car hears another
  * sound than one in front of it.
  */
 import { Vector3 } from 'three';
@@ -44,7 +44,7 @@ export class OwnEngine implements Voice {
   private engines: Engines | null = null;
   private engine: EngineSound | null = null;
   private vehicle: Vehicle | null = null;
-  private kind: 'car' | 'truck' = 'car';
+  private kind: 'car' | 'supercar' | 'truck' = 'car';
   private readonly state: EngineState = { rpm: 0, load: 0, brake: 0, inside: 1, boost: -1, cut: 0 };
   private readonly front: Mouth;
   private readonly rear: Mouth;
@@ -85,7 +85,7 @@ export class OwnEngine implements Voice {
     state.boost = vehicle.dash.truck ? boost : -1;
     state.cut = cut ? 1 : 0;
 
-    const measured = ENGINE_LOUDNESS[KINDS[kind]];
+    const measured = ENGINE_LOUDNESS[vehicle.engineName];
     const real = loudness(measured, As.dBA, rpm, load, brake, 0);
     const speed = mph(heard);
     const work = Math.max(load, brake);
@@ -120,11 +120,11 @@ export class OwnEngine implements Voice {
     this.engine?.stop();
     this.engine = null;
     this.vehicle = vehicle;
-    this.kind = vehicle.dash.truck ? 'truck' : 'car';
+    this.kind = vehicle.engineName === 'sedan' ? 'car' : vehicle.engineName;
   }
 
   private start(): void {
-    this.engine = this.engines?.make(ENGINES[KINDS[this.kind]], SEED) ?? null;
+    this.engine = this.engines?.make(ENGINES[this.vehicle!.engineName], SEED) ?? null;
     if (!this.engine) return;
     this.front.take(this.engine.front);
     this.rear.take(this.engine.rear);
@@ -137,8 +137,6 @@ export class OwnEngine implements Voice {
   }
 }
 
-/** Which of the engines each vehicle has. */
-const KINDS = { car: 'sedan', truck: 'truck' } as const;
 const point = new Vector3();
 const moves = new Vector3();
 /** Any number: it only decides how the cylinders differ from one turn to the next. */

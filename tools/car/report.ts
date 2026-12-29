@@ -1,4 +1,5 @@
 /** The car's test sheet: what it does in each test, next to what real mid-size sedans do. Used by `npm run measure` and the tests. */
+import { SUPERCAR } from '../../src/vehicles/Supercar';
 import * as test from './measure';
 import { floats, puddle } from './wet';
 
@@ -123,6 +124,49 @@ export const WET_SHEETS: Sheet[] = [
   },
 ];
 
+const FAST = { kind: SUPERCAR };
+/**
+ * The supercar. The times of 0 to 60 and 100 mph and of the quarter mile lie between those of the quickest car of the 1990s and those of others of that time (docs/CAR.md). For the rest we have found no
+ * published measurements, so those ranges are our own.
+ */
+export const SUPERCAR_SHEETS: Sheet[] = [
+  {
+    title: 'Speeding up (clock starts after one foot, as in car magazines)', run: () => test.launch(undefined, FAST),
+    rows: {
+      to30: ['0 to 30 mph', 's', 1.4, 2.1, 1, true], to60: ['0 to 60 mph', 's', 3.2, 3.9, 1], to100: ['0 to 100 mph', 's', 6.3, 7.9, 1], quarter: ['quarter mile', 's', 11.1, 12.1, 1],
+      quarterMph: ['quarter mile', 'mph', 123, 138, 0],
+    },
+  },
+  {
+    title: 'Overtaking, from a steady speed in Drive',
+    run: async () => ({ low: (await test.passing(30, 50, FAST)).seconds, high: (await test.passing(50, 70, FAST)).seconds, top: (await test.topSpeed(FAST)).mph }),
+    rows: { low: ['30 to 50 mph', 's', 1, 2.2, 1, true], high: ['50 to 70 mph', 's', 1, 2.4, 1, true], top: ['top speed', 'mph', 200, 240, 0] },
+  },
+  {
+    title: 'Braking, pedal on the floor',
+    run: async () => {
+      const [sixty, seventy, wet] = [await test.braking(60, FAST), await test.braking(70, FAST), await test.braking(60, { ...FAST, wet: 1 })];
+      return { sixty: sixty.feet, seventy: seventy.feet, wet: wet.feet, aside: await test.straightness(70, FAST), fast: await test.straightness(120, FAST), dive: sixty.dive };
+    },
+    rows: {
+      sixty: ['60 to 0 mph', 'ft', 105, 125, 0, true], seventy: ['70 to 0 mph', 'ft', 143, 170, 0, true], wet: ['60 to 0 mph on a wet road', 'ft', 128, 165, 0, true],
+      aside: ['wanders from a straight line', 'ft', 0, 1, 1, true], fast: ['and from 120 mph', 'ft', 0, 2.5, 1, true], dive: ['nose goes down by', 'deg', 0.5, 2, 1, true],
+    },
+  },
+  {
+    title: 'Cornering',
+    run: async () => {
+      const { g, understeer, roll } = await test.skidpad(61, FAST);
+      const hard = (await test.sineWithDwell(true, FAST)).filter((r) => r.factor >= 5);
+      return { g, understeer, roll, circle: await test.turningCircle(FAST), left1: Math.max(...hard.map((r) => r.at1)), drift: Math.max(...hard.map((r) => r.drift)) };
+    },
+    rows: {
+      g: ['most it can hold on a circle', 'g', 0.92, 1.02, 2, true], understeer: ['extra steering it needs', 'deg/g', 0.3, 2.5, 1, true], roll: ['lean', 'deg/g', 1.5, 3.5, 1, true],
+      circle: ['turning circle', 'ft', 36, 44, 1, true], left1: ['swerve test: still turning 1 s later', '%', 0, 35, 0, true], drift: ['the tail swings out by', 'deg', 0, 10, 0, true],
+    },
+  },
+];
+
 export async function fill(sheet: Sheet): Promise<Row[]> {
   const got = await sheet.run();
   return Object.entries(sheet.rows).map(([key, [what, unit, low, high, digits, ours = false]]) => ({ what, unit, value: got[key]!, real: [low, high] as const, digits, ours }));
@@ -131,12 +175,14 @@ export async function fill(sheet: Sheet): Promise<Row[]> {
 /** The whole sheet as text. */
 export const report = (): Promise<string> => print(SHEETS, WET_SHEETS, 'car');
 
+export const supercarReport = (): Promise<string> => page(SUPERCAR_SHEETS, 'supercar');
+
 /** The rain has a page of its own. */
 export async function print(dry: Sheet[], wet: Sheet[], what: 'car' | 'truck'): Promise<string> {
   return [await page(dry, what), '', '', `${'='.repeat(20)} In the rain ${'='.repeat(20)}`, '', await page(wet, what)].join('\n');
 }
 
-async function page(sheets: Sheet[], what: 'car' | 'truck'): Promise<string> {
+async function page(sheets: Sheet[], what: 'car' | 'supercar' | 'truck'): Promise<string> {
   const lines = [`${`This ${what}`.padStart(46)}           ${`Real ${what}s`.padStart(13)}`];
   for (const sheet of sheets) {
     lines.push('', sheet.title);

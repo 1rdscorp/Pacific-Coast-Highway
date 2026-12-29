@@ -47,7 +47,7 @@ async function stage(make: (context: VoiceContext) => Voice, truck = false) {
   const context = new PretendedContext();
   Object.assign(context, { audioWorklet: { addModule: async () => {} } });
   const desk = new Desk(context as unknown as BaseAudioContext, {} as AudioNode);
-  const vehicle = { speed: 0, engineNote: { rpm: 2000, load: 0.5, brake: 0, boost: 0.4, cut: false }, dash: truck ? { truck: {} } : {} };
+  const vehicle = { speed: 0, engineName: truck ? 'truck' : 'sedan', engineNote: { rpm: 2000, load: 0.5, brake: 0, boost: 0.4, cut: false }, dash: truck ? { truck: {} } : {} };
   const heard = {
     view: 'seat', enclosed: 1, away: 1, vehicle, traffic: [], conditions: { wet: 0 },
     ear: { x: 0, y: 1, z: 0, vx: 0, vy: 0, vz: 0, rightX: -1, rightZ: 0 }, body: { x: 0, y: 0.5, z: 0, aheadX: 0, aheadY: 0, aheadZ: 1, vx: 0, vy: 0, vz: 0 },
@@ -75,7 +75,7 @@ describe('the engine of the player', () => {
     vehicle.engineNote.rpm = 3000;
     frame();
     expect(knob(engines[0]!, 'rpm')).toBe(3000);
-    heard.vehicle = { speed: 0, engineNote: { rpm: 1200, load: -1, brake: 1, boost: 0.7, cut: false }, dash: { truck: {} } } as unknown as Heard['vehicle'];
+    heard.vehicle = { speed: 0, engineName: 'truck', engineNote: { rpm: 1200, load: -1, brake: 1, boost: 0.7, cut: false }, dash: { truck: {} } } as unknown as Heard['vehicle'];
     frame();
     expect(engines[0]!.stopped).toBe(true);
     expect(engines[1]!.spec.topRpm).toBe(2100);

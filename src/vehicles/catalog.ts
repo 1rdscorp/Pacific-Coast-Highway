@@ -2,11 +2,12 @@
 import { PHYSICS } from '../config/physics';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { createSedan } from './Sedan';
+import { createSupercar } from './Supercar';
 import { createTruck } from './Truck';
 import type { LoadName } from './truckSpec';
 import type { Vehicle, VehicleContext } from './Vehicle';
 
-export type VehicleId = 'car' | 'truck-empty' | 'truck-full';
+export type VehicleId = 'car' | 'supercar' | 'truck-empty' | 'truck-full';
 
 export interface VehicleChoice {
   id: VehicleId;
@@ -25,8 +26,11 @@ function truck(load: LoadName): VehicleChoice {
   };
 }
 
+export const isTruck = (vehicle: VehicleId): boolean => vehicle.startsWith('truck');
+
 export const VEHICLES: readonly VehicleChoice[] = [
-  { id: 'car', name: 'Car', note: 'Mid-size sedan', models: ['sedan'], create: createSedan },
+  { id: 'car', name: 'Car', note: 'Sedan', models: ['sedan'], create: createSedan },
+  { id: 'supercar', name: 'Supercar', note: 'V12', models: ['supercar'], create: createSupercar },
   truck('empty'),
   truck('full'),
 ];

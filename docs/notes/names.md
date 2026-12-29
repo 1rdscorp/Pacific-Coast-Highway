@@ -6,7 +6,7 @@ that whoever sells the game knows what is still to be done.
 **Not done: no trademark register was searched, and nobody with legal training has looked at this.** Have that done before you sell the game. A web search that finds nothing proves little: small makers and
 old models are easily missed.
 
-The car and the truck that you drive carry their names in letters. The vehicles of the traffic do not: most wear a small sign of their maker, drawn in `tools/models/traffic/badges.mjs`, and what they are called
+The cars and the truck that you drive carry their names in letters. The vehicles of the traffic do not: most wear a small sign of their maker, drawn in `tools/models/traffic/badges.mjs`, and what they are called
 stands only in `src/config/trafficModels.ts`, `public/models/models.json` and [MODELS.md](../MODELS.md).
 
 ## How it was done, on December 27, 2026
@@ -21,8 +21,9 @@ stands only in `src/config/trafficModels.ts`, `public/models/models.json` and [M
 | Name | What it is | Found |
 |---|---|---|
 | Dovemont, Harraven | Makers of the car, the convertible, the truck and the bus | Nothing |
-| Merrowby, Tarnwick, Stavelock, Lindenmoor | Makers of all other vehicles | Nothing, neither real nor in other games |
+| Merrowby, Tarnwick, Stavelock, Lindenmoor | Makers of all other vehicles, Lindenmoor also of the supercar | Nothing, neither real nor in other games |
 | Whimbrel | The car that you drive | Nothing |
+| Pratincole | The supercar that you drive | Nothing (looked up on December 29, 2026). A family of birds that fly like swallows |
 | Homeward | The truck that you drive | No vehicle. A plain English word |
 | Dunlin | Compact hatchback | No vehicle. A plan for a motorboat, the Devlin Dunlin 22 |
 | Godwit | Fastback sedan | Nothing |

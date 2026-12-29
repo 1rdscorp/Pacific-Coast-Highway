@@ -6,14 +6,13 @@ const MPH = 0.44704;
 const FT = 0.3048;
 const G = PHYSICS.world.gravity;
 const DEG = 180 / Math.PI;
-const CAR = PHYSICS.sedan;
 
 /** Magazines start the clock after the first foot. */
 const ROLLOUT = 0.3048;
 
 /** Full throttle from rest: seconds to 30, 60 and 100 mph, and over a quarter of a mile. */
-export async function launch(track?: TestTrack) {
-  const t = track ?? await TestTrack.create();
+export async function launch(track?: TestTrack, road: TrackOptions = {}) {
+  const t = track ?? await TestTrack.create(road);
   t.put();
   ready(t);
   Object.assign(t.input, { throttle: 1, brake: 0 });
@@ -39,8 +38,8 @@ function ready(t: TestTrack): void {
 }
 
 /** Cruises at one speed in Drive, then floors it: seconds to the other speed, waiting for the gearbox included. */
-export async function passing(from: number, to: number) {
-  const t = await TestTrack.create();
+export async function passing(from: number, to: number, road: TrackOptions = {}) {
+  const t = await TestTrack.create(road);
   t.put(from * MPH);
   Object.assign(t.input, REAL);
   t.run(4, () => { t.input.throttle = Math.max(0, Math.min(0.5, (from - t.mph) * 0.3 + 0.12)); });
@@ -50,8 +49,8 @@ export async function passing(from: number, to: number) {
   return { seconds, from: gear, lowest: t.car.dash.gear };
 }
 
-export async function topSpeed() {
-  const t = await TestTrack.create();
+export async function topSpeed(road: TrackOptions = {}) {
+  const t = await TestTrack.create(road);
   t.put(45);
   Object.assign(t.input, { ...REAL, throttle: 1 });
   t.run(40);
@@ -59,10 +58,10 @@ export async function topSpeed() {
 }
 
 /** Bumps push the car a little to one side or the other, so where it ends up beside a straight line is an average over several directions. */
-export async function straightness(mph: number) {
+export async function straightness(mph: number, road: TrackOptions = {}) {
   let sum = 0;
   const turns = [0, 0.7, 1.5, 2.4, 3.3, 4.1, 5, 5.7];
-  for (const turn of turns) sum += Math.abs((await braking(mph, { turn })).aside);
+  for (const turn of turns) sum += Math.abs((await braking(mph, { ...road, turn })).aside);
   return sum / turns.length / FT;
 }
 
@@ -83,7 +82,7 @@ export async function braking(mph: number, options: TrackOptions & { pedal?: num
     const { chassis, dash } = t.car;
     if (t.car.speed > 5) {
       dive = Math.max(dive, t.dive);
-      front = Math.max(front, (chassis.wheels[0]!.load + chassis.wheels[1]!.load) / (CAR.mass * G));
+      front = Math.max(front, (chassis.wheels[0]!.load + chassis.wheels[1]!.load) / (t.car.n.mass * G));
     }
     best = Math.max(best, -chassis.accelerating / G);
     if (dash.lamps.abs) abs++;
@@ -98,6 +97,7 @@ export async function skidpad(radius = 61, road?: TrackOptions) {
   const t = await TestTrack.create(road);
   t.put(6);
   Object.assign(t.input, REAL);
+  const CAR = t.car.n;
   const seen: { g: number; angle: number; roll: number; inside: number; slipFront: number; slipRear: number; drift: number }[] = [];
   let integral = 0;
   let last = 0;
@@ -134,8 +134,9 @@ export async function skidpad(radius = 61, road?: TrackOptions) {
 }
 
 /** How far the driver has to turn the steering wheel for a pull of 0.3 g at 80 km/h, turning it slowly. The US swerve test starts with this. */
-export async function steeringEffort() {
-  const t = await TestTrack.create();
+export async function steeringEffort(road: TrackOptions = {}) {
+  const t = await TestTrack.create(road);
+  const CAR = t.car.n;
   const v = 80 / 3.6;
   t.put(v);
   Object.assign(t.input, REAL);
@@ -151,8 +152,9 @@ export async function steeringEffort() {
 }
 
 /** Straight at 80 km/h, then a sudden turn of the wheel to about 0.4 g. */
-export async function stepSteer(kmh = 80, g = 0.4) {
-  const t = await TestTrack.create();
+export async function stepSteer(kmh = 80, g = 0.4, road: TrackOptions = {}) {
+  const t = await TestTrack.create(road);
+  const CAR = t.car.n;
   const v = kmh / 3.6;
   t.put(v);
   Object.assign(t.input, REAL);
@@ -182,7 +184,7 @@ export async function stepSteer(kmh = 80, g = 0.4) {
 export async function sineWithDwell(stability = true, road?: TrackOptions) {
   const t = await TestTrack.create(road);
   const v = 80 / 3.6;
-  const { steering, chassis } = t.car;
+  const { steering, chassis, n: CAR } = t.car;
   // the standard scales the steering by the angle that gives 0.3 g
   let unit = 0.01;
   while (unit < CAR.steering.maxAngle && steering.curvature(unit, v) * v * v < 0.3 * G) unit += 0.0005;
@@ -217,8 +219,8 @@ export async function sineWithDwell(stability = true, road?: TrackOptions) {
 }
 
 /** Lets go of everything in Drive on the flat: how fast does it creep? */
-export async function creep() {
-  const t = await TestTrack.create();
+export async function creep(road: TrackOptions = {}) {
+  const t = await TestTrack.create(road);
   Object.assign(t.input, REAL);
   t.input.throttle = 0.1;
   t.run(0.5);
@@ -228,11 +230,13 @@ export async function creep() {
 }
 
 /** How hard the engine alone slows the car down in each gear, at a speed that suits the gear. */
-export async function engineBraking() {
-  const t = await TestTrack.create();
+export async function engineBraking(road: TrackOptions = {}) {
+  const t = await TestTrack.create(road);
+  const CAR = t.car.n;
+  const { radius } = (CAR.drive === 'rear' && CAR.wheels.rear) || CAR.wheels;
   const out: { gear: number; mph: number; rpm: number; g: number }[] = [];
   CAR.gearbox.ratios.forEach((ratio, k) => {
-    const v = ((3000 / 60) * 2 * Math.PI * CAR.wheels.radius) / (ratio * CAR.gearbox.finalDrive);
+    const v = ((3000 / 60) * 2 * Math.PI * radius) / (ratio * CAR.gearbox.finalDrive);
     if (v > 45) return;
     t.put(v);
     Object.assign(t.input, REAL);
@@ -248,22 +252,22 @@ export async function engineBraking() {
 }
 
 /** Road speeds at which the automatic shifts up, with the pedal held at one place. */
-export async function shifts(pedal: number) {
-  const t = await TestTrack.create();
+export async function shifts(pedal: number, road: TrackOptions = {}) {
+  const t = await TestTrack.create(road);
   t.put();
   Object.assign(t.input, { ...REAL, throttle: pedal });
   const out: string[] = [];
   let gear = 1;
   t.until(() => {
     if (t.car.dash.gear > gear) out.push(`${gear}-${(gear = t.car.dash.gear)} at ${t.mph.toFixed(0)}`);
-    return gear === CAR.gearbox.ratios.length;
+    return gear === t.car.n.gearbox.ratios.length;
   }, 70);
   return out;
 }
 
 /** Full lock at walking pace: diameter of the circle that the outer front tyre draws. */
-export async function turningCircle() {
-  const t = await TestTrack.create();
+export async function turningCircle(road: TrackOptions = {}) {
+  const t = await TestTrack.create(road);
   t.put(2);
   Object.assign(t.input, REAL);
   t.input.steer = -1;
@@ -275,11 +279,11 @@ export async function turningCircle() {
     const [x, z] = [t.x + w.contact.x, t.z + w.contact.z];
     [x0, x1, z0, z1] = [Math.min(x0, x), Math.max(x1, x), Math.min(z0, z), Math.max(z1, z)];
   });
-  return ((x1 - x0 + z1 - z0) / 2 + CAR.wheels.width) / FT;
+  return ((x1 - x0 + z1 - z0) / 2 + t.car.n.wheels.width) / FT;
 }
 
-export async function cruising(mph: number) {
-  const t = await TestTrack.create();
+export async function cruising(mph: number, road: TrackOptions = {}) {
+  const t = await TestTrack.create(road);
   t.put(mph * MPH);
   Object.assign(t.input, REAL);
   t.run(12, () => { t.input.throttle = Math.max(0, Math.min(0.6, (mph - t.mph) * 0.2 + 0.1)); });

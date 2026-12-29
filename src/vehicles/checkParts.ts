@@ -49,7 +49,7 @@ export function hidesRoad(model: THREE.Object3D, { what, eyes }: ModelPlan): str
   if (seen.length < BLOCKED.looks) return null;
   const { object } = objects.find(({ pieces }) => pieces.includes(seen[0]!.object as (typeof pieces)[0]))!;
   return `From the driver's seat ${quoted(object)} hides the road. If it is glass, give its material an Alpha below 1. If not, move it, or move the driver's eyes: `
-    + `views.driver under ${what === 'car' ? 'sedan' : 'truck'} in src/config/physics.ts.`;
+    + `views.driver under ${what === 'car' ? 'sedan' : what} in src/config/physics.ts.`;
 }
 
 /** Whatever hangs at an angle on an object that is stretched in one direction is bent, and the file cannot even say how it looked in Blender. */

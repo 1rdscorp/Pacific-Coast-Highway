@@ -398,6 +398,30 @@
       ],
       "made": "5117e0a85d899da3"
     },
+    "supercar": {
+      "file": "vehicles/supercar.glb",
+      "about": "The supercar: Lindenmoor Pratincole, 4.32 m long, with the driver in the middle. Front faces +Z, ground at y = 0, origin half way between the axles. See [Cars](#cars).",
+      "nodes": [
+        "cabin",
+        "cabin_far",
+        "steering_wheel",
+        "needle_speed",
+        "needle_revs",
+        "needle_fuel",
+        "needle_coolant",
+        "needle_oil",
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_rl",
+        "wheel_rr",
+        "caliper_fl",
+        "caliper_fr",
+        "caliper_rl",
+        "caliper_rr",
+        "wiper_middle"
+      ],
+      "made": "d79cd27378e1ac5f"
+    },
     "tractor": {
       "file": "vehicles/tractor.glb",
       "about": "The truck: Harraven Homeward, a sleeper-cab tractor 8.65 m long. Front faces +Z, ground at y = 0, origin under the kingpin of the trailer, 5.61 m behind the front axle. See [The truck](#the-truck).",

@@ -33,6 +33,35 @@ export const SEDAN: EngineSpec = {
   },
 };
 
+/**
+ * The supercar: 6.1 litres, twelve cylinders in a V, close behind the driver's head, with an intake for every one of them on the roof. They fire so evenly and so often that one hears a tone instead of beats: an
+ * octave and a half above that of a four-cylinder engine at the same speed.
+ */
+export const SUPERCAR: EngineSpec = {
+  fires: evenly(12),
+  strength: [1.07, 0.95, 1.03, 0.97, 1.05, 0.93, 1.02, 0.98, 1.06, 0.94, 1.01, 0.99],
+  detour: [0, 0.5, 0.2, 0.7, 0.1, 0.6, 0.3, 0.8, 0.15, 0.55, 0.25, 0.65],
+  idleRpm: 850, topRpm: 7700, idling: 0.16,
+  rough: { light: 0.09, heavy: 0.04 }, hunt: 0.01,
+  limiter: { beats: 16, burns: 0.6 },
+  exhaust: {
+    opens: 125, degrees: 245, longest: 9, coasting: 0.18, rush: 0.6, near: 0.3,
+    pipe: [0.013, 0.42, 0.4], muffler: [520, 0.85],
+    tones: [[150, 2.5, 0.15], [320, 2.5, 0.3], [560, 2.5, 0.4], [980, 2.2, 0.32], [1900, 1.6, 0.14]],
+  },
+  intake: { degrees: 150, closed: 0.1, rush: 0.7, tones: [[180, 2.2, 0.3], [330, 2.2, 0.5], [610, 2.4, 0.65], [1050, 2.4, 0.45], [2100, 1.8, 0.2]] },
+  mounts: { degrees: 60, coasting: 0.12, shake: 0.03, strength: [1.1, 0.9, 1, 1, 1.05, 0.95, 1.1, 0.9, 1, 1, 1.05, 0.95] },
+  block: { knock: [0.25, 0.4, 0.7], knockTime: 1.8, ticks: 24, tick: 0.16, tickTime: 1, hum: 1.1, tones: [[900, 2, 0.5], [2000, 2.4, 0.6], [3700, 2, 0.45], [6100, 1.5, 0.2]] },
+  whine: [[2.76, 0.01], [21, 0.012], [37, 0.006]],
+  outside: { exhaust: 1.6, intake: 0.7, block: 0.04, whine: 0.5, echoes: [[2.0, 0.35], [4.7, -0.2]] },
+  inside: {
+    exhaust: 0.4, intake: 1.1, mounts: 0.35, block: 0.16, whine: 0.3, edge: [240, 0.7], leak: [0.4, 1500],
+    tones: [[105, 3, 0.15], [210, 3, 0.7], [340, 3, 1], [560, 3, 1.1], [860, 3, 0.7], [1300, 2.5, 0.3]],
+    roar: [[320, 2.5, 0.3], [560, 2.5, 0.4], [900, 2.5, 0.3], [1500, 2, 0.12]],
+    echoes: [[1.9, -0.23], [2.7, 0.22], [4.4, -0.2], [6.5, -0.18], [9.2, -0.16], [13.5, -0.12]],
+  },
+};
+
 /** The semi truck: 15 litres, six cylinders in line, a turbocharger, injection that knocks, and an engine brake in three steps. */
 export const TRUCK: EngineSpec = {
   fires: evenly(6),
@@ -112,5 +141,5 @@ export const INLINE_FOUR: EngineSpec = {
   outside: { exhaust: 0.75, intake: 0, block: 0.25, whine: 0.5, echoes: [[1.4, 0.35]] },
 };
 
-export const ENGINES = { sedan: SEDAN, truck: TRUCK, trafficCar: TRAFFIC_CAR, v8: V8, mediumDiesel: MEDIUM_DIESEL, vTwin: V_TWIN, inlineFour: INLINE_FOUR } as const;
+export const ENGINES = { sedan: SEDAN, supercar: SUPERCAR, truck: TRUCK, trafficCar: TRAFFIC_CAR, v8: V8, mediumDiesel: MEDIUM_DIESEL, vTwin: V_TWIN, inlineFour: INLINE_FOUR } as const;
 export type EngineName = keyof typeof ENGINES;

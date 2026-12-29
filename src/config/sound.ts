@@ -97,6 +97,8 @@ export const AIR = {
  */
 export const INSIDE = {
   car: { engine: { idle: 46, idleRpm: 620, redline: 6800, perTen: 19, pull: 8, pullTop: 4 }, tires: { at55: 61.5, perTen: 34 }, wind: { at55: 56.5, perTen: 58 } },
+  /** Twelve cylinders right behind the driver's head, and little to keep them out. */
+  supercar: { engine: { idle: 57, idleRpm: 850, redline: 7700, perTen: 24, pull: 7, pullTop: 4 }, tires: { at55: 61.5, perTen: 34 }, wind: { at55: 56.5, perTen: 58 } },
   truck: { engine: { idle: 60.5, idleRpm: 650, redline: 2100, perTen: 17, pull: 4, pullTop: 2 }, tires: { at55: 69, perTen: 26 }, wind: { at55: 67, perTen: 48 } },
 };
 /**
@@ -104,8 +106,8 @@ export const INSIDE = {
  * cruises, `works` with the pedal on the floor or the engine brake on. In the driver's `seat`, and `behind` the vehicle.
  */
 export const OVER_ROAD = {
-  seat: { car: { rolls: -5, works: 3 }, truck: { rolls: -3, works: 2 } },
-  behind: { car: { rolls: -3, works: 2 }, truck: { rolls: -1, works: 4 } },
+  seat: { car: { rolls: -5, works: 3 }, supercar: { rolls: -1, works: 8 }, truck: { rolls: -3, works: 2 } },
+  behind: { car: { rolls: -3, works: 2 }, supercar: { rolls: 0, works: 6 }, truck: { rolls: -1, works: 4 } },
 };
 /** Engine brake: dB more than the engine without fuel at the same speed, at the driver's ears, for steps 1, 2 and 3. Outside it is as loud as engineSounds.ts makes it: step 3 like full throttle. */
 export const ENGINE_BRAKE = [3, 6, 9] as const;
@@ -117,7 +119,7 @@ export const ENGINE_BRAKE = [3, 6, 9] as const;
  * others behind it.
  */
 export const OWN = {
-  car: { engine: 1.5, exhaust: -2.2, louder: 9, back: 5 }, truck: { engine: 2.2, exhaust: -0.4, louder: 4, back: 8 }, near: 7.5, follows: 0.2, nearest: 5, /** mph */ moves: [10, 45] as const,
+  car: { engine: 1.5, exhaust: -2.2, louder: 9, back: 5 }, supercar: { engine: -1.1, exhaust: -2.3, louder: 6, back: 5 }, truck: { engine: 2.2, exhaust: -0.4, louder: 4, back: 8 }, near: 7.5, follows: 0.2, nearest: 5, /** mph */ moves: [10, 45] as const,
 };
 
 /** Surf. `at` 25 m from the breaking waves with 1 m of swell, dBA; `perTen`: for ten times the height; `swell`: height of the waves on an ordinary day, m (times `sea` of conditions.ts). */

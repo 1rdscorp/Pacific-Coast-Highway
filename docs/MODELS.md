@@ -38,7 +38,7 @@ concrete on any material called `concrete` that has no texture.
 
 ## Cars
 
-The car is `vehicles/sedan.glb`. It needs four wheels that are objects of their own. Everything else is up to you: it may have any name, belongs to
+The car is `vehicles/sedan.glb`, and the supercar `vehicles/supercar.glb`. What this chapter says goes for both; where they differ it says so. A car needs four wheels that are objects of their own. Everything else is up to you: it may have any name, belongs to
 the bodywork and moves with it. So start with a body and four wheels, drive them, and add the rest later. To see how the car that is there now is
 put together, open it in Blender (File, Import, glTF 2.0).
 
@@ -54,7 +54,7 @@ wheels stand on Z = 0.
 | `cabin` | Everything inside, as the driver sees it. Add an empty of this name and hang the parts on it (select them, the empty last, Ctrl+P, Object). It is drawn only while the camera is near: from the driver's seat, up to about 5 m from the car, and over the hood once the player looks round to a window. So it may have a lot of detail |
 | `cabin_far` | The same with little detail, for the view from further away. The game shows one or the other, never both. Without it `cabin` is always drawn |
 | `steering_wheel` | Turns with the steering. Place and lean it as it should be in the car, by about 21 degrees |
-| `wiper_left`, `wiper_right` | The windshield wipers: see [Wipers](#wipers) |
+| `wiper_left`, `wiper_right` | The windshield wipers: see [Wipers](#wipers). The supercar has one, `wiper_middle` |
 | `needle_speed` and others | See [The dashboard](#the-dashboard) |
 
 At speed the spokes of a rim melt into a blur by themselves, and so do its holes and nuts. For that, give the tire and the rim different materials. Spokes
@@ -104,6 +104,8 @@ measures most of them in your model and lists those that differ, in meters:
 npm test -- sedanModel
 ```
 
+For the supercar they are under `supercar`, and the test is `supercarModel`. Its rear wheels are larger, `wheels.rear.radius`, and its driver sits in the middle.
+
 | Number | What it is |
 |---|---|
 | `wheelbase`, `track` | 2.83 m between the axles; 1.59 m between the middles of the front tires and 1.60 m between those of the rear ones |
@@ -112,8 +114,8 @@ npm test -- sedanModel
 | `bodyAhead` | How far the middle of the bodywork is ahead of the point half way between the axles. Behind it is negative |
 | `views` | The cameras: `driver` is where the eyes are, `mirrors` says which way each mirror looks. Raise `hood` if view 2 shows your hood instead of the road |
 
-The solid shape that hits guardrails and rolls over follows `size`. If your car is not shaped like a sedan, change its outline at the end of
-`src/vehicles/sedanSpec.ts`.
+The solid shape that hits guardrails and rolls over follows `size`. If your car has another shape, change its outline, `hull` in
+`src/vehicles/Sedan.ts` or `src/vehicles/Supercar.ts`.
 
 ## The dashboard
 
@@ -136,6 +138,8 @@ screen.
 
 How far it turns is in `src/config/gauges.ts`. The dials that are there now have half of each turn on either side of straight up: the needle of their
 speedometer begins 126 degrees to the left. If your dials look different, change the numbers in that file.
+
+The supercar has a scale of its own: 0 to 240 mph and 0 to 9000 rpm, each 252 degrees, and `needle_oil` from 0 to 120 psi, 90 degrees.
 
 | Needle | It shows | Car | Truck |
 |---|---|---|---|
@@ -435,7 +439,7 @@ The leaves on the plants that are there now are photographs of scanned plants, p
 ## Changing the placeholders
 
 The car, the truck and the trailer that are there now are drawn by the scripts in `tools/models`. Change them where this table says, then run
-`npm run models -- sedan`, `tractor` or `trailer`. The first two take a few minutes, most of them for the light inside.
+`npm run models -- sedan`, `supercar`, `tractor` or `trailer`. The first two take a few minutes, most of them for the light inside.
 
 | What | Car, folder `sedan` | Truck, folder `tractor` | Trailer, folder `trailer` |
 |---|---|---|---|
@@ -443,6 +447,9 @@ The car, the truck and the trailer that are there now are drawn by the scripts i
 | Brand, model name, license plate | Top of `badges.mjs` | Top of `fittings.mjs` | Top of `rear.mjs` |
 | Shape and places | Top of `shape.mjs` | Tops of `cabShape.mjs`, `hoodShape.mjs`, `bumperShape.mjs` and `fairingShape.mjs`; axles, frame and sleeper in `plan.mjs`; windows, doors and lamps in the files with `Panels` in their name | `plan.mjs` |
 | Inside | Folder `cabin`, a file for each part; places and colors at the top of `plan.mjs` | Folder `cabin`: colors in `looks.mjs`, eyes, steering wheel and gauge panel in `plan.mjs`, dials in `cluster.mjs` | |
+
+The supercar has the folder `supercar`: lines in `shape.mjs`, windows, lamps and openings in `body.mjs`, the inside in `cabin.mjs` with places and colors in `plan.mjs`. Its colors, names and license
+plate are at the top of `parts/supercar.mjs`.
 
 The vehicles of traffic are drawn by the scripts in `tools/models/traffic`. Each has a file of its own in the folder `kinds`, with its lines, windows, lamps
 and joints as lists of points in meters. The rest of the folder turns such lists into a car: the signs of the makers are in `badges.mjs`, clothes of the
@@ -514,6 +521,7 @@ Everything else, from bridges to plants, is drawn by the other files in `parts`.
 | `signs/diamond.glb` | Diamond warning sign blank, 1 m corner to corner, centered, front faces +Z. | `face`, `back` |
 | `signs/post.glb` | Timber sign post, 89 mm square and 1 m tall from y = 0. Stretched to the height needed. | `post` |
 | `signs/postmile.glb` | Caltrans-style postmile paddle: narrow plate on a slim steel post. The plate is 1 x 1 m and is stretched; the post is 1 m tall. | `face`, `post` |
+| `vehicles/supercar.glb` | The supercar: Lindenmoor Pratincole, 4.32 m long, with the driver in the middle. Front faces +Z, ground at y = 0, origin half way between the axles. See [Cars](#cars). | `cabin`, `cabin_far`, `steering_wheel`, `needle_speed`, `needle_revs`, `needle_fuel`, `needle_coolant`, `needle_oil`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr`, `caliper_fl`, `caliper_fr`, `caliper_rl`, `caliper_rr`, `wiper_middle` |
 | `vehicles/tractor.glb` | The truck: Harraven Homeward, a sleeper-cab tractor 8.65 m long. Front faces +Z, ground at y = 0, origin under the kingpin of the trailer, 5.61 m behind the front axle. See [The truck](#the-truck). | `cabin`, `cabin_far`, `steering_wheel`, `needle_speed`, `needle_revs`, `needle_fuel`, `needle_coolant`, `needle_oil`, `needle_boost`, `needle_air_front`, `needle_air_rear`, `needle_braking`, `fifth_wheel`, `lines_cab`, `lines_hook`, `wiper_left`, `wiper_right`, `wheel_fl`, `wheel_fr`, `wheel_ml`, `wheel_mr`, `wheel_rl`, `wheel_rr` |
 | `traffic/hatch.glb` | Merrowby Dunlin, a compact hatchback, 4.40 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic). | `lod0`, `lod1`, `lod2`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` |
 | `traffic/sedan2.glb` | Tarnwick Godwit, a fastback sedan, 4.72 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic). | `lod0`, `lod1`, `lod2`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` |

@@ -20,7 +20,7 @@ const LAMP = /^((brake|reverse|tail|head|marker)light|indicator_(left|right))$/;
 const DARK = 0.05;
 const LENS = 0.3;
 /** Where somebody looks out of the windows: metres to the left, above the road and ahead of the origin of the model. */
-const EYES: Record<string, readonly number[]> = { sedan: PHYSICS.sedan.views.driver, tractor: PHYSICS.truck.views.driver };
+const EYES: Record<string, readonly number[]> = { sedan: PHYSICS.sedan.views.driver, supercar: PHYSICS.supercar.views.driver, tractor: PHYSICS.truck.views.driver };
 
 type Part = THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
 

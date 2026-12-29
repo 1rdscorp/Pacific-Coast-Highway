@@ -8,7 +8,8 @@ import type { DriveInput } from '../../src/input/Input';
 import type { Ground, GroundSample } from '../../src/map/Ground';
 import type { Surface } from '../../src/map/types';
 import { COLLIDES, PhysicsWorld } from '../../src/physics/PhysicsWorld';
-import { Sedan } from '../../src/vehicles/Sedan';
+import { Car, type CarKind } from '../../src/vehicles/Car';
+import { SEDAN } from '../../src/vehicles/Sedan';
 import { Truck } from '../../src/vehicles/Truck';
 import type { LoadName } from '../../src/vehicles/truckSpec';
 import type { VehicleContext } from '../../src/vehicles/Vehicle';
@@ -18,6 +19,8 @@ export const REAL = { steering: 'wheel', pedals: 'real' } as const;
 export const KEYS = { steering: 'keys', pedals: 'keys' } as const;
 
 export interface TrackOptions {
+  /** Which car. Without it the sedan. */
+  kind?: CarKind;
   /** Rise per metre in the way the car faces, and to its left. */
   grade?: number;
   bank?: number;
@@ -32,7 +35,7 @@ const SIZE = 4000;
 /** When the car gets this far from the middle of the slab, the slab is moved under it. Metres. */
 const FAR = 2000;
 
-export class TestTrack<V extends Sedan | Truck = Sedan> {
+export class TestTrack<V extends Car | Truck = Car> {
   readonly input: DriveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
   /** Seconds since the car was put down. */
   time = 0;
@@ -42,14 +45,14 @@ export class TestTrack<V extends Sedan | Truck = Sedan> {
   private constructor(readonly physics: PhysicsWorld, readonly car: V, private readonly origin: FloatingOrigin, private readonly slab: RAPIER.RigidBody, private readonly options: TrackOptions) {}
 
   static create(options: TrackOptions = {}, model = new THREE.Group()): Promise<TestTrack> {
-    return TestTrack.with(options, (physics, ctx) => new Sedan(physics, ctx, model));
+    return TestTrack.with(options, (physics, ctx) => new Car(physics, ctx, model, options.kind ?? SEDAN));
   }
 
   static truck(load: LoadName, options: TrackOptions = {}, models = { tractor: new THREE.Group(), trailer: new THREE.Group() }): Promise<TestTrack<Truck>> {
     return TestTrack.with(options, (physics, ctx) => new Truck(physics, ctx, load, models));
   }
 
-  private static async with<V extends Sedan | Truck>(options: TrackOptions, make: (physics: PhysicsWorld, ctx: VehicleContext) => V): Promise<TestTrack<V>> {
+  private static async with<V extends Car | Truck>(options: TrackOptions, make: (physics: PhysicsWorld, ctx: VehicleContext) => V): Promise<TestTrack<V>> {
     const { grade = 0, bank = 0, surface = 'asphalt', water = 0 } = options;
     const origin = new FloatingOrigin();
     const physics = await PhysicsWorld.create(origin);

@@ -1,6 +1,6 @@
 /** Lists of controls, built from the settings, so they can never disagree with them. They show the keys, or the buttons of what the player has in hand. */
 import type { Action } from '../config/controls';
-import type { VehicleId } from '../vehicles/catalog';
+import { isTruck, type VehicleId } from '../vehicles/catalog';
 import { el } from './dom';
 import { wholeStick, wholeWheel, type PartName } from './partNames';
 import { cap, dialNow, inHand, isGamepad, noKey, onlyOne, partCap, placeName, placesOf, prompts, withKeys, type Place } from './prompts';
@@ -32,7 +32,7 @@ const PARKING_BRAKE: Row = { does: 'Parking brake', actions: ['handbrake'] };
  * is there in every window of a laptop (start.css sees to that). The map and help have buttons there, and the menu has one on the driving display.
  */
 export const firstControls = (vehicle: VehicleId): Row[] => {
-  const truck = vehicle !== 'car';
+  const truck = isTruck(vehicle);
   return [
     ...pedalsAndWheel(),
     ...(truck ? [{ does: 'Engine brake', actions: ['engineBrake'] }] satisfies Row[] : []),

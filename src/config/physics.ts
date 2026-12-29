@@ -467,6 +467,188 @@ export const PHYSICS = {
   },
 
   /**
+   * The supercar, as they were in the 1990s: light, twelve cylinders behind the seats, and the driver in the middle. `npm run measure -- supercar` puts it through its tests and
+   * compares it with real ones. What has no comment here means the same as under `sedan`.
+   */
+  supercar: {
+    mass: 1280, // 2,820 lb with driver and fuel
+    weightOnFront: 0.42,
+    centerOfMassHeight: 0.43,
+    drive: 'rear' as 'front' | 'rear' | 'all',
+    inertia: { pitch: 1450, yaw: 1600, roll: 360 },
+    airDrag: 0.355,
+    pulls: 3.2,
+
+    // these have to fit the model in public/models/vehicles/supercar.glb
+    size: { width: 1.84, height: 1.14, length: 4.32 },
+    wheelbase: 2.72,
+    track: { front: 1.54, rear: 1.5 },
+    bodyAhead: 0.05,
+    groundClearance: 0.12,
+    views: {
+      hood: [0, 0.98, 1.0],
+      /** The driver sits in the middle, and further ahead than in other cars. */
+      driver: [0, 0.94, 0.3],
+      /** There is no seat beside him: he looks past his headrest. */
+      back: { at: [0.17, 0.95, 0.36], turn: -3.1, down: 0.05 },
+      chase: { aim: [0, 0.92, 0.1], behind: 6.2, above: 1.4 },
+      mirrors: {
+        inside: { at: [-0.215, 0.958, 0.535], shape: 3.7, out: 0, down: 0.012, across: 0.40, curve: Infinity, detail: 2 },
+        left: { at: [0.95, 0.87, 0.83], shape: 1.8, out: 0.08, down: 0.03, across: 0.25, curve: Infinity },
+        right: { at: [-0.95, 0.87, 0.83], shape: 1.8, out: 0.08, down: 0.03, across: 0.3, curve: 1.4 },
+      },
+    },
+    bodyFriction: 0.6,
+
+    wheels: {
+      radius: 0.322, // 235/45 R17
+      width: 0.235,
+      mass: { front: 36, rear: 46 },
+      inertia: 1.0,
+      spring: 240000,
+      damping: 110,
+      /** Those behind are larger and wider: 315/45 R17. */
+      rear: { radius: 0.357, width: 0.315, inertia: 1.75, spring: 290000, damping: 130 },
+    },
+
+    tires: {
+      grip: { across: 1.07, along: 1.13 },
+      nominalLoad: 3400,
+      loadSensitivity: { across: 0.15, along: 0.07 },
+      stiffness: { across: 21.5, along: 23 },
+      stiffnessLimit: 1.7,
+      peakAngle: 0.115,
+      carcass: { along: 460000, across: 160000 },
+      trail: 0.026,
+      tread: 6,
+      floats: 26,
+      /** A wider tire holds as well with more on it, but swims up sooner. */
+      rear: { nominalLoad: 4700, carcass: { along: 560000, across: 200000 }, floats: 24.5 },
+    },
+
+    suspension: {
+      front: { rideFrequency: 1.45, bump: 0.3, rebound: 0.6, antiRollBar: 19000, rollCenter: 0.035, antiDive: 0.1, rollSteer: 0.02, up: 0.05, down: 0.06 },
+      rear: { rideFrequency: 1.75, bump: 0.3, rebound: 0.6, antiRollBar: 4000, rollCenter: 0.075, antiDive: 0.12, rollSteer: 0.02, up: 0.055, down: 0.07 },
+      knee: 0.2,
+      aboveKnee: 0.6,
+      stop: 160000,
+      rubber: 0.03,
+      metal: 9,
+    },
+
+    steering: {
+      maxAngle: 0.56,
+      ratio: 14,
+      ackermann: 0.6,
+      compliance: 1.5e-6,
+      wheelRate: 1.9,
+      corneringLimit: 0.8,
+      reversingLimit: 0.3,
+      slipLimit: 1,
+      slipLimitBetween: [3, 8] as [number, number],
+      turnTime: { slow: 0.5, fast: 0.95 },
+      returnTime: { slow: 0.35, fast: 0.45 },
+      stick: { turnTime: { slow: 0.5, fast: 0.45 }, returnTime: { slow: 0.35, fast: 0.25 } },
+      hurries: 1,
+    },
+
+    brakes: {
+      strength: 1.75,
+      front: 0.6,
+      lag: 0.09,
+      parking: 1900,
+      hold: 0.45,
+      abs: { release: 0.15, apply: 0.09, releaseRate: 15, applyRate: 6, offBelow: 1.8 },
+    },
+
+    /** 6.1 liters, twelve cylinders in a V, about 590 hp. */
+    engine: {
+      torque: [
+        [600, 250], [1000, 365], [1500, 430], [2000, 480], [3000, 530], [4000, 580], [5000, 605], [5600, 612], [6500, 602], [7000, 588], [7400, 566], [7800, 520],
+      ] as [number, number][],
+      drag: [[600, 36], [1000, 40], [2000, 47], [3000, 56], [4000, 68], [5000, 84], [6500, 108], [7800, 132]] as [number, number][],
+      inertia: 0.17, // hardly any flywheel: it revs like a racing engine
+      idleRpm: 850,
+      redline: 7500,
+      limitRpm: 7700,
+      limiterBand: 150,
+      response: 0.045,
+      /** A cable to twelve throttles. The pedal gives what the foot asks for, and little at first, or nobody could drive it slowly. */
+      pedal: [[0, 0], [0.05, 0.03], [0.1, 0.06], [0.2, 0.13], [0.3, 0.21], [0.4, 0.31], [0.5, 0.43], [0.6, 0.57], [0.75, 0.78], [1, 1]] as [number, number][],
+    },
+
+    /** Six gears and a dry clutch. The game works the clutch, and shifts too unless T is on manual. */
+    gearbox: {
+      ratios: [3.2, 2.18, 1.7, 1.39, 1.15, 0.93],
+      reverse: 3.0,
+      finalDrive: 2.76,
+      efficiency: 0.785,
+      inertia: 0.02,
+      /** A clutch that slips while the car gets going: unlike a torque converter it never gives more torque than goes in. */
+      converter: {
+        capacity: 0.0031,
+        grip: [[0, 1], [0.8, 1], [0.9, 0.85], [0.96, 0.5], [1, 0]] as [number, number][],
+        gain: [[0, 1], [1, 1]] as [number, number][],
+      },
+      lockUp: { fromGear: 1, aboveRpm: 1500, torque: 900, perRadian: 30, seconds: 0.25 },
+      shiftUp: [[0.12, 2100], [0.25, 2500], [0.4, 3200], [0.55, 4300], [0.7, 5700], [0.85, 7000], [1, 7400]] as [number, number][],
+      skips: 3,
+      shiftDown: 0.62,
+      shiftTime: { gentle: 0.4, quick: 0.34 },
+      takesUp: 1100,
+      memory: { hold: [[2500, 2.2], [4000, 1.5], [6000, 0.8]] as [number, number][], fade: 0.6 },
+      descent: 0.35,
+      keep: { beforeDown: 0.25, pressing: 0.35, afterDown: 3, afterUp: 0.6, further: 0.15, higher: 1.3 },
+      bend: 3,
+      spare: 0.7,
+      lowestRpm: 1050,
+      handBack: 8,
+    },
+
+    /** Real ones of that time had none of it. Here it is on at first; X switches it off. */
+    stability: {
+      tolerance: 0.08,
+      tolerancePull: 1.7,
+      toleranceShare: 0.05,
+      drift: 0.095,
+      tail: { gain: 8000, most: 2600 },
+      nose: { gain: 3000, most: 1200 },
+      letGo: { gain: 5, least: 0.15 },
+      above: 5,
+      possible: 0.93,
+      answer: 0.07,
+      traction: { slip: 0.09, speed: 0.4, brake: 700, cut: 5, most: 5, giveBack: 3 },
+    },
+
+    pedals: {
+      pullAway: [[0, 0], [0.25, 0.3], [0.8, 0.6], [1.6, 1]] as [number, number][],
+      cruise: [[0, 0], [0.3, 0.35], [1, 0.5], [2.4, 0.65], [3.2, 1]] as [number, number][],
+      cruising: 13,
+      reverse: 0.45,
+      brake: [[0, 0], [0.15, 0.15], [0.45, 0.3], [0.8, 1]] as [number, number][],
+      release: { throttle: 0.1, brake: 0.22 },
+    },
+    reversePedal: 0.3,
+    reverseKey: 0.33,
+    topSpeed: 103, // 230 mph
+    reverseTopSpeed: 9,
+
+    vitals: {
+      tank: 23.5,
+      fuel: 0.7,
+      reserve: 0.05,
+      heat: 118e6,
+      efficiency: 0.3,
+      accessories: 1400,
+      odometer: 3172,
+      cooling: {
+        start: 190, air: 64, share: 0.27, mass: 85000, thermostat: [186, 208] as [number, number],
+        radiator: { still: 24, moving: 60, fan: 170 }, fan: { on: 206, off: 197 }, most: 230,
+      },
+    },
+  },
+
+  /**
    * The semi truck: a tractor with a sleeper and three axles. After changing something, `npm run measure -- truck` puts it through
    * its tests and compares it with real trucks. docs/TRUCK.md says which number to turn for which effect. What has no comment here
    * means the same as under `sedan`.

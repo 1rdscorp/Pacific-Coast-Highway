@@ -14,7 +14,7 @@ await build({ root, logLevel: 'warn', build: { outDir: out, emptyOutDir: true } 
 
 // lets people find the hosted page by searching for what it is
 const ABOUT = 'A driving game on California\'s Highway 1 at Big Sur, built from real map data. Drive freely, haul deliveries on time for points and stars, or take lessons in a driving school: lane control, mountain curves, downhill braking, backing a trailer and parking. Drive a mid-size sedan with realistic tires, '
-  + 'suspension, brakes and gearbox, or a semi truck: a sleeper-cab tractor with a 53 ft trailer, empty or 80,000 lb, with a 10-speed gearbox, air brakes that fade, an engine brake, mirrors, jackknifing, rollover and coupling. '
+  + 'suspension, brakes and gearbox, a 1990s-style V12 supercar with the driver in the middle, or a semi truck: a sleeper-cab tractor with a 53 ft trailer, empty or 80,000 lb, with a 10-speed gearbox, air brakes that fade, an engine brake, mirrors, jackknifing, rollover and coupling. '
   + 'Share the road with cars, pickups, RVs, motorcycles, trucks and buses that keep their lane and a safe distance, brake for you and use turn signals, from an empty road to holiday traffic. '
   + 'Hear engines that follow every change of speed, tires, wind, ocean, rain, air brakes, engine brake, horn and turn signals. '
   + 'Choose any hour from sunrise to night, with working headlights, and clear weather, coastal fog, or rain that makes the road slippery. '

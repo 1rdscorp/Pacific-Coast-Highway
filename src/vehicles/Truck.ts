@@ -76,6 +76,7 @@ type Coupling = 'on' | 'lowering' | 'off' | 'raising';
 
 export class Truck implements Vehicle {
   readonly name = 'Harraven Homeward';
+  readonly engineName = 'truck';
   readonly object = new THREE.Group();
   readonly views: VehicleViews = {
     hood: mount(TRUCK.views.hood), hoodDown: TRUCK.views.hoodDown, driver: mount(TRUCK.views.driver), back: { ...TRUCK.views.back, at: mount(TRUCK.views.back.at) },

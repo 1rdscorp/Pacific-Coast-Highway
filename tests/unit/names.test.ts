@@ -18,7 +18,7 @@ const named = Object.entries(TRAFFIC_MODELS).flatMap(([id, { about }]) => {
 
 it('every maker and every name in the game has been looked up', () => {
   expect(named).toHaveLength(15);
-  const driven = ['Sedan', 'Truck'].flatMap((file) => /readonly name = '(\w+ \w+)'/.exec(read(`src/vehicles/${file}.ts`))![1]!.split(' '));
+  const driven = ['Sedan', 'Supercar', 'Truck'].flatMap((file) => /\bname[:=]? =? ?'(\w+ \w+)'/.exec(read(`src/vehicles/${file}.ts`))![1]!.split(' '));
   const all = [...named.flatMap(({ maker, name }) => [maker, name]), ...driven];
   expect(new Set(all)).toEqual(new Set(listed('The names in the game')));
 });

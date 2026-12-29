@@ -3,7 +3,9 @@ import { expect } from 'vitest';
 import type { Conditions } from '../../src/conditions/Conditions';
 import { PHYSICS } from '../../src/config/physics';
 import { CANCELS } from '../../src/config/signals';
-import { createSedan, type Sedan } from '../../src/vehicles/Sedan';
+import { createCar, type Car, type CarKind } from '../../src/vehicles/Car';
+import { SEDAN } from '../../src/vehicles/Sedan';
+import { wheelsOf } from '../../src/vehicles/carSpec';
 import { idle, LANE, MPH, Rig, TestSection } from './physicsRig';
 
 export interface Ride {
@@ -37,16 +39,16 @@ export interface Ride {
 }
 
 /** What the drive is like. Without `conditions` the road is dry and the day is clear; `each` may change them once per second. */
-export interface Outing { conditions?: Conditions; each?(seconds: number, conditions: Conditions): void; from?: number; to?: number }
+export interface Outing { conditions?: Conditions; each?(seconds: number, conditions: Conditions): void; from?: number; to?: number; /** Which car, the sedan if it does not say. */ kind?: CarKind }
 
 /** Drives from one end of the map to the other, or from one place to another, with map packs streaming in and out. */
-export async function driveRoute(way: 1 | -1, { conditions, each, ...places }: Outing = {}): Promise<Ride> {
+export async function driveRoute(way: 1 | -1, { conditions, each, kind = SEDAN, ...places }: Outing = {}): Promise<Ride> {
   const section = await TestSection.read();
   const { road } = section;
   const from = places.from ?? (way > 0 ? 30 : road.length - 30);
   const p = road.at(from);
   section.stream(p.x, p.z);
-  const rig = await Rig.create(section, createSedan, conditions);
+  const rig = await Rig.create(section, (physics, ctx) => createCar(physics, ctx, kind), conditions);
   rig.put(from, LANE * way, way > 0 ? 0 : Math.PI);
   rig.autopilot.direction = way;
 
@@ -54,10 +56,10 @@ export async function driveRoute(way: 1 | -1, { conditions, each, ...places }: O
     minutes: 0, meanMph: 0, leftOver: 0, stopped: false, lateral: 0, lateralAt: 0, room: Infinity, roomAt: 0, height: 0, heightAt: 0,
     jolt: 0, joltAt: 0, pull: 0, over: 0, slowestMph: Infinity, fewestWheels: 4, enabled: true, shifts: 0, turned: 0, splashes: 0, afloat: 0, helped: 0, braking: 0, wiped: [0, 0, 0, 0], paces: 0,
   };
-  const { chassis, stability } = rig.car as Sedan;
+  const { chassis, stability } = rig.car as Car;
   rig.origin.events.on('shift', () => { r.shifts++; });
   const body = rig.body;
-  const half = PHYSICS.sedan.track.rear / 2 + 0.11; // to the outer side of the tyre
+  const half = kind.numbers.track.rear / 2 + wheelsOf(kind.numbers, false).width / 2; // to the outer side of the tyre
   const end = places.to ?? (way > 0 ? road.length : 0);
   let s = from;
   let climb = 0;
@@ -84,7 +86,7 @@ export async function driveRoute(way: 1 | -1, { conditions, each, ...places }: O
     if (lateral > r.lateral) { r.lateral = lateral; r.lateralAt = s; }
     const room = road.value(at.d < 0 ? 'paved_l' : 'paved_r', s) - Math.abs(at.d) - half;
     if (room < r.room) { r.room = room; r.roomAt = s; }
-    const height = Math.abs(rig.y - PHYSICS.sedan.centerOfMassHeight - road.height(s, at.d));
+    const height = Math.abs(rig.y - kind.numbers.centerOfMassHeight - road.height(s, at.d));
     if (height > r.height) { r.height = height; r.heightAt = s; }
     r.pull = Math.max(r.pull, (speed ** 2 * Math.abs(road.at(s).curvature)) / PHYSICS.world.gravity);
     r.over = Math.max(r.over, speed / MPH - road.value('limit', s));

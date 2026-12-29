@@ -4,7 +4,7 @@ A driving simulator of California's Highway 1 that runs in the browser. The firs
 (23.6 km) from Garrapata State Park to Point Sur Lighthouse, built from OpenStreetMap, 1 m lidar and aerial photos.
 
 **Status: Stage 7 of 7, game modes.** Drive freely, haul loads on time, or go to the driving school, which teaches lane control, mountain curves, downhill braking, backing a trailer and
-parking: [docs/MODES.md](docs/MODES.md). The whole route is in, with a 3,500 lb sedan and an 80,000 lb tractor-trailer that you can sit in and drive
+parking: [docs/MODES.md](docs/MODES.md). The whole route is in, with a 3,500 lb sedan, a V12 supercar and an 80,000 lb tractor-trailer that you can sit in and drive
 with the keyboard, a gamepad, or a steering wheel with pedals. Cars, pickups, motorhomes, motorcycles, trucks and buses share the road with you, as many as
 you choose: they keep their lane and their distance, brake for you, and signal before they turn. You hear your engine and theirs, tires, wind, the ocean, air brakes,
 the engine brake, horns and turn signals. Drive at any hour from sunrise to night, with working headlights, in clear weather,
@@ -55,7 +55,7 @@ Browsers allow no sound before your first click or key. The slider next to **Sou
 
 ## Controls
 
-Choose the car or the truck, empty or full, on the start screen. Deliveries and lessons bring their own. These are the keys you need first; **Change controls** there shows them all and lets you
+Choose the car, the supercar or the truck, empty or full, on the start screen. Deliveries and lessons bring their own. These are the keys you need first; **Change controls** there shows them all and lets you
 change them. Headlights, high beams and windshield wipers look after themselves; 5, 6 and 7 switch them by hand, and 8 the hazard lights.
 [docs/CONTROLS.md](docs/CONTROLS.md) has the full list, and explains gamepads and steering wheels.
 
@@ -126,6 +126,7 @@ stays put until you accelerate. With the full truck, go down hills with the engi
 | `npm run build` | Makes a finished copy in `dist/` for any web host. `npm run preview` shows it |
 | `npm run build:share` | The same in `dist-share/`, for web hosts that refuse binary files or send everything as it is: map data and models become text, and the models are packed first |
 | `npm run measure` | Tests the car (0 to 60, braking, skidpad...) on dry and wet roads and compares it with real ones: [docs/CAR.md](docs/CAR.md) |
+| `npm run measure -- supercar` | The same for the supercar, on a dry road and one wet stop, next to real ones of the 1990s |
 | `npm run measure -- truck` | The same for the truck (hills, air brakes, hot drums, tipping over...): [docs/TRUCK.md](docs/TRUCK.md) |
 | `npm test` | Checks the map, the models, the car, the truck, the traffic and the sounds, crashes into every guardrail, and drives the whole route in both directions with both, in the rain and at night too, and long stretches of it among others. A robot makes every delivery and takes every lesson. That takes about half an hour: 34 minutes on a computer with four processors that was busy with other things as well |
 | `npm run test:weather` | Drives the whole route with every vehicle in every weather, by day and by night: 30 rides in about an hour |
@@ -133,8 +134,8 @@ stays put until you accelerate. With the full truck, go down hills with the engi
 | `node tests/e2e/budget.mjs high` | Counts what the picture quality `low`, `medium` or `high` asks of a computer: what is drawn, downloaded and kept in memory, at every hour and in every weather. `node tests/e2e/memory.mjs` tells whether anything is left behind in memory. Both need Playwright too |
 | `npm run traffic -- suv` | Makes the two plainer versions, for the distance, of a vehicle of the traffic that you have made yourself: [docs/MODELS.md](docs/MODELS.md#traffic) |
 | `npm run engines` | Measures how loud the engines are. Run it after changing `src/config/engineSounds.ts` |
-| `npm run models` | Regenerates the placeholder models (keeps ones you replaced). With `-- sedan` only the car |
-| `npm run cabin -- sedan` | Works out light and shade inside your own car model, or your own truck with `tractor`: [docs/MODELS.md](docs/MODELS.md#inside-a-cabin) |
+| `npm run models` | Regenerates the placeholder models (keeps ones you replaced). With `-- sedan` only the car, with `-- supercar` only the supercar |
+| `npm run cabin -- sedan` | Works out light and shade inside your own car model, or with `supercar` or `tractor` inside those: [docs/MODELS.md](docs/MODELS.md#inside-a-cabin) |
 
 If you show the game in a frame on another web page and give that frame a `sandbox`, it needs at least `allow-scripts` and
 `allow-same-origin`. With `allow="fullscreen; screen-wake-lock"` the screen also stays on while somebody drives with a gamepad or a wheel.

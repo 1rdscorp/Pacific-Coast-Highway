@@ -1,4 +1,6 @@
-# The car, and how to tune it
+# The cars, and how to tune them
+
+This page is about the sedan first. [The supercar](#the-supercar) has a part of its own below, and all the same numbers.
 
 A front-wheel-drive mid-size sedan of 3,500 lb with a 2.5 liter four-cylinder, an 8-speed automatic and all-season tires.
 Every number you may want to tune is in [`src/config/physics.ts`](../src/config/physics.ts) under `sedan`, each with a comment. What the
@@ -44,6 +46,8 @@ that are left in the code only keep the calculation stable, or tell how the shap
 | An auto-drive that is more careful, or bolder, in the rain and at night | `autopilot.wet` and `autopilot.sight` |
 | An auto-drive that swings out into its lane more gently, or more sharply | `autopilot.joins`. How big a gap it waits for depends on `sedan.pulls`, which says how quickly the car gets going: change it when the car gets much faster or slower |
 | Rocks beside the road that do not stop the car | raise `scenery.smallestRock`: it drives over smaller ones |
+
+Everything in this table is there twice, under `sedan` and under `supercar`. The supercar has larger tires behind, so it can have a `rear` under `wheels` and `tires` with whatever differs there.
 
 If you replace the model with your own car, set `size`, `wheelbase`, `track`, `wheels.radius`, `bodyAhead`, `groundClearance` and
 `views` to match: see [MODELS.md](MODELS.md#cars).
@@ -133,6 +137,30 @@ measured, and a little more on either side, because no two tests agree. `npm run
 
 Steering, weight transfer, braking, engine and gears were also compared with formulas and a separate model from textbooks (Gillespie,
 Milliken, Pacejka). They agree within about 3 percent.
+
+## The supercar
+
+A car of no real maker, after the fastest road cars of the 1990s: 2,820 lb, a 6.1 liter V12 behind the seats with about 590 hp, rear-wheel drive, six gears, wide tires, and the driver in the
+middle with a seat on either side. Its numbers are under `supercar` in the same file. `npm run measure -- supercar` compares it with real ones:
+
+| Test | This supercar | Real ones of that time |
+|---|---|---|
+| 0 to 60 mph | 3.4 s | 3.2 to 3.9 s |
+| 0 to 100 mph | 6.7 s | 6.3 to 7.9 s |
+| Quarter mile | 11.1 s at 134 mph | 11.1 to 12.1 s at 123 to 138 mph |
+| Top speed | 205 mph | 200 to 240 mph |
+| 60 to 0 mph | 114 ft | no test found, so we aimed at 105 to 125 ft |
+| Most sideways pull on a circle | 0.99 g | no test found, so we aimed at 0.92 to 1.02 g |
+
+The real figures are published tests and data of the McLaren F1 ([autozine][s1], [a quarter mile run][s2]), the Jaguar XJ220 ([evo][s3]) and the Ferrari F40 ([HotCars][s4]). Only these facts were used.
+
+What is easier than in a real one: it changes gears by itself until you press T, it has anti-lock brakes, and it comes with stability and traction control. The real ones had none of these.
+X switches stability and traction control off. Then it spins when you floor it in a bend in a low gear, most of all with a real steering wheel; with the keys the game helps you a little.
+
+[s1]: https://w.autozine.org/Archive/McLaren/classic/F1.html
+[s2]: https://www.dragtimes.com/McLaren-F1-Timeslip-3985.html
+[s3]: https://www.evo.co.uk/lamborghini/murcielago/14159/lamborghini-murcielago-lp640-v-jaguar-xj220
+[s4]: https://www.hotcars.com/this-was-worlds-fastest-car-over-quarter-mile-in-90s/
 
 ## Where the numbers come from
 

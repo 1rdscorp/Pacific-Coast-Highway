@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import { ConvexHull } from 'three/addons/math/ConvexHull.js';
 import { describe, expect, it } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
-import { shell } from '../../src/vehicles/sedanSpec';
+import { shell } from '../../src/vehicles/carSpec';
+import { SEDAN } from '../../src/vehicles/Sedan';
 import { DELIVERED } from './deliveredCar';
 import { readBytes } from './helpers';
 import { Shapes } from './lookInside';
@@ -63,7 +64,7 @@ describe('the sedan in public/models', () => {
 
   it.skipIf(replaced)('fills the solid body: nothing sticks out of it but the mirrors', () => {
     const mirror = (p: THREE.Vector3): boolean => Math.abs(p.x) > 0.8 && p.y > 0.9 && p.z > 0.2 && p.z < 0.6;
-    const s = shell();
+    const s = shell(SEDAN.numbers, SEDAN.hull);
     const hull = new ConvexHull().setFromPoints(Array.from({ length: s.length / 3 }, (_, k) => new THREE.Vector3(s[3 * k], s[3 * k + 1], s[3 * k + 2]! + CAR.bodyAhead)));
     const sticksOut = (p: THREE.Vector3): number => Math.max(...hull.faces.map((f) => f.normal.dot(p) - f.constant));
     const outside = corners(node('body')).filter((p) => !mirror(p) && p.y > CAR.groundClearance + 0.05);

@@ -75,7 +75,7 @@ flowers and the fat leaves of the ice plant, for which there is no scan. The sha
 | [Flower Ursinia](https://polyhaven.com/a/flower_ursinia) | Jenelle van Heerden, Rico Cilliers | Leaves of poppies and daisies |
 
 Every other GLB in `public/models`, with the steel and timber pictures inside them, is original work made for this project by
-the scripts in `tools/models`. No real vehicle brands, logos or names are used, as far as we know: the shapes of the sedan, the tractor, the trailer and the 17
+the scripts in `tools/models`. No real vehicle brands, logos or names are used, as far as we know: the shapes of the sedan, the supercar, the tractor, the trailer and the 17
 vehicles of the traffic, their makers, names, badges and license plates are invented. What was looked up to make sure of that, and what was not, is told in
 [docs/notes/names.md](docs/notes/names.md): **no trademark register was searched, and that is still to be done before the game is sold.** The lettering on
 all of them, and on the ROAD CLOSED signs, is drawn from the Overpass font (see below). The positions and footprints of the Point Sur light station buildings, and of all houses, come from

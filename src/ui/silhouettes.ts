@@ -2,7 +2,7 @@
  * Side views of the vehicles, drawn for this game in the plain shapes of road signs. They take the colour of the text around them.
  * The unit is a tenth of a metre and the lower edge is the road, so the drawings have the proportions of the real thing.
  */
-import type { VehicleId } from '../vehicles/catalog';
+import { isTruck, type VehicleId } from '../vehicles/catalog';
 import { drawing } from './dom';
 
 const tyres = (radius: number, y: number, ...places: number[]): string => places.map((x) =>
@@ -11,6 +11,10 @@ const tyres = (radius: number, y: number, ...places: number[]): string => places
 export const CAR = '<path fill-rule="evenodd" d="M1.9 12.5C1 12.5.6 12 .5 11.2L.2 7C.1 5.6.4 4.9 1.5 4.7L6.8 4C10.3 2 13.6.3 19 .1 24.6-.1 28 .5 31 2l5.8 2.9'
   + 'c4.7.3 8.2.9 10.3 1.9 1.5.7 1.8 1.8 1.8 3.2v1.3c0 .8-.4 1.2-1.2 1.2h-4.2a4.2 4.2 0 1 0-8 0H15.2a4.2 4.2 0 1 0-8 0z'
   + `M9.9 4.5H20V1.4c-4.4.2-7.3 1.3-10.1 3.1zM21.3 1.4v3.1H33L30.1 3c-2.2-1.1-4.8-1.7-8.8-1.6z"/>${tyres(3.3, 11.2, 11.2, 39.5)}`;
+
+/** Low and wide, with larger wheels behind. */
+const SUPERCAR = '<path fill-rule="evenodd" d="M1.9 12.6C.9 11.6.1 9.6.1 8L.2 5.9l4.3-.2C9 4.7 12 3.6 16.1 3.4c3.4-.2 7.4-.5 9.4.3L32.3 7c1.2-.7 2.6-.9 4-.4 3 1 5.3 2.2 6.4 3.9.5.9.5 1.8 0 2.4l-1 .4h-3.2a3.8 3.8 0 1 0-7.6 0H11.4'
+  + `a4 4 0 1 0-7.9-.5zM13.6 6.4h15.2l-4.1-1.9c-3.4-.7-7.6-.2-11.1 1.9z"/>${tyres(3.57, 10.93, 7.5)}${tyres(3.22, 11.28, 34.7)}`;
 
 /** Cab, sleeper, and the frame with the plate that carries the trailer, where they are when it is on. */
 export const TRACTOR = '<path fill-rule="evenodd" d="M168.8 37.2v-33a2.4 2.4 0 0 1 2.4-2.4h5.6c4 0 6.7 1.5 9 4.6l5 6.9 7.7 8.3 14.9 2.7c4.6.8 6 2.9 6.3 6.7l.5 5.9'
@@ -27,6 +31,6 @@ export const van = (full: boolean): string =>
 
 /** The drawing stands at the lower left of whatever room it is given. The air above the car keeps it smaller than a truck. */
 export function sideView(vehicle: VehicleId): Element {
-  const [box, parts] = vehicle === 'car' ? ['0 -3 49 17.5', CAR] : ['0 0 221 42', van(vehicle === 'truck-full') + LEGS.up + TRACTOR];
+  const [box, parts] = !isTruck(vehicle) ? ['0 -3 49 17.5', vehicle === 'car' ? CAR : SUPERCAR] : ['0 0 221 42', van(vehicle === 'truck-full') + LEGS.up + TRACTOR];
   return drawing(`<svg class="side-view" viewBox="${box}" preserveAspectRatio="xMinYMax" aria-hidden="true">${parts}</svg>`);
 }
