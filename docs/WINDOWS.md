@@ -25,7 +25,7 @@ a hit jerks it, and standing still it is heavy to turn. The supercar has no powe
 |---|---|
 | nothing at all | Close other games: a motor belongs to one program alone. Look in the wheel's own software whether its strength is at 0 |
 | swing to and fro when you let go | Lower **Feedback**, or raise the damping in the wheel's own software |
-| feel weak, though **Feedback** is at 100% | Raise the strength in the wheel's own software: for the R5 that is "Maximum output torque limit" in Pit House |
+| feel weak, though **Feedback** is at 100% | Raise the strength in the wheel's own software: in MOZA Pit House "Game Force Feedback Intensity" and "Maximum Output Torque Limit" can both be at 100% for an R5 |
 
 How strong each vehicle is in the wheel stands in `src/config/physics.ts` under `rim`: once for all of them, and once for each vehicle.
 
