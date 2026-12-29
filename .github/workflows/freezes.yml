@@ -28,7 +28,7 @@ jobs:
       - shell: bash
         run: |
           mkdir -p seen
-          for round in first second; do
+          for round in first; do
             PCH_FREEZES="$(cygpath -w "$PWD/seen/$round.json")" ./electron/electron.exe windows --use-angle=d3d11-warp --ignore-gpu-blocklist --enable-unsafe-swiftshader || echo "ended with $?"
             node windows/freezes.mjs seen/$round.json || true
           done

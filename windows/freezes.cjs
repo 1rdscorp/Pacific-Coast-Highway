@@ -1,7 +1,7 @@
 // Looks for moments in which the picture stands still, and for what the computer does meanwhile. Not part of the installed program: freezes.mjs starts Electron with it.
 // It drives through the finished game as a player would, on Windows with Direct3D, which translates every shader a second time and can do so in the middle of a drive.
 const { app, contentTracing } = require('electron');
-const { renameSync, writeFileSync } = require('node:fs');
+const { copyFileSync, writeFileSync } = require('node:fs');
 
 /** Runs in the page before the game: notes long frames, long calls of the graphics card, and shaders. */
 const watch = () => {
@@ -25,6 +25,16 @@ const watch = () => {
   }
 };
 
+/** Every shader as the game has written it, and as Direct3D gets it. */
+const shaders = () => {
+  const gl = window.pch.renderer.gl.getContext();
+  const debug = gl.getExtension('WEBGL_debug_shaders');
+  return window.pch.renderer.gl.info.programs.map((p) => ({
+    name: p.name, uses: p.usedTimes, log: gl.getProgramInfoLog(p.program),
+    shaders: gl.getAttachedShaders(p.program).map((s) => ({ type: gl.getShaderParameter(s, gl.SHADER_TYPE) === gl.VERTEX_SHADER ? 'vs' : 'ps', source: gl.getShaderSource(s), hlsl: debug?.getTranslatedShaderSource(s) })),
+  }));
+};
+
 exports.freezes = async (window, file, home) => {
   const page = window.webContents;
   const said = [];
@@ -42,7 +52,7 @@ exports.freezes = async (window, file, home) => {
   const see = (code) => page.executeJavaScript(`(${code})()`, true);
   const wait = (s) => new Promise((r) => setTimeout(r, s * 1000));
   const until = async (code) => { while (!(await see(code).catch(() => false))) await wait(0.25); };
-  await contentTracing.startRecording({ included_categories: ['gpu.angle', 'gpu', 'blink.user_timing', 'v8.gc', '__metadata'], recording_mode: 'record-until-full', trace_buffer_size_in_kb: 400_000 });
+  await contentTracing.startRecording({ included_categories: ['gpu.angle', 'blink.user_timing', '__metadata'], recording_mode: 'record-until-full', trace_buffer_size_in_kb: 400_000 });
   const begun = Date.now();
   const tell = (what) => console.log(`${((Date.now() - begun) / 1000).toFixed(0)} s: ${what}`);
   page.on('render-process-gone', (_, d) => said.push(`page gone: ${JSON.stringify(d)}`));
@@ -64,7 +74,8 @@ exports.freezes = async (window, file, home) => {
     report.card = await see('() => { const { gl } = window.pch.renderer.gl.getContext ? { gl: window.pch.renderer.gl.getContext() } : {}; const i = gl.getExtension("WEBGL_debug_renderer_info"); return [gl.getParameter(i.UNMASKED_RENDERER_WEBGL), window.pch.renderer.sideBySide, window.pch.quality]; }');
     await step('start', '() => document.querySelector(".start .go .button").click()', 0);
     await until('() => window.pch.state === "driving" && window.pch.world.built && !window.pch.renderer.waiting');
-    await step('auto-drive', '() => window.pch.setAutodrive(true)', 60);
+    writeFileSync(file.replace(/\.json$/, '-shaders.json'), JSON.stringify(await see(`${shaders}`)));
+    await step('auto-drive', '() => window.pch.setAutodrive(true)', 25);
     for (const view of ['seat', 'hood', 'orbit', 'chase']) await step(`view ${view}`, `() => { window.pch.cameras.mode = "${view}"; }`, 12);
     await step('rain', '() => window.pch.conditions.setWeather("rain", true)', 15);
     await step('fog', '() => window.pch.conditions.setWeather("fog", true)', 12);
@@ -78,7 +89,7 @@ exports.freezes = async (window, file, home) => {
     report.stats = await see('() => ({ programs: window.pch.renderer.gl.info.programs.length })');
     writeFileSync(file.replace(/\.json$/, '.png'), (await page.capturePage()).toPNG());
   } catch (e) { report.error = String(e?.stack ?? e); }
-  renameSync(await contentTracing.stopRecording(), file.replace(/\.json$/, '-trace.json'));
+  copyFileSync(await contentTracing.stopRecording(), file.replace(/\.json$/, '-trace.json')); // it may lie on another disk
   finish();
   app.exit(report.error ? 1 : 0);
 };
