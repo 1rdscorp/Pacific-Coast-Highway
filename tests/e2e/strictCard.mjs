@@ -121,13 +121,17 @@ void main() {
       if (!strict.watching || !about?.only) return;
       own.colorMask.call(this, false, false, false, false);
       own.depthMask.call(this, false);
+      // Each question is asked twice. In the first picture of a new page Chromium's software renderer now and then says yes to one of several that are the same to the last bit
       const look = (only) => {
-        const query = this.createQuery();
         this.uniform1i(about.only, only);
-        this.beginQuery(this.ANY_SAMPLES_PASSED, query);
-        draw.apply(this, args);
-        this.endQuery(this.ANY_SAMPLES_PASSED);
-        strict.asked.push({ query, about, only });
+        const queries = [0, 1].map(() => {
+          const query = this.createQuery();
+          this.beginQuery(this.ANY_SAMPLES_PASSED, query);
+          draw.apply(this, args);
+          this.endQuery(this.ANY_SAMPLES_PASSED);
+          return query;
+        });
+        strict.asked.push({ queries, about, only });
       };
       strict.seen.add(about.name);
       const places = strict.suspects.get(about);
@@ -141,10 +145,14 @@ void main() {
   /** What the card has answered: [name of the shader, what went wrong]. */
   strict.answers = async (gl) => {
     const found = [];
-    for (const { query, about, only } of strict.asked.splice(0)) {
-      while (!gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) await new Promise((r) => setTimeout(r, 2));
-      if (gl.getQueryParameter(query, gl.QUERY_RESULT)) found.push({ about, only });
-      gl.deleteQuery(query);
+    for (const { queries, about, only } of strict.asked.splice(0)) {
+      let yes = 0;
+      for (const query of queries) {
+        while (!gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) await new Promise((r) => setTimeout(r, 2));
+        if (gl.getQueryParameter(query, gl.QUERY_RESULT)) yes++;
+        gl.deleteQuery(query);
+      }
+      if (yes === queries.length) found.push({ about, only });
     }
     return found;
   };
