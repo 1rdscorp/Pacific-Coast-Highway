@@ -262,6 +262,8 @@ The full license texts for the software and the font ship with the game in `publ
 | Vite, Vitest | Building and testing | MIT |
 | TypeScript, Playwright | Checking the code; playing the game in a hidden browser, and photographing the scans of plants | Apache 2.0 |
 | glTF Transform, meshoptimizer | Writing models, thinning out the scanned rocks | MIT |
+| resedit | The name and the picture of the Windows program | MIT |
+| mingw-w64, NSIS | Making the Windows program and its installer | see [The Windows version](#the-windows-version) |
 | Python with NumPy, SciPy, Rasterio | Map data, pictures and sounds | BSD |
 | FFmpeg with LAME | Reading recordings, writing MP3 files | LGPL |
 | laspy with lazrs | Reading laser points | BSD, MIT |
