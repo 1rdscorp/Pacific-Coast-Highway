@@ -17,6 +17,7 @@ const TESTS = [
   ['views', 'views'],
   ['cockpit', 'cockpit'],
   ['devices', 'devices'],
+  ['feedback', 'feedback'],
   ['mirrors', 'mirrors'],
   ['signs', 'signs'],
   ['signs', 'signs-truck', '35', 'truck-full'],

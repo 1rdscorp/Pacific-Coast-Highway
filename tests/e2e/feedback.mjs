@@ -1,0 +1,88 @@
+// The motor of a steering wheel, as the page sees it: with a pretended MOZA R5, and a pretended wire to the Windows program (windows/preload.cjs).
+//   node tests/e2e/feedback.mjs [folder for pictures] [low|medium|high]
+import { mkdirSync } from 'node:fs';
+import { MOZA, move, pads, plug } from './fakePads.mjs';
+import { check, checkConsole, finish, open, serve } from './harness.mjs';
+
+const [pictures, quality = 'low'] = process.argv.slice(2);
+if (pictures) mkdirSync(pictures, { recursive: true });
+const server = await serve();
+const wire = (page) => page.addInitScript(() => {
+  window.told = [];
+  window.pchDesktop = { wheel: { tell: (line) => window.told.push(line), hear: (listener) => { window.says = listener; } } };
+});
+const query = `manual&quality=${quality}&vehicle=car&traffic=none&weather=clear`;
+const { browser, page, problems } = await open(server.url, { query, ui: true, before: async (p) => { await pads(p, 'windows'); await wire(p); } });
+const frames = (n) => page.evaluate((n) => window.inPage.unpainted(() => { for (let k = 0; k < n; k++) window.pch.frame(1 / 60); }), n);
+const told = () => page.evaluate(() => window.told.splice(0));
+const says = async (news) => { await page.evaluate((news) => window.says(news), news); await frames(2); };
+const picture = async (name) => { if (pictures) await page.screenshot({ path: `${pictures}/${name}.png` }); };
+const motor = () => page.locator('.motor').innerText();
+
+await frames(3);
+check('without a wheel nothing is asked for', (await told()).length === 0);
+await plug(page, 0, MOZA);
+await move(page, 0, { b3: 1 });
+await frames(2);
+await move(page, 0, { b3: 0 });
+await frames(2);
+check('the wheel is asked for by its numbers', (await told()).join() === 'open 346e 0004');
+await says('open MOZA R5 Base');
+const hint = await page.locator('.toast').textContent();
+check('the player is told what the wheel can do', /can push back/.test(hint), hint);
+
+await page.getByRole('button', { name: 'Change controls' }).click();
+await page.getByText('Wheel and pedals', { exact: true }).first().click();
+await frames(2);
+const before = await motor();
+await picture('new');
+check('the page says so too, and has a button for it', /can push back/.test(before) && /Switch the feedback on/.test(before), before);
+await told();
+await page.getByRole('button', { name: 'Switch the feedback on' }).click();
+await frames(2);
+check('the button tries out which way the motor works', (await told()).join() === 'slack,try' && /Hands off/.test(await motor()), await motor());
+await says('tried 0');
+check('if the wheel does not move the page says what may help', /did not move/.test(await motor()), await motor());
+await page.getByRole('button', { name: 'Switch the feedback on' }).click();
+await says('tried -1');
+await picture('ready');
+check('and then it pushes back', /pushes back/.test(await motor()), await motor());
+check('that is remembered', await page.evaluate(() => JSON.stringify(localStorage).includes('motor')));
+await page.keyboard.press('Escape');
+await frames(2);
+
+await page.locator('.go .button').first().click();
+await page.evaluate(() => window.inPage.arrive());
+await told();
+await page.evaluate(() => { const g = window.pch; const { x, y, z } = g.vehicle.object.position; g.vehicle.place(g.origin.toMapX(x), y, g.origin.toMapZ(z), g.section.road.at(g.where().s).heading, 20); });
+await move(page, 0, { a0: 0.03 }); // hands do not jump
+await frames(3);
+await move(page, 0, { a0: 0.12 });
+await frames(40);
+const lines = await told();
+const last = lines.at(-1)?.split(' ') ?? [];
+check('in a bend to the right it is pushed to the left, once per frame, by a motor that works the other way round', lines.length >= 38 && last[0] === 'force' && last[1] === '-1' && Number(last.at(-1)) < -0.01, lines.at(-1));
+check('with the place of the wheel', Math.abs(Number(last[6]) - 0.12) < 0.02, last);
+await page.keyboard.press('Escape');
+await frames(3);
+check('in the menu it goes slack', (await told()).at(-1) === 'slack');
+await page.locator('.journey > .button').click();
+await move(page, 0, { a0: 0.05 });
+await frames(20);
+check('and pushes again on the road', (await told()).at(-1)?.startsWith('force'));
+await page.keyboard.press('KeyP');
+await frames(5);
+check('while auto-drive steers it is slack', (await told()).at(-1) === 'slack');
+checkConsole(problems);
+
+const plain = await open(server.url, { query, ui: true, before: (p) => pads(p, 'windows'), browser });
+await plug(plain.page, 0, MOZA);
+await move(plain.page, 0, { b3: 1 });
+await plain.page.evaluate(() => { for (let k = 0; k < 4; k++) window.pch.frame(1 / 60); });
+await plain.page.getByRole('button', { name: 'Change controls' }).click();
+await plain.page.getByText('Wheel and pedals', { exact: true }).first().click();
+await plain.page.evaluate(() => { for (let k = 0; k < 4; k++) window.pch.frame(1 / 60); });
+const words = await plain.page.locator('.motor').innerText();
+check('in a browser the page says that the Windows version can do that, and has no slider for it', /browsers cannot/.test(words) && !(await plain.page.getByText('How hard your wheel pushes back').isVisible()), words);
+await browser.close();
+finish(server);

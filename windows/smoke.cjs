@@ -14,6 +14,12 @@ exports.smoke = async (window, wheel, file) => {
   const until = async (code) => { while (!(await see(code).catch(() => false))) await new Promise((r) => setTimeout(r, 500)); };
   try {
     await until('() => document.body.dataset.state === "loaded"');
+    if (process.env.PRETENDED_DLL) { // from the page to the motor and back
+      await see('() => { const { wheel } = window.pchDesktop; window.heard = []; wheel.hear((news) => { window.heard.push(news); if (news.startsWith("open")) wheel.tell("try"); }); wheel.tell("open 346e 0004"); }');
+      await until('() => window.heard.length > 1');
+      await see(`() => new Promise((done) => { let k = 0; const each = setInterval(() => { window.pchDesktop.wheel.tell("force 1 17 0.01 0.1 0 0 0.3 0.3"); if (++k > 90) { clearInterval(each); done(); } }, 17); })`);
+      report.wheel = await see('() => window.heard');
+    }
     report.start = await see('() => ({ title: document.title, bridge: Object.keys(window.pchDesktop ?? {}), cards: document.querySelectorAll(".vehicles label").length, origin: location.origin, secure: isSecureContext })');
     await see('() => { localStorage.setItem("pch.smoke", "1"); document.querySelector(".start .go .button").click(); }');
     await until('() => document.body.dataset.playing === "driving" || document.querySelector(".display")?.checkVisibility()');

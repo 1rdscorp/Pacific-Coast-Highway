@@ -5,8 +5,9 @@ const { spawn } = require('node:child_process');
 const LINES = /^(open [0-9a-f]{4} [0-9a-f]{4}|force( -?\d+(\.\d+)?){7,22}|slack|try|close)$/;
 
 class Wheel {
-  constructor(program, news) {
-    Object.assign(this, { program, news, child: null, failed: 0 });
+  /** `pretended`: only for tests, a wheel that takes the place of real ones (wheel/pretended.c). */
+  constructor(program, news, pretended) {
+    Object.assign(this, { program, news, with: pretended ? [`--test=${pretended}`] : [], child: null, failed: 0 });
   }
 
   tell(line) {
@@ -19,7 +20,7 @@ class Wheel {
   start() {
     if (this.failed >= 3) return this.news('none');
     const since = Date.now();
-    const child = spawn(this.program, [], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+    const child = spawn(this.program, this.with, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
     this.child = child;
     let rest = '';
     child.stdout.setEncoding('utf8').on('data', (text) => {

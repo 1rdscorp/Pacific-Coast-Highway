@@ -65,7 +65,7 @@ app.whenReady().then(() => {
   });
   powerSaveBlocker.start('prevent-display-sleep');
 
-  const wheel = new Wheel(join(process.resourcesPath, 'wheel-feedback.exe'), (news) => { if (!window?.isDestroyed()) window.webContents.send('wheel', news); });
+  const wheel = new Wheel(join(process.resourcesPath, 'wheel-feedback.exe'), (news) => { if (!window?.isDestroyed()) window.webContents.send('wheel', news); }, TEST && process.env.PRETENDED_DLL);
   const mine = (e) => e.sender === window?.webContents;
   ipcMain.on('wheel', (e, line) => { if (mine(e)) wheel.tell(line); });
   // whatever becomes of the page, the wheel goes slack
