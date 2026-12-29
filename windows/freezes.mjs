@@ -1,15 +1,20 @@
 // Reads what freezes.cjs has found:  node windows/freezes.mjs <report.json>
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 const file = process.argv[2];
 const report = JSON.parse(readFileSync(file, 'utf8'));
-const { seen, said, card, error, steps, stats, late } = report;
-console.log(JSON.stringify({ card, error, late, steps, stats, said: [...new Set(said)].slice(0, 12) }, null, 1));
+const { seen, said, card, error, steps, stats, late, state } = report;
+console.log(JSON.stringify({ card, error, late, state, steps, stats, said: [...new Set(said)].slice(0, 12) }, null, 1));
 if (!seen) process.exit(1);
 const { marks, frames, calls, links } = seen;
 const during = (t) => marks.findLast(([at]) => at <= t)?.[1] ?? 'loading';
 const names = ['loading', ...marks.map(([, n]) => n)];
-const { traceEvents } = JSON.parse(readFileSync(file.replace(/\.json$/, '-trace.json'), 'utf8'));
+const trace = file.replace(/\.json$/, '-trace.json');
+if (!existsSync(trace)) {
+  console.log(JSON.stringify({ marks, calls: calls.slice(-30), longest: frames.toSorted((a, b) => b[1] - a[1]).slice(0, 10), links: links.length }));
+  process.exit(1);
+}
+const { traceEvents } = JSON.parse(readFileSync(trace, 'utf8'));
 // the clock of the trace and that of the page
 const anchor = traceEvents.find((e) => e.name === `pch:${marks[0][1]}`);
 const offset = anchor.ts / 1000 - marks[0][0];

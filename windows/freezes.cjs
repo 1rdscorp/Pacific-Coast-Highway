@@ -32,23 +32,35 @@ exports.freezes = async (window, file, home) => {
   const finish = () => writeFileSync(file, JSON.stringify(report));
   page.on('console-message', ({ level, message }) => { if (level === 'error' || level === 'warning') said.push(message.slice(0, 300)); });
   app.on('child-process-gone', (_, d) => said.push(`gone: ${JSON.stringify(d)}`));
-  setTimeout(() => { report.late = true; finish(); app.exit(2); }, 11 * 60_000);
+  setTimeout(async () => {
+    report.late = true;
+    report.seen = await Promise.race([see('() => window.seen'), wait(5)]).catch(() => undefined);
+    report.state = await Promise.race([see('() => ({ state: window.pch?.state, page: document.body.dataset.state, waiting: window.pch?.renderer.waiting, not: window.pch?.renderer.gl.info.programs.filter((p) => !p.isReady()).map((p) => p.name) })'), wait(5)]).catch(String);
+    finish();
+    app.exit(2);
+  }, 11 * 60_000);
   const see = (code) => page.executeJavaScript(`(${code})()`, true);
   const wait = (s) => new Promise((r) => setTimeout(r, s * 1000));
   const until = async (code) => { while (!(await see(code).catch(() => false))) await wait(0.25); };
   await contentTracing.startRecording({ included_categories: ['gpu.angle', 'gpu', 'blink.user_timing', 'v8.gc', '__metadata'], recording_mode: 'record-until-full', trace_buffer_size_in_kb: 400_000 });
+  const begun = Date.now();
+  const tell = (what) => console.log(`${((Date.now() - begun) / 1000).toFixed(0)} s: ${what}`);
+  page.on('render-process-gone', (_, d) => said.push(`page gone: ${JSON.stringify(d)}`));
   const step = async (name, code, seconds) => {
+    tell(name);
     await see(`() => window.mark(${JSON.stringify(name)})`);
     if (code) await see(code);
     await wait(seconds);
     report.steps.push(name);
   };
   try {
+    await window.loadURL('about:blank'); // there has to be a page to talk to
     page.debugger.attach();
     await page.debugger.sendCommand('Page.enable');
     await page.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: `(${watch})()` });
     void window.loadURL(home);
     await until('() => document.body.dataset.state === "loaded"');
+    tell('loaded');
     report.card = await see('() => { const { gl } = window.pch.renderer.gl.getContext ? { gl: window.pch.renderer.gl.getContext() } : {}; const i = gl.getExtension("WEBGL_debug_renderer_info"); return [gl.getParameter(i.UNMASKED_RENDERER_WEBGL), window.pch.renderer.sideBySide, window.pch.quality]; }');
     await step('start', '() => document.querySelector(".start .go .button").click()', 0);
     await until('() => window.pch.state === "driving" && window.pch.world.built && !window.pch.renderer.waiting');
