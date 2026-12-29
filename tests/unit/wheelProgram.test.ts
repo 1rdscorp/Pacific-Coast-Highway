@@ -1,0 +1,165 @@
+/**
+ * The program that drives the motor of a steering wheel, windows/wheel/wheel.c, with a wheel that is only pretended (windows/wheel/pretended.c). It has to be built first, `npm run windows` does
+ * that; on Linux it runs under Wine. Without the one or the other these tests are left out.
+ */
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { expect, it } from 'vitest';
+
+const OUT = resolve(__dirname, '../../windows/out');
+const [PROGRAM, WHEEL] = [join(OUT, 'wheel-feedback.exe'), join(OUT, 'pretended.dll')];
+const windows = process.platform === 'win32';
+const { TMPDIR: _, TMP: __, TEMP: ___, ...plain } = process.env; // the Wine of Ubuntu cannot bear another folder for what is temporary
+const environment = windows ? process.env : { ...plain, WINEDEBUG: '-all' };
+const can = existsSync(PROGRAM) && (windows || spawnSync('wine', ['cmd', '/c', 'ver'], { env: environment, timeout: 90_000 }).status === 0);
+
+interface Moment { t: number; force: number; at: number; held: boolean }
+type Tell = (line: string) => void;
+const wait = (seconds: number) => new Promise((done) => setTimeout(done, seconds * 1000));
+
+/** Starts it with a wheel like `like` (see pretended.c), does `play` with it, and tells what it has said, what the wheel went through, and how it ended. */
+async function run(like: string, play: (tell: Tell, said: string[]) => Promise<void>, end: 'close' | 'gone' = 'close') {
+  const folder = mkdtempSync(join(tmpdir(), 'wheel-'));
+  const log = join(folder, 'log.txt');
+  const env = { ...environment, PRETENDED_WHEEL: like, PRETENDED_LOG: windows ? log : `Z:${log}` };
+  const args = [`--test=${WHEEL}`];
+  const child = windows ? spawn(PROGRAM, args, { env, cwd: OUT }) : spawn('wine', [PROGRAM, `--test=Z:${WHEEL}`], { env, cwd: OUT });
+  const said: string[] = [];
+  child.stdout.setEncoding('utf8').on('data', (text: string) => said.push(...text.split(/\r?\n/).filter(Boolean)));
+  const over = new Promise<number | null>((done) => { child.on('exit', done); });
+  await play((line) => child.stdin.write(`${line}\n`), said);
+  if (end === 'close') child.stdin.write('close\n');
+  child.stdin.end();
+  const status = await Promise.race([over, wait(5).then(() => 'hangs')]);
+  if (status === 'hangs') child.kill();
+  const moments = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((line): Moment => {
+    const [t, force, at, held] = line.trim().split(' ').map(Number) as [number, number, number, number];
+    return { t, force, at, held: held === 1 };
+  }) : [];
+  rmSync(folder, { recursive: true, force: true });
+  return { said, status, moments };
+}
+const until = async (what: () => boolean, seconds = 8) => { for (let k = 0; k < seconds * 50 && !what(); k++) await wait(0.02); };
+/** The same force for so long, told 60 times a second as the game does. */
+const push = async (tell: Tell, force: number, seconds: number, { sign = 1, friction = 0, damper = 0 } = {}) => {
+  for (let k = 0; k < seconds * 60; k++) {
+    tell(`force ${sign} 17 ${friction} ${damper} 0 0 ${force} ${force}`);
+    await wait(1 / 60);
+  }
+};
+const steepest = (moments: Moment[]) => Math.max(...moments.slice(1).map((m, k) => Math.abs(m.force - moments[k]!.force) / Math.max(0.02, m.t - moments[k]!.t)));
+
+it.runIf(can).concurrent('finds the wheel by its numbers, begins softly, pushes to the right and lets go of it at the end', async () => {
+  const { said, status, moments } = await run('stuck=1', async (tell, said) => {
+    tell('open 346e 0004');
+    await until(() => said.length > 0);
+    await push(tell, 0.5, 2);
+    tell('slack');
+    await wait(0.3);
+  });
+  expect(said).toEqual(['open Pretended R5']);
+  expect(status).toBe(0);
+  const most = Math.max(...moments.map((m) => m.force));
+  expect(most).toBeGreaterThan(0.47);
+  expect(most).toBeLessThan(0.53);
+  const [begins, full] = [moments.find((m) => m.force > 0.02)!.t, moments.find((m) => m.force > 0.45)!.t];
+  expect(full - begins).toBeGreaterThan(0.4);
+  expect(moments.at(-1)).toMatchObject({ force: 0, held: false });
+}, 30_000);
+
+it.runIf(can).concurrent('says that there is none, if there is none or if it is another maker\'s', async () => {
+  const none = await run('hidden=1', async (tell, said) => { tell('open 346e 0004'); await until(() => said.length > 0); });
+  const other = await run('', async (tell, said) => { tell('open 046d c24f'); await until(() => said.length > 0); });
+  expect([none.said, other.said]).toEqual([['none'], ['none']]);
+}, 30_000);
+
+it.runIf(can).concurrent.each([['way=1', 'tried 1'], ['way=-1', 'tried -1']])('finds out which way the motor works (%s), with a small movement', async (like, answer) => {
+  const { said, moments } = await run(like, async (tell, said) => {
+    tell('open 346e 0004');
+    await until(() => said.length > 0);
+    tell('try');
+    await until(() => said.length > 1);
+    await wait(0.5);
+  });
+  expect(said).toEqual(['open Pretended R5', answer]);
+  expect(Math.max(...moments.map((m) => Math.abs(m.at))) * 450).toBeLessThan(20); // degrees
+  expect(Math.max(...moments.map((m) => Math.abs(m.force)))).toBeLessThan(0.2);
+}, 30_000);
+
+it.runIf(can).concurrent('says so if the wheel does not move, or if somebody holds and turns it', async () => {
+  const once = (like: string) => run(like, async (tell, said) => { tell('open 346e 0004'); await until(() => said.length > 0); tell('try'); await until(() => said.length > 1); });
+  const [stuck, hands] = await Promise.all([once('stuck=1'), once('hands=1')]);
+  expect(stuck.said[1]).toBe('tried 0');
+  expect(hands.said[1]).toBe('tried busy');
+  expect(Math.max(...stuck.moments.map((m) => Math.abs(m.force)))).toBeLessThan(0.45);
+}, 40_000);
+
+it.runIf(can).concurrent('goes slack by itself when the game says nothing any more, and when the game is gone', async () => {
+  const { moments, status } = await run('stuck=1', async (tell, said) => {
+    tell('open 346e 0004');
+    await until(() => said.length > 0);
+    await push(tell, 0.6, 1.5);
+    await wait(1);
+  });
+  const last = moments.findLast((m) => m.force > 0.55)!.t;
+  const nothing = moments.find((m) => m.t > last && m.force === 0)!.t;
+  expect(nothing - last).toBeLessThan(0.5);
+  expect(status).toBe(0);
+  const gone = await run('stuck=1', async (tell, said) => { tell('open 346e 0004'); await until(() => said.length > 0); await push(tell, 0.6, 1.2); }, 'gone');
+  expect(gone.status).toBe(0);
+  expect(gone.moments.at(-1)).toMatchObject({ force: 0, held: false });
+}, 40_000);
+
+it.runIf(can).concurrent('never jumps, whatever it is told, and never asks for more than all', async () => {
+  const { moments } = await run('stuck=1', async (tell, said) => {
+    tell('open 346e 0004');
+    await until(() => said.length > 0);
+    await push(tell, 1, 1.2);
+    for (const force of [-1, 1, -5, 99, 0, -1]) await push(tell, force, 0.15);
+    for (const line of ['force', 'force 1', 'force x y z', `force 1 17 0 0 0 0 ${'1 '.repeat(300)}`, 'force 1 nan inf 0 0 0 1e9', 'nonsense', '']) tell(line);
+    await wait(0.1);
+    await push(tell, 0.3, 0.3, { sign: -1 });
+  });
+  expect(Math.max(...moments.map((m) => Math.abs(m.force)))).toBeLessThanOrEqual(1);
+  expect(steepest(moments)).toBeLessThan(75); // of all that there is, per second: from one side to the other in more than two hundredths, with what the clock of the log is off
+}, 30_000);
+
+it.runIf(can).concurrent('does not drive a wheel on that spins by itself', async () => {
+  const { moments } = await run('', async (tell, said) => { tell('open 346e 0004'); await until(() => said.length > 0); await push(tell, 0.35, 2.5); });
+  const speeds = moments.slice(5).map((m, k) => (Math.abs(m.at - moments[k]!.at) * 1.25) / (m.t - moments[k]!.t)); // turns per second, over 0.1 s
+  expect(Math.max(...speeds)).toBeGreaterThan(0.8);
+  expect(Math.max(...speeds)).toBeLessThan(3.4);
+}, 30_000);
+
+it.runIf(can).concurrent('friction and damping hold against the movement, also with a motor that works the other way round', async () => {
+  const time = async (like: string, how: object) => {
+    const { moments } = await run(like, async (tell, said) => { tell('open 346e 0004'); await until(() => said.length > 0); await push(tell, 0.12, 2.2, how); });
+    return Math.max(...moments.map((m) => m.at));
+  };
+  const [free, calm, mirrored] = await Promise.all([time('', {}), time('', { damper: 0.3, friction: 0.03 }), time('way=-1', { sign: -1, damper: 0.3, friction: 0.03 })]);
+  expect(free).toBeGreaterThan(0.6);
+  expect(calm).toBeLessThan(0.5 * free);
+  expect(calm).toBeGreaterThan(0.02);
+  expect(mirrored / calm).toBeGreaterThan(0.6);
+  expect(mirrored / calm).toBeLessThan(1.7);
+}, 40_000);
+
+it.runIf(can).concurrent('says when the wheel is pulled out, and takes it again when it is back', async () => {
+  const { said, moments } = await run('stuck=1 lost=1.5', async (tell, said) => {
+    tell('open 346e 0004');
+    await until(() => said.length > 0);
+    for (let k = 0; k < 7 && !said.includes('back'); k++) await push(tell, 0.4, 1);
+    await push(tell, 0.4, 1.5);
+  });
+  expect(said).toEqual(['open Pretended R5', 'lost', 'back']);
+  const pulled = moments.findLastIndex((m) => !m.held && m.t < moments.at(-1)!.t - 0.5);
+  expect(Math.max(...moments.slice(pulled).map((m) => m.force))).toBeGreaterThan(0.3);
+}, 40_000);
+
+it.runIf(can).concurrent('tells what is wrong if another program holds the wheel', async () => {
+  const { said, status } = await run('refuse=1', async (tell, said) => { tell('open 346e 0004'); await until(() => said.length > 1); });
+  expect(said).toEqual([expect.stringMatching(/^error [0-9a-f]{8} start$/), 'none']);
+  expect(status).toBe(0);
+}, 30_000);

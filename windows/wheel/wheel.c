@@ -1,0 +1,440 @@
+/*
+ * Lets a steering wheel push back. Browsers have no way to its motor, so the Windows program of the game starts this one beside itself and tells it, line by line, what to do.
+ * It uses DirectInput, the way in which Windows has always done force feedback: MOZA, Logitech, Thrustmaster, Fanatec and others understand it.
+ *
+ * It hears (numbers with a point, "." and not ","):
+ *   open <maker> <model>               looks for this wheel (USB numbers, four hexadecimal digits each) and takes hold of its motor
+ *   force <sign> <ms> <friction> <damper> <stiffness> <place> <f1> [<f2> ...]
+ *                                      what to do in the next `ms` milliseconds: forces from -1 (all to the left) to 1 (all to the right), evenly spaced. `friction` holds against any movement
+ *                                      and `damper` the more the faster it turns, per turn in a second, both as a share of all. The forces belong to a wheel that is at `place`, -1 to 1; for
+ *                                      each 1 further they are to be less by `stiffness`. Every word is some hundredths of a second old when it gets here, and that makes up for it. `sign` is 1, or -1 for a motor that works the other way round
+ *   try                                finds that out: it turns the wheel a little, and sees which way it goes
+ *   slack                              no force at all
+ *   close                              lets go of it and ends. So does the end of the input: if the game is gone, so is the force
+ * and says:
+ *   open <name>, none, lost, back      this wheel is held; there is none that can push back; it has been pulled out; it is there again
+ *   tried 1, tried -1, tried 0         what `try` has found. 0: it has not moved. "tried busy": somebody is turning it
+ *   error <number> <where>
+ *
+ * What keeps it safe is in here and not in the game, because it must work when the game does not: forces begin softly and never jump, the wheel goes slack when no word has come for a moment,
+ * and a wheel that spins by itself is not driven any further.
+ */
+#define COBJMACROS
+#define CINTERFACE
+#define INITGUID
+#define DIRECTINPUT_VERSION 0x0800
+#define _WIN32_WINNT 0x0601
+#include <windows.h>
+#include <initguid.h>
+#include <dinput.h>
+#include <math.h>
+#include <mmsystem.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* The motor is told so often, seconds. */
+#define STEP 0.004
+/* Without a new word the last force stays for so long, and is gone after so much more, seconds. */
+#define HOLDS 0.12
+#define FADES 0.15
+/* From slack to full force it takes so long, seconds; and no force changes faster than this, all of it in so many seconds. */
+#define WAKES 0.8
+#define SWING 0.03
+/* A wheel that turns this fast, turns per second of a 900 degree wheel, and is being pushed on, gets less, and nothing at twice the speed. */
+#define SPINS 1.6
+/* Speeds below which friction fades in, so that it does not chatter; and how long the speed of the wheel is averaged, seconds. */
+#define CREEPS 0.025
+#define SMOOTH 0.012
+/* `try`: the force grows by so much per second up to the most, until the wheel has moved by this share of its way to one side. */
+#define TRY_GROWS 0.22
+#define TRY_MOST 0.40
+#define TRY_MOVES 0.008
+#define TURNS 1.25 /* from the middle to one side, turns: 450 degrees */
+#define MOST 10000.0
+#define SAMPLES 16
+
+static HANDLE out, lock;
+static HWND window;
+static void say(const char *text) {
+  DWORD n;
+  char line[400];
+  int long_ = snprintf(line, sizeof line, "%s\n", text);
+  if (long_ > (int)sizeof line - 1) long_ = sizeof line - 1;
+  WriteFile(out, line, (DWORD)long_, &n, NULL);
+}
+static void trouble(HRESULT hr, const char *where) {
+  char text[100];
+  snprintf(text, sizeof text, "error %08lx %s", (unsigned long)hr, where);
+  say(text);
+}
+
+/* ------------------------------------------------------------------------ what the game wants: written by the thread that reads, under `lock` */
+static struct {
+  int open, closing, trying;
+  unsigned maker, model;
+  double sign, friction, damper, stiffness, place, lasts, force[SAMPLES];
+  int count, fresh, slack;
+} wish = { .sign = 1, .slack = 1 };
+
+static double number(char **at) {
+  char *end;
+  double v = strtod(*at, &end);
+  if (end == *at || !isfinite(v)) v = 0;
+  *at = end;
+  return v;
+}
+static double within(double v, double low, double high) { return v < low ? low : v > high ? high : v; }
+
+static void obey(char *line) {
+  char *at;
+  WaitForSingleObject(lock, INFINITE);
+  if (!strncmp(line, "open ", 5)) {
+    wish.maker = strtoul(line + 5, &at, 16);
+    wish.model = strtoul(at, NULL, 16);
+    wish.open = 1;
+    wish.slack = 1;
+  } else if (!strncmp(line, "force ", 6)) {
+    at = line + 6;
+    wish.sign = number(&at) < 0 ? -1 : 1;
+    wish.lasts = within(number(&at) / 1000, 0.001, 0.1);
+    wish.friction = within(number(&at), 0, 0.5);
+    wish.damper = within(number(&at), 0, 4);
+    wish.stiffness = within(number(&at), 0, 20);
+    wish.place = within(number(&at), -1, 1);
+    wish.count = 0;
+    while (*at && wish.count < SAMPLES) {
+      char *before = at;
+      double v = number(&at);
+      if (at == before) break;
+      wish.force[wish.count++] = within(v, -1, 1);
+    }
+    wish.fresh = 1;
+    wish.slack = 0;
+  } else if (!strcmp(line, "slack")) wish.slack = 1;
+  else if (!strcmp(line, "try")) wish.trying = 1;
+  else if (!strcmp(line, "close")) wish.closing = 1;
+  ReleaseMutex(lock);
+}
+
+static DWORD WINAPI hear(void *none) {
+  HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
+  char text[512], line[512];
+  int n = 0;
+  DWORD got;
+  (void)none;
+  while (ReadFile(in, text, sizeof text, &got, NULL) && got) {
+    for (DWORD k = 0; k < got; k++) {
+      if (text[k] == '\n') {
+        if (n && line[n - 1] == '\r') n--;
+        line[n < 511 ? n : 511] = 0;
+        if (n < 511) obey(line); /* longer ones make no sense */
+        n = 0;
+      } else if (n < 511) line[n++] = text[k];
+    }
+  }
+  strcpy(line, "close");
+  obey(line);
+  return 0;
+}
+
+/* ------------------------------------------------------------------------ the wheel */
+static IDirectInput8W *input;
+static IDirectInputDevice8W *wheel;
+static IDirectInputEffect *effect;
+static DICONSTANTFORCE constant;
+static DWORD axis;
+static GUID found;
+static int any_of_maker;
+static char name[200];
+
+static BOOL CALLBACK look(const DIDEVICEINSTANCEW *d, void *exact) {
+  if (LOWORD(d->guidProduct.Data1) != wish.maker || (*(int *)exact && HIWORD(d->guidProduct.Data1) != wish.model)) return DIENUM_CONTINUE;
+  found = d->guidInstance;
+  any_of_maker = 1;
+  WideCharToMultiByte(CP_UTF8, 0, d->tszProductName, -1, name, sizeof name, NULL, NULL);
+  return DIENUM_STOP;
+}
+/* The axis with the motor: the one that turns the wheel, if there are several. */
+static BOOL CALLBACK motor(const DIDEVICEOBJECTINSTANCEW *o, void *count) {
+  if (!(o->dwFlags & DIDOI_FFACTUATOR)) return DIENUM_CONTINUE;
+  if (!(*(int *)count)++ || IsEqualGUID(&o->guidType, &GUID_XAxis)) axis = o->dwOfs;
+  return DIENUM_CONTINUE;
+}
+
+static void drop(void) {
+  if (effect) {
+    IDirectInputEffect_Stop(effect);
+    IDirectInputEffect_Unload(effect);
+    IDirectInputEffect_Release(effect);
+  }
+  if (wheel) {
+    IDirectInputDevice8_SendForceFeedbackCommand(wheel, DISFFC_RESET);
+    IDirectInputDevice8_Unacquire(wheel);
+    IDirectInputDevice8_Release(wheel);
+  }
+  effect = NULL;
+  wheel = NULL;
+}
+
+static HRESULT start(void) {
+  HRESULT hr = IDirectInputDevice8_Acquire(wheel);
+  if (FAILED(hr)) return hr;
+  IDirectInputDevice8_SendForceFeedbackCommand(wheel, DISFFC_RESET);
+  IDirectInputDevice8_SendForceFeedbackCommand(wheel, DISFFC_SETACTUATORSON);
+  constant.lMagnitude = 0;
+  if (!effect) {
+    LONG way = 1;
+    DIEFFECT e = { .dwSize = sizeof e, .dwFlags = DIEFF_CARTESIAN | DIEFF_OBJECTOFFSETS, .dwDuration = INFINITE, .dwGain = DI_FFNOMINALMAX, .dwTriggerButton = DIEB_NOTRIGGER,
+      .cAxes = 1, .rgdwAxes = &axis, .rglDirection = &way, .cbTypeSpecificParams = sizeof constant, .lpvTypeSpecificParams = &constant };
+    hr = IDirectInputDevice8_CreateEffect(wheel, &GUID_ConstantForce, &e, &effect, NULL);
+    if (FAILED(hr)) return hr;
+  }
+  return IDirectInputEffect_Start(effect, 1, 0);
+}
+
+static void property(REFGUID which, DWORD value) {
+  DIPROPDWORD p = { { sizeof p, sizeof p.diph, 0, DIPH_DEVICE }, value };
+  IDirectInputDevice8_SetProperty(wheel, which, &p.diph);
+}
+
+static int take(void) {
+  HRESULT hr;
+  const char *where = "device";
+  int exact = 1, count = 0;
+  drop();
+  any_of_maker = 0;
+  IDirectInput8_EnumDevices(input, DI8DEVCLASS_GAMECTRL, look, &exact, DIEDFL_ATTACHEDONLY | DIEDFL_FORCEFEEDBACK);
+  exact = 0; /* the base may have another number than the part that the browser sees */
+  if (!any_of_maker) IDirectInput8_EnumDevices(input, DI8DEVCLASS_GAMECTRL, look, &exact, DIEDFL_ATTACHEDONLY | DIEDFL_FORCEFEEDBACK);
+  if (!any_of_maker) return 0;
+  hr = IDirectInput8_CreateDevice(input, &found, &wheel, NULL);
+  if (SUCCEEDED(hr)) {
+    where = "format";
+    hr = IDirectInputDevice8_SetDataFormat(wheel, &c_dfDIJoystick2);
+  }
+  /* a motor belongs to one program alone; `background`, because the window in front is that of the game */
+  if (SUCCEEDED(hr)) {
+    where = "level";
+    hr = IDirectInputDevice8_SetCooperativeLevel(wheel, window, DISCL_EXCLUSIVE | DISCL_BACKGROUND);
+  }
+  if (SUCCEEDED(hr)) {
+    DIPROPRANGE range = { { sizeof range, sizeof range.diph, 0, DIPH_DEVICE }, -32768, 32767 };
+    axis = DIJOFS_X;
+    IDirectInputDevice8_EnumObjects(wheel, motor, &count, DIDFT_AXIS);
+    IDirectInputDevice8_SetProperty(wheel, DIPROP_RANGE, &range.diph);
+    property(DIPROP_DEADZONE, 0);
+    property(DIPROP_AUTOCENTER, DIPROPAUTOCENTER_OFF); /* the spring of the driver, which knows nothing of the road */
+    property(DIPROP_FFGAIN, DI_FFNOMINALMAX);
+    where = "start";
+    hr = start();
+  }
+  if (SUCCEEDED(hr)) return 1;
+  trouble(hr, where);
+  drop();
+  return 0;
+}
+
+/* Where the wheel is, -1 to 1. False if it is not there. */
+static int where_is(double *at) {
+  DIJOYSTATE2 s;
+  IDirectInputDevice8_Poll(wheel);
+  if (FAILED(IDirectInputDevice8_GetDeviceState(wheel, sizeof s, &s))) return 0;
+  *at = *(LONG *)((char *)&s + (axis < sizeof s ? axis : 0)) / 32768.0;
+  return 1;
+}
+
+static int push(double force) {
+  static double checked;
+  LONG now = (LONG)lround(within(force, -1, 1) * MOST);
+  HRESULT hr = DI_OK;
+  DIEFFECT e = { .dwSize = sizeof e, .dwFlags = DIEFF_CARTESIAN | DIEFF_OBJECTOFFSETS, .cbTypeSpecificParams = sizeof constant, .lpvTypeSpecificParams = &constant };
+  if (labs(now - constant.lMagnitude) >= 8 || (!now && constant.lMagnitude)) {
+    constant.lMagnitude = now;
+    hr = IDirectInputEffect_SetParameters(effect, &e, DIEP_TYPESPECIFICPARAMS);
+  }
+  checked += STEP;
+  if (checked > 1) { /* some drivers stop everything when another program has had the wheel */
+    DWORD playing = DIEGES_PLAYING;
+    checked = 0;
+    if (SUCCEEDED(IDirectInputEffect_GetEffectStatus(effect, &playing)) && !(playing & DIEGES_PLAYING)) hr = IDirectInputEffect_Start(effect, 1, 0);
+  }
+  return SUCCEEDED(hr);
+}
+
+/* ------------------------------------------------------------------------ what it does in every step */
+static double seconds(void) {
+  static LARGE_INTEGER each;
+  LARGE_INTEGER now;
+  if (!each.QuadPart) QueryPerformanceFrequency(&each);
+  QueryPerformanceCounter(&now);
+  return (double)now.QuadPart / (double)each.QuadPart;
+}
+
+static struct { double at, speed, force, awake, from, since, sign, friction, damper, stiffness, place, lasts, list[SAMPLES]; int count; } now_;
+static struct { int stage; double from, force, since, still, sign; } trial;
+
+static void forget(void) {
+  memset(&now_, 0, sizeof now_);
+  now_.sign = 1;
+  now_.since = -1e9;
+}
+
+/* The force that the game wants at this moment: from one of its numbers to the next, then the last one for a while, then nothing. */
+static double wanted(double t) {
+  double past = t - now_.since, share, last;
+  int k;
+  if (!now_.count) return 0;
+  share = past / now_.lasts * now_.count;
+  k = (int)share;
+  last = now_.list[now_.count - 1];
+  if (k < now_.count) return (k ? now_.list[k - 1] : now_.from) + (share - k) * (now_.list[k] - (k ? now_.list[k - 1] : now_.from));
+  past -= now_.lasts + HOLDS;
+  return past <= 0 ? last : last * within(1 - past / FADES, 0, 1);
+}
+
+/* Turns the wheel a little to one side, and back to where it was. */
+static double attempt(double t) {
+  double moved = now_.at - trial.from;
+  if (trial.stage == 1) { /* it has to lie still first */
+    if (fabs(now_.speed) > 0.02) trial.still = t;
+    if (t - trial.still < 0.4) {
+      if (t - trial.since > 3) say("tried busy"), trial.stage = 0;
+      return 0;
+    }
+    trial.from = now_.at;
+    trial.since = t;
+    trial.stage = 2;
+  } else if (trial.stage == 2) {
+    trial.force = within((t - trial.since) * TRY_GROWS, 0, TRY_MOST);
+    if (fabs(moved) > TRY_MOVES) {
+      trial.sign = moved > 0 ? 1 : -1;
+      trial.since = t;
+      trial.stage = 3;
+    } else if (t - trial.since > TRY_MOST / TRY_GROWS + 0.4) say("tried 0"), trial.stage = 0, trial.force = 0;
+    return trial.force;
+  } else if (trial.stage == 3) {
+    double back = within((t - trial.since) * TRY_GROWS * 1.5, 0, trial.force), left = moved * trial.sign;
+    if (left < TRY_MOVES / 2 || t - trial.since > 2) { /* it rolls the rest of the way */
+      say(left > 3 * TRY_MOVES ? "tried busy" : trial.sign > 0 ? "tried 1" : "tried -1"); /* a hand has turned it, and not the motor, if that does not get it back */
+      trial.stage = 0;
+      return 0;
+    }
+    return -back;
+  }
+  return 0;
+}
+
+static double decide(double t, double dt, int slack) {
+  double force, hold, pace = fabs(now_.speed);
+  if (trial.stage) return attempt(t);
+  if (slack || t - now_.since > now_.lasts + HOLDS + FADES) {
+    now_.awake = 0;
+    now_.count = 0;
+    return 0;
+  }
+  now_.awake = within(now_.awake + dt / WAKES, 0, 1);
+  force = wanted(t);
+  force -= within(now_.stiffness * (now_.at - now_.place), -0.5, 0.5);
+  /* friction and damping are worked out here, where the wheel is known at this very moment: by way of the game they would come too late, and shake it instead of calming it */
+  hold = now_.friction * tanh(now_.speed / CREEPS) + now_.damper * now_.speed;
+  force -= within(hold, -0.9, 0.9);
+  if (force * now_.speed > 0 && pace > SPINS) force *= within(2 - pace / SPINS, 0, 1);
+  return within(force, -1, 1) * now_.awake;
+}
+
+int WINAPI WinMain(HINSTANCE me, HINSTANCE before, LPSTR how, int show) {
+  WNDCLASSW kind = { .lpfnWndProc = DefWindowProcW, .hInstance = me, .lpszClassName = L"pch wheel" };
+  HRESULT (WINAPI *create)(HINSTANCE, DWORD, REFIID, void **, IUnknown *);
+  HMODULE library;
+  double before_, looked = 0, way = 1;
+  int held = 0, wants = 0;
+  HRESULT hr;
+  (void)before, (void)show;
+  out = GetStdHandle(STD_OUTPUT_HANDLE);
+  lock = CreateMutexW(NULL, FALSE, NULL);
+  /* the one that belongs to Windows, and no other that lies about; the test brings one of its own, with a wheel that is only pretended */
+  library = !strncmp(how, "--test=", 7) ? LoadLibraryA(how + 7) : LoadLibraryExW(L"dinput8.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+  create = library ? (void *)GetProcAddress(library, "DirectInput8Create") : NULL;
+  if (!create) return say("error 0 library"), 1;
+  RegisterClassW(&kind);
+  window = CreateWindowExW(0, kind.lpszClassName, L"", 0, 0, 0, 0, 0, NULL, NULL, me, NULL);
+  hr = create(me, DIRECTINPUT_VERSION, &IID_IDirectInput8W, (void **)&input, NULL);
+  if (FAILED(hr)) return trouble(hr, "input"), 1;
+  CloseHandle(CreateThread(NULL, 0, hear, NULL, 0, NULL));
+  SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+  timeBeginPeriod(1);
+  forget();
+  before_ = seconds();
+  for (;;) {
+    MSG m;
+    double t = seconds(), dt = within(t - before_, 0.0005, 0.05), at, force;
+    int slack, closing, opening;
+    before_ = t;
+    while (PeekMessageW(&m, NULL, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
+
+    WaitForSingleObject(lock, INFINITE);
+    closing = wish.closing;
+    opening = wish.open;
+    wish.open = 0;
+    slack = wish.slack;
+    if (wish.trying) {
+      wish.trying = 0;
+      if (held) now_.count = 0, trial.stage = 1, trial.force = 0, trial.since = trial.still = t, trial.from = now_.at;
+      else say("none");
+    }
+    if (wish.fresh) {
+      wish.fresh = 0;
+      now_.from = now_.count ? wanted(t) : 0;
+      now_.count = wish.count;
+      memcpy(now_.list, wish.force, sizeof wish.force);
+      now_.lasts = wish.lasts, now_.friction = wish.friction, now_.damper = wish.damper, now_.stiffness = wish.stiffness, now_.place = wish.place, now_.sign = wish.sign, now_.since = t;
+    }
+    ReleaseMutex(lock);
+
+    if (closing) break;
+    if (opening) {
+      forget();
+      trial.stage = 0;
+      wants = 1;
+      held = take();
+      looked = t;
+      if (held) {
+        char text[220];
+        snprintf(text, sizeof text, "open %s", name);
+        say(text);
+        if (where_is(&at)) now_.at = at;
+      } else say("none");
+    }
+    if (held && !where_is(&at)) {
+      held = 0;
+      looked = t;
+      forget();
+      if (trial.stage) say("tried 0"), trial.stage = 0;
+      say("lost");
+    }
+    if (!held && wants && t - looked > 2) { /* plugged in again, or switched on only now */
+      looked = t;
+      held = take();
+      if (held) say("back");
+    }
+    if (held) {
+      double speed = (at - now_.at) * TURNS / dt;
+      now_.speed += (speed - now_.speed) * within(dt / SMOOTH, 0, 1);
+      now_.at = at;
+      force = decide(t, dt, slack);
+      now_.force += within(force - now_.force, -dt / SWING, dt / SWING);
+      if (fabs(now_.force) < 0.005) way = trial.stage ? 1 : now_.sign; /* never while there is force, or it would jump to the other side */
+      if (!push(now_.force * way)) (void)start(); /* where_is() finds out whether it is gone */
+    }
+    t = seconds() - t;
+    Sleep(t < STEP ? (DWORD)((STEP - t) * 1000 + 0.5) : 0);
+  }
+  if (held) {
+    push(0);
+    Sleep(20);
+  }
+  drop();
+  timeEndPeriod(1);
+  return 0;
+}

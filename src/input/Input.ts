@@ -1,4 +1,6 @@
 /** Keyboard, mouse, gamepads and steering wheels, turned into what the driver and the cameras want. */
+import type { Vehicle } from '../vehicles/Vehicle';
+import { WheelForce } from './WheelForce';
 import { meant, type Action } from '../config/controls';
 import { Emitter } from '../core/events';
 import { Controls } from './Controls';
@@ -63,10 +65,12 @@ const DRIVES = new Set<Action>(['throttle', 'brake', 'left', 'right', 'handbrake
 export class Input {
   /**
    * `press`: a key or button of this action went down. `using`: the player has picked up something else. `back`: something is pressed on a gamepad or
-   * wheel while the window does not have the keyboard, perhaps because its player wants to go on here.
+   * wheel while the window does not have the keyboard, perhaps because its player wants to go on here. `motor`: a steering wheel that could push back has to be tried out first.
    */
-  readonly events = new Emitter<{ press: Action; using: Using; back: null }>();
+  readonly events = new Emitter<{ press: Action; using: Using; back: null; motor: null }>();
   readonly devices: Devices;
+  /** What lets a steering wheel push back, in the Windows program. */
+  readonly force: WheelForce;
   /** What the player has used last. Messages show its keys or buttons. */
   using: Using = 'keys';
   readonly drive: DriveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
@@ -105,6 +109,7 @@ export class Input {
 
   constructor(target: HTMLElement, readonly controls = new Controls(), devices?: Devices) {
     this.devices = devices ?? new Devices(controls);
+    this.force = new WheelForce(controls, () => this.events.emit('motor', null));
     this.pressed = new Pressed(controls, this.devices);
     this.held = this.pressed.held;
     this.grips = new Grips(controls, this.devices, this.pressed);
@@ -182,6 +187,19 @@ export class Input {
   /** The window does not have the keyboard, or has been without it since the last frame. So nobody drives. */
   get away(): boolean {
     return this.pressed.away;
+  }
+
+  /** The steering wheel that is plugged in. Pedals with a plug of their own are none. */
+  get wheel(): Device | null {
+    return this.devices.boards.find((d) => d.kind === 'wheel' && this.devices.steers(d) && this.controls.of(d.board).left.length > 0) ?? null;
+  }
+
+  /** Once per frame, after the vehicle has moved: what the wheel does to the hands. `vehicle` is null while nobody drives. */
+  pushBack(dt: number, vehicle: Vehicle | null): void {
+    const { wheel, controls, devices } = this;
+    const way = (a: 'left' | 'right') => Math.max(0, ...(wheel ? controls.of(wheel.board)[a].map((part) => devices.read(wheel.board, part)) : []));
+    const turned = wheel ? { at: way('right') - way('left'), half: ((devices.rotation(wheel.board) / 2) * Math.PI) / 180 } : undefined;
+    this.force.update(dt, this.using === 'wheel' && !this.away ? vehicle : null, wheel, turned);
   }
 
   /** The gamepad or the wheel has the steering or the pedals. */

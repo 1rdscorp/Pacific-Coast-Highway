@@ -53,6 +53,10 @@ That works in the middle of a drive, too.
 
 Browsers allow no sound before your first click or key. The slider next to **Sound**, on the start screen and in the menu, sets how loud the game is, and 0 turns the sound off and on.
 
+## Windows
+
+There is a version to install, which works without internet and lets steering wheels push back: [docs/WINDOWS.md](docs/WINDOWS.md).
+
 ## Controls
 
 Choose the car, the supercar or the truck, empty or full, on the start screen. Deliveries and lessons bring their own. These are the keys you need first; **Change controls** there shows them all and lets you
@@ -133,6 +137,7 @@ stays put until you accelerate. With the full truck, go down hills with the engi
 | `npm run test:browser` | Plays the real game in a hidden browser, for an hour or more. With `-- views truck` it runs only the tests with these names. It needs [Playwright](https://playwright.dev/), once: `npm install --no-save playwright`, then `npx playwright install chromium`. After `npx playwright install firefox` one of the tests runs in Firefox, too |
 | `node tests/e2e/budget.mjs high` | Counts what the picture quality `low`, `medium` or `high` asks of a computer: what is drawn, downloaded and kept in memory, at every hour and in every weather. `node tests/e2e/memory.mjs` tells whether anything is left behind in memory. Both need Playwright too |
 | `npm run traffic -- suv` | Makes the two plainer versions, for the distance, of a vehicle of the traffic that you have made yourself: [docs/MODELS.md](docs/MODELS.md#traffic) |
+| `npm run windows` | Makes the installer of the Windows version: [docs/WINDOWS.md](docs/WINDOWS.md) |
 | `npm run engines` | Measures how loud the engines are. Run it after changing `src/config/engineSounds.ts` |
 | `npm run models` | Regenerates the placeholder models (keeps ones you replaced). With `-- sedan` only the car, with `-- supercar` only the supercar |
 | `npm run cabin -- sedan` | Works out light and shade inside your own car model, or with `supercar` or `tractor` inside those: [docs/MODELS.md](docs/MODELS.md#inside-a-cabin) |

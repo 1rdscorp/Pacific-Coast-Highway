@@ -8,6 +8,7 @@ import type { DriveInput } from '../input/Input';
 import type { Ground } from '../map/Ground';
 import type { Surface } from '../map/types';
 import type { Manner } from './Autopilot';
+import type { Rim } from './parts/SteeringFeel';
 import type { BodyLamps } from './BodyLamps';
 import type { CabGlass } from './CabGlass';
 import type { Cockpit } from './Cockpit';
@@ -274,6 +275,8 @@ export interface Vehicle {
   readonly steeringLock: number;
   /** How far it is turned now, radians to the right. */
   readonly steeringWheel: number;
+  /** What the driver feels in it: for wheels that can push back. */
+  readonly rim: Rim;
   readonly bodies: readonly VehicleBody[];
   /** Those that are joined: all of them, but not a trailer that has been left somewhere. */
   readonly joined: readonly VehicleBody[];

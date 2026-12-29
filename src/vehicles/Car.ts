@@ -17,6 +17,7 @@ import { Feet } from './parts/Feet';
 import { Gearbox } from './parts/Gearbox';
 import { StabilityControl } from './parts/StabilityControl';
 import { Steering } from './parts/Steering';
+import { SteeringFeel } from './parts/SteeringFeel';
 import { Vitals } from './parts/Vitals';
 import type { CabGlass } from './CabGlass';
 import { CarModel, plainCar, WHEEL_NAMES } from './CarModel';
@@ -77,6 +78,7 @@ export class Car implements Vehicle {
   readonly brakes: Brakes;
   readonly stability: StabilityControl;
   readonly steering: Steering;
+  readonly rim: SteeringFeel;
   readonly feet: Feet;
   readonly vitals: Vitals;
   private readonly body: RAPIER.RigidBody;
@@ -137,6 +139,7 @@ export class Car implements Vehicle {
     this.brakes = new Brakes(CAR.brakes, this.chassis, CAR.mass * G);
     this.stability = new StabilityControl(CAR.stability, this.chassis);
     this.feet = new Feet(CAR, this.gearbox, this.chassis);
+    this.rim = new SteeringFeel(CAR.rim, this.chassis.wheels.slice(0, 2), CAR.steering.ratio);
     this.steering = new Steering(CAR.steering, CAR.wheelbase, FRONT, CAR.track.front, understeer(CAR, tyres), CAR.tires);
     this.handling = {
       steerFor: (curvature, pull) => this.steering.handsFor(curvature, pull), rearAxle: REAR, nose: MIDDLE + CAR.bodyAhead + CAR.size.length / 2, tail: this.tail, half: CAR.size.width / 2,
@@ -245,6 +248,7 @@ export class Car implements Vehicle {
       gearbox.turn(h, chassis);
       for (const w of chassis.wheels) if (!w.spec.driven) chassis.turnWheel(w, h, 0);
     });
+    this.rim.tick();
     this.advice.tick(dt, input.steering !== 'auto');
 
     // once it stands still for good, let the physics engine forget about it
@@ -317,6 +321,7 @@ export class Car implements Vehicle {
     this.brakes.reset();
     this.stability.reset();
     this.steering.reset();
+    this.rim.rest();
     this.showDash();
     const at = body.translation();
     this.pose.jump(physics.toMapX(at.x), at.y, physics.toMapZ(at.z), turn.copy(body.rotation()));

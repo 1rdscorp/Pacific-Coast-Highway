@@ -1,0 +1,66 @@
+# The Windows version
+
+The same game as in the browser, as a program of its own: it is installed like any other, starts from the start menu or the desktop, needs no internet, and lets a steering wheel push back.
+
+## Installing it
+
+1. Start `Pacific-Coast-Highway-Setup-<version>.exe`. It needs Windows 10 or 11 with 64 bits, about 400 MB of room, and no administrator.
+2. Windows may say "Windows protected your PC", because the installer carries no paid signature. **More info**, then **Run anyway** goes on. Only do that with an installer that you have built
+   yourself or that comes from a place you trust.
+3. F11, or Alt and Enter, switches to the full screen and back.
+
+Settings and best results are kept in `%APPDATA%\Pacific Coast Highway`, apart from those of the browser. Uninstalling (Settings, Apps) leaves them there.
+
+## A steering wheel that pushes back
+
+1. Plug the wheel in and switch its base on. For a MOZA wheel it is best if MOZA Pit House has been started once and the wheel works there.
+2. In the game: **Change controls**, **Wheel and pedals**. If the game does not know how far your wheel turns, move that slider first: it should say what the wheel's own software says.
+3. Let go of the wheel and click **Switch the feedback on**. The wheel turns a little to one side and back: so the game finds out which way its motor works. This is needed only once.
+4. **Feedback** sets how strong it is: 60% to begin with.
+
+What you feel: the wheel comes back to the middle, the harder the faster and the sharper you drive. Just before the front tires let go it gets *lighter*: that is the sign to ease off. Gravel shakes it,
+a hit jerks it, and standing still it is heavy to turn. The supercar has no power steering, so it is nearly twice as heavy as the sedan. While auto-drive steers, and in every menu, the wheel is slack.
+
+| It does | What helps |
+|---|---|
+| nothing at all | Close other games: a motor belongs to one program alone. Look in the wheel's own software whether its strength is at 0 |
+| swing to and fro when you let go | Lower **Feedback**, or raise the damping in the wheel's own software |
+| feel weak, though **Feedback** is at 100% | Raise the strength in the wheel's own software: for the R5 that is "Maximum output torque limit" in Pit House |
+
+How strong each vehicle is in the wheel stands in `src/config/physics.ts` under `rim`: once for all of them, and once for each vehicle.
+
+### What keeps it safe
+
+The motor is driven by a small program beside the game, `wheel-feedback.exe`. It never pushes before the direction has been tried out. It begins softly, and no force changes suddenly. It goes slack within
+half a second when the game stops talking to it, whatever the reason, when you switch to another window, and at the end. A wheel that spins by itself is not driven any further. Still: keep your thumbs out of the
+spokes, and children and loose sleeves away from a strong wheel.
+
+## Building it
+
+```bash
+npm run windows
+```
+
+makes `windows/out/Pacific-Coast-Highway-Setup-<version>.exe`, on Linux or on Windows. It needs, besides Node:
+
+- a C compiler for Windows: `sudo apt install mingw-w64` on Ubuntu, or [WinLibs](https://winlibs.com/) on Windows;
+- [NSIS](https://nsis.sourceforge.io/), which makes the installer: `sudo apt install nsis`, or its own installer on Windows.
+
+It downloads Electron, the browser window around the game, and compares it with the checksum that Electron's makers have released (`windows/electron.json`).
+
+GitHub does the same by itself after every change in the folder `windows`, and then installs the result on a real Windows, starts the game, and takes it away again: see **Actions**, **Windows version**. The installer
+lies there under **Artifacts**.
+
+| File | What it is |
+|---|---|
+| `windows/main.cjs`, `preload.cjs` | The window, and the one door between the game and Windows |
+| `windows/wheel/wheel.c`, `wheel.cjs` | The program for the motor, and what starts it |
+| `src/input/WheelForce.ts` | What the game tells it, once per frame |
+| `src/vehicles/parts/SteeringFeel.ts` | From the front tires to the driver's hands |
+| `windows/installer.nsi`, `build.mjs` | The installer |
+| `windows/test.mjs`, `smoke.cjs`, `wheel/pretended.c` | The tests: on a real Windows, and with a wheel that is only pretended |
+
+## Before you sell it
+
+- **Sign it.** Without a code signing certificate Windows warns everybody who installs it.
+- Nobody has tried the feedback with any wheel but the one that it was made for. It uses DirectInput, which Logitech, Thrustmaster and Fanatec wheels understand as well.

@@ -216,6 +216,7 @@ export class Game {
     });
     devices.events.on('found', (d) => { if (this.state !== 'loading') this.ui.toast(`${d.name} connected${d.ready ? '' : `. ${d.note ?? 'Set it up under Change controls.'}`}`); });
     devices.events.on('lost', (d) => this.unplugged(d));
+    this.input.events.on('motor', () => this.ui.toast('Your steering wheel can push back. Switch that on under Change controls, Wheel and pedals.'));
     this.ui = new Ui(uiHost, {
       start: (o) => this.start(o.landmark, o.direction),
       task: (mode, id) => {
@@ -675,6 +676,7 @@ export class Game {
     this.breakaway?.restore();
     this.effects?.jump();
     this.vibration.jump();
+    this.input.force.jump();
     this.near?.jump();
     this.renderer.mirrors.jump();
     this.sound.jump();
@@ -908,6 +910,7 @@ export class Game {
     const driven = this.state === 'driving' && !this.ui.blocking;
     if (driven) this.explainAround(dt);
     this.awake.update(dt, driven);
+    this.input.pushBack(dt, driven && !this.autodrive && this.cameras?.mode !== 'fly' ? this.vehicle : null);
     this.vibration.update(dt, driven && this.cameras?.mode !== 'fly' ? this.vehicle : null, this.padInHand);
     this.vehicle?.cockpit?.update(dt, Math.abs(this.vehicle.speed) * MPS_TO_MPH, this.vehicle.dash, this.camera.position);
     this.vehicle?.glass?.wipers?.update(dt, this.vehicle.outside.wipers);

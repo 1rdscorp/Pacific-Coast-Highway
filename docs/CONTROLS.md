@@ -178,7 +178,7 @@ About wheels in general:
   970 degrees from one end to the other, this truck by 1,680.
 - **Paddles shift.** Standing still, the left one selects reverse and the right one drive. Use the gas pedal to back up, as in a real vehicle. If you
   would rather stop and brake again, switch on **Reverse with the brake**.
-- **The wheel does not push back.** Browsers have no common way to do that. Set a centering spring in the wheel's own software.
+- **The wheel does not push back.** Browsers have no way to do that. The [Windows version](WINDOWS.md) can. In a browser, set a centering spring in the wheel's own software.
 - **In the menus** the direction pad moves around, A or Cross chooses, B or Circle goes back, and the paddles turn the pages. On wheels whose buttons the
   game cannot name, the right paddle or the first button chooses. The Close button of every screen shows which one goes back.
 - **No clutch.** A clutch pedal and a gear stick with its own gate are not used.

@@ -25,6 +25,7 @@ import { Feet } from './parts/Feet';
 import { Hitch } from './parts/Hitch';
 import { Rebound } from './parts/Rebound';
 import { Steering } from './parts/Steering';
+import { SteeringFeel } from './parts/SteeringFeel';
 import { TractionControl } from './parts/TractionControl';
 import { TruckGearbox } from './parts/TruckGearbox';
 import { boostPressure, oilPressure, Vitals } from './parts/Vitals';
@@ -112,6 +113,7 @@ export class Truck implements Vehicle {
   readonly brakes: AirBrakes;
   readonly traction: TractionControl;
   readonly steering: Steering;
+  readonly rim: SteeringFeel;
   readonly feet: Feet;
   readonly vitals = new Vitals(TRUCK.vitals);
   /** The tractor's anti-lock brakes and traction control are switched off. */
@@ -177,6 +179,7 @@ export class Truck implements Vehicle {
     const turns = turning(load);
     const { insists } = TRUCK.steering;
     const steering = { ...TRUCK.steering, insists: { ...insists, limit: insists.limit[load] } };
+    this.rim = new SteeringFeel(TRUCK.rim, this.chassis.wheels.filter((w) => w.spec.steered), TRUCK.steering.ratio);
     this.steering = new Steering(steering, TRUCK.wheelbase, FRONT, TRUCK.track.front, turns.understeer, TRUCK.tires);
     this.handling = {
       steerFor: (curvature, pull) => this.steering.handsFor(curvature, pull), rearAxle: REAR, nose: FRONT + TRUCK.bodywork.nose, tail: TRUCK.bodywork.end - FRONT, half: size.width / 2,
@@ -398,6 +401,7 @@ export class Truck implements Vehicle {
       trailer: this.coupling === 'on' ? this.load : null, byHand: input.retarder === undefined, speed: chassis.forward, slope: chassis.slope, pedal: feet.brake,
       drum: this.dash.truck.drum, fades: this.dash.truck.fades, engineBrake: this.engineBrake, steps: steps.length, pull: this.bendPull, upset: this.upset,
     });
+    this.rim.tick();
     this.waterAdvice.tick(dt, input.steering !== 'auto');
     if (this.upset) this.hint = this.advice.tipped ? 'Too fast for that bend.' : null;
     else if (refill) this.hint = refill;
@@ -626,6 +630,7 @@ export class Truck implements Vehicle {
     this.hands.put(this.gearbox.selector);
     this.traction.reset();
     this.steering.reset();
+    this.rim.rest();
     this.rebound.jump(this.bodies);
     this.showDash();
     const here = rigid.translation();

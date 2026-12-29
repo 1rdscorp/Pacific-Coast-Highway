@@ -15,6 +15,8 @@ export interface DeviceSettings {
   /** How far a steering wheel turns from one end to the other, degrees: as the player has set it, and as the assistant has found out. */
   rotation: number;
   measured: number;
+  /** Which way the motor of a wheel pushes that can push back: 1, or -1 for the other way round. The game has tried it out (WheelForce.ts). */
+  motor: 1 | -1;
   /** What a part reads when it is let go and when it is all the way there, if that is not what its name says. */
   ends: Record<string, [rest: number, full: number]>;
   /** Which part does what, as the assistant has found out. To the player these are the defaults of the device. */
@@ -214,6 +216,7 @@ function readSaved(from: unknown): Saved {
     if (!isRecord(d)) continue;
     const device: Partial<DeviceSettings> = {};
     if (d.kind === 'pad' || d.kind === 'wheel') device.kind = d.kind;
+    if (d.motor === 1 || d.motor === -1) device.motor = d.motor;
     for (const name of ['rotation', 'measured'] as const) {
       const degrees = d[name];
       if (typeof degrees === 'number' && degrees >= 90 && degrees <= 2880) device[name] = degrees;

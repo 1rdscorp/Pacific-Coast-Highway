@@ -119,6 +119,13 @@ driving was looked up in makers' manuals. These are facts; no file, drawing or p
 stitching were drawn for this project by the scripts in `tools/models`, and the lettering is the Overpass font. The warning lamps have the shapes that
 drivers know from any dashboard and were drawn for this project.
 
+## The Windows version
+
+The window around the game is [Electron](https://www.electronjs.org/), MIT license, with Chromium and the libraries that belong to it: their licenses are installed beside the game, in `LICENSE.electron.txt` and
+`LICENSES.chromium.html`. The installer is made with [NSIS](https://nsis.sourceforge.io/) (zlib/libpng license; its LZMA part under the Common Public License with an exception for installers). The program for the
+motor of the steering wheel was written for this project; it talks to the DirectInput that is part of Windows, and parts of the runtime library of [mingw-w64](https://www.mingw-w64.org/) (free licenses, public domain for the
+most part) and of GCC (GPL with the runtime library exception) are built into it.
+
 ## Gamepads and steering wheels
 
 `src/config/wheels.ts` lists which part of a steering wheel does what. These are facts, collected from the source code of drivers and browsers and

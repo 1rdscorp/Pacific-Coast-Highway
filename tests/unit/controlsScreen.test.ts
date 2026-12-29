@@ -195,6 +195,6 @@ describe('texts', () => {
       if (says) expect(says, name).toMatch(/^[A-Z].{10,75}\.$/);
       expect([least, start, most].map(show).join(), name).toMatch(isSwitch ? /^Off,(On|Off),On$/ : /^\d+[%°],\d+[%°],\d+[%°]$/);
     }
-    expect((['keyboard', 'gamepad', 'wheel', 'view'] as const).map((page) => dialsOn(page).length)).toEqual([2, 5, 3, 6]);
+    expect((['keyboard', 'gamepad', 'wheel', 'view'] as const).map((page) => dialsOn(page).length)).toEqual([2, 5, 4, 6]);
   });
 });

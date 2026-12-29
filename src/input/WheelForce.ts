@@ -1,0 +1,151 @@
+/**
+ * Lets a steering wheel push back. Browsers cannot do that. The Windows program of the game can: it brings a small program of its own that talks to the motor (windows/wheel/wheel.c), and
+ * lays a wire to it into the page, `window.pchDesktop`. Here the wishes of the vehicle become lines for that wire, one per frame.
+ *
+ * Which way a motor pushes is not the same for every wheel, and a wheel that is pushed the wrong way runs off by itself. So nothing is pushed until the game has tried it out once:
+ * the button for that is on the page Wheel of the controls. What it has found is kept.
+ */
+import { PHYSICS } from '../config/physics';
+import { clamp } from '../core/math';
+import type { Vehicle } from '../vehicles/Vehicle';
+import type { Controls } from './Controls';
+import type { Device } from './Devices';
+
+/** The wire to the Windows program. */
+export interface WheelWire { tell(line: string): void; hear(listener: (news: string) => void): void }
+export const desktopWire = (): WheelWire | null => (globalThis as { pchDesktop?: { wheel?: WheelWire } }).pchDesktop?.wheel ?? null;
+
+/**
+ * What is known about the motor of the wheel in hand. `no wire`: this is a browser. `none`: this wheel cannot push back, or is not there. `new`: nobody has tried yet which way it pushes.
+ * `trying`: that is just being done. `ready`: it pushes back.
+ */
+export type Motor = 'no wire' | 'looking' | 'none' | 'new' | 'trying' | 'ready';
+/** How the last try has ended, if not well: it did not move, or somebody held it. */
+export type Trouble = 'still' | 'busy' | 'gone' | null;
+
+/** Where the wheel in hand is, -1 to 1 to the right, and how far it turns to each side, radians. */
+export interface Turned { at: number; half: number }
+
+/** The maker and the model of a wheel, as the browser tells them. */
+const NUMBERS = /^([0-9a-f]{4})-([0-9a-f]{4})$/;
+const { rim: RIM } = PHYSICS;
+
+/** The motor's share for so many N m at the rim: in proportion at first, and near the end less and less, so that there is always something left to feel. */
+export function shareOf(torque: number, strength: number): number {
+  const asked = (Math.abs(torque) / RIM.full) * strength;
+  const { soft } = RIM;
+  return Math.sign(torque) * (asked <= soft ? asked : soft + (1 - soft) * Math.tanh((asked - soft) / (1 - soft)));
+}
+
+export class WheelForce {
+  motor: Motor;
+  trouble: Trouble = null;
+  /** Its name, as Windows knows it. */
+  name = '';
+  /** The wheel that is held, or looked for. */
+  private id: string | null = null;
+  private slack = true;
+  /** A hit: N m to the right at its beginning, and how long it is still felt. */
+  private hit = 0;
+  private ring = 0;
+  private before: { x: number; z: number } | null = null;
+
+  /** `found`: a wheel that could push back is there for the first time, and has to be tried out. */
+  constructor(private readonly controls: Controls, private readonly found: () => void = () => {}, private readonly wire: WheelWire | null = desktopWire()) {
+    this.motor = wire ? 'looking' : 'no wire';
+    wire?.hear((news) => this.hear(news));
+  }
+
+  private get way(): 1 | -1 | undefined {
+    return this.id === null ? undefined : this.controls.device(this.id).motor;
+  }
+
+  /** Once per frame. `wheel` is the one that is plugged in and steers, `vehicle` what it drives: null while nobody drives with it. */
+  update(dt: number, vehicle: Vehicle | null, wheel: Device | null, turned: Turned = { at: 0, half: 0 }): void {
+    const { wire } = this;
+    if (!wire) return;
+    const numbers = wheel && NUMBERS.exec(wheel.id);
+    if (numbers && wheel.id !== this.id) {
+      this.id = wheel.id;
+      this.motor = 'looking';
+      this.trouble = null;
+      wire.tell(`open ${numbers[1]} ${numbers[2]}`);
+    }
+    const strength = this.controls.dial('wheelForce');
+    this.feelHit(dt, vehicle);
+    const torques = vehicle?.rim.torques.splice(0) ?? [];
+    if (!vehicle || !wheel || wheel.id !== this.id || this.motor !== 'ready' || !strength) {
+      if (!this.slack) wire.tell('slack');
+      this.slack = true;
+      return;
+    }
+    if (!torques.length && !this.slack) torques.push(0); // it stands so still that the physics engine sleeps, or no tick fell into this frame
+    if (!torques.length) return;
+    this.slack = false;
+    const { friction, damper, stiffness } = vehicle.rim;
+    const blow = this.ring > 0 ? (this.hit * this.ring) / RIM.hit.seconds : 0;
+    const say = (v: number) => Number(v.toFixed(4)).toString();
+    const forces = torques.slice(-16).map((t) => say(shareOf(t + blow, strength)));
+    const calm = strength / RIM.full;
+    wire.tell(`force ${this.way} ${Math.round(clamp(dt, 0.004, 0.1) * 1000)} ${say(friction * calm)} ${say(damper * calm)} ${say(stiffness * turned.half * calm)} ${say(turned.at)} ${forces.join(' ')}`);
+  }
+
+  /** Turns the wheel a little to find out which way its motor works. */
+  tryOut(): void {
+    if (!this.wire || this.motor === 'none' || this.motor === 'looking' || this.motor === 'trying') return;
+    this.motor = 'trying';
+    this.trouble = null;
+    this.wire.tell('slack');
+    this.slack = true;
+    this.wire.tell('try');
+  }
+
+  /** The vehicle is put down somewhere else: it has not hit anything. */
+  jump(): void {
+    this.before = null;
+    this.ring = 0;
+  }
+
+  private hear(news: string): void {
+    const [word, ...rest] = news.split(' ');
+    const there = () => {
+      this.motor = this.way ? 'ready' : 'new';
+      if (this.motor === 'new') this.found();
+    };
+    if (word === 'open') {
+      this.name = rest.join(' ');
+      there();
+    } else if (word === 'back') there();
+    else if (word === 'none') this.motor = 'none';
+    else if (word === 'lost' || word === 'gone') {
+      if (this.motor === 'trying') this.trouble = 'gone';
+      this.motor = 'none';
+      this.slack = true;
+      if (word === 'gone') this.id = null; // the program for the motor has ended: ask anew
+    } else if (word === 'tried' && this.motor === 'trying') {
+      const found = Number(rest[0]);
+      if (this.id && (found === 1 || found === -1)) this.controls.setDevice(this.id, { motor: found });
+      else this.trouble = rest[0] === 'busy' ? 'busy' : 'still';
+      this.motor = this.way ? 'ready' : 'new';
+    } else if (word === 'error') console.warn(`The steering wheel's motor: ${news}`);
+  }
+
+  private feelHit(dt: number, vehicle: Vehicle | null): void {
+    this.ring = Math.max(0, this.ring - dt);
+    const v = vehicle?.bodies[0]!.rigid.linvel();
+    if (v && this.before && dt > 0) {
+      const [x, z] = [v.x - this.before.x, v.z - this.before.z];
+      const beyond = Math.hypot(x, z) - 14 * dt; // tyres can do so much, as in Vibration.ts
+      if (beyond > 0.5) {
+        const { x: qx, y: qy, z: qz, w: qw } = vehicle!.bodies[0]!.rigid.rotation();
+        const left = { x: 1 - 2 * (qy * qy + qz * qz), z: 2 * (qx * qz - qy * qw) };
+        const aside = x * left.x + z * left.z;
+        const hard = Math.min(RIM.hit.most, RIM.hit.each * beyond);
+        // the wheels are thrown to the side to which the front is; a hit from straight ahead only jerks them
+        this.hit = -Math.sign(aside || 1) * hard * clamp(0.3 + Math.abs(aside) / Math.max(beyond, 0.1), 0, 1);
+        this.ring = RIM.hit.seconds;
+      }
+    }
+    this.before = v ? { x: v.x, z: v.z } : null;
+  }
+}

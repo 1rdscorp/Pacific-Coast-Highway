@@ -3,6 +3,7 @@ import type { Action } from '../../config/controls';
 import type { Board } from '../../input/Controls';
 import type { Device } from '../../input/Devices';
 import type { Input } from '../../input/Input';
+import type { Motor, Trouble } from '../../input/WheelForce';
 import { el, Live } from '../dom';
 import { BindingList } from './BindingList';
 import { Bindings, type Setting } from './Bindings';
@@ -21,7 +22,21 @@ const guessed = (degrees: number): string => `The game can only guess how far yo
 const TREMBLES = 3;
 /** What helps if a pedal does less than it should, and what people with a wheel will look for in vain. */
 const PEDALS = 'If full gas or full braking never comes, set it up step by step. That also finds out how far your pedals go.';
-const LIMITS = 'Your wheel will not push back: browsers have no common way to do that. A clutch pedal is not used.';
+const CLUTCH = 'A clutch pedal is not used.';
+/** What the page says about the motor of the wheel. In a browser there is no way to it. */
+const PUSHES: Record<Motor, string> = {
+  'no wire': 'Your wheel does not push back here, because browsers cannot do that. The Windows version of this game can.',
+  looking: 'Looking for the motor of your wheel.',
+  none: "This wheel does not push back. If it should: switch its base on, close other games, and start the wheel's own software, such as MOZA Pit House.",
+  new: 'Your wheel can push back. Let go of it, then switch the feedback on: it turns a little to one side and back, so that the game knows which way its motor works.',
+  trying: 'Hands off: your wheel is turning a little.',
+  ready: 'Your wheel pushes back.',
+};
+const TROUBLES: Record<NonNullable<Trouble>, string> = {
+  still: "The wheel did not move. Is its base switched on? Look in the wheel's own software, such as MOZA Pit House, whether the strength of its feedback is at 0.",
+  busy: 'Let go of the wheel, wait until it stands still, then try once more.',
+  gone: 'The wheel was not there any more. Plug it in again, then try once more.',
+};
 
 export class WheelPage {
   readonly kind = 'wheel';
@@ -38,6 +53,11 @@ export class WheelPage {
   private readonly side: HTMLElement;
   private readonly setUp: HTMLButtonElement;
   private readonly pedals = el('p', { class: 'limits' }, PEDALS);
+  /** About the motor: what it does, and the button that switches it on. */
+  private readonly pushes = new Live(el('p', { class: 'note', role: 'status' }));
+  private readonly tryOut: HTMLButtonElement;
+  private readonly tryWord = new Live(el('span'));
+  private readonly strength: HTMLElement;
   private last = -1;
 
   /** Where the steering wheel was when it last moved, and whether it moves. */
@@ -61,13 +81,16 @@ export class WheelPage {
       if (saved) ready(this.steers ? 'wheel' : 'pedals');
     });
     this.setUp = el('button', { class: 'button outline small', type: 'button', onclick: () => this.showAssistant(true) }, 'Set it up step by step');
+    this.tryOut = el('button', { class: 'button small', type: 'button', onclick: () => input.force.tryOut() }, this.tryWord.node);
+    const sliders = dials.map((name) => dialSlider(name, controls));
+    this.strength = sliders[dials.indexOf('wheelForce')]!;
     this.choices = el('div', { class: 'choices' }, this.setUp,
       el('button', { class: 'button outline small', type: 'button', onclick: () => actions.tryOut() }, 'Try it out'),
       el('button', { class: 'button outline small', type: 'button', onclick: () => { if (this.device) actions.declare(this.device, 'pad'); } }, 'This is a gamepad'));
     this.side = el('div', { class: 'band' },
       el('div', { class: 'device' }, this.name.node, this.picture.node, this.picture.angle.node),
-      el('div', { class: 'feel' }, this.note.node, this.rotation.node, ...dials.map((name) => dialSlider(name, controls)),
-        this.choices, this.pedals, el('p', { class: 'limits' }, LIMITS), this.doing.node));
+      el('div', { class: 'feel' }, this.note.node, el('div', { class: 'motor' }, this.pushes.node, this.tryOut), this.rotation.node, ...sliders,
+        this.choices, this.pedals, el('p', { class: 'limits' }, CLUTCH), this.doing.node));
     this.content = [this.assistant.node, this.side, this.list.node];
   }
 
@@ -134,6 +157,18 @@ export class WheelPage {
     return Math.max(0, ...this.bindings.placesOf(action).map(({ board, code }) => this.input.devices.read(board, code)));
   }
 
+  /** `there`: a steering wheel is plugged in. */
+  private showMotor(there: boolean): void {
+    const { motor, trouble } = this.input.force;
+    this.pushes.text(trouble && motor !== 'trying' ? TROUBLES[trouble] : PUSHES[motor]);
+    this.pushes.node.parentElement!.hidden = !there;
+    this.tryOut.hidden = motor !== 'new' && motor !== 'ready';
+    this.tryWord.text(motor === 'ready' ? 'Try it again' : 'Switch the feedback on');
+    this.tryOut.classList.toggle('primary', motor === 'new');
+    this.tryOut.classList.toggle('outline', motor !== 'new');
+    this.strength.hidden = motor === 'no wire';
+  }
+
   update(dt: number): void {
     if (this.assistant.isOpen) {
       this.assistant.update(dt);
@@ -155,6 +190,7 @@ export class WheelPage {
     this.note.node.classList.toggle('warns', !!device && !setUp); // there is no button for what has to be done
     this.setUp.classList.toggle('primary', setUp);
     this.side.classList.toggle('unknown', setUp);
+    this.showMotor(!!steers);
     const turned = ((this.way('right') - this.way('left')) * degrees) / 2;
     this.turning = Math.abs(turned - this.turned) > TREMBLES;
     if (this.turning) this.turned = turned;

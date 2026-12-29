@@ -11,3 +11,5 @@ tools/plants/.cache/
 tools/sounds/.cache
 __pycache__/
 .claude/worktrees/
+windows/out/
+windows/.cache/

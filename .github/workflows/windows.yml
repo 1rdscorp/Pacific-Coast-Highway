@@ -1,0 +1,45 @@
+# Builds the Windows version of the game, and tries it out on a real Windows. The installer is at the bottom of the page of each run, under Artifacts.
+name: Windows version
+on:
+  workflow_dispatch:
+  push:
+    paths: ['windows/**', '.github/workflows/windows.yml']
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mingw-w64 nsis
+      - run: npm run windows
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer
+          path: windows/out/*.exe
+          compression-level: 0
+      - uses: actions/upload-artifact@v7
+        with: { name: for-the-tests, path: windows/out/pretended.dll }
+  test:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with: { path: windows/out, merge-multiple: true }
+      - run: npx vitest run tests/unit/wheelProgram.test.ts
+      - run: node windows/test.mjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: what-the-test-saw, path: windows/out/smoke.*, if-no-files-found: ignore }

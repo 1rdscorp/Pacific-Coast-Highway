@@ -165,6 +165,8 @@ export const DIALS = {
   /** Steering wheel: how strongly the vehicle's wheel follows it near the middle, 1 for one to one; and the pressure that the brake pedal wants. */
   wheelSteering: dial(0.4, 2.5, 0.05, 1),
   brakePressure: dial(0.5, 2, 0.05, 1),
+  /** How strongly it pushes back, only in the Windows program: 1 is all that its motor can do in the hardest bend. */
+  wheelForce: dial(0, 1, 0.05, 0.6),
   /** With real pedals: whether pressing the brake once more after stopping selects reverse. */
   brakeReverses: onOff(0),
   /** Looking around: with the mouse, and with the stick or the keys. */

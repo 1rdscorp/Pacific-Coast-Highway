@@ -132,6 +132,26 @@ export const PHYSICS = {
    * The mid-size sedan. After changing something, `npm run measure` puts the car through the usual tests (0 to 60, braking,
    * skidpad...) and compares it with real cars. docs/CAR.md says which number to turn for which effect.
    */
+  /**
+   * What a steering wheel that can push back lets the hands feel (src/vehicles/parts/SteeringFeel.ts). How strong it is for each vehicle stands under `rim` of that vehicle; the player's own
+   * slider is on the page Wheel of the controls.
+   */
+  rim: {
+    /** So many N m at the rim are all that a motor gives with the slider at 100%, whatever it can really do. Beyond `soft` of that it comes nearer and nearer, but never cuts off. */
+    full: 8,
+    soft: 0.7,
+    /** Speeds between which the forces of a rolling tire fade in, and those up to which it is as hard to turn as standing still, m/s. */
+    rolls: [0.3, 2.5] as [number, number],
+    parked: [0.2, 3] as [number, number],
+    /** Between these speeds the damping of each vehicle goes from its first number to its second, m/s: the faster it goes, the more a wheel that nobody holds would swing to and fro.
+     * Beyond them it goes on growing, faster than the speed does. */
+    calms: [3, 25] as [number, number],
+    /** Loose ground: N m to and fro at the most, for ground with bumps between these heights, meters, and at speeds between these, m/s. */
+    rough: { most: 4, bumps: [0.002, 0.02] as [number, number], between: [0.5, 6] as [number, number] },
+    /** A hit: N m for each m/s by which it throws the front aside, the most, and how long one feels it, seconds. */
+    hit: { each: 1.2, most: 5, seconds: 0.14 },
+  },
+
   sedan: {
     /** With driver and fuel. 1588 kg is 3,500 lb. */
     mass: 1588,
@@ -253,6 +273,9 @@ export const PHYSICS = {
       rubber: 0.035,
       metal: 9,
     },
+
+    /** What the driver feels in the steering wheel: see SteeringFeel.ts. `hands` is what the power steering leaves over: less makes it lighter. */
+    rim: { caster: 0.022, scrub: 0.012, lifts: 0.008, hands: 0.2, friction: 0.25, parking: 2, damper: [0.6, 5] },
 
     steering: {
       /** Largest angle of the front wheels, radians, and turns of the steering wheel for each turn of theirs. */
@@ -536,6 +559,9 @@ export const PHYSICS = {
       metal: 9,
     },
 
+    /** No power steering, as in the real ones of that time: heavy, and full of what the road does. */
+    rim: { caster: 0.024, scrub: 0.016, lifts: 0.010, hands: 0.55, friction: 0.25, parking: 3.4, damper: [0.8, 9] },
+
     steering: {
       maxAngle: 0.56,
       ratio: 14,
@@ -778,6 +804,9 @@ export const PHYSICS = {
     },
 
     /** Everything happens more slowly than in the car: a big wheel, 19 turns of it for one of the front wheels. */
+    /** What the driver feels in the steering wheel: see SteeringFeel.ts. A large wheel with much power steering: slow, heavy with friction, and little of the road. */
+    rim: { caster: 0.035, scrub: 0.02, lifts: 0.012, hands: 0.055, friction: 0.5, parking: 2.2, damper: [1, 4] },
+
     steering: {
       maxAngle: 0.76,
       ratio: 19.3,
