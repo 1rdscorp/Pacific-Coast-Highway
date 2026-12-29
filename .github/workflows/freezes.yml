@@ -3,7 +3,7 @@ name: Freezes on Windows
 on:
   workflow_dispatch:
   push:
-    paths: ['windows/freezes.*', '.github/workflows/freezes.yml']
+    paths: ['windows/freezes.*', 'windows/trace.mjs', '.github/workflows/freezes.yml']
 permissions:
   contents: read
 concurrency:

@@ -35,6 +35,16 @@ The motor is driven by a small program beside the game, `wheel-feedback.exe`. It
 half a second when the game stops talking to it, whatever the reason, when you switch to another window, and at the end. A wheel that spins by itself is not driven any further. Still: keep your thumbs out of the
 spokes, and children and loose sleeves away from a strong wheel.
 
+## If the picture stands still
+
+If the game does not answer for twelve seconds, a window asks whether to wait or to start again on Low.
+
+The game writes down how it is doing: which graphics card it draws with, how long pictures take, and whether the card, the page or the program for the wheel has stopped. That is `log.txt` in the folder
+`%APPDATA%\Pacific Coast Highway`: press the Windows key and R, enter that, and there it is. Nothing of it leaves the computer unless you send it to somebody. It holds the names of the processor and of the graphics card,
+and what the game was doing; nothing about you.
+
+`windows/freezes.mjs` looks for such moments on one of GitHub's Windows machines (**Actions**, **Freezes on Windows**).
+
 ## Building it
 
 ```bash
@@ -57,6 +67,7 @@ lies there under **Artifacts**.
 | `windows/wheel/wheel.c`, `wheel.cjs` | The program for the motor, and what starts it |
 | `src/input/WheelForce.ts` | What the game tells it, once per frame |
 | `src/vehicles/parts/SteeringFeel.ts` | From the front tires to the driver's hands |
+| `windows/diary.cjs`, `src/game/Health.ts` | The log |
 | `windows/installer.nsi`, `build.mjs` | The installer |
 | `windows/test.mjs`, `smoke.cjs`, `wheel/pretended.c` | The tests: on a real Windows, and with a wheel that is only pretended |
 

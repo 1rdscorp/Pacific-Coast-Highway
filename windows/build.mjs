@@ -58,7 +58,7 @@ rmSync(join(APP, 'resources/default_app.asar'), { force: true });
 for (const file of readdirSync(join(APP, 'locales'))) if (file !== 'en-US.pak') rmSync(join(APP, 'locales', file));
 const inside = join(APP, 'resources/app');
 mkdirSync(inside);
-for (const file of ['main.cjs', 'preload.cjs', 'wheel.cjs', 'smoke.cjs', 'icon.ico']) cpSync(join(HERE, file), join(inside, file));
+for (const file of ['main.cjs', 'preload.cjs', 'wheel.cjs', 'diary.cjs', 'smoke.cjs', 'icon.ico']) cpSync(join(HERE, file), join(inside, file));
 cpSync(join(ROOT, 'dist'), join(inside, 'game'), { recursive: true });
 writeFileSync(join(inside, 'package.json'), JSON.stringify({ name: 'pacific-coast-highway', productName: NAME, version, main: 'main.cjs' }));
 cpSync(join(OUT, 'wheel-feedback.exe'), join(APP, 'resources/wheel-feedback.exe'));

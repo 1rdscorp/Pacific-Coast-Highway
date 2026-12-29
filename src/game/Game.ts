@@ -974,6 +974,18 @@ export class Game {
     if (advice) this.ui.toast(advice);
   }
 
+  /** How the game is doing, in a few words, for the log of the Windows version. */
+  get condition(): string {
+    const { renderer, pacer, conditions } = this;
+    const { memory, programs } = renderer.gl.info;
+    const { ms } = renderer.clock;
+    const place = this.vehicle && this.section ? Math.round(this.where().s) : '?';
+    const doing = [this.ui.blocking && 'menu', this.autodrive && 'auto-drive', this.lost && 'card lost', renderer.waiting && 'waits for shaders', this.world && !this.world.built && 'world not ready'];
+    return [this.state, this.quality, `script ${this.frameMs.toFixed(1)} ms`, `card ${ms?.toFixed(1) ?? '?'} ms`, `${renderer.canvas.width}x${renderer.canvas.height}`, `size ${Math.round(pacer.scale * 100)}%`,
+      `${programs?.length} shaders`, `${memory.textures} pictures`, `${memory.geometries} shapes`, `place ${place}`, this.cameras?.mode, conditions.weather, `${conditions.clock.toFixed(1)} h`,
+      this.input.force.motor, ...doing].filter(Boolean).join(', ');
+  }
+
   private report(dt: number): void {
     this.hudAt -= dt;
     this.statsAt -= dt;

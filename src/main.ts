@@ -5,6 +5,7 @@ import type { QualityName } from './config/graphics';
 import { LEVELS, type TrafficLevel } from './config/traffic';
 import { recall, type Choice } from './core/remember';
 import { Game } from './game/Game';
+import { Health } from './game/Health';
 import { suggestQuality } from './render/suggestQuality';
 import { Sound } from './sound/Sound';
 import { showError } from './ui/ErrorScreen';
@@ -44,15 +45,19 @@ try {
   const game = new Game(canvas, host, import.meta.env.BASE_URL, chosen ?? suggestQuality(), vehicle, view, conditions, traffic, sound);
   // for the automated tests and the browser console
   (window as unknown as { pch: Game }).pch = game;
+  const health = new Health(() => game.condition);
+  health.tell(`draws with ${game.renderer.card}`);
   // The graphics driver was reset, or the computer slept, and everything on the card is gone. Browsers usually bring it back
   // within a second.
   let patience = 0;
   canvas.addEventListener('webglcontextlost', () => {
+    health.tell('the graphics card has stopped');
     game.graphicsLost();
     patience = window.setTimeout(() => fail(new Error('The graphics card stopped drawing'), game.quality), 10000);
   });
   canvas.addEventListener('webglcontextrestored', () => {
     clearTimeout(patience);
+    health.tell('the graphics card is back');
     if (status.state !== 'failed') game.graphicsRestored();
   });
   const manual = query.has('manual');
@@ -68,6 +73,7 @@ try {
         const gap = Math.max(0, now - last);
         game.frame(Math.min(0.25, gap / 1000));
         game.pace(gap);
+        health.frame(gap);
       } catch (e) {
         fail(e);
       }

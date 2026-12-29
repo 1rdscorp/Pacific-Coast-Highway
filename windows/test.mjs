@@ -37,6 +37,9 @@ check('from the page to the motor of the wheel and back', report.wheel?.join() =
 const pushed = existsSync(join(OUT, 'wheel.txt')) ? readFileSync(join(OUT, 'wheel.txt'), 'utf8').trim().split('\n').map((l) => l.split(' ').map(Number)) : [];
 check('the motor has pushed as hard as the page has asked, and is slack at the end', Math.max(...pushed.map((l) => l[1])) > 0.25 && pushed.at(-1)?.[1] === 0, pushed.slice(-3));
 check('nothing is wrong on the page', (report.said ?? ['?']).filter((m) => !/GPU stall|swiftshader|Automatic fallback/i.test(m)).length === 0, report.said);
+const log = join(process.env.APPDATA, NAME, 'log.txt');
+const book = existsSync(log) ? readFileSync(log, 'utf8') : '';
+check('it writes down how it is doing', /start: game \d/.test(book) && /draws with ANGLE/.test(book) && /pictures, longest wait/.test(book), book.slice(0, 600));
 check('it keeps what one has chosen', report.drive?.kept === '1', report);
 
 execFileSync(setup, ['/S']);

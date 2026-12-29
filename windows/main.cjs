@@ -3,6 +3,7 @@
 const { app, BrowserWindow, ipcMain, Menu, net, powerSaveBlocker, protocol, session, shell } = require('electron');
 const { join, normalize, sep } = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { Diary } = require('./diary.cjs');
 const { Wheel } = require('./wheel.cjs');
 
 const GAME = join(__dirname, 'game');
@@ -16,6 +17,8 @@ app.setAppUserModelId('game.pacific-coast-highway');
 if (!TEST && !app.requestSingleInstanceLock()) app.quit();
 // laptops with two graphics cards: the game wants the fast one
 app.commandLine.appendSwitch('force_high_performance_gpu');
+// if the driver of the graphics card has to start again, the game may go on drawing afterward, also the third time
+app.disableDomainBlockingFor3DAPIs();
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 // the game has to look like a page from a web server: its workers, sounds and memory need that
 protocol.registerSchemesAsPrivileged([{ scheme: 'game', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
@@ -68,9 +71,20 @@ app.whenReady().then(() => {
   });
   powerSaveBlocker.start('prevent-display-sleep');
 
-  const wheel = new Wheel(join(process.resourcesPath, 'wheel-feedback.exe'), (news) => { if (!window?.isDestroyed()) window.webContents.send('wheel', news); }, TEST && process.env.PRETENDED_DLL);
+  const wheel = new Wheel(join(process.resourcesPath, 'wheel-feedback.exe'), (news) => {
+    diary.write(`wheel: ${news}`);
+    if (!window?.isDestroyed()) window.webContents.send('wheel', news);
+  }, TEST && process.env.PRETENDED_DLL);
+  const diary = new Diary(window);
+  diary.again = () => {
+    wheel.stop();
+    app.releaseSingleInstanceLock();
+    app.relaunch({ args: ['--low'] });
+    setTimeout(() => app.exit(0), 300); // the wheel has let go by then
+  };
   const mine = (e) => e.sender === window?.webContents;
   ipcMain.on('wheel', (e, line) => { if (mine(e)) wheel.tell(line); });
+  ipcMain.on('note', (e, line) => { if (mine(e)) diary.hear(line); });
   // whatever becomes of the page, the wheel goes slack
   window.webContents.on('render-process-gone', () => wheel.stop());
   window.webContents.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) wheel.stop(); });
@@ -79,7 +93,7 @@ app.whenReady().then(() => {
   app.on('will-quit', () => wheel.stop());
 
   if (FREEZES) return void require('./freezes.cjs').freezes(window, FREEZES, `${HOME}?${process.env.PCH_QUERY ?? 'quality=medium'}`);
-  void window.loadURL(HOME + (TEST ? '?quality=low&traffic=none' : ''));
+  void window.loadURL(HOME + (TEST ? '?quality=low&traffic=none' : process.argv.includes('--low') ? '?quality=low' : ''));
   if (TEST) require('./smoke.cjs').smoke(window, wheel, TEST);
 });
 app.on('window-all-closed', () => app.quit());

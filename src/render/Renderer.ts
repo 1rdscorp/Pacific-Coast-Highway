@@ -223,6 +223,13 @@ export class Renderer {
     clock.end();
   }
 
+  /** The name of the graphics card, as the browser tells it. */
+  get card(): string {
+    const context = this.gl.getContext();
+    const names = context.getExtension('WEBGL_debug_renderer_info');
+    return String(context.getParameter(names ? names.UNMASKED_RENDERER_WEBGL : context.RENDERER));
+  }
+
   /** The browser makes shaders beside the page. Otherwise the page needs a loading screen for that. */
   get sideBySide(): boolean {
     return sideBySide(this.gl);
