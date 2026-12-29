@@ -56,7 +56,7 @@ export class WheelPage {
   /** About the motor: what it does, and the button that switches it on. */
   private readonly pushes = new Live(el('p', { role: 'status' }));
   private readonly tryOut: HTMLButtonElement;
-  private readonly tryWord = new Live(el('span'));
+  private readonly tryWord = new Live(el('span', {}, 'Switch the feedback on'));
   private readonly strength: HTMLElement;
   private last = -1;
 
