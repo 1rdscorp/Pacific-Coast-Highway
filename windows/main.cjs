@@ -9,6 +9,8 @@ const GAME = join(__dirname, 'game');
 const HOME = 'game://pch/index.html';
 /** For the test of the finished program (test.mjs): --smoke-test=<file> writes there what it sees, and ends. */
 const TEST = process.argv.find((a) => a.startsWith('--smoke-test='))?.slice('--smoke-test='.length);
+/** For freezes.mjs, which starts it from the folder of the source. The installed program does not have that file. */
+const FREEZES = process.env.PCH_FREEZES;
 
 app.setAppUserModelId('game.pacific-coast-highway');
 if (!TEST && !app.requestSingleInstanceLock()) app.quit();
@@ -47,7 +49,8 @@ app.whenReady().then(() => {
     webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: true, spellcheck: false },
   });
   window.once('ready-to-show', () => {
-    if (!TEST) window.maximize();
+    if (FREEZES) window.setContentSize(640, 400);
+    else if (!TEST) window.maximize();
     window.show();
   });
   // links, such as those of the map data, open in the browser; the window stays with the game
@@ -75,6 +78,7 @@ app.whenReady().then(() => {
   window.on('closed', () => { window = null; });
   app.on('will-quit', () => wheel.stop());
 
+  if (FREEZES) return void require('./freezes.cjs').freezes(window, FREEZES, `${HOME}?${process.env.PCH_QUERY ?? 'quality=medium'}`);
   void window.loadURL(HOME + (TEST ? '?quality=low&traffic=none' : ''));
   if (TEST) require('./smoke.cjs').smoke(window, wheel, TEST);
 });

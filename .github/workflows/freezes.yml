@@ -1,0 +1,37 @@
+# Looks for moments in which the picture stands still, on a real Windows with Direct3D. Its machine has no graphics card, so everything is slow: what counts is what happens, not how fast.
+name: Freezes on Windows
+on:
+  workflow_dispatch:
+  push:
+    paths: ['windows/freezes.*', '.github/workflows/freezes.yml']
+permissions:
+  contents: read
+concurrency:
+  group: freezes-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  look:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx vite build --logLevel warn --outDir windows/game
+      - shell: bash
+        run: |
+          curl -sSL -o e.zip "$(node -p "const e=require('./windows/electron.json'); e.from[0]+e.file")"
+          test "$(sha256sum e.zip | cut -d' ' -f1)" = "$(node -p "require('./windows/electron.json').sha256")"
+          mkdir electron && cd electron && 7z x -y ../e.zip > /dev/null
+          echo '{"name":"pacific-coast-highway","main":"main.cjs"}' > ../windows/package.json
+      - shell: bash
+        run: |
+          mkdir -p seen
+          for round in first second; do
+            PCH_FREEZES="$(cygpath -w "$PWD/seen/$round.json")" ./electron/electron.exe windows --use-angle=d3d11-warp --ignore-gpu-blocklist --enable-unsafe-swiftshader || echo "ended with $?"
+            node windows/freezes.mjs seen/$round.json || true
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: freezes, path: seen, if-no-files-found: ignore }
