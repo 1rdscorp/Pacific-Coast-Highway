@@ -54,7 +54,11 @@ await frames(2);
 await page.locator('.go .button').first().click();
 await page.evaluate(() => window.inPage.arrive());
 await told();
-await page.evaluate(() => { const g = window.pch; const { x, y, z } = g.vehicle.object.position; g.vehicle.place(g.origin.toMapX(x), y, g.origin.toMapZ(z), g.section.road.at(g.where().s).heading, 20); });
+await move(page, 0, { a2: 0 }); // the gas pedal, half way
+await frames(20);
+await move(page, 0, { a2: 1 });
+await frames(300);
+await told();
 await move(page, 0, { a0: 0.03 }); // hands do not jump
 await frames(3);
 await move(page, 0, { a0: 0.12 });
