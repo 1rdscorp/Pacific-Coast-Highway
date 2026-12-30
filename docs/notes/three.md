@@ -314,6 +314,11 @@ speed is told in `src/render/FramePacer.ts` and `GpuClock.ts`. What was found on
 - That works where the browser has `KHR_parallel_shader_compile`, as Chrome and Edge do. Firefox does not have it, and neither does Chromium with its software renderer. There three.js says that every shader
   is ready, and the first question about one of them stops the page until all that have been asked for are done. So there each is asked for only when the one before is done, 12 milliseconds' worth in every
   frame, and the first ones under the loading screen. `tests/e2e/trouble.mjs` counts for how many the page waits at a time, and finds those that nobody has asked for before the first picture.
+- **On Windows browsers hand every shader on to Direct3D, whose compiler is another matter.** Linux never shows that. Up to version 1.2.0 it needed eight minutes of processor time for the shaders of Medium, up to 35 seconds
+  for one, and the picture stood still meanwhile; now it is one minute in all. Two things did it. Small functions with branches, called several times in a loop: it follows every way through (`bankSum` in `FogBank.ts`, now
+  without a branch). And looks into a shadow picture that ask for the next pixel: in a loop it writes out every round, and in a shader for corners it cannot do it at all, which ended the graphics process with the first
+  puff of dust (`src/render/shadowLook.ts`). `windows/freezes.mjs` drives on a real Windows after every change. To time a single shader on Linux: `glslangValidator`, then `spirv-cross --hlsl`, then `D3DCompile` in the
+  `d3dcompiler_47.dll` that comes with Electron, under Wine.
 - `compile()` of three.js knows nothing of shadows. It makes their shaders when something throws its first shadow. Which one it takes depends on the sides of the triangles, on instancing, on the
   attributes of the shape, and on the material of the thing itself, whose `map`, `alphaMap` and `alphaTest` it hands on to the material for the shadow: at a new place on the road there could be three
   new ones. `src/render/shadowShaders.ts` asks for them with exactly the same.
