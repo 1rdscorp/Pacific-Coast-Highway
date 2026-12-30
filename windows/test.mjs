@@ -36,7 +36,8 @@ check('it knows the way to the wheel', report.start?.bridge?.includes('wheel'), 
 check('from the page to the motor of the wheel and back', report.wheel?.join() === 'open Pretended R5,tried 1', report.wheel);
 const pushed = existsSync(join(OUT, 'wheel.txt')) ? readFileSync(join(OUT, 'wheel.txt'), 'utf8').trim().split('\n').map((l) => l.split(' ').map(Number)) : [];
 check('the motor has pushed as hard as the page has asked, and is slack at the end', Math.max(...pushed.map((l) => l[1])) > 0.25 && pushed.at(-1)?.[1] === 0, pushed.slice(-3));
-check('nothing is wrong on the page', (report.said ?? ['?']).filter((m) => !/GPU stall|swiftshader|Automatic fallback/i.test(m)).length === 0, report.said);
+// GitHub's machines have no graphics card and no loudspeakers, and now and then the browser complains about that
+check('nothing is wrong on the page', (report.said ?? ['?']).filter((m) => !/GPU stall|swiftshader|Automatic fallback|error from the audio device/i.test(m)).length === 0, report.said);
 const log = join(process.env.APPDATA, NAME, 'log.txt');
 const book = existsSync(log) ? readFileSync(log, 'utf8') : '';
 check('it writes down how it is doing', /start: game \d/.test(book) && /draws with ANGLE/.test(book) && /pictures, longest wait/.test(book), book.slice(0, 600));
