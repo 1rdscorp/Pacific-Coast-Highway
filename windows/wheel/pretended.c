@@ -118,9 +118,17 @@ static HRESULT STDMETHODCALLTYPE d_effect(IDirectInputDevice8W *d, REFGUID kind,
 }
 static HRESULT STDMETHODCALLTYPE d_command(IDirectInputDevice8W *d, DWORD what) { (void)d; if (what == DISFFC_RESET) move(), playing = 0, force = 0, gain = 0; return DI_OK; }
 static HRESULT STDMETHODCALLTYPE d_ffstate(IDirectInputDevice8W *d, DWORD *s) { (void)d; *s = DIGFFS_ACTUATORSON | DIGFFS_POWERON; return DI_OK; }
+static HRESULT STDMETHODCALLTYPE d_caps(IDirectInputDevice8W *d, DIDEVCAPS *c) { (void)d; c->dwFlags = DIDC_ATTACHED | DIDC_FORCEFEEDBACK; c->dwAxes = 8; c->dwButtons = 32; return DI_OK; }
+static HRESULT STDMETHODCALLTYPE d_get(IDirectInputDevice8W *d, REFGUID which, DIPROPHEADER *h) { (void)d; if (which == DIPROP_FFGAIN) ((DIPROPDWORD *)h)->dwData = gain; return DI_OK; }
+static HRESULT STDMETHODCALLTYPE d_kinds(IDirectInputDevice8W *d, LPDIENUMEFFECTSCALLBACKW tell, void *ref, DWORD type) {
+  DIEFFECTINFOW e = { .dwSize = sizeof e, .guid = GUID_ConstantForce, .tszName = L"Constant" };
+  (void)d, (void)type;
+  tell(&e, ref);
+  return DI_OK;
+}
 static HRESULT STDMETHODCALLTYPE d_poll(IDirectInputDevice8W *d) { (void)d; return DI_OK; }
 static IDirectInputDevice8WVtbl d_table = { .QueryInterface = d_ask, .AddRef = (void *)one, .Release = (void *)one, .EnumObjects = d_objects, .SetProperty = d_set, .Acquire = d_hold, .Unacquire = d_leave,
-  .GetDeviceState = d_state, .SetDataFormat = d_format, .SetCooperativeLevel = d_level, .CreateEffect = d_effect, .SendForceFeedbackCommand = d_command, .GetForceFeedbackState = d_ffstate, .Poll = d_poll };
+  .GetDeviceState = d_state, .SetDataFormat = d_format, .SetCooperativeLevel = d_level, .CreateEffect = d_effect, .SendForceFeedbackCommand = d_command, .GetForceFeedbackState = d_ffstate, .GetCapabilities = d_caps, .GetProperty = d_get, .EnumEffects = d_kinds, .Poll = d_poll };
 static IDirectInputDevice8W the_wheel = { &d_table };
 
 /* and what finds it */
