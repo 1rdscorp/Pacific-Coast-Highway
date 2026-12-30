@@ -7,7 +7,7 @@ import { createSupercar } from '../../src/vehicles/Supercar';
 import { idle, LONG_MS, MPH, report, Rig, TestSection } from './physicsRig';
 
 const CAR = PHYSICS.supercar;
-/** This one is only 28 metres long, and near its end a car hops onto it now and then: in 5 of 120 crashes between 96 and 104 mph. That still has to be looked into. */
+/** This one is only 28 metres long, and near its end a car hops onto it now and then: in 5 of 40 crashes between 96 and 104 mph, 8 to 14 degrees. That still has to be looked into. */
 const WEAK = { s0: 5299, through: 1.2 };
 
 it('rails stop it everywhere on the route, at 60 mph up to 20 degrees, at 100 mph up to 15, and at 140 mph up to 12', async () => {
