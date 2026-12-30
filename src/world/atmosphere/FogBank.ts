@@ -299,11 +299,13 @@ vec2 bankField(vec2 place, float grain) {
 /** `profile` and `profileSum` for shaders. */
 export const PROFILE_GLSL = /* glsl */ `
 const float BANK_MOST = ${f(PROFILE.most)}, BANK_LEAST = ${f(PROFILE.least)}, BANK_FALLS = ${f(PROFILE.falls)};
+// The same as profile() and profileSum(), but without a branch: each one doubles the ways through the loop in bank.glsl.ts, and Direct3D follows them all. With branches it needed 8 to 30 seconds for
+// every shader of the game on Windows, and the picture stood still meanwhile.
 float bankProfile(float u) {
-  return u <= 0.0 ? 0.0 : u < 1.0 ? BANK_MOST * u * u * (3.0 - 2.0 * u) : BANK_LEAST + (BANK_MOST - BANK_LEAST) * exp((1.0 - u) / BANK_FALLS);
+  float v = clamp(u, 0.0, 1.0);
+  return BANK_MOST * v * v * (3.0 - 2.0 * v) - (BANK_MOST - BANK_LEAST) * (1.0 - exp(-max(u - 1.0, 0.0) / BANK_FALLS));
 }
 float bankSum(float u) {
-  if (u <= 0.0) return 0.0;
-  if (u < 1.0) return BANK_MOST * u * u * u * (1.0 - 0.5 * u);
-  return 0.5 * BANK_MOST + BANK_LEAST * (u - 1.0) + (BANK_MOST - BANK_LEAST) * BANK_FALLS * (1.0 - exp((1.0 - u) / BANK_FALLS));
+  float v = clamp(u, 0.0, 1.0), w = max(u - 1.0, 0.0);
+  return BANK_MOST * v * v * v * (1.0 - 0.5 * v) + BANK_LEAST * w + (BANK_MOST - BANK_LEAST) * BANK_FALLS * (1.0 - exp(-w / BANK_FALLS));
 }`;

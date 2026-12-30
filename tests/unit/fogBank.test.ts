@@ -6,7 +6,7 @@ import { PHYSICS } from '../../src/config/physics';
 import { random } from '../../src/core/math';
 import type { RoadPath } from '../../src/map/RoadPath';
 import { Caution } from '../../src/vehicles/Caution';
-import { FogBank, profile, profileSum, SOFT } from '../../src/world/atmosphere/FogBank';
+import { FogBank, profile, profileSum, PROFILE_GLSL, SOFT } from '../../src/world/atmosphere/FogBank';
 import { FogHides } from '../../src/world/atmosphere/FogHides';
 import { fogNoise, FOG_NOISE_SIZE, lookUp } from '../../src/world/atmosphere/fogNoise';
 import { Hills } from '../../src/world/atmosphere/Hills';
@@ -315,4 +315,15 @@ describe.skipIf(!hasMap)('the bank over Big Sur', () => {
     conditions.setTime(19);
     expect(conditions.lux(low.y)).toBeLessThan(0.8 * conditions.lux(high.y, high));
   });
+});
+
+it('is as thick for the shaders as for the script, although they work it out without a branch', () => {
+  const script = PROFILE_GLSL.replace(/\/\/.*/g, '').replace(/const float ([^;]*);/, 'const $1;').replace(/float (\w+)\(float u\)/g, 'function $1(u)').replace(/float (\w+) =/g, 'let $1 =');
+  expect(script).not.toMatch(/\bif\b|\?/);
+  const shader = new Function('clamp', 'max', 'exp', `${script}\nreturn [bankProfile, bankSum];`)(
+    (v: number, a: number, b: number) => Math.min(b, Math.max(a, v)), Math.max, Math.exp) as ((u: number) => number)[];
+  for (let u = -3; u < 40; u += 0.03) {
+    expect(shader[0]!(u)).toBeCloseTo(profile(u), 9);
+    expect(shader[1]!(u)).toBeCloseTo(profileSum(u), 9);
+  }
 });

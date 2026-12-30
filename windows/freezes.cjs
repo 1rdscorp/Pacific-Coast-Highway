@@ -25,13 +25,12 @@ const watch = () => {
   }
 };
 
-/** Every shader as the game has written it, and as Direct3D gets it. */
+/** Every shader as the game has written it. */
 const shaders = () => {
   const gl = window.pch.renderer.gl.getContext();
-  const debug = gl.getExtension('WEBGL_debug_shaders');
   return window.pch.renderer.gl.info.programs.map((p) => ({
     name: p.name, uses: p.usedTimes, log: gl.getProgramInfoLog(p.program),
-    shaders: gl.getAttachedShaders(p.program).map((s) => ({ type: gl.getShaderParameter(s, gl.SHADER_TYPE) === gl.VERTEX_SHADER ? 'vs' : 'ps', source: gl.getShaderSource(s), hlsl: debug?.getTranslatedShaderSource(s) })),
+    shaders: gl.getAttachedShaders(p.program).map((s) => ({ type: gl.getShaderParameter(s, gl.SHADER_TYPE) === gl.VERTEX_SHADER ? 'vs' : 'ps', source: gl.getShaderSource(s) })),
   }));
 };
 
@@ -76,6 +75,13 @@ exports.freezes = async (window, file, home) => {
     await until('() => window.pch.state === "driving" && window.pch.world.built && !window.pch.renderer.waiting');
     writeFileSync(file.replace(/\.json$/, '-shaders.json'), JSON.stringify(await see(`${shaders}`)));
     await step('auto-drive', '() => window.pch.setAutodrive(true)', 25);
+    // off the road, where the tires raise dust
+    await step('dust', `() => {
+      const g = window.pch, road = g.section.road, at = g.where().s, p = road.at(at), heading = p.heading, side = 5.2;
+      g.vehicle.place(p.x - Math.cos(heading) * side * 1, p.y + 0.3, p.z - Math.sin(heading) * side * 1, heading, 20);
+      const look = setInterval(() => { window.dust = Math.max(window.dust ?? 0, g.effects.dust.ring.made); }, 50);
+      setTimeout(() => clearInterval(look), 14000);
+    }`, 15);
     for (const view of ['seat', 'hood', 'orbit', 'chase']) await step(`view ${view}`, `() => { window.pch.cameras.mode = "${view}"; }`, 12);
     await step('rain', '() => window.pch.conditions.setWeather("rain", true)', 15);
     await step('fog', '() => window.pch.conditions.setWeather("fog", true)', 12);
@@ -86,7 +92,7 @@ exports.freezes = async (window, file, home) => {
     await step('supercar', '() => { void window.pch.setVehicle("supercar"); }', 25);
     await step('end', null, 0);
     report.seen = await see('() => window.seen');
-    report.stats = await see('() => ({ programs: window.pch.renderer.gl.info.programs.length })');
+    report.stats = await see('() => ({ dust: window.dust, programs: window.pch.renderer.gl.info.programs.length })');
     writeFileSync(file.replace(/\.json$/, '.png'), (await page.capturePage()).toPNG());
   } catch (e) { report.error = String(e?.stack ?? e); }
   copyFileSync(await contentTracing.stopRecording(), file.replace(/\.json$/, '-trace.json')); // it may lie on another disk

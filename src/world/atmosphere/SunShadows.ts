@@ -12,6 +12,7 @@
  * sun so that hills and bridge arches outside the view still cast shadows into it.
  */
 import * as THREE from 'three';
+import { shadowLook } from '../../render/shadowLook';
 
 export const SLICES = 3;
 /** Where each slice ends, as a share of the shadow distance in the graphics settings. */
@@ -212,6 +213,8 @@ function patch(from: string | RegExp, to: string): void {
   if (after === before) throw new Error(`three.js r${THREE.REVISION} changed its shadow shader; SunShadows.ts needs a look`);
   chunks.shadowmap_pars_fragment = after;
 }
+// without asking for the next pixel: see shadowLook.ts
+patch(/texture\( shadowMap, (vec3\( shadowCoord\.xy \+ vogelDiskSample\([^)]*\) \* radius, shadowCoord\.z \)) \)/g, shadowLook('shadowMap', '$1'));
 patch(/#define SUN_LIGHT_CASCADES \d+/, `#define SUN_LIGHT_CASCADES ${SLICES}`);
 // count the offset along the normal in pixels of the slice being read, so far slices get a bigger one
 patch(/vec4 shadowWorldPosition = vec4\( vSunShadowWorldPosition\.xyz \+ [^;]+;/, '');
