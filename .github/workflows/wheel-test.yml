@@ -1,0 +1,21 @@
+# Builds the small program that finds out in which ways a steering wheel can be moved (windows/wheel/check.c). It lies at the bottom of the page of each run, under Artifacts.
+name: Wheel test
+on:
+  workflow_dispatch:
+  push:
+    paths: ['windows/wheel/check.c', '.github/workflows/wheel-test.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - shell: bash
+        run: gcc -O2 -Wall -static -s -o wheel-test.exe windows/wheel/check.c -ldinput8 -ldxguid -lole32 -luuid -lwinmm && ls -la wheel-test.exe
+      # it starts on a real Windows, and says that there is no wheel
+      - shell: bash
+        run: ./wheel-test.exe --test=C:\\Windows\\System32\\dinput8.dll | tee said.txt && grep -q "Windows sees no wheel with a motor" said.txt
+      - uses: actions/upload-artifact@v7
+        with: { name: wheel-test, path: wheel-test.exe }
