@@ -47,7 +47,7 @@ exports.freezes = async (window, file, home) => {
     report.state = await Promise.race([see('() => ({ state: window.pch?.state, page: document.body.dataset.state, waiting: window.pch?.renderer.waiting, not: window.pch?.renderer.gl.info.programs.filter((p) => !p.isReady()).map((p) => p.name) })'), wait(5)]).catch(String);
     finish();
     app.exit(2);
-  }, 11 * 60_000);
+  }, 13 * 60_000);
   const see = (code) => page.executeJavaScript(`(${code})()`, true);
   const wait = (s) => new Promise((r) => setTimeout(r, s * 1000));
   const until = async (code) => { while (!(await see(code).catch(() => false))) await wait(0.25); };
@@ -80,8 +80,9 @@ exports.freezes = async (window, file, home) => {
       const g = window.pch, road = g.section.road, at = g.where().s, p = road.at(at), heading = p.heading, side = 5.2;
       g.vehicle.place(p.x - Math.cos(heading) * side * 1, p.y + 0.3, p.z - Math.sin(heading) * side * 1, heading, 20);
       const look = setInterval(() => { window.dust = Math.max(window.dust ?? 0, g.effects.dust.ring.made); }, 50);
-      setTimeout(() => clearInterval(look), 14000);
-    }`, 15);
+      setTimeout(() => clearInterval(look), 120000);
+    }`, 5);
+    for (let k = 0; k < 45 && !(await see('() => window.dust > 20')); k++) await wait(2); // few pictures a second mean slow motion
     for (const view of ['seat', 'hood', 'orbit', 'chase']) await step(`view ${view}`, `() => { window.pch.cameras.mode = "${view}"; }`, 12);
     await step('rain', '() => window.pch.conditions.setWeather("rain", true)', 15);
     await step('fog', '() => window.pch.conditions.setWeather("fog", true)', 12);
