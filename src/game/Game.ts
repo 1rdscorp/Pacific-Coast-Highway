@@ -64,6 +64,7 @@ import { Outdoors } from './Outdoors';
 import { Silence } from './Silence';
 import { Around } from './surroundings';
 import { NEAR, Standstill } from './Standstill';
+import { note } from './Health';
 import { TooSlow } from './TooSlow';
 
 /** When the view moves further than this in one go, it has jumped to another place, metres. */
@@ -215,8 +216,12 @@ export class Game {
       if (this.vehicle) this.vehicle.outside.horn = false;
     });
     devices.events.on('found', (d) => { if (this.state !== 'loading') this.ui.toast(`${d.name} connected${d.ready ? '' : `. ${d.note ?? 'Set it up under Change controls.'}`}`); });
+    devices.events.on('found', ({ index, kind, ready }) => {
+      const pad = navigator.getGamepads()[index];
+      note?.(`controller ${index}: ${pad?.id}, ${pad?.mapping || 'no'} mapping, ${pad?.axes.length} axes, ${pad?.buttons.length} buttons; counts as ${kind}, ${ready ? 'ready' : 'not set up'}`);
+    });
     devices.events.on('lost', (d) => this.unplugged(d));
-    this.input.events.on('motor', () => this.ui.toast('Your steering wheel can push back. Switch that on under Change controls, Wheel and pedals.'));
+    this.input.events.on('motor', () => this.ui.menu || this.ui.toast('Your steering wheel can push back. Press Esc: the menu has a button that switches that on.'));
     this.ui = new Ui(uiHost, {
       start: (o) => this.start(o.landmark, o.direction),
       task: (mode, id) => {

@@ -97,6 +97,11 @@
 /* Controls, sound and picture quality */
 .setup { display: flex; flex-direction: column; min-height: 0; padding: 1.15rem 1.3rem 1.2rem; }
 .setup > * { flex: none; }
+/* About the steering wheel, in the Windows version */
+.wheel-news { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem 0.8rem; margin-bottom: 0.6rem; padding-bottom: 0.6rem; border-bottom: 1px solid var(--hairline); font-size: 0.95rem; }
+.wheel-news[hidden] { display: none; }
+.wheel-news p { font-weight: 600; line-height: 1.25; }
+.wheel-news .button { flex: none; min-height: 2.4rem; }
 /* What does not fit goes into a second column, and that is cut off. So are the words for screen readers in it, if the list is what their places count from. */
 .setup .keys { position: relative; flex: 0 1 auto; display: flex; flex-flow: column wrap; min-height: 0; overflow: hidden; }
 .setup .keys div { width: 100%; }

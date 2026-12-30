@@ -1,7 +1,7 @@
 /*
  * A steering wheel that is only pretended, for the test of wheel.c (tests/unit/wheelProgram.test.ts): it takes the place of DirectInput and has a rim with some weight, a motor and an axis.
  * PRETENDED_WHEEL says what it is like: "way=-1" its motor works the other way round, "hidden=1" there is none, "stuck=1" it does not move, "lost=2" it is pulled out for a second after two,
- * "hands=1" somebody turns it to and fro, "refuse=1" another program holds it. Every 20 ms it writes a line to the file PRETENDED_LOG: seconds, force of the motor, place, whether it is held.
+ * "hands=1" somebody turns it to and fro, "refuse=1" another program holds it, "newer=1" it has the other number of an R5. Every 20 ms it writes a line to the file PRETENDED_LOG: seconds, force of the motor, place, whether it is held.
  */
 #define COBJMACROS
 #define CINTERFACE
@@ -121,10 +121,14 @@ static IDirectInputDevice8W the_wheel = { &d_table };
 /* and what finds it */
 static HRESULT STDMETHODCALLTYPE i_ask(IDirectInput8W *i, REFIID r, void **p) { (void)i, (void)r; *p = NULL; return E_NOINTERFACE; }
 static HRESULT STDMETHODCALLTYPE i_list(IDirectInput8W *i, DWORD type, LPDIENUMDEVICESCALLBACKW tell, void *ref, DWORD flags) {
-  DIDEVICEINSTANCEW w = { .dwSize = sizeof w, .guidInstance = GUID_XAxis, .guidProduct = { 0x0004346e, 0, 0, { 0, 0, 'P', 'I', 'D', 'V', 'I', 'D' } }, .tszProductName = L"Pretended R5" };
+  DIDEVICEINSTANCEW w = { .dwSize = sizeof w, .guidInstance = GUID_XAxis, .guidProduct = { setting("newer") ? 0x0014346e : 0x0004346e, 0, 0, { 0, 0, 'P', 'I', 'D', 'V', 'I', 'D' } }, .tszProductName = L"Pretended R5" };
   (void)i, (void)type;
   move();
-  if (!setting("hidden") && !out_of_reach() && flags & DIEDFL_FORCEFEEDBACK) tell(&w, ref);
+  if (!(flags & DIEDFL_FORCEFEEDBACK)) { /* a gamepad without a motor */
+    DIDEVICEINSTANCEW pad = { .dwSize = sizeof pad, .guidInstance = GUID_YAxis, .guidProduct = { 0x028e045e, 0, 0, { 0 } }, .tszProductName = L"Pretended Pad" };
+    tell(&pad, ref);
+  }
+  if (!setting("hidden") && !out_of_reach()) tell(&w, ref);
   return DI_OK;
 }
 static HRESULT STDMETHODCALLTYPE i_make(IDirectInput8W *i, REFGUID g, IDirectInputDevice8W **p, IUnknown *u) { (void)i, (void)g, (void)u; *p = &the_wheel; return DI_OK; }

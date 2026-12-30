@@ -69,10 +69,21 @@ it.runIf(can).concurrent('finds the wheel by its numbers, begins softly, pushes 
   expect(moments.at(-1)).toMatchObject({ force: 0, held: false });
 }, 30_000);
 
-it.runIf(can).concurrent('says that there is none, if there is none or if it is another maker\'s', async () => {
+it.runIf(can).concurrent('says that there is none, if there is none', async () => {
   const none = await run('hidden=1', async (tell, said) => { tell('open 346e 0004'); await until(() => said.length > 0); });
-  const other = await run('', async (tell, said) => { tell('open 046d c24f'); await until(() => said.length > 0); });
-  expect([none.said, other.said]).toEqual([['none'], ['none']]);
+  expect(none.said).toEqual(['none']);
+}, 30_000);
+
+it.runIf(can).concurrent('takes an R5 with its other number, and one that nobody has a number for, and tells what there is', async () => {
+  const { said } = await run('newer=1', async (tell, said) => {
+    tell('look');
+    await until(() => said.includes('looked'));
+    tell('open 346e 0014');
+    await until(() => said.some((line) => line.startsWith('open')));
+  });
+  expect(said).toEqual(['seen 045e 028e 0 Pretended Pad', 'seen 346e 0014 1 Pretended R5', 'looked', 'open Pretended R5']);
+  const unknown = await run('', async (tell, said) => { tell('open 0000 0000'); await until(() => said.length > 0); });
+  expect(unknown.said).toEqual(['open Pretended R5']);
 }, 30_000);
 
 it.runIf(can).concurrent.each([['way=1', 'tried 1'], ['way=-1', 'tried -1']])('finds out which way the motor works (%s), with a small movement', async (like, answer) => {

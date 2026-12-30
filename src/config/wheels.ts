@@ -150,11 +150,17 @@ export const WHEELS: Readonly<Record<string, KnownWheel>> = {
   '0eb7-6205': pedals('Fanatec CSL pedals'),
   '0eb7-6206': pedals('Fanatec CSL pedals'),
 
+  // each of them has two numbers: drivers/hid/hid-ids.h in the source code of Linux
   '346e-0005': wheel('MOZA R3', undefined, MOZA_BASE),
+  '346e-0015': wheel('MOZA R3', undefined, MOZA_BASE),
   '346e-0004': wheel('MOZA R5', undefined, MOZA_BASE),
+  '346e-0014': wheel('MOZA R5', undefined, MOZA_BASE),
   '346e-0002': wheel('MOZA R9', undefined, MOZA_BASE),
+  '346e-0012': wheel('MOZA R9', undefined, MOZA_BASE),
   '346e-0006': wheel('MOZA R12', undefined, MOZA_BASE),
+  '346e-0016': wheel('MOZA R12', undefined, MOZA_BASE),
   '346e-0000': wheel('MOZA R16 or R21', undefined, MOZA_BASE),
+  '346e-0010': wheel('MOZA R16 or R21', undefined, MOZA_BASE),
   '346e-0001': pedals('MOZA CRP pedals', MOZA_PEDALS),
   '346e-0003': pedals('MOZA SR-P pedals', MOZA_PEDALS),
 

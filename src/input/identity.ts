@@ -17,8 +17,8 @@ export function nameOf(id: string): string {
   return name.replace(/\s+/g, ' ').trim() || 'Unknown controller';
 }
 
-/** It calls itself a steering wheel or a set of pedals. */
-export const soundsLikeWheel = (id: string): boolean => /\b(wheel|wheelbase|racing|pedals?|driving force)\b/i.test(id);
+/** It calls itself a steering wheel or a set of pedals. "MOZA R5 Base" is one as well. */
+export const soundsLikeWheel = (id: string): boolean => /\b(wheel|wheelbase|racing|pedals?|driving force)\b|\bR\d{1,2}\b.*\bbase\b/i.test(id);
 export const soundsLikePedals = (id: string): boolean => /\bpedals?\b/i.test(id) && !/\bwheel/i.test(id);
 
 /**

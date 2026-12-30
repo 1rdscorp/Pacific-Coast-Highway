@@ -14,9 +14,10 @@ Settings and best results are kept in `%APPDATA%\Pacific Coast Highway`, apart f
 ## A steering wheel that pushes back
 
 1. Plug the wheel in and switch its base on. For a MOZA wheel it is best if MOZA Pit House has been started once and the wheel works there.
-2. In the game: **Change controls**, **Wheel and pedals**. If the game does not know how far your wheel turns, move that slider first: it should say what the wheel's own software says.
-3. Let go of the wheel and click **Switch the feedback on**. The wheel turns a little to one side and back: so the game finds out which way its motor works. This is needed only once.
-4. **Feedback** sets how strong it is: 60% to begin with.
+2. Start the game and press any button on the wheel. The game cannot use it before that.
+3. The menu says above the controls what the game sees of your wheel. When it says **feedback is off**, let go of the wheel and click **Switch it on**. The wheel turns a little to one side and back: so the
+   game finds out which way its motor works. This is needed only once.
+4. Under **Change controls**, **Wheel and pedals**, there is a slider for how far your wheel turns: it should say what the wheel's own software says. **Feedback** sets how strong it is: 60% to begin with.
 
 What you feel: the wheel comes back to the middle, the harder the faster and the sharper you drive. Just before the front tires let go it gets *lighter*: that is the sign to ease off. Gravel shakes it,
 a hit jerks it, and standing still it is heavy to turn. The supercar has no power steering, so it is nearly twice as heavy as the sedan. While auto-drive steers, and in every menu, the wheel is slack.
@@ -39,7 +40,7 @@ spokes, and children and loose sleeves away from a strong wheel.
 
 If the game does not answer for twenty seconds, a window asks whether to wait or to start again on Low.
 
-The game writes down how it is doing: which graphics card it draws with, how long pictures take, and whether the card, the page or the program for the wheel has stopped. That is `log.txt` in the folder
+The game writes down how it is doing: which graphics card it draws with, which game controllers there are, how long pictures take, and whether the card, the page or the program for the wheel has stopped. That is `log.txt` in the folder
 `%APPDATA%\Pacific Coast Highway`: press the Windows key and R, enter that, and there it is. Nothing of it leaves the computer unless you send it to somebody. It holds the names of the processor and of the graphics card,
 and what the game was doing; nothing about you.
 

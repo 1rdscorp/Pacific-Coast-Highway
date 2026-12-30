@@ -32,10 +32,12 @@ const PUSHES: Record<Exclude<Motor, 'no wire'>, string> = {
   trying: 'Hands off: your wheel is turning a little.',
   ready: 'Your wheel pushes back.',
 };
-const TROUBLES: Record<NonNullable<Trouble>, string> = {
+/** Also for the menu: WheelNews.ts. */
+export const TROUBLES: Record<NonNullable<Trouble>, string> = {
   still: "The wheel did not move. Is its base switched on? Look in the wheel's own software, such as MOZA Pit House, whether the strength of its feedback is at 0.",
   busy: 'Let go of the wheel, wait until it stands still, then try once more.',
   gone: 'The wheel was not there any more. Plug it in again, then try once more.',
+  taken: 'Another program holds the motor of your wheel. Close other games and simulators; MOZA Pit House may stay open.',
 };
 
 export class WheelPage {

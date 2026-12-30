@@ -64,7 +64,7 @@ describe('who made it', () => {
   });
 
   it('things that call themselves wheels are taken for wheels, gamepads are not', () => {
-    for (const id of ['Xbox 360 Controller (XInput STANDARD WHEEL)', 'PXN V9 Racing Wheel', 'HE SIM PEDALS', 'FANATEC Wheel']) expect(soundsLikeWheel(id), id).toBe(true);
+    for (const id of ['Xbox 360 Controller (XInput STANDARD WHEEL)', 'PXN V9 Racing Wheel', 'HE SIM PEDALS', 'FANATEC Wheel', 'MOZA R25 Base (Vendor: 346e Product: 0099)', 'MOZA R5 Base']) expect(soundsLikeWheel(id), id).toBe(true);
     for (const id of ['Xbox 360 Controller (XInput STANDARD GAMEPAD)', 'Wireless Controller', 'USB Gamepad', 'xinput', 'Joy-Con (L)']) expect(soundsLikeWheel(id), id).toBe(false);
   });
 
@@ -149,6 +149,7 @@ describe('wheels that are known', () => {
     ['Thrustmaster T150', CHROME, { id: 'T150 (Vendor: 044f Product: b677)', gas: [5, 1, -1], brake: [1, 1, -1], stuck: { 6: -1 } }, 'Thrustmaster T150'],
     ['Fanatec DD in Safari\'s spelling', `${CHROME}`, { id: 'eb7-20-FANATEC Wheel' }, 'Fanatec DD'],
     ['MOZA R5', CHROME, { id: 'MOZA R5 Base (Vendor: 346e Product: 0004)', gas: [2, -1, 1], brake: [5, -1, 1], axes: 8 }, 'MOZA R5'],
+    ['MOZA R5 with its other number', CHROME, { id: 'MOZA R5 Base (Vendor: 346e Product: 0014)', gas: [2, -1, 1], brake: [5, -1, 1], axes: 8 }, 'MOZA R5'],
   ])('%s works without being set up', (_name, browser, habits, name) => {
     const w = new FakeWheel({ asleep: 0, ...habits });
     const r = room(browser, w);

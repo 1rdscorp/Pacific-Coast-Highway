@@ -33,6 +33,7 @@ import { codesOf } from './prompts';
 import { RouteMap } from './map/RouteMap';
 import { ResultPanel } from './ResultPanel';
 import { StartScreen, type Around, type WayOut } from './StartScreen';
+import { WheelNews } from './WheelNews';
 import type { Loudness } from './SoundPicker';
 import { PACE_TEXTS, type Outside } from './TimePicker';
 import { Toasts } from './Toasts';
@@ -202,7 +203,7 @@ export class Ui {
       say: (text) => this.toast(text),
       volume: (volume) => this.callbacks.setVolume(volume),
       sound: (on) => this.callbacks.setSound(on),
-    }, this.loudness, modes);
+    }, this.loudness, modes, new WheelNews(this.input, () => this.toggleControls()));
     this.modes = modes;
     const map = new RouteMap(section, {
       visit: (landmark) => this.driveTo(landmark),

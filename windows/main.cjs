@@ -84,8 +84,11 @@ app.whenReady().then(() => {
   });
   powerSaveBlocker.start('prevent-display-sleep');
 
+  const told = new Set();
   const wheel = new Wheel(join(process.resourcesPath, 'wheel-feedback.exe'), (news) => {
-    diary.write(`wheel: ${news}`);
+    // what there is comes again and again
+    if (news !== 'looked' && !(news.startsWith('seen') && told.has(news))) diary.write(`wheel: ${news}`);
+    told.add(news);
     if (!window?.isDestroyed()) window.webContents.send('wheel', news);
   }, TEST && process.env.PRETENDED_DLL);
   const diary = new Diary(window);

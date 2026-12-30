@@ -35,13 +35,29 @@ describe('in a browser', () => {
 });
 
 describe('in the Windows program', () => {
-  it('asks for the very wheel that is in hand, once, and for nothing that has no numbers', () => {
+  it('asks for the very wheel that is in hand, once, and for the only one with a motor if the browser tells no numbers', () => {
     const { force, told } = setUp();
     force.update(1 / 60, null, null);
     force.update(1 / 60, null, wheel('unknown'));
-    expect(told).toEqual([]);
+    expect(told).toEqual(['look', 'open 0000 0000']);
+    told.length = 0;
     for (let k = 0; k < 5; k++) force.update(1 / 60, null, wheel());
     expect(told).toEqual(['open 346e 0004']);
+  });
+
+  it('knows what Windows sees, and who else has the motor', () => {
+    const { force, say } = setUp();
+    for (const line of ['seen 045e 028e 0 Some Pad', 'seen 346e 0014 1 MOZA R5 Base', 'looked']) say(line);
+    expect(force.seen).toEqual([{ maker: '045e', model: '028e', pushes: false, name: 'Some Pad' }, { maker: '346e', model: '0014', pushes: true, name: 'MOZA R5 Base' }]);
+    say('looked');
+    expect(force.seen).toEqual([]);
+    force.update(1 / 60, null, wheel());
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    for (const line of ['error 80070005 start', 'none']) say(line);
+    expect(force).toMatchObject({ motor: 'none', trouble: 'taken' });
+    say('back');
+    expect(force).toMatchObject({ motor: 'new', trouble: null });
+    warn.mockRestore();
   });
 
   it('pushes nothing until it has been tried out which way the motor works', () => {

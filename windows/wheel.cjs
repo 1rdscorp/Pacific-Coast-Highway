@@ -2,7 +2,7 @@
 const { spawn } = require('node:child_process');
 
 /** What the game may say. Everything else is dropped. */
-const LINES = /^(open [0-9a-f]{4} [0-9a-f]{4}|force( -?\d+(\.\d+)?){7,22}|slack|try|close)$/;
+const LINES = /^(open [0-9a-f]{4} [0-9a-f]{4}|force( -?\d+(\.\d+)?){7,22}|slack|try|look|close)$/;
 
 class Wheel {
   /** `pretended`: only for tests, a wheel that takes the place of real ones (wheel/pretended.c). */
@@ -12,13 +12,13 @@ class Wheel {
 
   tell(line) {
     if (!LINES.test(line)) return;
-    if (!this.child && line.startsWith('open')) this.start();
+    if (!this.child && /^(open|look)/.test(line)) this.start();
     // a helper that hangs must not get a longer and longer list of old forces
     if (this.child?.stdin.writable && (this.child.stdin.writableLength < 4096 || !line.startsWith('force'))) this.child.stdin.write(`${line}\n`);
   }
 
   start() {
-    if (this.failed >= 3) return this.news('none');
+    if (this.failed >= 3) return this.news(this.failed++ === 3 ? 'none' : 'looked');
     const since = Date.now();
     const child = spawn(this.program, this.with, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
     this.child = child;

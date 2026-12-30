@@ -8,10 +8,12 @@
  *                                      what to do in the next `ms` milliseconds: forces from -1 (all to the left) to 1 (all to the right), evenly spaced. `friction` holds against any movement
  *                                      and `damper` the more the faster it turns, per turn in a second, both as a share of all. The forces belong to a wheel that is at `place`, -1 to 1; for
  *                                      each 1 further they are to be less by `stiffness`. Every word is some hundredths of a second old when it gets here, and that makes up for it. `sign` is 1, or -1 for a motor that works the other way round
+ *   look                               tells what game controllers there are, also those that the browser part does not show yet
  *   try                                finds that out: it turns the wheel a little, and sees which way it goes
  *   slack                              no force at all
  *   close                              lets go of it and ends. So does the end of the input: if the game is gone, so is the force
  * and says:
+ *   seen <maker> <model> <1 or 0> <name>, ... looked    one line for each; 1: it has a motor
  *   open <name>, none, lost, back      this wheel is held; there is none that can push back; it has been pulled out; it is there again
  *   tried 1, tried -1, tried 0         what `try` has found. 0: it has not moved. "tried busy": somebody is turning it
  *   error <number> <where>
@@ -71,7 +73,7 @@ static void trouble(HRESULT hr, const char *where) {
 
 /* ------------------------------------------------------------------------ what the game wants: written by the thread that reads, under `lock` */
 static struct {
-  int open, closing, trying;
+  int open, closing, trying, looking;
   unsigned maker, model;
   double sign, friction, damper, stiffness, place, lasts, force[SAMPLES];
   int count, fresh, slack;
@@ -113,6 +115,7 @@ static void obey(char *line) {
     wish.slack = 0;
   } else if (!strcmp(line, "slack")) wish.slack = 1;
   else if (!strcmp(line, "try")) wish.trying = 1;
+  else if (!strcmp(line, "look")) wish.looking = 1;
   else if (!strcmp(line, "close")) wish.closing = 1;
   ReleaseMutex(lock);
 }
@@ -147,6 +150,10 @@ static DWORD axis;
 static GUID found;
 static int any_of_maker;
 static char name[200];
+/* Those with a motor, and how many there are. */
+static GUID motors[SAMPLES];
+static int with_motor;
+static HRESULT said;
 
 static BOOL CALLBACK look(const DIDEVICEINSTANCEW *d, void *exact) {
   if (LOWORD(d->guidProduct.Data1) != wish.maker || (*(int *)exact && HIWORD(d->guidProduct.Data1) != wish.model)) return DIENUM_CONTINUE;
@@ -155,10 +162,34 @@ static BOOL CALLBACK look(const DIDEVICEINSTANCEW *d, void *exact) {
   WideCharToMultiByte(CP_UTF8, 0, d->tszProductName, -1, name, sizeof name, NULL, NULL);
   return DIENUM_STOP;
 }
+static BOOL CALLBACK count(const DIDEVICEINSTANCEW *d, void *last) {
+  if (with_motor < SAMPLES) motors[with_motor++] = d->guidInstance;
+  if (last) {
+    found = d->guidInstance;
+    WideCharToMultiByte(CP_UTF8, 0, d->tszProductName, -1, name, sizeof name, NULL, NULL);
+  }
+  return DIENUM_CONTINUE;
+}
+static BOOL CALLBACK describe(const DIDEVICEINSTANCEW *d, void *none) {
+  char text[300], called[200] = "";
+  int k, pushes = 0;
+  (void)none;
+  for (k = 0; k < with_motor; k++) pushes |= IsEqualGUID(&motors[k], &d->guidInstance);
+  WideCharToMultiByte(CP_UTF8, 0, d->tszProductName, -1, called, sizeof called, NULL, NULL);
+  snprintf(text, sizeof text, "seen %04x %04x %d %s", LOWORD(d->guidProduct.Data1), HIWORD(d->guidProduct.Data1), pushes, called);
+  say(text);
+  return DIENUM_CONTINUE;
+}
+static void tell_all(void) {
+  with_motor = 0;
+  IDirectInput8_EnumDevices(input, DI8DEVCLASS_GAMECTRL, count, NULL, DIEDFL_ATTACHEDONLY | DIEDFL_FORCEFEEDBACK);
+  IDirectInput8_EnumDevices(input, DI8DEVCLASS_GAMECTRL, describe, NULL, DIEDFL_ATTACHEDONLY);
+  say("looked");
+}
 /* The axis with the motor: the one that turns the wheel, if there are several. */
-static BOOL CALLBACK motor(const DIDEVICEOBJECTINSTANCEW *o, void *count) {
+static BOOL CALLBACK motor(const DIDEVICEOBJECTINSTANCEW *o, void *axes) {
   if (!(o->dwFlags & DIDOI_FFACTUATOR)) return DIENUM_CONTINUE;
-  if (!(*(int *)count)++ || IsEqualGUID(&o->guidType, &GUID_XAxis)) axis = o->dwOfs;
+  if (!(*(int *)axes)++ || IsEqualGUID(&o->guidType, &GUID_XAxis)) axis = o->dwOfs;
   return DIENUM_CONTINUE;
 }
 
@@ -201,13 +232,17 @@ static void property(REFGUID which, DWORD value) {
 static int take(void) {
   HRESULT hr;
   const char *where = "device";
-  int exact = 1, count = 0;
+  int exact = 1, axes = 0;
   drop();
   any_of_maker = 0;
   IDirectInput8_EnumDevices(input, DI8DEVCLASS_GAMECTRL, look, &exact, DIEDFL_ATTACHEDONLY | DIEDFL_FORCEFEEDBACK);
   exact = 0; /* the base may have another number than the part that the browser sees */
   if (!any_of_maker) IDirectInput8_EnumDevices(input, DI8DEVCLASS_GAMECTRL, look, &exact, DIEDFL_ATTACHEDONLY | DIEDFL_FORCEFEEDBACK);
-  if (!any_of_maker) return 0;
+  if (!any_of_maker) { /* the browser part may call it by another number, or by none: if there is only one with a motor, that is the one */
+    with_motor = 0;
+    IDirectInput8_EnumDevices(input, DI8DEVCLASS_GAMECTRL, count, &exact, DIEDFL_ATTACHEDONLY | DIEDFL_FORCEFEEDBACK);
+    if (with_motor != 1) return 0;
+  }
   hr = IDirectInput8_CreateDevice(input, &found, &wheel, NULL);
   if (SUCCEEDED(hr)) {
     where = "format";
@@ -221,7 +256,7 @@ static int take(void) {
   if (SUCCEEDED(hr)) {
     DIPROPRANGE range = { { sizeof range, sizeof range.diph, 0, DIPH_DEVICE }, -32768, 32767 };
     axis = DIJOFS_X;
-    IDirectInputDevice8_EnumObjects(wheel, motor, &count, DIDFT_AXIS);
+    IDirectInputDevice8_EnumObjects(wheel, motor, &axes, DIDFT_AXIS);
     IDirectInputDevice8_SetProperty(wheel, DIPROP_RANGE, &range.diph);
     property(DIPROP_DEADZONE, 0);
     property(DIPROP_AUTOCENTER, DIPROPAUTOCENTER_OFF); /* the spring of the driver, which knows nothing of the road */
@@ -229,8 +264,9 @@ static int take(void) {
     where = "start";
     hr = start();
   }
-  if (SUCCEEDED(hr)) return 1;
-  trouble(hr, where);
+  if (SUCCEEDED(hr)) return said = 0, 1;
+  if (hr != said) trouble(hr, where); /* it is tried again every other second */
+  said = hr;
   drop();
   return 0;
 }
@@ -369,7 +405,7 @@ int WINAPI WinMain(HINSTANCE me, HINSTANCE before, LPSTR how, int show) {
   for (;;) {
     MSG m;
     double t = seconds(), dt = within(t - before_, 0.0005, 0.05), at, force;
-    int slack, closing, opening;
+    int slack, closing, opening, looking;
     before_ = t;
     while (PeekMessageW(&m, NULL, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
 
@@ -377,6 +413,8 @@ int WINAPI WinMain(HINSTANCE me, HINSTANCE before, LPSTR how, int show) {
     closing = wish.closing;
     opening = wish.open;
     wish.open = 0;
+    looking = wish.looking;
+    wish.looking = 0;
     slack = wish.slack;
     if (wish.trying) {
       wish.trying = 0;
@@ -393,6 +431,7 @@ int WINAPI WinMain(HINSTANCE me, HINSTANCE before, LPSTR how, int show) {
     ReleaseMutex(lock);
 
     if (closing) break;
+    if (looking && !trial.stage && now_.force == 0) tell_all(); /* that may take a moment, in which nobody would tell the motor anything */
     if (opening) {
       forget();
       trial.stage = 0;

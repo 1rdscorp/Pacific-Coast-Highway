@@ -20,14 +20,20 @@ export const desktopWire = (): WheelWire | null => (globalThis as { pchDesktop?:
  * `trying`: that is just being done. `ready`: it pushes back.
  */
 export type Motor = 'no wire' | 'looking' | 'none' | 'new' | 'trying' | 'ready';
-/** How the last try has ended, if not well: it did not move, or somebody held it. */
-export type Trouble = 'still' | 'busy' | 'gone' | null;
+/** What has gone wrong the last time: it did not move, somebody held it, it was pulled out, or another program has its motor. */
+export type Trouble = 'still' | 'busy' | 'gone' | 'taken' | null;
+/** A game controller, as Windows itself sees it: also one that the browser part does not show yet, because nobody has pressed a button on it. `pushes`: it has a motor. */
+export interface Seen { maker: string; model: string; pushes: boolean; name: string }
 
 /** Where the wheel in hand is, -1 to 1 to the right, and how far it turns to each side, radians. */
 export interface Turned { at: number; half: number }
 
 /** The maker and the model of a wheel, as the browser tells them. */
 const NUMBERS = /^([0-9a-f]{4})-([0-9a-f]{4})$/;
+/** What Windows says when somebody else holds a motor: DIERR_OTHERAPPHASPRIO, DIERR_NOTEXCLUSIVEACQUIRED. */
+const TAKEN = ['80070005', '80040205'];
+/** So often it is asked in the menus what there is, seconds, as long as no wheel is held. */
+const LOOKS = 3;
 const { rim: RIM } = PHYSICS;
 
 /** The motor's share for so many N m at the rim: in proportion at first, and near the end less and less, so that there is always something left to feel. */
@@ -45,6 +51,10 @@ export class WheelForce {
   /** The wheel that is held, or looked for. */
   private id: string | null = null;
   private slack = true;
+  /** What there is, and what is just being counted. */
+  seen: readonly Seen[] = [];
+  private counting: Seen[] = [];
+  private looks = 0;
   /** A hit: N m to the right at its beginning, and how long it is still felt. */
   private hit = 0;
   private ring = 0;
@@ -64,7 +74,11 @@ export class WheelForce {
   update(dt: number, vehicle: Vehicle | null, wheel: Device | null, turned: Turned = { at: 0, half: 0 }): void {
     const { wire } = this;
     if (!wire) return;
-    const numbers = wheel && NUMBERS.exec(wheel.id);
+    if (!vehicle && this.motor !== 'ready' && this.motor !== 'new' && this.motor !== 'trying' && (this.looks -= dt) <= 0) {
+      this.looks = LOOKS;
+      wire.tell('look');
+    }
+    const numbers = wheel && (NUMBERS.exec(wheel.id) ?? ['', '0000', '0000']); // no numbers: then the only one with a motor is meant
     if (numbers && wheel.id !== this.id) {
       this.id = wheel.id;
       this.motor = 'looking';
@@ -112,11 +126,16 @@ export class WheelForce {
       this.motor = this.way ? 'ready' : 'new';
       if (this.motor === 'new') this.found();
     };
-    if (word === 'open') {
+    if (word === 'seen') this.counting.push({ maker: rest[0] ?? '', model: rest[1] ?? '', pushes: rest[2] === '1', name: rest.slice(3).join(' ') });
+    else if (word === 'looked') this.seen = this.counting.splice(0);
+    else if (word === 'open') {
       this.name = rest.join(' ');
+      this.trouble = null;
       there();
-    } else if (word === 'back') there();
-    else if (word === 'none') this.motor = 'none';
+    } else if (word === 'back') {
+      this.trouble = null;
+      there();
+    } else if (word === 'none') this.motor = 'none';
     else if (word === 'lost' || word === 'gone') {
       if (this.motor === 'trying') this.trouble = 'gone';
       this.motor = 'none';
@@ -127,7 +146,10 @@ export class WheelForce {
       if (this.id && (found === 1 || found === -1)) this.controls.setDevice(this.id, { motor: found });
       else this.trouble = rest[0] === 'busy' ? 'busy' : 'still';
       this.motor = this.way ? 'ready' : 'new';
-    } else if (word === 'error') console.warn(`The steering wheel's motor: ${news}`);
+    } else if (word === 'error') {
+      if (TAKEN.includes(rest[0] ?? '')) this.trouble = 'taken';
+      console.warn(`The steering wheel's motor: ${news}`);
+    }
   }
 
   private feelHit(dt: number, vehicle: Vehicle | null): void {

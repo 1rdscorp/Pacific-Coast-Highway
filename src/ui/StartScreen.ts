@@ -23,6 +23,7 @@ import { TimePicker, type Outside } from './TimePicker';
 import { TrafficPicker } from './TrafficPicker';
 import { VehiclePicker } from './VehiclePicker';
 import { WeatherPicker } from './WeatherPicker';
+import type { WheelNews } from './WheelNews';
 import { approach, bound, course, vehicleWord } from './words';
 
 /** The two buttons that lead from here to the road. */
@@ -74,7 +75,8 @@ export class StartScreen {
   private readonly journey: HTMLElement;
   mode: ModeId = 'free';
 
-  constructor(private readonly section: MapSection, catalog: Catalog, quality: QualityName, vehicle: VehicleId, private readonly actions: StartActions, loudness: Loudness, private readonly modes: Modes) {
+  constructor(private readonly section: MapSection, catalog: Catalog, quality: QualityName, vehicle: VehicleId, private readonly actions: StartActions, loudness: Loudness, private readonly modes: Modes,
+    private readonly wheelNews: WheelNews) {
     this.landmarks = section.features.landmarks;
     this.vehicles = new VehiclePicker(vehicle, (id) => {
       this.controls.write();
@@ -135,6 +137,7 @@ export class StartScreen {
     const conditions = el('section', { class: 'plate conditions', 'aria-label': 'Time, weather and traffic', onkeydown: (e) => this.enterLeaves(e as KeyboardEvent) },
       this.time.root, this.weather.root, this.traffic.root);
     const setup = el('aside', { class: 'plate setup', 'aria-label': 'Controls, sound and picture quality' },
+      wheelNews.root,
       el('h2', {}, 'Controls'), this.controls.node,
       el('div', { class: 'more' },
         this.change,
@@ -218,6 +221,7 @@ export class StartScreen {
     this.weather.show(outside.weather, outside.coming);
     this.traffic.show(trafficLevel);
     this.sound.show();
+    this.wheelNews.show();
   }
 
   /** The button for the controls screen gets the focus. */
