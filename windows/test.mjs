@@ -34,7 +34,7 @@ console.log(JSON.stringify(report, null, 1));
 check('the game starts, and one can drive', report.ok === true, report);
 check('it knows the way to the wheel', report.start?.bridge?.includes('wheel'), report);
 check('it fills the screen, and the button in the menu changes that and back', JSON.stringify(report.screen) === JSON.stringify([true, 'Show in a window', false, 'Full screen', true, 'Show in a window']), report.screen);
-check('from the page to the motor of the wheel and back', report.wheel?.join() === 'open Pretended R5,tried 1', report.wheel);
+check('from the page to the motor of the wheel and back', report.wheel?.join() === 'open Pretended R5,tried 1 0', report.wheel);
 const pushed = existsSync(join(OUT, 'wheel.txt')) ? readFileSync(join(OUT, 'wheel.txt'), 'utf8').trim().split('\n').map((l) => l.split(' ').map(Number)) : [];
 check('the motor has pushed as hard as the page has asked, and is slack at the end', Math.max(...pushed.map((l) => l[1])) > 0.25 && pushed.at(-1)?.[1] === 0, pushed.slice(-3));
 // GitHub's machines have no graphics card and no loudspeakers, and now and then the browser complains about that

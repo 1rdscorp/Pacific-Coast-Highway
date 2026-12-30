@@ -15,7 +15,7 @@ exports.smoke = async (window, wheel, file) => {
   try {
     await until('() => document.body.dataset.state === "loaded"');
     if (process.env.PRETENDED_DLL) { // from the page to the motor and back. While the page is busy the motor goes slack, as it should: so until there was a quiet second and a half
-      await see('() => { const { wheel } = window.pchDesktop; window.heard = []; wheel.hear((news) => { if (/^(seen|looked)/.test(news)) return; window.heard.push(news); if (news.startsWith("open")) wheel.tell("try"); }); wheel.tell("open 346e 0004"); }');
+      await see('() => { const { wheel } = window.pchDesktop; window.heard = []; wheel.hear((news) => { if (/^(seen|looked|doing|state)/.test(news)) return; window.heard.push(news); if (news.startsWith("open")) wheel.tell("try"); }); wheel.tell("open 346e 0004"); }');
       await until('() => window.heard.length > 1');
       await see(`() => new Promise((done) => { let k = 0, last = performance.now(); const begun = last; const each = setInterval(() => { const now = performance.now(); if (now - last > 80) k = 0; last = now; window.pchDesktop.wheel.tell("force 1 17 0.01 0.1 0 0 0 0 0 0.3 0.3"); if (++k > 90 || now - begun > 60000) { clearInterval(each); done(); } }, 17); })`);
       report.wheel = await see('() => window.heard');

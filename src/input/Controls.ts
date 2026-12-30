@@ -17,6 +17,8 @@ export interface DeviceSettings {
   measured: number;
   /** Which way the motor of a wheel pushes that can push back: 1, or -1 for the other way round. The game has tried it out (WheelForce.ts). */
   motor: 1 | -1;
+  /** In which of its ways the program for the motor has to push this wheel (windows/wheel/wheel.c). Without this number the motor has never been seen to move the wheel. */
+  pushed: number;
   /** What a part reads when it is let go and when it is all the way there, if that is not what its name says. */
   ends: Record<string, [rest: number, full: number]>;
   /** Which part does what, as the assistant has found out. To the player these are the defaults of the device. */
@@ -216,7 +218,8 @@ function readSaved(from: unknown): Saved {
     if (!isRecord(d)) continue;
     const device: Partial<DeviceSettings> = {};
     if (d.kind === 'pad' || d.kind === 'wheel') device.kind = d.kind;
-    if (d.motor === 1 || d.motor === -1) device.motor = d.motor;
+    // before version 1.2.5 only the direction was kept, and a hand on the wheel could be taken for the motor: then it is tried out anew
+    if ((d.motor === 1 || d.motor === -1) && typeof d.pushed === 'number' && [0, 1, 2].includes(d.pushed)) Object.assign(device, { motor: d.motor, pushed: d.pushed });
     for (const name of ['rotation', 'measured'] as const) {
       const degrees = d[name];
       if (typeof degrees === 'number' && degrees >= 90 && degrees <= 2880) device[name] = degrees;

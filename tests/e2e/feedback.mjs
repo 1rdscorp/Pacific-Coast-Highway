@@ -54,7 +54,7 @@ await move(page, 0, { b3: 1 });
 await frames(2);
 await move(page, 0, { b3: 0 });
 await frames(2);
-check('the wheel is asked for by its numbers', (await told()).join() === 'open 346e 0014');
+check('the wheel is asked for by its numbers', (await told()).join() === 'open 346e 0014 0');
 await says('open MOZA R5 Base');
 const hint = (await page.locator('.toast').allTextContents()).join();
 check('in the menu, which says it anyway, no message tells what the wheel can do', !/push back/.test(hint), hint);
@@ -86,12 +86,15 @@ check('the button tries out which way the motor works', (await told()).join() ==
 await says('tried 0');
 check('if the wheel does not move the page says what may help', /did not move/.test(await motor()), await motor());
 await page.getByRole('button', { name: 'Switch the feedback on' }).click();
-await says('tried -1');
+await says('tried -1 1');
 await picture('ready');
 check('and then it pushes back', /pushes back/.test(await motor()), await motor());
 check('that is remembered', await page.evaluate(() => JSON.stringify(localStorage).includes('motor')));
 await page.keyboard.press('Escape');
 await frames(30);
+await told();
+await page.getByRole('button', { name: 'Feel it' }).click();
+check('a button in the menu shakes the wheel', (await told()).join() === 'shake');
 check('then the menu says that it is on', /MOZA R5: feedback is on, 80%/.test(await news()), await news());
 
 await page.locator('.go .button').first().click();

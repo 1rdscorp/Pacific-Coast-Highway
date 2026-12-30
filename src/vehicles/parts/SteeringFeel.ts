@@ -26,6 +26,8 @@ export interface RimNumbers extends RoadNumbers {
   parking: number;
   /** N m for each turn per second, slow and fast (`rim.calms`): what calms the wheel when nobody holds it. */
   damper: readonly number[];
+  /** What brings it back to the middle after a slow bend, N m: `rim.home`. */
+  returns: number;
 }
 
 /** What the rim is told. The vehicle adds to it in every tick, and the game empties it once per frame. */
@@ -63,10 +65,11 @@ export class SteeringFeel implements Rim {
   tick(): void {
     const { n, wheels, ratio, torques, shakes } = this;
     let [torque, load] = [0, 0]; // to the left, at the wheels
-    let [slowest, stiff] = [Infinity, 0];
+    let [slowest, stiff, turned] = [Infinity, 0, 0];
     for (const w of wheels) {
       const v = Math.abs(w.vx);
       slowest = Math.min(slowest, v);
+      turned += (w.steer * ratio) / wheels.length; // of the rim, to the left
       if (!w.touching || w.load <= 0) continue;
       const rolls = smoothstep(...RIM.rolls, v); // standing still the tread is only wound up, and the friction below stands for that
       const own = w.spec.trail * Math.max(0, 1 - w.slip / LIGHT) * clamp(w.vx, -1, 1);
@@ -77,10 +80,12 @@ export class SteeringFeel implements Rim {
       stiff += (n.caster + own) * rolls * tyre.stiffAcross(w.load, w.surface) * w.water.stiffness * Math.max(0, 1 - w.slip / LIGHT) + n.lifts * w.load;
       load += w.load;
     }
-    torques.push((-torque * n.hands) / ratio);
+    const { from, rolls: moves, share, fast } = RIM.home;
+    const home = n.returns * smoothstep(...moves, slowest) * lerp(1, share, smoothstep(...fast, slowest)), whole = (from / 180) * Math.PI;
+    torques.push((-torque * n.hands) / ratio + home * Math.tanh(turned / whole));
     shakes.push(this.road.tick());
     for (const list of [torques, shakes]) if (list.length > KEEPS) list.shift();
-    this.stiffness = (Math.max(0, stiff) * n.hands) / ratio ** 2;
+    this.stiffness = (Math.max(0, stiff) * n.hands) / ratio ** 2 + (home / whole) * (1 - Math.tanh(turned / whole) ** 2);
     const parked = 1 - smoothstep(...RIM.parked, slowest);
     this.friction = n.friction + (load > 0 ? n.parking * parked : 0);
     this.damper = lerp(n.damper[0]!, n.damper[1]!, smoothstep(...RIM.calms, slowest)) * Math.max(1, slowest / RIM.calms[1]) ** 1.6;

@@ -27,7 +27,7 @@ async function run(like: string, play: (tell: Tell, said: string[]) => Promise<v
   const args = [`--test=${WHEEL}`];
   const child = windows ? spawn(PROGRAM, args, { env, cwd: OUT }) : spawn('wine', [PROGRAM, `--test=Z:${WHEEL}`], { env, cwd: OUT });
   const said: string[] = [];
-  child.stdout.setEncoding('utf8').on('data', (text: string) => said.push(...text.split(/\r?\n/).filter(Boolean)));
+  child.stdout.setEncoding('utf8').on('data', (text: string) => said.push(...text.split(/\r?\n/).filter((line) => line && !/^(state|doing) /.test(line)))); // those are for the log
   const over = new Promise<number | null>((done) => { child.on('exit', done); });
   await play((line) => child.stdin.write(`${line}\n`), said);
   if (end === 'close') child.stdin.write('close\n');
@@ -41,7 +41,7 @@ async function run(like: string, play: (tell: Tell, said: string[]) => Promise<v
   rmSync(folder, { recursive: true, force: true });
   return { said, status, moments };
 }
-const until = async (what: () => boolean, seconds = 8) => { for (let k = 0; k < seconds * 50 && !what(); k++) await wait(0.02); };
+const until = async (what: () => boolean, seconds = 14) => { for (let k = 0; k < seconds * 50 && !what(); k++) await wait(0.02); };
 /** The same force for so long, told 60 times a second as the game does. */
 const push = async (tell: Tell, force: number, seconds: number, { sign = 1, friction = 0, damper = 0, stop = 0 } = {}) => {
   for (let k = 0; k < seconds * 60; k++) {
@@ -86,7 +86,7 @@ it.runIf(can).concurrent('takes an R5 with its other number, and one that nobody
   expect(unknown.said).toEqual(['open Pretended R5']);
 }, 30_000);
 
-it.runIf(can).concurrent.each([['way=1', 'tried 1'], ['way=-1', 'tried -1']])('finds out which way the motor works (%s), with a small movement', async (like, answer) => {
+it.runIf(can).concurrent.each([['way=1', 'tried 1 0'], ['way=-1', 'tried -1 0'], ['only=2', 'tried 1 1'], ['way=-1 only=3', 'tried -1 2']])('finds out how to push the wheel, and which way that goes (%s), with a small movement', async (like, answer) => {
   const { said, moments } = await run(like, async (tell, said) => {
     tell('open 346e 0004');
     await until(() => said.length > 0);
@@ -95,8 +95,22 @@ it.runIf(can).concurrent.each([['way=1', 'tried 1'], ['way=-1', 'tried -1']])('f
     await wait(0.5);
   });
   expect(said).toEqual(['open Pretended R5', answer]);
-  expect(Math.max(...moments.map((m) => Math.abs(m.at))) * 450).toBeLessThan(20); // degrees
-  expect(Math.max(...moments.map((m) => Math.abs(m.force)))).toBeLessThan(0.2);
+  expect(Math.max(...moments.map((m) => Math.abs(m.at))) * 450).toBeLessThan(30); // degrees
+  expect(Math.max(...moments.map((m) => Math.abs(m.force)))).toBeLessThan(like.includes('only') ? 0.46 : 0.2);
+}, 30_000);
+
+it.runIf(can).concurrent('pushes in the way that was found out before, and shakes it when it is asked to', async () => {
+  const { moments } = await run('only=3', async (tell, said) => {
+    tell('open 346e 0004 2');
+    await until(() => said.length > 0);
+    tell('shake');
+    await wait(1.8);
+    await push(tell, 0.35, 1.2);
+  });
+  const shaken = moments.filter((m) => m.t < 2).map((m) => m.force);
+  expect(Math.max(...shaken)).toBeGreaterThan(0.3);
+  expect(Math.min(...shaken)).toBeLessThan(-0.3);
+  expect(Math.max(...moments.map((m) => m.at))).toBeGreaterThan(0.15); // it has really turned
 }, 30_000);
 
 it.runIf(can).concurrent('says so if the wheel does not move, or if somebody holds and turns it', async () => {
@@ -104,7 +118,7 @@ it.runIf(can).concurrent('says so if the wheel does not move, or if somebody hol
   const [stuck, hands] = await Promise.all([once('stuck=1'), once('hands=1')]);
   expect(stuck.said[1]).toBe('tried 0');
   expect(hands.said[1]).toBe('tried busy');
-  expect(Math.max(...stuck.moments.map((m) => Math.abs(m.force)))).toBeLessThan(0.45);
+  expect(Math.max(...stuck.moments.map((m) => Math.abs(m.force)))).toBeLessThan(0.46);
 }, 40_000);
 
 it.runIf(can).concurrent('goes slack by itself when the game says nothing any more, and when the game is gone', async () => {

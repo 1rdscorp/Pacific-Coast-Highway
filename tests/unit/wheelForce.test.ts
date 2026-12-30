@@ -18,7 +18,7 @@ function setUp(motor?: 1 | -1) {
   let say: (news: string) => void = () => {};
   const wire: WheelWire = { tell: (line) => told.push(line), hear: (listener) => { say = listener; } };
   const controls = new Controls(null as never);
-  if (motor) controls.setDevice('346e-0004', { motor });
+  if (motor) controls.setDevice('346e-0004', { motor, pushed: 1 });
   const found = vi.fn();
   const force = new WheelForce(controls, found, wire);
   return { told, controls, force, found, say: (news: string) => say(news), last: () => told.at(-1) };
@@ -39,10 +39,10 @@ describe('in the Windows program', () => {
     const { force, told } = setUp();
     force.update(1 / 60, null, null);
     force.update(1 / 60, null, wheel('unknown'));
-    expect(told).toEqual(['look', 'open 0000 0000']);
+    expect(told).toEqual(['look', 'open 0000 0000 0']);
     told.length = 0;
     for (let k = 0; k < 5; k++) force.update(1 / 60, null, wheel());
-    expect(told).toEqual(['open 346e 0004']);
+    expect(told).toEqual(['open 346e 0004 0']);
   });
 
   it('knows what Windows sees, and who else has the motor', () => {
@@ -72,19 +72,30 @@ describe('in the Windows program', () => {
     expect(told.slice(-2)).toEqual(['slack', 'try']);
     force.update(1 / 60, asVehicle(vehicle()), wheel());
     expect(told.at(-1)).toBe('try');
-    say('tried -1');
+    say('tried -1 2');
     expect(force).toMatchObject({ motor: 'ready', trouble: null });
-    expect(controls.device('346e-0004').motor).toBe(-1);
+    expect(controls.device('346e-0004')).toMatchObject({ motor: -1, pushed: 2 });
     force.update(1 / 60, asVehicle(vehicle()), wheel());
     expect(told.at(-1)).toMatch(/^force -1 17 /);
   });
 
   it('knows a wheel again that has been tried out before', () => {
-    const { force, say, found } = setUp(1);
+    const { force, say, found, told } = setUp(1);
     force.update(1 / 60, null, wheel());
+    expect(told.at(-1)).toBe('open 346e 0004 1');
     say('open MOZA R5');
     expect(force.motor).toBe('ready');
     expect(found).not.toHaveBeenCalled();
+    force.shake();
+    expect(told.at(-1)).toBe('shake');
+  });
+
+  it('does not trust what versions before 1.2.5 have found out: a hand on the wheel could be taken for the motor', () => {
+    const { force, say, controls } = setUp();
+    controls.setDevice('346e-0004', { motor: 1 });
+    force.update(1 / 60, null, wheel());
+    say('open MOZA R5');
+    expect(force.motor).toBe('new');
   });
 
   it('says what it was if the try has failed, and one can try again', () => {

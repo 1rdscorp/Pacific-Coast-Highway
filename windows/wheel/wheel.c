@@ -3,20 +3,23 @@
  * It uses DirectInput, the way in which Windows has always done force feedback: MOZA, Logitech, Thrustmaster, Fanatec and others understand it.
  *
  * It hears (numbers with a point, "." and not ","):
- *   open <maker> <model>               looks for this wheel (USB numbers, four hexadecimal digits each) and takes hold of its motor
+ *   open <maker> <model> [<by>]        looks for this wheel (USB numbers, four hexadecimal digits each) and takes hold of its motor. `by`: how to push it, as `try` has found out
  *   force <sign> <ms> <friction> <damper> <stiffness> <place> <stop> <hard> <gives> <f1> [<f2> ...]
  *                                      what to do in the next `ms` milliseconds: forces from -1 (all to the left) to 1 (all to the right), evenly spaced. `friction` holds against any movement
  *                                      and `damper` the more the faster it turns, per turn in a second, both as a share of all. The forces belong to a wheel that is at `place`, -1 to 1; for
  *                                      each 1 further they are to be less by `stiffness`. Every word is some hundredths of a second old when it gets here, and that makes up for it. `sign` is 1, or -1 for a motor that works the other way round.
  *                                      At `stop`, 0 to 1, to either side, the wheel meets a wall: up to `hard` of all the force, within `gives` more of its way. 0: there is none
  *   look                               tells what game controllers there are, also those that the browser part does not show yet
- *   try                                finds that out: it turns the wheel a little, and sees which way it goes
+ *   try                                finds out both: it turns the wheel a little to one side and to the other, and sees whether it follows. If not, it pushes in another way (WAYS below)
+ *   shake                              shakes it for a moment, so that the player can feel that it works
  *   slack                              no force at all
  *   close                              lets go of it and ends. So does the end of the input: if the game is gone, so is the force
  * and says:
  *   seen <maker> <model> <1 or 0> <name>, ... looked    one line for each; 1: it has a motor
  *   open <name>, none, lost, back      this wheel is held; there is none that can push back; it has been pulled out; it is there again
- *   tried 1, tried -1, tried 0         what `try` has found. 0: it has not moved. "tried busy": somebody is turning it
+ *   tried 1 <by>, tried -1 <by>, tried 0   what `try` has found. 0: it has not moved. "tried busy": somebody is turning it
+ *   doing <most> <mean> <place> <hr> <plays>   every other second while it pushes, for the log: per cent of all the force, where the wheel is, and what Windows says to it
+ *   state <flags> <axes>               what Windows says about the motor once it is held
  *   error <number> <where>
  *
  * What keeps it safe is in here and not in the game, because it must work when the game does not: forces begin softly and never jump, the wheel goes slack when no word has come for a moment,
@@ -53,8 +56,13 @@
 #define WALL 1.2
 /* `try`: the force grows by so much per second up to the most, until the wheel has moved by this share of its way to one side. */
 #define TRY_GROWS 0.22
-#define TRY_MOST 0.40
+#define TRY_MOST 0.45
 #define TRY_MOVES 0.008
+/*
+ * How a wheel is told to push to the side differs, and one that is told in the wrong way does nothing at all, without a complaint: 0 along its only axis without a direction, as SDL and most
+ * simulators do it; 1 the same with a direction; 2 in the plane of two axes, 90 degrees.
+ */
+#define WAYS 3
 #define TURNS 1.25 /* from the middle to one side, turns: 450 degrees */
 #define MOST 10000.0
 #define SAMPLES 16 /* and nine numbers before them */
@@ -76,7 +84,7 @@ static void trouble(HRESULT hr, const char *where) {
 
 /* ------------------------------------------------------------------------ what the game wants: written by the thread that reads, under `lock` */
 static struct {
-  int open, closing, trying, looking;
+  int open, closing, trying, looking, shaking, by;
   unsigned maker, model;
   double sign, friction, damper, stiffness, place, stop, hard, gives, lasts, force[SAMPLES];
   int count, fresh, slack;
@@ -96,7 +104,8 @@ static void obey(char *line) {
   WaitForSingleObject(lock, INFINITE);
   if (!strncmp(line, "open ", 5)) {
     wish.maker = strtoul(line + 5, &at, 16);
-    wish.model = strtoul(at, NULL, 16);
+    wish.model = strtoul(at, &at, 16);
+    wish.by = (int)within(number(&at), 0, WAYS - 1);
     wish.open = 1;
     wish.slack = 1;
   } else if (!strncmp(line, "force ", 6)) {
@@ -122,6 +131,7 @@ static void obey(char *line) {
   } else if (!strcmp(line, "slack")) wish.slack = 1;
   else if (!strcmp(line, "try")) wish.trying = 1;
   else if (!strcmp(line, "look")) wish.looking = 1;
+  else if (!strcmp(line, "shake")) wish.shaking = 1;
   else if (!strcmp(line, "close")) wish.closing = 1;
   ReleaseMutex(lock);
 }
@@ -153,6 +163,8 @@ static IDirectInputDevice8W *wheel;
 static IDirectInputEffect *effect;
 static DICONSTANTFORCE constant;
 static DWORD axis;
+static int by, axes_with_motor;
+static HRESULT told_last;
 static GUID found;
 static int any_of_maker;
 static char name[200];
@@ -214,25 +226,37 @@ static void drop(void) {
   wheel = NULL;
 }
 
+static void property(REFGUID which, DWORD value) {
+  DIPROPDWORD p = { { sizeof p, sizeof p.diph, 0, DIPH_DEVICE }, value };
+  IDirectInputDevice8_SetProperty(wheel, which, &p.diph);
+}
+
+/* The one effect that is used: a constant force, whose strength is changed all the time. */
+static HRESULT make(void) {
+  DWORD axes[2] = { axis, axis == DIJOFS_Y ? DIJOFS_X : DIJOFS_Y };
+  LONG way[2] = { by == 0 ? 0 : by == 1 ? 1 : 9000, 0 };
+  DIEFFECT e = { .dwSize = sizeof e, .dwFlags = (by == 2 ? DIEFF_POLAR : DIEFF_CARTESIAN) | DIEFF_OBJECTOFFSETS, .dwDuration = INFINITE, .dwGain = DI_FFNOMINALMAX, .dwTriggerButton = DIEB_NOTRIGGER,
+    .cAxes = by == 2 ? 2 : 1, .rgdwAxes = axes, .rglDirection = way, .cbTypeSpecificParams = sizeof constant, .lpvTypeSpecificParams = &constant };
+  if (effect) {
+    IDirectInputEffect_Stop(effect);
+    IDirectInputEffect_Unload(effect);
+    IDirectInputEffect_Release(effect);
+    effect = NULL;
+  }
+  constant.lMagnitude = 0;
+  return IDirectInputDevice8_CreateEffect(wheel, &GUID_ConstantForce, &e, &effect, NULL);
+}
+
 static HRESULT start(void) {
   HRESULT hr = IDirectInputDevice8_Acquire(wheel);
   if (FAILED(hr)) return hr;
   IDirectInputDevice8_SendForceFeedbackCommand(wheel, DISFFC_RESET);
   IDirectInputDevice8_SendForceFeedbackCommand(wheel, DISFFC_SETACTUATORSON);
-  constant.lMagnitude = 0;
-  if (!effect) {
-    LONG way = 1;
-    DIEFFECT e = { .dwSize = sizeof e, .dwFlags = DIEFF_CARTESIAN | DIEFF_OBJECTOFFSETS, .dwDuration = INFINITE, .dwGain = DI_FFNOMINALMAX, .dwTriggerButton = DIEB_NOTRIGGER,
-      .cAxes = 1, .rgdwAxes = &axis, .rglDirection = &way, .cbTypeSpecificParams = sizeof constant, .lpvTypeSpecificParams = &constant };
-    hr = IDirectInputDevice8_CreateEffect(wheel, &GUID_ConstantForce, &e, &effect, NULL);
-    if (FAILED(hr)) return hr;
-  }
-  return IDirectInputEffect_Start(effect, 1, 0);
-}
-
-static void property(REFGUID which, DWORD value) {
-  DIPROPDWORD p = { { sizeof p, sizeof p.diph, 0, DIPH_DEVICE }, value };
-  IDirectInputDevice8_SetProperty(wheel, which, &p.diph);
+  /* after the reset and not before: it takes the strength of the motor back to what the wheel begins with, and that can be nothing */
+  property(DIPROP_FFGAIN, DI_FFNOMINALMAX);
+  property(DIPROP_AUTOCENTER, DIPROPAUTOCENTER_OFF);
+  hr = make();
+  return FAILED(hr) ? hr : IDirectInputEffect_Start(effect, 1, 0);
 }
 
 static int take(void) {
@@ -266,11 +290,18 @@ static int take(void) {
     IDirectInputDevice8_SetProperty(wheel, DIPROP_RANGE, &range.diph);
     property(DIPROP_DEADZONE, 0);
     property(DIPROP_AUTOCENTER, DIPROPAUTOCENTER_OFF); /* the spring of the driver, which knows nothing of the road */
-    property(DIPROP_FFGAIN, DI_FFNOMINALMAX);
     where = "start";
-    hr = start();
+    axes_with_motor = axes;
+    for (by = wish.by, hr = start(); FAILED(hr) && hr != DIERR_OTHERAPPHASPRIO && by < WAYS - 1;) by++, hr = start(); /* this one cannot be told in that way */
   }
-  if (SUCCEEDED(hr)) return said = 0, 1;
+  if (SUCCEEDED(hr)) {
+    char text[80];
+    DWORD state = 0;
+    IDirectInputDevice8_GetForceFeedbackState(wheel, &state);
+    snprintf(text, sizeof text, "state %lx %d", (unsigned long)state, axes_with_motor);
+    say(text);
+    return said = 0, 1;
+  }
   if (hr != said) trouble(hr, where); /* it is tried again every other second */
   said = hr;
   drop();
@@ -286,25 +317,6 @@ static int where_is(double *at) {
   return 1;
 }
 
-static int push(double force) {
-  static double checked;
-  LONG now = (LONG)lround(within(force, -1, 1) * MOST);
-  HRESULT hr = DI_OK;
-  DIEFFECT e = { .dwSize = sizeof e, .dwFlags = DIEFF_CARTESIAN | DIEFF_OBJECTOFFSETS, .cbTypeSpecificParams = sizeof constant, .lpvTypeSpecificParams = &constant };
-  if (labs(now - constant.lMagnitude) >= 8 || (!now && constant.lMagnitude)) {
-    constant.lMagnitude = now;
-    hr = IDirectInputEffect_SetParameters(effect, &e, DIEP_TYPESPECIFICPARAMS);
-  }
-  checked += STEP;
-  if (checked > 1) { /* some drivers stop everything when another program has had the wheel */
-    DWORD playing = DIEGES_PLAYING;
-    checked = 0;
-    if (SUCCEEDED(IDirectInputEffect_GetEffectStatus(effect, &playing)) && !(playing & DIEGES_PLAYING)) hr = IDirectInputEffect_Start(effect, 1, 0);
-  }
-  return SUCCEEDED(hr);
-}
-
-/* ------------------------------------------------------------------------ what it does in every step */
 static double seconds(void) {
   static LARGE_INTEGER each;
   LARGE_INTEGER now;
@@ -314,7 +326,43 @@ static double seconds(void) {
 }
 
 static struct { double at, speed, force, awake, from, since, sign, friction, damper, stiffness, place, stop, hard, gives, lasts, list[SAMPLES]; int count; } now_;
-static struct { int stage; double from, force, since, still, sign; } trial;
+
+/* For the log. */
+static struct { double since, most, sum; int n; } report;
+
+static int push(double force) {
+  static double checked;
+  static DWORD playing;
+  LONG now = (LONG)lround(within(force, -1, 1) * MOST);
+  HRESULT hr = DI_OK;
+  DIEFFECT e = { .dwSize = sizeof e, .dwFlags = (by == 2 ? DIEFF_POLAR : DIEFF_CARTESIAN) | DIEFF_OBJECTOFFSETS, .cbTypeSpecificParams = sizeof constant, .lpvTypeSpecificParams = &constant };
+  if (!effect) return 0;
+  if (labs(now - constant.lMagnitude) >= 8 || (!now && constant.lMagnitude)) {
+    constant.lMagnitude = now;
+    hr = IDirectInputEffect_SetParameters(effect, &e, DIEP_TYPESPECIFICPARAMS);
+    /* some drivers cannot change an effect while it plays */
+    if (hr == (HRESULT)DIERR_EFFECTPLAYING) hr = IDirectInputEffect_SetParameters(effect, &e, DIEP_TYPESPECIFICPARAMS | DIEP_START);
+    if (FAILED(hr) && hr != told_last) trouble(hr, "push");
+    told_last = hr;
+  }
+  checked += STEP;
+  if (checked > 0.5) { /* some drivers stop everything when another program has had the wheel */
+    checked = 0;
+    if (SUCCEEDED(IDirectInputEffect_GetEffectStatus(effect, &playing)) && !(playing & DIEGES_PLAYING)) hr = IDirectInputEffect_Start(effect, 1, 0);
+  }
+  report.most = fmax(report.most, fabs(force)), report.sum += fabs(force), report.n++;
+  if (seconds() - report.since > 2) {
+    char text[100];
+    snprintf(text, sizeof text, "doing %.0f %.0f %.3f %lx %d", report.most * 100, report.sum / report.n * 100, now_.at, (unsigned long)told_last, (int)(playing & DIEGES_PLAYING));
+    if (report.most > 0) say(text);
+    report.since = seconds(), report.most = report.sum = 0, report.n = 0;
+  }
+  return SUCCEEDED(hr);
+}
+
+/* ------------------------------------------------------------------------ what it does in every step */
+
+static struct { int stage, ways; double from, force, since, still, sign; } trial;
 
 static void forget(void) {
   memset(&now_, 0, sizeof now_);
@@ -335,7 +383,20 @@ static double wanted(double t) {
   return past <= 0 ? last : last * within(1 - past / FADES, 0, 1);
 }
 
-/* Turns the wheel a little to one side, and back to where it was. */
+/* It has not followed: in another way, if there is one left. */
+static double next_way(double t) {
+  if (++trial.ways >= WAYS) return say("tried 0"), trial.stage = 0;
+  by = (by + 1) % WAYS;
+  now_.force = 0; /* nothing of the old way may jerk in the new one */
+  if (FAILED(start())) return next_way(t);
+  trial.stage = 1, trial.force = 0, trial.since = trial.still = t;
+  return 0;
+}
+
+/*
+ * Turns the wheel a little to one side, then across to the other, and back to where it was. Only if it has followed twice, and there and back, the motor has done that: a hand on the wheel does not,
+ * and neither does a wheel that is only trembling.
+ */
 static double attempt(double t) {
   double moved = now_.at - trial.from;
   if (trial.stage == 1) { /* it has to lie still first */
@@ -353,23 +414,35 @@ static double attempt(double t) {
       trial.sign = moved > 0 ? 1 : -1;
       trial.since = t;
       trial.stage = 3;
-    } else if (t - trial.since > TRY_MOST / TRY_GROWS + 0.4) say("tried 0"), trial.stage = 0, trial.force = 0;
+    } else if (t - trial.since > TRY_MOST / TRY_GROWS + 0.4) return next_way(t);
     return trial.force;
   } else if (trial.stage == 3) {
-    double back = within((t - trial.since) * TRY_GROWS * 1.5, 0, trial.force), left = moved * trial.sign;
-    if (left < TRY_MOVES / 2 || t - trial.since > 2) { /* it rolls the rest of the way */
-      say(left > 3 * TRY_MOVES ? "tried busy" : trial.sign > 0 ? "tried 1" : "tried -1"); /* a hand has turned it, and not the motor, if that does not get it back */
+    double over = within((t - trial.since) * TRY_GROWS * 1.5, 0, fmin(TRY_MOST, trial.force * 1.3 + 0.05));
+    if (moved * trial.sign < -TRY_MOVES) trial.stage = 4, trial.since = t;
+    else if (t - trial.since > 2.5) return say("tried busy"), trial.stage = 0; /* a hand has turned it */
+    return -over - trial.sign * within(0.4 * now_.speed, -0.3, 0.3); /* so that it does not swing far */
+  } else {
+    double back = within((t - trial.since) * TRY_GROWS * 1.5, 0, trial.force);
+    if (moved * trial.sign > -TRY_MOVES / 2 || t - trial.since > 1.5) {
+      char text[40];
+      snprintf(text, sizeof text, "tried %d %d", trial.sign > 0 ? 1 : -1, by);
+      say(text);
       trial.stage = 0;
       return 0;
     }
-    return -back;
+    return back - trial.sign * within(0.4 * now_.speed, -0.3, 0.3);
   }
   return 0;
 }
 
+/* So that one can feel that it works: to and fro, eight times a second. */
+static double shaken = -9;
+static double shake(double t) { return fmod((t - shaken) * 8, 1) < 0.5 ? 0.35 : -0.35; }
+
 static double decide(double t, double dt, int slack) {
   double force, hold, pace = fabs(now_.speed);
   if (trial.stage) return attempt(t);
+  if (slack && t - shaken < 1.5) return shake(t);
   if (slack || t - now_.since > now_.lasts + HOLDS + FADES) {
     now_.awake = 0;
     now_.count = 0;
@@ -394,7 +467,7 @@ int WINAPI WinMain(HINSTANCE me, HINSTANCE before, LPSTR how, int show) {
   WNDCLASSW kind = { .lpfnWndProc = DefWindowProcW, .hInstance = me, .lpszClassName = L"pch wheel" };
   HRESULT (WINAPI *create)(HINSTANCE, DWORD, REFIID, void **, IUnknown *);
   HMODULE library;
-  double before_, looked = 0, way = 1;
+  double before_, looked = 0, way = 1, begun_again = 0;
   int held = 0, wants = 0;
   HRESULT hr;
   (void)before, (void)show;
@@ -429,9 +502,10 @@ int WINAPI WinMain(HINSTANCE me, HINSTANCE before, LPSTR how, int show) {
     slack = wish.slack;
     if (wish.trying) {
       wish.trying = 0;
-      if (held) now_.count = 0, trial.stage = 1, trial.force = 0, trial.since = trial.still = t, trial.from = now_.at;
+      if (held) now_.count = 0, trial.stage = 1, trial.ways = 0, trial.force = 0, trial.since = trial.still = t, trial.from = now_.at;
       else say("none");
     }
+    if (wish.shaking) wish.shaking = 0, shaken = t;
     if (wish.fresh) {
       wish.fresh = 0;
       now_.from = now_.count ? wanted(t) : 0;
@@ -475,7 +549,7 @@ int WINAPI WinMain(HINSTANCE me, HINSTANCE before, LPSTR how, int show) {
       force = decide(t, dt, slack);
       now_.force += within(force - now_.force, -dt / SWING, dt / SWING);
       if (fabs(now_.force) < 0.005) way = trial.stage ? 1 : now_.sign; /* never while there is force, or it would jump to the other side */
-      if (!push(now_.force * way)) (void)start(); /* where_is() finds out whether it is gone */
+      if (!push(now_.force * way) && t - begun_again > 0.5) begun_again = t, (void)start(); /* where_is() finds out whether it is gone */
     }
     t = seconds() - t;
     Sleep(t < STEP ? (DWORD)((STEP - t) * 1000 + 0.5) : 0);

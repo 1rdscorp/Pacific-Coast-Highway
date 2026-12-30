@@ -1,7 +1,9 @@
 /*
  * A steering wheel that is only pretended, for the test of wheel.c (tests/unit/wheelProgram.test.ts): it takes the place of DirectInput and has a rim with some weight, a motor and an axis.
  * PRETENDED_WHEEL says what it is like: "way=-1" its motor works the other way round, "hidden=1" there is none, "stuck=1" it does not move, "lost=2" it is pulled out for a second after two,
- * "hands=1" somebody turns it to and fro, "refuse=1" another program holds it, "newer=1" it has the other number of an R5. Every 20 ms it writes a line to the file PRETENDED_LOG: seconds, force of the motor, place, whether it is held.
+ * "hands=1" somebody turns it to and fro, "refuse=1" another program holds it, "newer=1" it has the other number of an R5,
+ * "only=1" (or 2, 3) it follows only if it is pushed in the first way of wheel.c (or the second, the third), and does nothing in the others, without a complaint. As some real ones it gives no force
+ * after a reset until it is told its gain. Every 20 ms it writes a line to the file PRETENDED_LOG: seconds, force of the motor, place, whether it is held.
  */
 #define COBJMACROS
 #define CINTERFACE
@@ -17,7 +19,7 @@
 
 static double at, speed, before, began, wrote;
 static LONG force, range_low = 0, range_high = 65535;
-static int held, playing, autocenter = 1, exclusive;
+static int held, playing, autocenter = 1, exclusive, gain = 10000, pushed_by;
 static FILE *file;
 static double setting(const char *name) {
   const char *all = getenv("PRETENDED_WHEEL"), *p = all ? strstr(all, name) : NULL;
@@ -38,7 +40,7 @@ static void move(void) {
   double t = clock_(), way = setting("way") < 0 ? -1 : 1;
   if (!before) before = began = t;
   while (before < t) {
-    double h = 0.0005, torque = playing && held && autocenter == 0 ? way * force / 10000.0 * 5.5 : 0, rub = 0.12 * tanh(speed / 0.05);
+    double h = 0.0005, torque = playing && held && autocenter == 0 ? way * force / 10000.0 * gain / 10000.0 * (setting("only") && setting("only") != pushed_by ? 0 : 5.5) : 0, rub = 0.12 * tanh(speed / 0.05);
     if (setting("hands")) torque += 1.5 * sin((before - began) * 9);
     speed += (torque - rub) / 0.03 * h;
     if (setting("stuck")) speed = 0;
@@ -86,7 +88,8 @@ static HRESULT STDMETHODCALLTYPE d_objects(IDirectInputDevice8W *d, LPDIENUMDEVI
 }
 static HRESULT STDMETHODCALLTYPE d_set(IDirectInputDevice8W *d, REFGUID which, const DIPROPHEADER *h) {
   (void)d;
-  if (held) return DIERR_ACQUIRED;
+  if (which == DIPROP_FFGAIN) return gain = ((DIPROPDWORD *)h)->dwData, DI_OK;
+  if (held && which != DIPROP_AUTOCENTER) return DIERR_ACQUIRED;
   if (which == DIPROP_RANGE) range_low = ((DIPROPRANGE *)h)->lMin, range_high = ((DIPROPRANGE *)h)->lMax;
   if (which == DIPROP_AUTOCENTER) autocenter = ((DIPROPDWORD *)h)->dwData != DIPROPAUTOCENTER_OFF;
   return DI_OK;
@@ -108,14 +111,16 @@ static HRESULT STDMETHODCALLTYPE d_format(IDirectInputDevice8W *d, const DIDATAF
 static HRESULT STDMETHODCALLTYPE d_level(IDirectInputDevice8W *d, HWND w, DWORD flags) { (void)d; if (!IsWindow(w)) return E_HANDLE; exclusive = flags & DISCL_EXCLUSIVE; return DI_OK; }
 static HRESULT STDMETHODCALLTYPE d_effect(IDirectInputDevice8W *d, REFGUID kind, const DIEFFECT *e, IDirectInputEffect **p, IUnknown *u) {
   (void)d, (void)u;
-  if (!IsEqualGUID(kind, &GUID_ConstantForce) || e->cAxes != 1 || e->rgdwAxes[0] != DIJOFS_X || !exclusive) return DIERR_INVALIDPARAM;
+  if (!IsEqualGUID(kind, &GUID_ConstantForce) || e->rgdwAxes[0] != DIJOFS_X || !exclusive) return DIERR_INVALIDPARAM;
+  pushed_by = e->cAxes == 2 ? 3 : e->rglDirection[0] ? 2 : 1;
   *p = &the_effect;
   return DI_OK;
 }
-static HRESULT STDMETHODCALLTYPE d_command(IDirectInputDevice8W *d, DWORD what) { (void)d; if (what == DISFFC_RESET) move(), playing = 0, force = 0; return DI_OK; }
+static HRESULT STDMETHODCALLTYPE d_command(IDirectInputDevice8W *d, DWORD what) { (void)d; if (what == DISFFC_RESET) move(), playing = 0, force = 0, gain = 0; return DI_OK; }
+static HRESULT STDMETHODCALLTYPE d_ffstate(IDirectInputDevice8W *d, DWORD *s) { (void)d; *s = DIGFFS_ACTUATORSON | DIGFFS_POWERON; return DI_OK; }
 static HRESULT STDMETHODCALLTYPE d_poll(IDirectInputDevice8W *d) { (void)d; return DI_OK; }
 static IDirectInputDevice8WVtbl d_table = { .QueryInterface = d_ask, .AddRef = (void *)one, .Release = (void *)one, .EnumObjects = d_objects, .SetProperty = d_set, .Acquire = d_hold, .Unacquire = d_leave,
-  .GetDeviceState = d_state, .SetDataFormat = d_format, .SetCooperativeLevel = d_level, .CreateEffect = d_effect, .SendForceFeedbackCommand = d_command, .Poll = d_poll };
+  .GetDeviceState = d_state, .SetDataFormat = d_format, .SetCooperativeLevel = d_level, .CreateEffect = d_effect, .SendForceFeedbackCommand = d_command, .GetForceFeedbackState = d_ffstate, .Poll = d_poll };
 static IDirectInputDevice8W the_wheel = { &d_table };
 
 /* and what finds it */

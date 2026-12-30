@@ -29,7 +29,7 @@ export function wheelNews(input: Input, setUp: () => void): News | null {
   if (force.motor === 'none') return { text: `${name}: Windows sees no motor in it. Is its base switched on?` };
   if (force.motor === 'new') return { text: `${name}: feedback is off. Let go of it first.`, button: 'Switch it on', act: () => force.tryOut() };
   const strength = Math.round(controls.dial('wheelForce') * 100);
-  return strength ? { text: `${name}: feedback is on, ${strength}%.` } : { text: `${name}: feedback is at 0%.`, button: 'Change that', act: setUp };
+  return strength ? { text: `${name}: feedback is on, ${strength}%.`, button: 'Feel it', act: () => force.shake() } : { text: `${name}: feedback is at 0%.`, button: 'Change that', act: setUp };
 }
 
 export class WheelNews {

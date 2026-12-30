@@ -28,7 +28,7 @@ const NO_WIRE = 'Your wheel does not push back here: browsers cannot do that. Th
 const PUSHES: Record<Exclude<Motor, 'no wire'>, string> = {
   looking: 'Looking for the motor of your wheel.',
   none: "This wheel does not push back. If it should: switch its base on, close other games, and start the wheel's own software, such as MOZA Pit House.",
-  new: 'Your wheel can push back. Let go of it, then switch the feedback on: it turns a little to one side and back, so that the game knows which way its motor works.',
+  new: 'Your wheel can push back. Let go of it, then switch the feedback on: it turns a little to both sides, so that the game knows which way its motor works.',
   trying: 'Hands off: your wheel is turning a little.',
   ready: 'Your wheel pushes back.',
 };

@@ -143,6 +143,11 @@ export const PHYSICS = {
     /** Speeds between which the forces of a rolling tire fade in, and those up to which it is as hard to turn as standing still, m/s. */
     rolls: [0.3, 2.5] as [number, number],
     parked: [0.2, 3] as [number, number],
+    /**
+     * What brings the wheel back after a slow bend, as `returns` of each vehicle, N m: in full from so many degrees of the steering wheel on, fading in between these speeds, m/s, and down to this
+     * share between the other two, where the tires do it by themselves. Without it a wheel in a small motor would stay where it is up to 15 mph.
+     */
+    home: { from: 45, rolls: [0.4, 2.5] as [number, number], share: 0.08, fast: [9, 20] as [number, number] },
     /** Between these speeds the damping of each vehicle goes from its first number to its second, m/s: the faster it goes, the more a wheel that nobody holds would swing to and fro.
      * Beyond them it goes on growing, faster than the speed does. */
     calms: [3, 25] as [number, number],
@@ -295,7 +300,7 @@ export const PHYSICS = {
     },
 
     /** What the driver feels in the steering wheel: see SteeringFeel.ts. `hands` is what the power steering leaves over: less makes it lighter. */
-    rim: { caster: 0.016, scrub: 0.012, lifts: 0.008, hands: 0.3, friction: 0.25, parking: 2, damper: [0.6, 5], road: 1.5, engine: 0.07 },
+    rim: { caster: 0.016, scrub: 0.012, lifts: 0.008, hands: 0.3, friction: 0.25, parking: 2, damper: [0.6, 5], returns: 1.9, road: 1.5, engine: 0.07 },
 
     steering: {
       /** Largest angle of the front wheels, radians, and turns of the steering wheel for each turn of theirs. */
@@ -580,7 +585,7 @@ export const PHYSICS = {
     },
 
     /** No power steering, as in the real ones of that time: heavy, and full of what the road does. */
-    rim: { caster: 0.018, scrub: 0.016, lifts: 0.010, hands: 0.65, friction: 0.25, parking: 3.4, damper: [0.8, 9], road: 2.4, engine: 0.2 },
+    rim: { caster: 0.018, scrub: 0.016, lifts: 0.010, hands: 0.65, friction: 0.25, parking: 3.4, damper: [0.8, 9], returns: 2.1, road: 2.4, engine: 0.2 },
 
     steering: {
       maxAngle: 0.56,
@@ -825,7 +830,7 @@ export const PHYSICS = {
 
     /** Everything happens more slowly than in the car: a big wheel, 19 turns of it for one of the front wheels. */
     /** What the driver feels in the steering wheel: see SteeringFeel.ts. A large wheel with much power steering: slow, heavy with friction, and little of the road. */
-    rim: { caster: 0.035, scrub: 0.02, lifts: 0.012, hands: 0.055, friction: 0.5, parking: 2.2, damper: [1, 4], road: 1.1, engine: 0.25 },
+    rim: { caster: 0.035, scrub: 0.02, lifts: 0.012, hands: 0.055, friction: 0.5, parking: 2.2, damper: [1, 4], returns: 2.4, road: 1.1, engine: 0.25 },
 
     steering: {
       maxAngle: 0.76,

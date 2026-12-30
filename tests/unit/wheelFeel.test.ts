@@ -90,7 +90,7 @@ async function letGo(name: Name, mph: number, degrees: number, { fps = 60, stren
   const controls = new Controls(null as never);
   controls.turn('wheelForce', strength);
   controls.turn('roadFeel', road);
-  controls.setDevice(R5.id, { motor });
+  controls.setDevice(R5.id, { motor, pushed: 0 });
   const rim = new PretendedRim(motor, 1.25, base);
   const game = new WheelForce(controls, () => {}, rim);
   game.update(1 / fps, t.car, R5);
@@ -148,7 +148,7 @@ async function against(push: number, rotation: number, base = BASE) {
   t.put(0);
   Object.assign(t.input, REAL);
   const controls = new Controls(null as never);
-  controls.setDevice(R5.id, { motor: 1 });
+  controls.setDevice(R5.id, { motor: 1, pushed: 0 });
   const [turns, half] = [rotation / 720, (rotation / 360) * Math.PI];
   const rim = new PretendedRim(1, turns, base);
   const game = new WheelForce(controls, () => {}, rim);
@@ -168,6 +168,12 @@ async function against(push: number, rotation: number, base = BASE) {
   }
   return { end, wall: stop * turns * 360, rests: rests.at(-1)!, trembles: Math.max(...rests) - Math.min(...rests) };
 }
+
+it.each([['sedan', 5, 270], ['sedan', 15, 200], ['sedan', 30, 100], ['supercar', 10, 270], ['full truck', 5, 270], ['full truck', 15, 200]] as const)(
+  'after a turn the wheel of the %s comes back by itself at %i mph, also in a base that is hard to turn', async (name, mph, degrees) => {
+    const { end } = await letGo(name, mph, degrees, { strength: 0.8, base: { ...BASE, rubs: 0.45 } });
+    expect(end).toBeLessThan(14);
+  });
 
 describe('where the steering wheel of the vehicle is at its end', () => {
   it.each([[900, 'as far as many'], [1080, 'further than the vehicle'], [1260, 'much further']])('a real one that turns %i degrees, %s, stops as well, and lies still', async (rotation) => {

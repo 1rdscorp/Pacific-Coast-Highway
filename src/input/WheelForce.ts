@@ -69,7 +69,8 @@ export class WheelForce {
   }
 
   private get way(): 1 | -1 | undefined {
-    return this.id === null ? undefined : this.controls.device(this.id).motor;
+    const { motor, pushed } = this.id === null ? {} as { motor?: undefined; pushed?: undefined } : this.controls.device(this.id);
+    return pushed === undefined ? undefined : motor;
   }
 
   /** Once per frame. `wheel` is the one that is plugged in and steers, `vehicle` what it drives: null while nobody drives with it. */
@@ -85,7 +86,7 @@ export class WheelForce {
       this.id = wheel.id;
       this.motor = 'looking';
       this.trouble = null;
-      wire.tell(`open ${numbers[1]} ${numbers[2]}`);
+      wire.tell(`open ${numbers[1]} ${numbers[2]} ${this.controls.device(wheel.id).pushed ?? 0}`);
     }
     const strength = this.controls.dial('wheelForce');
     this.feelHit(dt, vehicle);
@@ -114,6 +115,11 @@ export class WheelForce {
     if (this.ring > 0 && Math.abs(this.hit) > Math.abs(torque)) return;
     this.hit = torque * this.controls.dial('roadFeel');
     this.ring = this.lasts = RIM.hit.seconds / 2;
+  }
+
+  /** Shakes the wheel for a moment, so that the player can feel that it works. */
+  shake(): void {
+    if (this.motor === 'ready' && this.slack) this.wire?.tell('shake');
   }
 
   /** Turns the wheel a little to find out which way its motor works. */
@@ -155,7 +161,7 @@ export class WheelForce {
       if (word === 'gone') this.id = null; // the program for the motor has ended: ask anew
     } else if (word === 'tried' && this.motor === 'trying') {
       const found = Number(rest[0]);
-      if (this.id && (found === 1 || found === -1)) this.controls.setDevice(this.id, { motor: found });
+      if (this.id && (found === 1 || found === -1)) this.controls.setDevice(this.id, { motor: found, pushed: Number(rest[1]) || 0 });
       else this.trouble = rest[0] === 'busy' ? 'busy' : 'still';
       this.motor = this.way ? 'ready' : 'new';
     } else if (word === 'error') {
