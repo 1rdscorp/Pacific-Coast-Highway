@@ -229,7 +229,8 @@ export class Chassis {
       for (const w of this.wheels) this.push(w);
       force.addScaledVector(velocity, -this.airDrag * velocity.length());
       if (downforce.front || downforce.rear) {
-        const flow = Math.max(0, velocity.dot(ahead)) ** 2;
+        // most of it is made by the air between the car and the road: with wheels off the ground, as when it climbs up on a rail, it is gone
+        const flow = this.wheels.every((w) => w.touching) ? Math.max(0, velocity.dot(ahead)) ** 2 : 0;
         force.addScaledVector(up, -(downforce.front + downforce.rear) * flow);
         torque.addScaledVector(left, (downforce.front * this.axles.front + downforce.rear * this.axles.rear) * flow); // positive lowers the nose
       }
