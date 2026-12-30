@@ -37,7 +37,7 @@ spokes, and children and loose sleeves away from a strong wheel.
 
 ## If the picture stands still
 
-If the game does not answer for twelve seconds, a window asks whether to wait or to start again on Low.
+If the game does not answer for twenty seconds, a window asks whether to wait or to start again on Low.
 
 The game writes down how it is doing: which graphics card it draws with, how long pictures take, and whether the card, the page or the program for the wheel has stopped. That is `log.txt` in the folder
 `%APPDATA%\Pacific Coast Highway`: press the Windows key and R, enter that, and there it is. Nothing of it leaves the computer unless you send it to somebody. It holds the names of the processor and of the graphics card,

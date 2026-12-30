@@ -32,3 +32,12 @@ for (const name of names) {
 }
 const all = Object.groupBy(events.filter((e) => /D3D|HLSL|compile|link/i.test(e.name)), (e) => e.name);
 console.log('\nnames about shaders:', Object.entries(all).map(([n, l]) => `${n} ${l.length}`).join(', '));
+
+// what must not happen again. That machine has no graphics card: pictures take half a second there, and the longest waits are for shaders
+const longest = Math.max(...frames.map(([, ms]) => ms));
+const bad = [
+  error && 'the drive did not end', said.some((m) => /gone:|CONTEXT_LOST|stopped drawing/.test(m)) && 'the graphics process has stopped', said.some((m) => /error X\d+/.test(m)) && 'Direct3D cannot make one of the shaders',
+  longest > 40_000 && `the picture stood still for ${Math.round(longest / 1000)} s`, !(stats?.dust > 20) && 'there was no dust',
+].filter(Boolean);
+console.log(bad.length ? `\nFAIL ${bad.join('; ')}` : `\nAll is well. The longest wait was ${(longest / 1000).toFixed(1)} s`);
+process.exit(bad.length ? 1 : 0);

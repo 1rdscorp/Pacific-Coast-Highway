@@ -3,7 +3,7 @@ name: Freezes on Windows
 on:
   workflow_dispatch:
   push:
-    paths: ['windows/freezes.*', 'windows/trace.mjs', '.github/workflows/freezes.yml']
+    paths: ['src/**', 'windows/freezes.*', 'windows/trace.mjs', '.github/workflows/freezes.yml']
 permissions:
   contents: read
 concurrency:
@@ -27,11 +27,12 @@ jobs:
           echo '{"name":"pacific-coast-highway","main":"main.cjs"}' > ../windows/package.json
       - shell: bash
         run: |
-          mkdir -p seen
-          for round in first; do
-            PCH_FREEZES="$(cygpath -w "$PWD/seen/$round.json")" ./electron/electron.exe windows --use-angle=d3d11-warp --ignore-gpu-blocklist --enable-unsafe-swiftshader || echo "ended with $?"
-            node windows/freezes.mjs seen/$round.json || true
+          mkdir -p seen; bad=0
+          for quality in medium high; do
+            PCH_QUERY="quality=$quality" PCH_FREEZES="$(cygpath -w "$PWD/seen/$quality.json")" ./electron/electron.exe windows --use-angle=d3d11-warp --ignore-gpu-blocklist --enable-unsafe-swiftshader || bad=1
+            node windows/freezes.mjs seen/$quality.json || bad=1
           done
+          exit $bad
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: freezes, path: seen, if-no-files-found: ignore }
