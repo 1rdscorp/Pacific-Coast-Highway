@@ -130,7 +130,7 @@ stays put until you accelerate. With the full truck, go down hills with the engi
 | `npm run build` | Makes a finished copy in `dist/` for any web host. `npm run preview` shows it |
 | `npm run build:share` | The same in `dist-share/`, for web hosts that refuse binary files or send everything as it is: map data and models become text, and the models are packed first |
 | `npm run measure` | Tests the car (0 to 60, braking, skidpad...) on dry and wet roads and compares it with real ones: [docs/CAR.md](docs/CAR.md) |
-| `npm run measure -- supercar` | The same for the supercar, on a dry road and one wet stop, next to real ones of the 1990s |
+| `npm run measure -- supercar` | The same for the supercar, on a dry road and one wet stop, next to real ones of the 1990s and to what we aimed at |
 | `npm run measure -- truck` | The same for the truck (hills, air brakes, hot drums, tipping over...): [docs/TRUCK.md](docs/TRUCK.md) |
 | `npm test` | Checks the map, the models, the car, the truck, the traffic and the sounds, crashes into every guardrail, and drives the whole route in both directions with the car, the supercar and the truck, in the rain and at night too, and long stretches of it among others. A robot makes every delivery and takes every lesson. That takes about half an hour: 34 minutes on a computer with four processors that was busy with other things as well |
 | `npm run test:weather` | Drives the whole route with every vehicle in every weather, by day and by night: 30 rides in about an hour |

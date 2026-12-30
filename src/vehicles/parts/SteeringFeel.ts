@@ -75,9 +75,9 @@ export class SteeringFeel implements Rim {
       const own = w.spec.trail * Math.max(0, 1 - w.slip / LIGHT) * clamp(w.vx, -1, 1);
       torque -= (n.caster + own) * w.fy * rolls;
       torque -= n.scrub * Math.sign(w.spec.x) * w.fx * rolls; // the left one, braked, pulls to the left
-      torque -= n.lifts * w.load * w.steer;
+      torque -= n.lifts * w.load * w.steer * rolls; // nor does it push while it stands
       const { tyre } = w.spec;
-      stiff += (n.caster + own) * rolls * tyre.stiffAcross(w.load, w.surface) * w.water.stiffness * Math.max(0, 1 - w.slip / LIGHT) + n.lifts * w.load;
+      stiff += (n.caster + own) * rolls * tyre.stiffAcross(w.load, w.surface) * w.water.stiffness * Math.max(0, 1 - w.slip / LIGHT) + n.lifts * w.load * rolls;
       load += w.load;
     }
     const { from, rolls: moves, share, fast } = RIM.home;
@@ -88,7 +88,7 @@ export class SteeringFeel implements Rim {
     this.stiffness = (Math.max(0, stiff) * n.hands) / ratio ** 2 + (home / whole) * (1 - Math.tanh(turned / whole) ** 2);
     const parked = 1 - smoothstep(...RIM.parked, slowest);
     this.friction = n.friction + (load > 0 ? n.parking * parked : 0);
-    this.damper = lerp(n.damper[0]!, n.damper[1]!, smoothstep(...RIM.calms, slowest)) * Math.max(1, slowest / RIM.calms[1]) ** 1.6;
+    this.damper = lerp(n.damper[0]!, n.damper[1]!, smoothstep(...RIM.calms, slowest)) * Math.max(1, slowest / RIM.calms[1]) ** 1.6 + (load > 0 ? RIM.oil * parked : 0);
   }
 
   /** It has been put down somewhere else, or sleeps. */

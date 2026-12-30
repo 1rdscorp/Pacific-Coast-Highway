@@ -64,6 +64,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--fog); 
 :where(#ui) :where(a) { color: inherit; pointer-events: auto; text-underline-offset: 0.18em; }
 :where(#ui) :where(button, input) { font: inherit; color: inherit; pointer-events: auto; }
 :where(#ui) :where(button) { cursor: pointer; }
+/* Nobody has touched the mouse for a while on the road (QuietPointer.ts). */
+.no-pointer, .no-pointer * { cursor: none !important; }
 :where(#ui) :focus-visible, :where(#ui.by-pad) :focus { outline: 3px solid var(--focus); outline-offset: 3px; }
 
 .visually-hidden {

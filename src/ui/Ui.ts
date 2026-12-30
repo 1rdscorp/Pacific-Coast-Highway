@@ -29,6 +29,7 @@ import { HelpPanel } from './HelpPanel';
 import { LoadingScreen } from './LoadingScreen';
 import { MirrorFrames } from './MirrorFrames';
 import { PadMenu } from './PadMenu';
+import { QuietPointer } from './QuietPointer';
 import { codesOf } from './prompts';
 import { RouteMap } from './map/RouteMap';
 import { ResultPanel } from './ResultPanel';
@@ -119,6 +120,7 @@ export class Ui {
   private readonly loading: LoadingScreen;
   private readonly display: DrivingDisplay;
   private readonly toasts = new Toasts();
+  private readonly pointer = new QuietPointer();
   private readonly arrangement: Arrangement;
   /** The truck's mirrors. */
   readonly mirrors = new MirrorFrames();
@@ -284,6 +286,7 @@ export class Ui {
   /** Called at every frame, right after what is plugged in has been read: gamepads work the menus, too. */
   update(dt: number): void {
     this.padMenu.update(dt);
+    this.pointer.update(dt, !this.blocking);
     if (this.panel === 'controls') this.built!.controls.update(dt);
   }
 

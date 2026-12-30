@@ -132,14 +132,14 @@ export class Car implements Vehicle {
     this.body.recomputeMassPropertiesFromColliders(); // without this Rapier thinks the car weighs nothing
 
     const tyres = tyresOf(CAR);
-    this.chassis = new Chassis(physics, this.body, inertia, CAR.airDrag, wheelSpecs(CAR, tyres));
+    this.chassis = new Chassis(physics, this.body, inertia, CAR.airDrag, wheelSpecs(CAR, tyres), CAR.downforce);
     this.advice = new WaterAdvice(this.chassis.wheels, (message) => ctx.say?.(message));
     this.engine = new Engine(CAR.engine);
     this.gearbox = new Gearbox(CAR.gearbox, this.engine, this.chassis.wheels.filter((w) => w.spec.driven));
     this.brakes = new Brakes(CAR.brakes, this.chassis, CAR.mass * G);
     this.stability = new StabilityControl(CAR.stability, this.chassis);
     this.feet = new Feet(CAR, this.gearbox, this.chassis);
-    this.rim = new SteeringFeel(CAR.rim, this.chassis.wheels.slice(0, 2), CAR.steering.ratio, { rpm: () => this.engine.rpm, abs: () => this.brakes.active });
+    this.rim = new SteeringFeel(CAR.rim, this.chassis.wheels.slice(0, 2), CAR.steering.ratio, { abs: () => this.brakes.active });
     this.steering = new Steering(CAR.steering, CAR.wheelbase, FRONT, CAR.track.front, understeer(CAR, tyres), CAR.tires);
     this.handling = {
       steerFor: (curvature, pull) => this.steering.handsFor(curvature, pull), rearAxle: REAR, nose: MIDDLE + CAR.bodyAhead + CAR.size.length / 2, tail: this.tail, half: CAR.size.width / 2,

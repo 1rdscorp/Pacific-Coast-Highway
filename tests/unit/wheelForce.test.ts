@@ -147,6 +147,23 @@ describe('in the Windows program', () => {
     expect(parts()[1]).toBeCloseTo(0.7, 5);
   });
 
+  it('is as stiff as the player wants, and shakes the same all the while', () => {
+    const { force, say, last, controls } = setUp(1);
+    force.update(1 / 60, null, wheel());
+    say('open MOZA R5');
+    const parts = (torque: number, shake: number) => {
+      force.update(1 / 60, asVehicle(vehicle([torque], [shake])), wheel(), TURNED);
+      const [, , , friction, damper, stiffness, , , , , pull] = last()!.split(' ').map(Number);
+      return [friction!, damper!, stiffness!, pull!];
+    };
+    const [now, shaken] = [parts(1, 0), parts(0, 1)];
+    for (const stiff of [0.5, 2]) {
+      controls.turn('wheelStiffness', stiff);
+      parts(1, 0).forEach((v, k) => expect(v).toBeCloseTo(now[k]! * stiff, 2));
+      expect(parts(0, 1)[3]).toBeCloseTo(shaken[3]!, 3);
+    }
+  });
+
   it('knocks for a moment when something small is run over', () => {
     const { force, say, last } = setUp(1);
     force.update(1 / 60, null, wheel());

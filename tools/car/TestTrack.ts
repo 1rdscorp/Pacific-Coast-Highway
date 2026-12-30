@@ -28,6 +28,8 @@ export interface TrackOptions {
   /** How wet the road is, 0 to 1, and how deep water stands on it, millimetres: everywhere, or at a place. */
   wet?: number;
   water?: number | ((x: number, z: number) => number);
+  /** Where the middle of the road is with its yellow line, metres to the left of where the car starts. Without it there is none. */
+  line?: number;
 }
 
 /** Metres. Only for driving on: when bodywork touches a slab as large as this, Rapier now and then pushes it the wrong way. */
@@ -53,7 +55,7 @@ export class TestTrack<V extends Car | Truck = Car> {
   }
 
   private static async with<V extends Car | Truck>(options: TrackOptions, make: (physics: PhysicsWorld, ctx: VehicleContext) => V): Promise<TestTrack<V>> {
-    const { grade = 0, bank = 0, surface = 'asphalt', water = 0 } = options;
+    const { grade = 0, bank = 0, surface = 'asphalt', water = 0, line } = options;
     const origin = new FloatingOrigin();
     const physics = await PhysicsWorld.create(origin);
     const normal = new THREE.Vector3(-bank, 1, -grade).normalize();
@@ -63,7 +65,7 @@ export class TestTrack<V extends Car | Truck = Car> {
     const height = (x: number, z: number): number => bank * x + grade * z;
     const sample = (x: number, z: number): GroundSample => ({
       height: height(x, z), nx: normal.x, ny: normal.y, nz: normal.z, surface: typeof surface === 'function' ? surface(x, z) : surface,
-      onRoad: true, bridge: false, s: null, d: null,
+      onRoad: true, bridge: false, s: line === undefined ? null : z, d: line === undefined ? null : x - line,
     });
     const said: string[] = [];
     /** `options` may be changed while the test runs: it can begin to rain. */

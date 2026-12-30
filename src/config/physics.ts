@@ -140,9 +140,11 @@ export const PHYSICS = {
     /** So many N m at the rim are all that a motor gives with the slider at 100%, whatever it can really do: 5.5 makes them real on a small base. Beyond `soft` of that it comes nearer and nearer, but never cuts off. */
     full: 5.5,
     soft: 0.7,
-    /** Speeds between which the forces of a rolling tire fade in, and those up to which it is as hard to turn as standing still, m/s. */
+    /** Speeds between which the forces of a rolling tire fade in, and those up to which it turns as it does standing still, m/s. */
     rolls: [0.3, 2.5] as [number, number],
     parked: [0.2, 3] as [number, number],
+    /** N m more for each turn per second while the vehicle stands: it turns as in oil then, and nothing is felt of it as long as nobody turns it. */
+    oil: 1.8,
     /**
      * What brings the wheel back after a slow bend, as `returns` of each vehicle, N m: in full from so many degrees of the steering wheel on, fading in between these speeds, m/s, and down to this
      * share between the other two, where the tires do it by themselves. Without it a wheel in a small motor would stay where it is up to 15 mph.
@@ -156,7 +158,7 @@ export const PHYSICS = {
      * the vehicle reaches that end at this share of its own way, a little before its own stop, or one would only feel that.
      */
     stop: { gives: 0.015, ends: 0.98 },
-    /** What shakes it (RoadFeel.ts), N m and m/s. How much of the road and of the engine gets through stands under `rim` of each vehicle. The player has a slider for all of it. */
+    /** What shakes it (RoadFeel.ts), N m and m/s. Smooth asphalt is hardly felt and an idling engine not at all, so that whatever is felt means something. How much of the road gets through stands under `rim` of each vehicle. The player has a slider for all of it. */
     shakes: {
       /** The road: how long its waves are, meters, and how much of each there is. Waves that come more often than `most` times a second are left out. */
       bumps: { lengths: [[0.45, 0.45], [1.3, 0.4], [3.7, 0.25]] as [number, number][], most: 48, between: [0.8, 14] as [number, number] },
@@ -168,8 +170,11 @@ export const PHYSICS = {
       slides: { most: 2.4, from: [0.95, 1.8] as [number, number], between: [2, 7] as [number, number], times: 22 },
       /** Anti-lock brakes at work: so hard, so many times a second. */
       abs: { hard: 1.1, times: 14 },
-      /** The engine is felt up to so many turns a second. */
-      engine: { fades: [18, 40] as [number, number] },
+      /**
+       * The double yellow line has dents ground into it, and a front tire on it makes the wheel rumble: so hard, one dent every so many meters, but never more than so many a second, which a motor could not
+       * follow. `aside`: the outer edge of the paint, from the middle of the road. From the first speed on, in full at the second.
+       */
+      line: { most: 2.6, every: 0.305, times: 26, aside: 0.19, between: [0.5, 4] as [number, number] },
       /** A reflector on the center line under a front tire. */
       marker: 2.6,
     },
@@ -190,6 +195,8 @@ export const PHYSICS = {
     inertia: { pitch: 2700, yaw: 2950, roll: 600 },
     /** Newtons of air drag at 1 m/s; it grows with the square of the speed. */
     airDrag: 0.372,
+    /** Newtons with which the air presses it onto the road at 1 m/s, over each axle. That grows with the square of the speed as well. More behind than in front keeps it calm when it is fast. */
+    downforce: { front: 0, rear: 0 },
     /** How quickly auto-drive gets going with it on the flat, m/s^2: it has to know that to judge a gap. */
     pulls: 2.4,
 
@@ -300,7 +307,7 @@ export const PHYSICS = {
     },
 
     /** What the driver feels in the steering wheel: see SteeringFeel.ts. `hands` is what the power steering leaves over: less makes it lighter. */
-    rim: { caster: 0.016, scrub: 0.012, lifts: 0.008, hands: 0.3, friction: 0.25, parking: 2, damper: [0.6, 5], returns: 1.9, road: 1.5, engine: 0.07 },
+    rim: { caster: 0.016, scrub: 0.012, lifts: 0.008, hands: 0.3, friction: 0.25, parking: 0.3, damper: [0.6, 5], returns: 1.9, road: 0.13 },
 
     steering: {
       /** Largest angle of the front wheels, radians, and turns of the steering wheel for each turn of theirs. */
@@ -515,7 +522,7 @@ export const PHYSICS = {
   },
 
   /**
-   * The supercar, as they were in the 1990s: light, twelve cylinders behind the seats, and the driver in the middle. `npm run measure -- supercar` puts it through its tests and
+   * The supercar, as they were in the 1990s, on the tires and with the downforce of today: light, twelve cylinders behind the seats, and the driver in the middle. `npm run measure -- supercar` puts it through its tests and
    * compares it with real ones. What has no comment here means the same as under `sedan`.
    */
   supercar: {
@@ -525,6 +532,7 @@ export const PHYSICS = {
     drive: 'rear' as 'front' | 'rear' | 'all',
     inertia: { pitch: 1450, yaw: 1600, roll: 360 },
     airDrag: 0.355,
+    downforce: { front: 0.4, rear: 0.75 }, // at 100 mph 230 kg more on the tires, that weigh nothing in a bend
     pulls: 3.2,
 
     // these have to fit the model in public/models/vehicles/supercar.glb
@@ -560,10 +568,10 @@ export const PHYSICS = {
     },
 
     tires: {
-      grip: { across: 1.07, along: 1.13 },
+      grip: { across: 1.27, along: 1.25 },
       nominalLoad: 3400,
       loadSensitivity: { across: 0.15, along: 0.07 },
-      stiffness: { across: 21.5, along: 23 },
+      stiffness: { across: 22.5, along: 25 },
       stiffnessLimit: 1.7,
       peakAngle: 0.115,
       carcass: { along: 460000, across: 160000 },
@@ -571,12 +579,12 @@ export const PHYSICS = {
       tread: 6,
       floats: 26,
       /** A wider tire holds as well with more on it, but swims up sooner. */
-      rear: { nominalLoad: 4700, carcass: { along: 560000, across: 200000 }, floats: 24.5 },
+      rear: { nominalLoad: 4700, stiffness: { across: 27, along: 27 }, carcass: { along: 600000, across: 260000 }, floats: 24.5 },
     },
 
     suspension: {
-      front: { rideFrequency: 1.45, bump: 0.3, rebound: 0.6, antiRollBar: 19000, rollCenter: 0.035, antiDive: 0.1, rollSteer: 0.02, up: 0.05, down: 0.06 },
-      rear: { rideFrequency: 1.75, bump: 0.3, rebound: 0.6, antiRollBar: 4000, rollCenter: 0.075, antiDive: 0.12, rollSteer: 0.02, up: 0.055, down: 0.07 },
+      front: { rideFrequency: 1.75, bump: 0.36, rebound: 0.68, antiRollBar: 27000, rollCenter: 0.035, antiDive: 0.14, rollSteer: 0.03, up: 0.05, down: 0.06 },
+      rear: { rideFrequency: 2.05, bump: 0.36, rebound: 0.68, antiRollBar: 6000, rollCenter: 0.075, antiDive: 0.14, rollSteer: 0.03, up: 0.055, down: 0.07 },
       knee: 0.2,
       aboveKnee: 0.6,
       stop: 160000,
@@ -584,14 +592,14 @@ export const PHYSICS = {
       metal: 9,
     },
 
-    /** No power steering, as in the real ones of that time: heavy, and full of what the road does. */
-    rim: { caster: 0.018, scrub: 0.016, lifts: 0.010, hands: 0.65, friction: 0.25, parking: 3.4, damper: [0.8, 9], returns: 2.1, road: 2.4, engine: 0.2 },
+    /** No power steering, as in the real ones of that time: heavy. */
+    rim: { caster: 0.018, scrub: 0.016, lifts: 0.010, hands: 0.55, friction: 0.25, parking: 0.5, damper: [0.8, 9], returns: 2.1, road: 0.18 },
 
     steering: {
       maxAngle: 0.56,
-      ratio: 14,
+      ratio: 15,
       ackermann: 0.6,
-      compliance: 1.5e-6,
+      compliance: 5.0e-6,
       wheelRate: 1.9,
       corneringLimit: 0.8,
       reversingLimit: 0.3,
@@ -658,12 +666,12 @@ export const PHYSICS = {
 
     /** Real ones of that time had none of it. Here it is on at first; X switches it off. */
     stability: {
-      tolerance: 0.08,
-      tolerancePull: 1.7,
+      tolerance: 0.07,
+      tolerancePull: 1.5,
       toleranceShare: 0.05,
-      drift: 0.095,
-      tail: { gain: 8000, most: 2600 },
-      nose: { gain: 3000, most: 1200 },
+      drift: 0.085,
+      tail: { gain: 9500, most: 3200 },
+      nose: { gain: 3400, most: 1500 },
       letGo: { gain: 5, least: 0.15 },
       above: 5,
       possible: 0.93,
@@ -830,7 +838,7 @@ export const PHYSICS = {
 
     /** Everything happens more slowly than in the car: a big wheel, 19 turns of it for one of the front wheels. */
     /** What the driver feels in the steering wheel: see SteeringFeel.ts. A large wheel with much power steering: slow, heavy with friction, and little of the road. */
-    rim: { caster: 0.035, scrub: 0.02, lifts: 0.012, hands: 0.055, friction: 0.5, parking: 2.2, damper: [1, 4], returns: 2.4, road: 1.1, engine: 0.25 },
+    rim: { caster: 0.035, scrub: 0.02, lifts: 0.012, hands: 0.055, friction: 0.5, parking: 0.4, damper: [1, 4], returns: 2.4, road: 0.12 },
 
     steering: {
       maxAngle: 0.76,

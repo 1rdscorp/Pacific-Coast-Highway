@@ -42,7 +42,7 @@ export const LOOK = {
   },
   /**
    * Dents ground into the middle of the road, under the yellow lines, to wake up whoever drifts across. Caltrans proposed them for Highway 1 in Monterey County in 2020;
-   * they are 5 inches long and 5/16 inch deep, and here one every foot, half filled with paint and dirt. Tyres do not feel them in the game.
+   * they are 5 inches long and 5/16 inch deep, and here one every foot, half filled with paint and dirt. The car does not bounce on them; a steering wheel that pushes back rumbles (`rim.shakes.line` in config/physics.ts).
    */
   rumble: { every: 128 / 420, long: 0.127, wide: 0.34, deep: 0.004, dark: 0.2 },
   /**

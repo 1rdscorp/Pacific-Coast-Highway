@@ -141,21 +141,25 @@ Milliken, Pacejka). They agree within about 3 percent.
 ## The supercar
 
 A car of no real maker, after the fastest road cars of the 1990s: 2,820 lb, a 6.1 liter V12 behind the seats with about 590 hp, rear-wheel drive, six gears, wide tires, and the driver in the
-middle with a seat on either side. Its numbers are under `supercar` in the same file. `npm run measure -- supercar` compares it with real ones:
+middle with a seat on either side. It stands on tires as good as those of today, on firmer springs, and the air presses it onto the road, so it holds, brakes and gets going better than the real ones did. Its numbers
+are under `supercar` in the same file. `npm run measure -- supercar` compares it with real ones and with what we aimed at:
 
 | Test | This supercar | Real ones of that time |
 |---|---|---|
-| 0 to 60 mph | 3.4 s | 3.2 to 3.9 s |
-| 0 to 100 mph | 6.7 s | 6.3 to 7.9 s |
-| Quarter mile | 11.1 s at 134 mph | 11.1 to 12.1 s at 123 to 138 mph |
+| 0 to 60 mph | 3.1 s | 3.2 to 3.9 s |
+| 0 to 100 mph | 6.4 s | 6.3 to 7.9 s |
+| Quarter mile | 10.9 s at 135 mph | 11.1 to 12.1 s at 123 to 138 mph |
 | Top speed | 205 mph | 200 to 240 mph |
-| 60 to 0 mph | 114 ft | no test found, so we aimed at 105 to 125 ft |
-| Most sideways pull on a circle | 0.99 g | no test found, so we aimed at 0.92 to 1.02 g |
+| 60 to 0 mph | 100 ft | no test found, so we aimed at 92 to 110 ft |
+| Most sideways pull on a circle | 1.20 g | no test found, so we aimed at 1.10 to 1.28 g |
 
 The real figures are published tests and data of the McLaren F1 ([autozine][s1], [a quarter mile run][s2]), the Jaguar XJ220 ([evo][s3]) and the Ferrari F40 ([HotCars][s4]). Only these facts were used.
 
 What is easier than in a real one: it changes gears by itself until you press T, it has anti-lock brakes, and it comes with stability and traction control. The real ones had none of these.
-X switches stability and traction control off. Then it spins when you floor it in a bend in a low gear, most of all with a real steering wheel; with the keys the game helps you a little.
+X switches stability and traction control off. On a dry road it then stays in line in most bends, also when you floor it or lift off. In the rain it spins when you floor it in a bend in a low gear, most of all with a real
+steering wheel; with the keys the game helps you a little.
+
+`downforce` says how hard the air presses it down, in front and behind. More behind than in front makes it calmer the faster it goes.
 
 [s1]: https://w.autozine.org/Archive/McLaren/classic/F1.html
 [s2]: https://www.dragtimes.com/McLaren-F1-Timeslip-3985.html

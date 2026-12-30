@@ -104,11 +104,11 @@ export class WheelForce {
     const { friction, damper, stiffness } = vehicle.rim;
     const blow = this.ring > 0 ? (this.hit * this.ring) / this.lasts : 0;
     const say = (v: number) => Number(v.toFixed(4)).toString();
-    const road = this.controls.dial('roadFeel');
-    const forces = torques.map((t, k) => say(shareOf(t + blow + road * (shakes[k] ?? 0), strength))).slice(-16);
+    const [road, stiff] = [this.controls.dial('roadFeel'), this.controls.dial('wheelStiffness')];
+    const forces = torques.map((t, k) => say(shareOf(t * stiff + blow + road * (shakes[k] ?? 0), strength))).slice(-16);
     // a stop is a stop, also for somebody who likes a light wheel
     const wall = turned.stop ? [turned.stop, Math.min(1, 0.5 + strength), RIM.stop.gives] : [0, 0, 0];
-    const calm = strength / RIM.full;
+    const calm = (stiff * strength) / RIM.full;
     // what the program has turned round by itself it goes on turning round, so it is told the old way until it opens the wheel again
     wire.tell(`force ${this.turnedRound ? -this.way! : this.way} ${Math.round(clamp(dt, 0.004, 0.1) * 1000)} ${say(friction * calm)} ${say(damper * calm)} ${say(stiffness * turned.half * calm)} ${say(turned.at)} ${wall.map(say).join(' ')} ${forces.join(' ')}`);
   }

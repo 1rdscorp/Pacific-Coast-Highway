@@ -167,7 +167,9 @@ export const DIALS = {
   brakePressure: dial(0.5, 2, 0.05, 1),
   /** How strongly it pushes back, only in the Windows program: 1 is all that its motor can do in the hardest bend. */
   wheelForce: dial(0, 1, 0.05, 0.8),
-  /** How much the road, sliding tires and the engine shake it, on top of that. */
+  /** How heavy it is to turn, and how hard it goes back to the middle, 1 for as the vehicle is. What shakes it stays the same. */
+  wheelStiffness: dial(0.2, 2, 0.05, 1),
+  /** How much the yellow line, rough ground and sliding tires shake it, on top of that. */
   roadFeel: dial(0, 2, 0.05, 1),
   /** With real pedals: whether pressing the brake once more after stopping selects reverse. */
   brakeReverses: onOff(0),

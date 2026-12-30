@@ -29,8 +29,9 @@ export const DIAL_TEXTS: Record<DialName, DialText> = {
   vibration: { on: ['gamepad'], name: 'Vibration', ends: ['Off', 'Strong'], show: percent },
   wheelSteering: { on: ['wheel'], name: 'Steering around the middle', ends: ['Calm', 'Direct'], says: 'At 100%, the wheel on the screen turns as yours does.', show: percent },
   brakePressure: { on: ['wheel'], name: 'Brake pedal', ends: ['Light', 'Firm'], says: 'How hard you have to press for full braking.', show: percent },
-  wheelForce: { on: ['wheel'], name: 'Feedback', ends: ['Off', 'Strong'], says: 'How hard your wheel pushes back.', show: percent },
-  roadFeel: { on: ['wheel'], name: 'Road feel', ends: ['Off', 'Strong'], says: 'How much bumps, gravel and sliding tires shake your wheel.', show: percent },
+  wheelForce: { on: ['wheel'], name: 'Feedback', ends: ['Off', 'Strong'], says: 'How strong everything is that you feel in your wheel.', show: percent },
+  wheelStiffness: { on: ['wheel'], name: 'Stiffness', ends: ['Light', 'Stiff'], says: 'How heavy your wheel is to turn, and how firmly it returns to the middle.', show: percent },
+  roadFeel: { on: ['wheel'], name: 'Road feel', ends: ['Off', 'Strong'], says: 'How much the yellow line, gravel and sliding tires shake your wheel.', show: percent },
   brakeReverses: { on: ['wheel'], name: 'Reverse with the brake', says: 'Stop, let go, then press the brake again to back up.', show: onOff },
   seatView: { on: ['view'], ...SEAT_VIEW },
   truckSeatView: { on: ['view'], ...SEAT_VIEW }, // the page shows the one for the vehicle that is there

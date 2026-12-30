@@ -1,6 +1,7 @@
-/** The supercar on an endless flat track: is it as quick as real ones, and can somebody with a keyboard drive it? What it shares with the sedan is tested there: sedan.test.ts. */
+/** The supercar on an endless flat track: is it as quick as it is meant to be, and can somebody with a keyboard drive it? What it shares with the sedan is tested there: sedan.test.ts. */
 import { describe, expect, it } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
+import { SEDAN } from '../../src/vehicles/Sedan';
 import { SUPERCAR } from '../../src/vehicles/Supercar';
 import { braking, sineWithDwell } from '../../tools/car/measure';
 import { fill, SUPERCAR_SHEETS } from '../../tools/car/report';
@@ -15,7 +16,7 @@ const drift = (t: Awaited<ReturnType<typeof create>>) => Math.abs(Math.atan2(t.c
 
 describe('the test sheet', () => {
   for (const sheet of SUPERCAR_SHEETS) {
-    it(`${sheet.title}: like the supercars of the 1990s`, async () => {
+    it(`${sheet.title}: as it is meant to be`, async () => {
       for (const { what, unit, value, real: [low, high] } of await fill(sheet)) {
         expect(value, `${what}, ${unit}`).toBeGreaterThanOrEqual(low);
         expect(value, `${what}, ${unit}`).toBeLessThanOrEqual(high);
@@ -50,7 +51,8 @@ describe('weight', () => {
     const { chassis } = t.car;
     const [fl, fr] = chassis.wheels;
     const tyres = -chassis.accelerating - (CAR.airDrag * chassis.forward ** 2) / CAR.mass;
-    expect((fl!.load + fr!.load) / WEIGHT).toBeCloseTo(CAR.weightOnFront + (tyres / G) * (CAR.centerOfMassHeight / CAR.wheelbase), 2);
+    const air = (CAR.downforce.front * chassis.forward ** 2) / WEIGHT;
+    expect((fl!.load + fr!.load) / WEIGHT).toBeCloseTo(CAR.weightOnFront + air + (tyres / G) * (CAR.centerOfMassHeight / CAR.wheelbase), 2);
   });
 });
 
@@ -105,6 +107,52 @@ describe('with keys', () => {
   });
 });
 
+describe('on the road', () => {
+  it('the air presses it down the harder the faster it goes, more of that behind', async () => {
+    const t = await create();
+    const loads = (mph: number) => {
+      t.put(mph * MPH);
+      Object.assign(t.input, REAL);
+      let [front, rear, n] = [0, 0, 0];
+      t.run(3, () => {
+        t.input.throttle = t.mph < mph ? 0.4 : 0.1;
+        const [a, b, c, d] = t.car.chassis.wheels;
+        if (t.time > 1) [front, rear, n] = [front + a!.load + b!.load, rear + c!.load + d!.load, n + 1];
+      });
+      return (front + rear) / n / WEIGHT;
+    };
+    expect(loads(20)).toBeCloseTo(1, 1);
+    expect(loads(100)).toBeGreaterThan(1.13);
+    expect(loads(150)).toBeGreaterThan(1.3);
+  });
+
+  it('answers a few degrees at the wheel no more nervously than the sedan does, at any speed', async () => {
+    const pull = async (kind: typeof SUPERCAR, mph: number) => {
+      const t = await TestTrack.create({ kind });
+      t.put(mph * MPH);
+      const steer = (8 / 180) * Math.PI / t.car.steeringLock;
+      Object.assign(t.input, REAL);
+      t.run(4, () => {
+        t.input.throttle = t.mph < mph ? 0.4 : 0.1;
+        if (t.time > 1) t.input.steer = steer;
+      });
+      return Math.abs(t.car.chassis.cornering) / G;
+    };
+    for (const mph of [40, 70, 100]) expect(await pull(SUPERCAR, mph), `${mph} mph`).toBeLessThan(1.3 * await pull(SEDAN, mph));
+  });
+
+  it('stays in line without stability control when one lifts or floors it in a bend on a dry road', async () => {
+    for (const [mph, pedal] of [[60, 0], [90, 0], [40, 1], [70, 1]] as const) {
+      const t = await create();
+      t.put(mph * MPH);
+      t.car.stability.off = true;
+      Object.assign(t.input, REAL, { steer: t.car.steering.handsFor((0.65 * G) / (mph * MPH) ** 2, 0.65 * G) });
+      t.run(1.5, () => { t.input.throttle = t.mph < mph ? 0.4 : 0; });
+      t.run(2.5, () => { t.input.throttle = pedal; expect(drift(t), `${mph} mph, pedal ${pedal}`).toBeLessThan(0.12); });
+    }
+  });
+});
+
 describe('the driver', () => {
   it('without stability control has to look after the tail himself', async () => {
     const most = (r: Awaited<ReturnType<typeof sineWithDwell>>) => Math.max(...r.map((q) => q.drift));
@@ -113,9 +161,9 @@ describe('the driver', () => {
     expect(free).toBeGreaterThan(2 * caught);
   });
 
-  it('spins when the pedal goes to the floor in a bend without it, and stays in line with it', async () => {
+  it('spins when the pedal goes to the floor in a wet bend without it, and stays in line with it', async () => {
     for (const off of [false, true]) {
-      const t = await create();
+      const t = await TestTrack.create({ kind: SUPERCAR, wet: 1 });
       t.put(35 * MPH);
       if (off) expect(t.car.command('stability')).toMatch(/off/);
       Object.assign(t.input, { ...REAL, steer: 0.1 });

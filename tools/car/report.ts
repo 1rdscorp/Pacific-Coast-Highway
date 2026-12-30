@@ -133,7 +133,7 @@ export const SUPERCAR_SHEETS: Sheet[] = [
   {
     title: 'Speeding up (clock starts after one foot, as in car magazines)', run: () => test.launch(undefined, FAST),
     rows: {
-      to30: ['0 to 30 mph', 's', 1.4, 2.1, 1, true], to60: ['0 to 60 mph', 's', 3.2, 3.9, 1], to100: ['0 to 100 mph', 's', 6.3, 7.9, 1], quarter: ['quarter mile', 's', 11.1, 12.1, 1],
+      to30: ['0 to 30 mph', 's', 1.4, 2.1, 1, true], to60: ['0 to 60 mph', 's', 2.9, 3.6, 1, true], to100: ['0 to 100 mph', 's', 6.3, 7.9, 1], quarter: ['quarter mile', 's', 10.6, 11.8, 1, true],
       quarterMph: ['quarter mile', 'mph', 123, 138, 0],
     },
   },
@@ -149,7 +149,7 @@ export const SUPERCAR_SHEETS: Sheet[] = [
       return { sixty: sixty.feet, seventy: seventy.feet, wet: wet.feet, aside: await test.straightness(70, FAST), fast: await test.straightness(120, FAST), dive: sixty.dive };
     },
     rows: {
-      sixty: ['60 to 0 mph', 'ft', 105, 125, 0, true], seventy: ['70 to 0 mph', 'ft', 143, 170, 0, true], wet: ['60 to 0 mph on a wet road', 'ft', 128, 165, 0, true],
+      sixty: ['60 to 0 mph', 'ft', 92, 110, 0, true], seventy: ['70 to 0 mph', 'ft', 122, 148, 0, true], wet: ['60 to 0 mph on a wet road', 'ft', 108, 140, 0, true],
       aside: ['wanders from a straight line', 'ft', 0, 1, 1, true], fast: ['and from 120 mph', 'ft', 0, 2.5, 1, true], dive: ['nose goes down by', 'deg', 0.5, 2, 1, true],
     },
   },
@@ -161,7 +161,7 @@ export const SUPERCAR_SHEETS: Sheet[] = [
       return { g, understeer, roll, circle: await test.turningCircle(FAST), left1: Math.max(...hard.map((r) => r.at1)), drift: Math.max(...hard.map((r) => r.drift)) };
     },
     rows: {
-      g: ['most it can hold on a circle', 'g', 0.92, 1.02, 2, true], understeer: ['extra steering it needs', 'deg/g', 0.3, 2.5, 1, true], roll: ['lean', 'deg/g', 1.5, 3.5, 1, true],
+      g: ['most it can hold on a circle', 'g', 1.1, 1.28, 2, true], understeer: ['extra steering it needs', 'deg/g', 0.3, 2.5, 1, true], roll: ['lean', 'deg/g', 1.5, 3.5, 1, true],
       circle: ['turning circle', 'ft', 36, 44, 1, true], left1: ['swerve test: still turning 1 s later', '%', 0, 35, 0, true], drift: ['the tail swings out by', 'deg', 0, 10, 0, true],
     },
   },

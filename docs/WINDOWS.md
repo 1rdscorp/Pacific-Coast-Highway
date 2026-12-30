@@ -17,8 +17,8 @@ Settings and best results are kept in `%APPDATA%\Pacific Coast Highway`, apart f
 2. Start the game and press any button on the wheel. The game cannot use it before that.
 3. The menu says above the controls what the game sees of your wheel. When it says **feedback is off**, let go of the wheel and click **Switch it on**. The wheel turns a little to both sides: so the
    game finds out how its motor works, and that it really does. That takes up to nine seconds. **Feel it** then shakes the wheel for a moment. This is needed only once.
-4. Under **Change controls**, **Wheel and pedals**, there is a slider for how far your wheel turns: it should say what the wheel's own software says. **Feedback** sets how strong it is, 80% to begin with, and **Road feel** how much bumps, gravel and
-   sliding tires shake it.
+4. Under **Change controls**, **Wheel and pedals**, there is a slider for how far your wheel turns: it should say what the wheel's own software says. **Feedback** sets how strong everything is, 80% to begin with, **Stiffness** how
+   heavy the wheel is to turn and how firmly it returns to the middle, and **Road feel** how much the yellow line, gravel and sliding tires shake it.
 
 ### A profile for MOZA Pit House
 
@@ -38,15 +38,16 @@ the three dots, **Import Preset**. It was built after a file that Pit House 1.4 
 | Road Sensitivity | 10 | Where there is such a slider |
 
 What you feel: the wheel comes back to the middle by itself as soon as you roll, the harder the faster and the sharper you drive. Just before the front tires let go it gets *lighter*: that is the sign to ease off. Then it also
-shudders. The road is always there: its grain, now and then a crack or a patch, and the reflectors when you cross the center line. Gravel shakes it hard, anti-lock brakes hammer in it, a hit jerks it, and
-standing still it is heavy to turn. Where the steering wheel of the vehicle comes to its end, the motor stops yours. The supercar has no power steering, so it is nearly twice as heavy as the sedan. While auto-drive steers, and in every menu, the wheel is slack.
+shudders. Smooth asphalt is hardly felt, and an idling engine not at all. When a front tire comes onto the double yellow line the wheel rumbles, and gravel shakes it hard, anti-lock brakes hammer in it, and a hit
+jerks it. Where the steering wheel of the vehicle comes to its end, the motor stops yours. The supercar gets heavier than the sedan when it is driven hard. While auto-drive steers, and in every menu, the wheel is slack.
 
 | It does | What helps |
 |---|---|
 | nothing at all, though Forza Horizon can move the wheel | Turn off **Horizon compatibility mode** in MOZA Pit House. It is made for Forza, and keeps the force of all other games from the wheel |
 | run to one side by itself instead of coming back | Click **Reverse it** under **Change controls**, **Wheel and pedals**. Mostly the game notices that by itself after a moment. It comes from a profile in Pit House that turns the force round |
 | nothing at all | Click **Feel it** in the menu: the wheel has to shake. Close other games: a motor belongs to one program alone. Look in the wheel's own software whether its strength is at 0 |
-| feel smooth, with little of the road | Raise **Road feel**, and in MOZA Pit House "Road Sensitivity" to 8 or more: with a low number it swallows what the game sends |
+| feel too light or too heavy | **Stiffness** under **Change controls**, **Wheel and pedals** |
+| hardly shake on the yellow line or on gravel | Raise **Road feel**, and in MOZA Pit House "Road Sensitivity" to 8 or more: with a low number it swallows what the game sends |
 | stop too early or too late | Set the slider for how far your wheel turns to the same number as in the wheel's own software: "Maximum Steering Angle" in Pit House |
 | swing to and fro when you let go | Lower **Feedback**, or raise the damping in the wheel's own software |
 | feel weak, though **Feedback** is at 100% | Raise the strength in the wheel's own software: in MOZA Pit House "Game Force Feedback Intensity" and "Maximum Output Torque Limit" can both be at 100% for an R5 |

@@ -80,6 +80,8 @@ export class Wheel {
   /** Ticks since the ray last found it. */
   missed = 0;
   surface: Surface = 'asphalt';
+  /** Metres from the middle of the road, if it is on one. */
+  fromMiddle: number | null = null;
   /** Water that stands on it, millimetres, and what that and the wet road do to the tyre. */
   depth = 0;
   readonly water: Wetted = dry();

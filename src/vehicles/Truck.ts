@@ -179,7 +179,7 @@ export class Truck implements Vehicle {
     const turns = turning(load);
     const { insists } = TRUCK.steering;
     const steering = { ...TRUCK.steering, insists: { ...insists, limit: insists.limit[load] } };
-    this.rim = new SteeringFeel(TRUCK.rim, this.chassis.wheels.filter((w) => w.spec.steered), TRUCK.steering.ratio, { rpm: () => this.engine.rpm, abs: () => this.brakes.active });
+    this.rim = new SteeringFeel(TRUCK.rim, this.chassis.wheels.filter((w) => w.spec.steered), TRUCK.steering.ratio, { abs: () => this.brakes.active });
     this.steering = new Steering(steering, TRUCK.wheelbase, FRONT, TRUCK.track.front, turns.understeer, TRUCK.tires);
     this.handling = {
       steerFor: (curvature, pull) => this.steering.handsFor(curvature, pull), rearAxle: REAR, nose: FRONT + TRUCK.bodywork.nose, tail: TRUCK.bodywork.end - FRONT, half: size.width / 2,

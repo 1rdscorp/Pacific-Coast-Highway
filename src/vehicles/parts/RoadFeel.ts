@@ -1,18 +1,18 @@
 /**
- * What shakes the steering wheel besides the forces of the front tyres (SteeringFeel.ts): the grain and the unevenness of the road, its cracks and patches, loose ground, tyres that slide, anti-lock
- * brakes, and the engine.
+ * What shakes the steering wheel besides the forces of the front tyres (SteeringFeel.ts): the double yellow line, loose ground, tyres that slide, anti-lock brakes, and a trace of the grain, the cracks
+ * and the patches of the road. On smooth asphalt it nearly keeps still, and standing still it does, so that it means something when it does not.
  *
  * The road is smooth for the physics engine, as its surface comes from a map with a point every few metres. So its unevenness is made up here. It belongs to the way that a wheel has rolled and not to
- * the clock: the faster one drives the quicker it follows, as on a real road, and whoever stands still feels the engine alone.
+ * the clock: the faster one drives the quicker it follows, as on a real road, and whoever stands still feels nothing.
  */
 import { PHYSICS } from '../../config/physics';
-import { clamp, smoothstep } from '../../core/math';
+import { smoothstep } from '../../core/math';
 import type { Wheel } from './Wheel';
 
 /** N m at the rim: how much of it this vehicle lets through. */
-export interface RoadNumbers { road: number; engine: number }
+export interface RoadNumbers { road: number }
 /** What there is to feel of the rest of the vehicle. */
-export interface Machine { rpm(): number; abs(): boolean }
+export interface Machine { abs(): boolean }
 
 const { shakes: SHAKES } = PHYSICS.rim;
 const DT = 1 / PHYSICS.world.ticksPerSecond;
@@ -34,6 +34,7 @@ export class RoadFeel {
   private readonly ways: number[];
   private turned = 0;
   private knocks = 0;
+  private dents = 0;
 
   constructor(private readonly n: RoadNumbers, private readonly wheels: readonly Wheel[], private readonly machine: Machine, private readonly random = Math.random) {
     this.ways = wheels.map((_, k) => 1000 * k);
@@ -42,8 +43,8 @@ export class RoadFeel {
   /** N m at the rim for this tick, to the right. */
   tick(): number {
     const { n, wheels, ways, machine, random } = this;
-    const { bumps, cracks, loose, slides, abs, engine } = SHAKES;
-    let sum = 0, load = 0, rough = 0, slide = 0, fast = 0;
+    const { bumps, cracks, loose, slides, abs, line } = SHAKES;
+    let sum = 0, load = 0, rough = 0, slide = 0, fast = 0, onLine = 0;
     for (const [k, w] of wheels.entries()) {
       const v = Math.abs(w.vx);
       const way = (ways[k] = ways[k]! + v * DT);
@@ -60,6 +61,7 @@ export class RoadFeel {
       if (chance(patch, 17 + k) < 2 * cracks.share - 1 && past > 0 && past < long) sum += n.road * cracks.hard * chance(patch, 5 + k) * Math.sin((Math.PI * past) / long) * Math.abs(rolls);
       const ground = PHYSICS.surfaces[w.surface].bumps;
       rough += w.load * smoothstep(...loose.bumps, ground) * smoothstep(...loose.between, v);
+      if (w.fromMiddle !== null && Math.abs(w.fromMiddle) < line.aside + w.spec.width / 2) onLine = Math.max(onLine, v);
       slide = Math.max(slide, smoothstep(...slides.from, w.slip) * smoothstep(...slides.between, v));
     }
     if (load > 0) sum += (rough / load) * loose.most * (random() * 2 - 1);
@@ -70,9 +72,10 @@ export class RoadFeel {
       this.knocks += DT * abs.times;
       sum += this.knocks % 1 < 0.5 ? abs.hard : -abs.hard;
     }
-    const rpm = machine.rpm();
-    this.engine += (rpm / 60) * DT;
-    return sum + n.engine * Math.sin(2 * Math.PI * this.engine) * (rpm > 100 ? 1 : 0) * (1 - clamp((rpm / 60 - engine.fades[0]) / (engine.fades[1] - engine.fades[0]), 0, 1));
+    if (onLine > 0) {
+      this.dents += DT * Math.min(line.times, onLine / line.every);
+      sum += line.most * smoothstep(...line.between, onLine) * Math.sin(2 * Math.PI * this.dents);
+    }
+    return sum;
   }
-  private engine = 0;
 }

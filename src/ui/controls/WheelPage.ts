@@ -87,7 +87,7 @@ export class WheelPage {
     this.tryOut = el('button', { class: 'button small', type: 'button', onclick: () => input.force.tryOut() }, this.tryWord.node);
     this.reverse = el('button', { class: 'button outline small', type: 'button', title: 'If the wheel runs to one side by itself instead of coming back', onclick: () => input.force.reverse() }, 'Reverse it');
     const sliders = dials.map((name) => dialSlider(name, controls));
-    this.strength = (['wheelForce', 'roadFeel'] as const).map((name) => sliders[dials.indexOf(name)]!);
+    this.strength = (['wheelForce', 'wheelStiffness', 'roadFeel'] as const).map((name) => sliders[dials.indexOf(name)]!);
     this.choices = el('div', { class: 'choices' }, this.setUp,
       el('button', { class: 'button outline small', type: 'button', onclick: () => actions.tryOut() }, 'Try it out'),
       el('button', { class: 'button outline small', type: 'button', onclick: () => { if (this.device) actions.declare(this.device, 'pad'); } }, 'This is a gamepad'));

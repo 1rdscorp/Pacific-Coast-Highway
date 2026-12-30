@@ -70,6 +70,8 @@ export class Chassis {
 
   private readonly mass: number;
   private readonly aired: Wheel[];
+  /** The first and the last axle, metres ahead of the centre of mass. */
+  private readonly axles: { front: number; rear: number };
   /** How the body without its wheels gains speed upwards, nose down and over to the right, for each newton and newton metre: 3 x 3. */
   private readonly answer: number[][];
   private readonly at = new Vector3();
@@ -91,6 +93,8 @@ export class Chassis {
     private readonly inertia: { pitch: number; yaw: number; roll: number },
     /** Newtons of air drag at 1 m/s. It grows with the square of the speed. */
     private readonly airDrag: number, specs: WheelSpec[],
+    /** Newtons with which the air presses it onto the road at 1 m/s, over the front and over the rear axle. That grows in the same way. */
+    private readonly downforce: { front: number; rear: number } = { front: 0, rear: 0 },
   ) {
     this.mass = body.mass();
     this.wheels = specs.map((s) => new Wheel(s));
@@ -100,6 +104,7 @@ export class Chassis {
       w.mate = this.wheels.find((q) => q !== w && q.spec.air && q.spec.x === x && Math.abs(q.spec.z - z) < TANDEM) ?? w;
     }
     this.aired = this.wheels.filter((w) => w.spec.air);
+    this.axles = { front: Math.max(...specs.map(({ z }) => z)), rear: Math.min(...specs.map(({ z }) => z)) };
     const m = [[this.mass, 0, 0], [0, inertia.pitch, 0], [0, 0, inertia.roll]];
     for (const { mass, x, z } of specs) [1, -z, x].forEach((a, i) => [1, -z, x].forEach((b, k) => { m[i]![k]! -= mass * a * b; }));
     this.answer = inverse(m);
@@ -196,6 +201,7 @@ export class Chassis {
       const [x, z] = [physics.toMapX(at.x + w.contact.x), physics.toMapZ(at.z + w.contact.z)];
       const under = ground.sample(x, z, at.y + w.contact.y + 0.5);
       w.surface = under?.surface ?? w.surface;
+      w.fromMiddle = under?.onRoad ? under.d : null;
       w.depth = under ? wetness.depth(under, x, z) : 0;
       if (found) w.gap -= PHYSICS.surfaces[w.surface].bumps * bumps(x, z);
     }
@@ -207,7 +213,7 @@ export class Chassis {
    */
   advance(spin: (h: number) => void): void {
     const { substeps, gravity } = PHYSICS.world;
-    const { body, force, torque, meanForce, meanTorque, velocity, turning, left, up, ahead, inertia } = this;
+    const { body, force, torque, meanForce, meanTorque, velocity, turning, left, up, ahead, inertia, downforce } = this;
     const h = this.physics.dt / substeps;
     meanForce.set(0, 0, 0);
     meanTorque.set(0, 0, 0);
@@ -222,6 +228,11 @@ export class Chassis {
       spin(h);
       for (const w of this.wheels) this.push(w);
       force.addScaledVector(velocity, -this.airDrag * velocity.length());
+      if (downforce.front || downforce.rear) {
+        const flow = Math.max(0, velocity.dot(ahead)) ** 2;
+        force.addScaledVector(up, -(downforce.front + downforce.rear) * flow);
+        torque.addScaledVector(left, (downforce.front * this.axles.front + downforce.rear * this.axles.rear) * flow); // positive lowers the nose
+      }
       this.bounce(h);
       meanForce.addScaledVector(force, 1 / substeps);
       meanTorque.addScaledVector(torque, 1 / substeps);
