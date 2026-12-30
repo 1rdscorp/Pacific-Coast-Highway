@@ -8,6 +8,7 @@
  */
 import * as THREE from 'three';
 import { oneList } from '../../render/oneList';
+import { shadowLook } from '../../render/shadowLook';
 import '../atmosphere/ShadeMap'; // hills and clouds take their share of the sunlight before anything here asks for it
 import { WET_GLSL } from '../atmosphere/wet';
 import { num, vec3 } from '../terrain/glsl';
@@ -241,7 +242,7 @@ float sunBeyond(vec3 towards) {
   #if defined( USE_SHADOWMAP ) && NUM_SUN_LIGHT_SHADOWS > 0
     vec4 place = vec4(vSunShadowWorldPosition.xyz + towards * 1.3 * max(1.0 / uHabit.z, 2.0 * uHabit.w), 1.0);
     for (int i = 0; i < SUN_LIGHT_CASCADES; i++) {
-      if (vSunShadowWorldPosition.w < sunShadowCascade[i].y) return textureLod(sunShadowMap[0], (sunShadowMatrix[i] * place).xyz, 0.0);
+      if (vSunShadowWorldPosition.w < sunShadowCascade[i].y) return ${shadowLook('sunShadowMap[0]', '(sunShadowMatrix[i] * place).xyz')};
     }
   #endif
   return 1.0;

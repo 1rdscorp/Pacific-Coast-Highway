@@ -7,6 +7,7 @@
  * same colour, so it does not matter in which order they are painted and nothing has to be sorted.
  */
 import * as THREE from 'three';
+import { shadowLook } from '../render/shadowLook';
 import type { VehicleBody } from '../vehicles/Vehicle';
 import { hazeUniforms, HAZE_GLSL } from '../world/atmosphere/haze';
 import { SHADE_GLSL, shadeUniforms } from '../world/atmosphere/ShadeMap';
@@ -63,7 +64,7 @@ uniform vec4 sunShadowCascade[${SLICES}];
 /** Share of the sun that gets to a place. ahead = metres in front of the camera. */
 float sunAt(vec3 p, float ahead) {
   for (int k = 0; k < ${SLICES}; k++) {
-    if (ahead < sunShadowCascade[k].y) return textureLod(sunShadowMap[0], (sunShadowMatrix[k] * vec4(p, 1.0)).xyz, 0.0);
+    if (ahead < sunShadowCascade[k].y) return ${shadowLook('sunShadowMap[0]', '(sunShadowMatrix[k] * vec4(p, 1.0)).xyz')};
   }
   return 1.0;
 }

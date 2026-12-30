@@ -11,6 +11,7 @@
  *     After the lamps, `lampLost` is the light that would have come back without that water.
  */
 import * as THREE from 'three';
+import { shadowLook } from '../../render/shadowLook';
 import { SLICES } from '../atmosphere/SunShadows';
 import { LAMP_GLSL, lampUniforms, ROWS } from './lampShader';
 import { THROW_BACK_GLSL } from './throwBack';
@@ -110,8 +111,8 @@ float lampShade(vec3 place) {
     at.xyz /= at.w;
     if (at.w <= 0.0 || at.y <= 0.002 || at.y >= 0.998 || at.x <= ${((SLICES + 0.002) / (SLICES + 1)).toFixed(5)} || at.x >= 0.9995) return 1.0;
     vec2 pixel = 0.75 / vec2(textureSize(sunShadowMap[0], 0));
-    return 0.25 * (textureLod(sunShadowMap[0], at.xyz + vec3(-pixel, 0.0), 0.0) + textureLod(sunShadowMap[0], at.xyz + vec3(pixel, 0.0), 0.0)
-      + textureLod(sunShadowMap[0], at.xyz + vec3(-pixel.x, pixel.y, 0.0), 0.0) + textureLod(sunShadowMap[0], at.xyz + vec3(pixel.x, -pixel.y, 0.0), 0.0));
+    return 0.25 * (${shadowLook('sunShadowMap[0]', 'at.xyz + vec3(-pixel, 0.0)')} + ${shadowLook('sunShadowMap[0]', 'at.xyz + vec3(pixel, 0.0)')}
+      + ${shadowLook('sunShadowMap[0]', 'at.xyz + vec3(-pixel.x, pixel.y, 0.0)')} + ${shadowLook('sunShadowMap[0]', 'at.xyz + vec3(pixel.x, -pixel.y, 0.0)')});
   #else
     return 1.0;
   #endif

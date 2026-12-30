@@ -9,6 +9,7 @@
  * That picture is for an eye close by. From further away the shadows of the world will do. A cabin without that number is lit like everything else then.
  */
 import * as THREE from 'three';
+import { shadowLook } from '../render/shadowLook';
 import { NO_RAIN } from '../world/atmosphere/wet';
 
 const INSIDE = /^interior(_|$)/;
@@ -117,7 +118,7 @@ float cabinSun(float share) {
     for (int i = 0; i < 3; i++) {
       for (int j = 0; j < 3; j++) {
         vec2 look = (at - past + vec2(place[i].x, place[j].y) + 0.5) / size;
-        open += weight[i].x * weight[j].y * texture(cabinPicture, vec3(look, vCabin.z));
+        open += weight[i].x * weight[j].y * ${shadowLook('cabinPicture', 'vec3(look, vCabin.z)')};
       }
     }
     sun = mix(sun, open / 25.0 * ${seen('sun')}, cabinSeen);
