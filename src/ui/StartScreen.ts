@@ -11,6 +11,7 @@ import type { ModeId } from '../modes/types';
 import type { VehicleId } from '../vehicles/catalog';
 import { Brief } from './Brief';
 import { creditLine } from './credit';
+import { desktopButtons } from './DesktopButtons';
 import { el } from './dom';
 import { ControlsList, firstControls } from './keyList';
 import { ModePicker } from './ModePicker';
@@ -139,6 +140,7 @@ export class StartScreen {
         this.change,
         el('button', { class: 'button outline small', type: 'button', onclick: () => actions.help() }, 'Help', shortcut('help')),
       ),
+      desktopButtons(),
       this.sound.root,
       el('fieldset', { class: 'quality' }, el('legend', {}, 'Picture', el('span', {}, ' quality')),
         ...Object.values(GRAPHICS).map(({ name: setting, label }) => {

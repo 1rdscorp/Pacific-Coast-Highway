@@ -110,6 +110,7 @@
 .more { display: flex; gap: 0.4rem; margin-bottom: 0.95rem; }
 .more .button { min-height: 2.4rem; }
 .more .button:first-child { flex: 1; }
+.more:has(+ .desktop) { margin-bottom: 0.4rem; }
 .sound.dial { grid-template-columns: auto 1fr auto; align-items: center; gap: 0 0.9rem; margin-bottom: 0.75rem; }
 .sound.dial label { font-size: 1rem; font-weight: 800; }
 .sound.off [type='range'] { opacity: 0.45; }

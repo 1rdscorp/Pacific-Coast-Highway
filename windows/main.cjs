@@ -1,6 +1,7 @@
 // The Windows program: a window of its own for the game, which is all inside, so it needs no internet. It also starts the little program that lets a steering wheel push back
 // (wheel.cjs). How to build it: docs/WINDOWS.md.
 const { app, BrowserWindow, ipcMain, Menu, net, powerSaveBlocker, protocol, session, shell } = require('electron');
+const { readFileSync, writeFileSync } = require('node:fs');
 const { join, normalize, sep } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { Diary } = require('./diary.cjs');
@@ -30,6 +31,11 @@ function fileOf(url) {
   return host === 'pch' && path.startsWith(GAME + sep) ? path : null;
 }
 
+/** Whether the game fills the screen. It does, until the player wants a window, and that is kept for the next time. */
+const WINDOW = () => join(app.getPath('userData'), 'window.json');
+const wantsFull = () => { try { return JSON.parse(readFileSync(WINDOW(), 'utf8')).full !== false; } catch { return true; } };
+const keepFull = (full) => { try { writeFileSync(WINDOW(), JSON.stringify({ full })); } catch { /* then it is asked for again */ } };
+
 let window = null;
 app.on('second-instance', () => {
   if (window?.isMinimized()) window.restore();
@@ -53,9 +59,16 @@ app.whenReady().then(() => {
   });
   window.once('ready-to-show', () => {
     if (FREEZES) window.setContentSize(640, 400);
-    else if (!TEST) window.maximize();
+    else window.maximize(); // so large it is again when one leaves the full screen
     window.show();
+    if (!FREEZES && wantsFull()) window.setFullScreen(true);
   });
+  for (const [event, full] of [['enter-full-screen', true], ['leave-full-screen', false]]) {
+    window.on(event, () => {
+      window.webContents.send('full', full);
+      keepFull(full);
+    });
+  }
   // links, such as those of the map data, open in the browser; the window stays with the game
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https:/.test(url)) void shell.openExternal(url);
@@ -85,6 +98,12 @@ app.whenReady().then(() => {
   const mine = (e) => e.sender === window?.webContents;
   ipcMain.on('wheel', (e, line) => { if (mine(e)) wheel.tell(line); });
   ipcMain.on('note', (e, line) => { if (mine(e)) diary.hear(line); });
+  ipcMain.on('window', (e, what) => {
+    if (!mine(e)) return;
+    if (what === 'tell') window.webContents.send('full', window.isFullScreen() || (!window.isVisible() && wantsFull()));
+    else if (what === 'quit') window.close();
+    else if (what === 'full' || what === 'window') window.setFullScreen(what === 'full');
+  });
   // whatever becomes of the page, the wheel goes slack
   window.webContents.on('render-process-gone', () => wheel.stop());
   window.webContents.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) wheel.stop(); });

@@ -7,7 +7,7 @@ The same game as in the browser, as a program of its own: it is installed like a
 1. Start `Pacific-Coast-Highway-Setup-<version>.exe`. It needs Windows 10 or 11 with 64 bits, about 400 MB of room, and no administrator.
 2. Windows may say "Windows protected your PC", because the installer carries no paid signature. **More info**, then **Run anyway** goes on. Only do that with an installer that you have built
    yourself or that comes from a place you trust.
-3. F11, or Alt and Enter, switches to the full screen and back.
+3. The game fills the screen. **Show in a window** in the menu changes that, and so does F11, or Alt and Enter. It is kept for the next time. **Quit**, below the controls in the menu, ends the game.
 
 Settings and best results are kept in `%APPDATA%\Pacific Coast Highway`, apart from those of the browser. Uninstalling (Settings, Apps) leaves them there.
 

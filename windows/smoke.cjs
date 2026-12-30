@@ -14,13 +14,23 @@ exports.smoke = async (window, wheel, file) => {
   const until = async (code) => { while (!(await see(code).catch(() => false))) await new Promise((r) => setTimeout(r, 500)); };
   try {
     await until('() => document.body.dataset.state === "loaded"');
-    if (process.env.PRETENDED_DLL) { // from the page to the motor and back
+    if (process.env.PRETENDED_DLL) { // from the page to the motor and back. While the page is busy the motor goes slack, as it should: so until there was a quiet second and a half
       await see('() => { const { wheel } = window.pchDesktop; window.heard = []; wheel.hear((news) => { window.heard.push(news); if (news.startsWith("open")) wheel.tell("try"); }); wheel.tell("open 346e 0004"); }');
       await until('() => window.heard.length > 1');
-      await see(`() => new Promise((done) => { let k = 0; const each = setInterval(() => { window.pchDesktop.wheel.tell("force 1 17 0.01 0.1 0 0 0.3 0.3"); if (++k > 90) { clearInterval(each); done(); } }, 17); })`);
+      await see(`() => new Promise((done) => { let k = 0, last = performance.now(); const begun = last; const each = setInterval(() => { const now = performance.now(); if (now - last > 80) k = 0; last = now; window.pchDesktop.wheel.tell("force 1 17 0.01 0.1 0 0 0.3 0.3"); if (++k > 90 || now - begun > 60000) { clearInterval(each); done(); } }, 17); })`);
       report.wheel = await see('() => window.heard');
     }
     report.start = await see('() => ({ title: document.title, bridge: Object.keys(window.pchDesktop ?? {}), cards: document.querySelectorAll(".vehicles label").length, origin: location.origin, secure: isSecureContext })');
+    // it fills the screen, and the button in the menu changes that
+    const label = () => see('() => document.querySelector(".desktop .button")?.textContent');
+    const settle = () => new Promise((r) => setTimeout(r, 1500));
+    report.screen = [window.isFullScreen(), await label()];
+    await see('() => document.querySelector(".desktop .button").click()');
+    await settle();
+    report.screen.push(window.isFullScreen(), await label());
+    await see('() => document.querySelector(".desktop .button").click()');
+    await settle();
+    report.screen.push(window.isFullScreen(), await label());
     await see('() => { localStorage.setItem("pch.smoke", "1"); document.querySelector(".start .go .button").click(); }');
     await until('() => document.body.dataset.playing === "driving" || document.querySelector(".display")?.checkVisibility()');
     await new Promise((r) => setTimeout(r, 4000));

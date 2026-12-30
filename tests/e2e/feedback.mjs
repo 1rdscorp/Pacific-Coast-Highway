@@ -9,7 +9,9 @@ if (pictures) mkdirSync(pictures, { recursive: true });
 const server = await serve();
 const wire = (page) => page.addInitScript(() => {
   window.told = [];
-  window.pchDesktop = { wheel: { tell: (line) => window.told.push(line), hear: (listener) => { window.says = listener; } } };
+  window.asked = [];
+  window.pchDesktop = { wheel: { tell: (line) => window.told.push(line), hear: (listener) => { window.says = listener; } },
+    window: { full: (on) => window.asked.push(on), quit: () => window.asked.push('quit'), hear: (listener) => { window.fills = listener; } } };
 });
 const query = `manual&quality=${quality}&vehicle=car&traffic=none&weather=clear`;
 const { browser, page, problems } = await open(server.url, { query, ui: true, before: async (p) => { await pads(p, 'windows'); await wire(p); } });
@@ -20,6 +22,26 @@ const picture = async (name) => { if (pictures) await page.screenshot({ path: `$
 const motor = () => page.locator('.motor').innerText();
 
 await frames(3);
+const buttons = () => page.locator('.desktop .button').allTextContents();
+check('in the Windows version the menu has buttons for a window and for the end', (await buttons()).join() === 'Show in a window,Quit', await buttons());
+await page.locator('.desktop .button').first().click();
+await page.evaluate(() => window.fills(false));
+check('the first one changes with the window', (await buttons()).join() === 'Full screen,Quit', await buttons());
+await page.locator('.desktop .button').first().click();
+await page.getByRole('button', { name: 'Quit', exact: true }).click();
+check('and they ask for the right things', JSON.stringify(await page.evaluate(() => window.asked)) === '[false,true,"quit"]', await page.evaluate(() => window.asked));
+for (const [width, height] of [[1920, 1080], [1366, 768], [1024, 600], [640, 400]]) {
+  await page.setViewportSize({ width, height });
+  await frames(2);
+  const hidden = await page.evaluate(() => {
+    const plate = document.querySelector('.setup').getBoundingClientRect();
+    return [...document.querySelectorAll('.setup .more .button, .setup .sound, .setup .quality label')].filter((b) => { const r = b.getBoundingClientRect(); return !r.width || r.right > plate.right + 1 || r.bottom > plate.bottom + 1 || b.scrollWidth > b.clientWidth + 1; }).map((b) => b.textContent);
+  });
+  check(`they have room in a window of ${width} by ${height}`, !hidden.length, hidden);
+  await picture(`menu-${width}`);
+}
+await page.setViewportSize({ width: 1280, height: 720 });
+await frames(2);
 check('without a wheel nothing is asked for', (await told()).length === 0);
 await plug(page, 0, MOZA);
 await move(page, 0, { b3: 1 });
@@ -86,6 +108,7 @@ await plain.page.evaluate(() => { for (let k = 0; k < 4; k++) window.pch.frame(1
 await plain.page.getByRole('button', { name: 'Change controls' }).click();
 await plain.page.getByText('Wheel and pedals', { exact: true }).first().click();
 await plain.page.evaluate(() => { for (let k = 0; k < 4; k++) window.pch.frame(1 / 60); });
+check('a browser has none of those buttons', await plain.page.locator('.desktop').count() === 0);
 const words = await plain.page.locator('.limits').allInnerTexts().then((all) => all.join(' '));
 check('in a browser the page says that the Windows version can do that, and has no button and no slider for it', /browsers cannot/.test(words) && !(await plain.page.locator('.motor').isVisible()) && !(await plain.page.getByText('How hard your wheel pushes back').isVisible()), words);
 await browser.close();
