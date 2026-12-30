@@ -159,6 +159,23 @@ describe('in the Windows program', () => {
     expect(now()).toBe(0);
   });
 
+  it('remembers when the program has turned it round, and goes on telling that program the old way until it opens the wheel anew', () => {
+    const { force, say, last, controls } = setUp(1);
+    force.update(1 / 60, null, wheel());
+    say('open MOZA R5');
+    const way = () => { force.update(1 / 60, asVehicle(vehicle()), wheel(), TURNED); return last()!.split(' ')[1]; };
+    expect(way()).toBe('1');
+    say('turned');
+    expect(controls.device('346e-0004').motor).toBe(-1);
+    expect(way()).toBe('1');
+    say('gone');
+    force.update(1 / 60, null, wheel());
+    say('open MOZA R5');
+    expect(way()).toBe('-1');
+    force.reverse(); // and the player can do so as well
+    expect(way()).toBe('1');
+  });
+
   it('lets the wheel go slack, once, when nobody drives, when the slider is at 0 and when another one is in hand', () => {
     const { force, say, told, controls } = setUp(1);
     force.update(1 / 60, null, wheel());

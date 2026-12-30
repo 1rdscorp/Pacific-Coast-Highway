@@ -2,7 +2,7 @@
  * A steering wheel that is only pretended, for the test of wheel.c (tests/unit/wheelProgram.test.ts): it takes the place of DirectInput and has a rim with some weight, a motor and an axis.
  * PRETENDED_WHEEL says what it is like: "way=-1" its motor works the other way round, "hidden=1" there is none, "stuck=1" it does not move, "lost=2" it is pulled out for a second after two,
  * "hands=1" somebody turns it to and fro, "refuse=1" another program holds it, "newer=1" it has the other number of an R5,
- * "only=1" (or 2, 3) it follows only if it is pushed in the first way of wheel.c (or the second, the third), and does nothing in the others, without a complaint. As some real ones it gives no force
+ * "only=1" (or 2, 3) it follows only if it is pushed in the first way of wheel.c (or the second, the third), and does nothing in the others, without a complaint. "press=4" hands push it to the right with 4 N m from the second second on. As some real ones it gives no force
  * after a reset until it is told its gain. Every 20 ms it writes a line to the file PRETENDED_LOG: seconds, force of the motor, place, whether it is held.
  */
 #define COBJMACROS
@@ -41,6 +41,7 @@ static void move(void) {
   if (!before) before = began = t;
   while (before < t) {
     double h = 0.0005, torque = playing && held && autocenter == 0 ? way * force / 10000.0 * gain / 10000.0 * (setting("only") && setting("only") != pushed_by ? 0 : 5.5) : 0, rub = 0.12 * tanh(speed / 0.05);
+    if (setting("press") && before - began > 2) torque += setting("press");
     if (setting("hands")) torque += 1.5 * sin((before - began) * 9);
     speed += (torque - rub) / 0.03 * h;
     if (setting("stuck")) speed = 0;

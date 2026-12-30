@@ -26,6 +26,8 @@ standing still it is heavy to turn. Where the steering wheel of the vehicle come
 
 | It does | What helps |
 |---|---|
+| nothing at all, though Forza Horizon can move the wheel | Turn off **Horizon compatibility mode** in MOZA Pit House. It is made for Forza, and keeps the force of all other games from the wheel |
+| run to one side by itself instead of coming back | Click **Reverse it** under **Change controls**, **Wheel and pedals**. Mostly the game notices that by itself after a moment. It comes from a profile in Pit House that turns the force round |
 | nothing at all | Click **Feel it** in the menu: the wheel has to shake. Close other games: a motor belongs to one program alone. Look in the wheel's own software whether its strength is at 0 |
 | feel smooth, with little of the road | Raise **Road feel**, and in MOZA Pit House "Road Sensitivity" to 8 or more: with a low number it swallows what the game sends |
 | stop too early or too late | Set the slider for how far your wheel turns to the same number as in the wheel's own software: "Maximum Steering Angle" in Pit House |
@@ -37,7 +39,7 @@ How strong each vehicle is in the wheel stands in `src/config/physics.ts` under 
 ### What keeps it safe
 
 The motor is driven by a small program beside the game, `wheel-feedback.exe`. It never pushes before the direction has been tried out. It begins softly, and no force changes suddenly. It goes slack within
-half a second when the game stops talking to it, whatever the reason, when you switch to another window, and at the end. A wheel that spins by itself is not driven any further. Still: keep your thumbs out of the
+half a second when the game stops talking to it, whatever the reason, when you switch to another window, and at the end. A wheel that spins by itself is not driven any further, and one that has run to its end, because the force goes the wrong way round, is turned round by the program. Still: keep your thumbs out of the
 spokes, and children and loose sleeves away from a strong wheel.
 
 ## If the picture stands still

@@ -51,6 +51,7 @@ export class WheelForce {
   /** The wheel that is held, or looked for. */
   private id: string | null = null;
   private slack = true;
+  private turnedRound = false;
   /** What there is, and what is just being counted. */
   seen: readonly Seen[] = [];
   private counting: Seen[] = [];
@@ -85,6 +86,7 @@ export class WheelForce {
     if (numbers && wheel.id !== this.id) {
       this.id = wheel.id;
       this.motor = 'looking';
+      this.turnedRound = false;
       this.trouble = null;
       wire.tell(`open ${numbers[1]} ${numbers[2]} ${this.controls.device(wheel.id).pushed ?? 0}`);
     }
@@ -107,7 +109,8 @@ export class WheelForce {
     // a stop is a stop, also for somebody who likes a light wheel
     const wall = turned.stop ? [turned.stop, Math.min(1, 0.5 + strength), RIM.stop.gives] : [0, 0, 0];
     const calm = strength / RIM.full;
-    wire.tell(`force ${this.way} ${Math.round(clamp(dt, 0.004, 0.1) * 1000)} ${say(friction * calm)} ${say(damper * calm)} ${say(stiffness * turned.half * calm)} ${say(turned.at)} ${wall.map(say).join(' ')} ${forces.join(' ')}`);
+    // what the program has turned round by itself it goes on turning round, so it is told the old way until it opens the wheel again
+    wire.tell(`force ${this.turnedRound ? -this.way! : this.way} ${Math.round(clamp(dt, 0.004, 0.1) * 1000)} ${say(friction * calm)} ${say(damper * calm)} ${say(stiffness * turned.half * calm)} ${say(turned.at)} ${wall.map(say).join(' ')} ${forces.join(' ')}`);
   }
 
   /** Something small has been run over: N m to the right. */
@@ -115,6 +118,20 @@ export class WheelForce {
     if (this.ring > 0 && Math.abs(this.hit) > Math.abs(torque)) return;
     this.hit = torque * this.controls.dial('roadFeel');
     this.ring = this.lasts = RIM.hit.seconds / 2;
+  }
+
+  /** The motor pushes the other way round than was believed. */
+  private flip(): void {
+    const { way } = this;
+    if (this.id && way) this.controls.setDevice(this.id, { motor: way === 1 ? -1 : 1 });
+    this.turnedRound = !this.turnedRound;
+  }
+
+  /** The player says so: for a wheel that runs away from the middle instead of coming back. */
+  reverse(): void {
+    if (this.motor !== 'ready' || !this.id) return;
+    const { way } = this;
+    this.controls.setDevice(this.id, { motor: way === 1 ? -1 : 1 });
   }
 
   /** Shakes the wheel for a moment, so that the player can feel that it works. */
@@ -126,6 +143,7 @@ export class WheelForce {
   tryOut(): void {
     if (!this.wire || this.motor === 'none' || this.motor === 'looking' || this.motor === 'trying') return;
     this.motor = 'trying';
+    this.turnedRound = false;
     this.trouble = null;
     this.wire.tell('slack');
     this.slack = true;
@@ -164,7 +182,8 @@ export class WheelForce {
       if (this.id && (found === 1 || found === -1)) this.controls.setDevice(this.id, { motor: found, pushed: Number(rest[1]) || 0 });
       else this.trouble = rest[0] === 'busy' ? 'busy' : 'still';
       this.motor = this.way ? 'ready' : 'new';
-    } else if (word === 'error') {
+    } else if (word === 'turned') this.flip(); // the program has turned round by itself, and knows it until it opens the wheel anew
+    else if (word === 'error') {
       if (TAKEN.includes(rest[0] ?? '')) this.trouble = 'taken';
       console.warn(`The steering wheel's motor: ${news}`);
     }

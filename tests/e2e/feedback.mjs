@@ -89,6 +89,7 @@ await page.getByRole('button', { name: 'Switch the feedback on' }).click();
 await says('tried -1 1');
 await picture('ready');
 check('and then it pushes back', /pushes back/.test(await motor()), await motor());
+check('and there is a button for a wheel that runs to one side', await page.getByRole('button', { name: 'Reverse it' }).isVisible());
 check('that is remembered', await page.evaluate(() => JSON.stringify(localStorage).includes('motor')));
 await page.keyboard.press('Escape');
 await frames(30);

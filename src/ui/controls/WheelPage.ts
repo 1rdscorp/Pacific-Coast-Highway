@@ -30,11 +30,11 @@ const PUSHES: Record<Exclude<Motor, 'no wire'>, string> = {
   none: "This wheel does not push back. If it should: switch its base on, close other games, and start the wheel's own software, such as MOZA Pit House.",
   new: 'Your wheel can push back. Let go of it, then switch the feedback on: it turns a little to both sides, so that the game knows which way its motor works.',
   trying: 'Hands off: your wheel is turning a little.',
-  ready: 'Your wheel pushes back.',
+  ready: 'Your wheel pushes back. If it runs to one side by itself, reverse it.',
 };
 /** Also for the menu: WheelNews.ts. */
 export const TROUBLES: Record<NonNullable<Trouble>, string> = {
-  still: "The wheel did not move. Is its base switched on? Look in the wheel's own software, such as MOZA Pit House, whether the strength of its feedback is at 0.",
+  still: "The wheel did not move. Is its base switched on? In MOZA Pit House, Horizon compatibility mode has to be off, and the strength of the feedback above 0.",
   busy: 'Let go of the wheel, wait until it stands still, then try once more.',
   gone: 'The wheel was not there any more. Plug it in again, then try once more.',
   taken: 'Another program holds the motor of your wheel. Close other games and simulators; MOZA Pit House may stay open.',
@@ -58,6 +58,7 @@ export class WheelPage {
   /** About the motor: what it does, and the button that switches it on. */
   private readonly pushes = new Live(el('p', { role: 'status' }));
   private readonly tryOut: HTMLButtonElement;
+  private readonly reverse: HTMLButtonElement;
   private readonly tryWord = new Live(el('span', {}, 'Switch the feedback on'));
   private readonly strength: HTMLElement[];
   private last = -1;
@@ -84,6 +85,7 @@ export class WheelPage {
     });
     this.setUp = el('button', { class: 'button outline small', type: 'button', onclick: () => this.showAssistant(true) }, 'Set it up step by step');
     this.tryOut = el('button', { class: 'button small', type: 'button', onclick: () => input.force.tryOut() }, this.tryWord.node);
+    this.reverse = el('button', { class: 'button outline small', type: 'button', title: 'If the wheel runs to one side by itself instead of coming back', onclick: () => input.force.reverse() }, 'Reverse it');
     const sliders = dials.map((name) => dialSlider(name, controls));
     this.strength = (['wheelForce', 'roadFeel'] as const).map((name) => sliders[dials.indexOf(name)]!);
     this.choices = el('div', { class: 'choices' }, this.setUp,
@@ -91,7 +93,7 @@ export class WheelPage {
       el('button', { class: 'button outline small', type: 'button', onclick: () => { if (this.device) actions.declare(this.device, 'pad'); } }, 'This is a gamepad'));
     this.side = el('div', { class: 'band' },
       el('div', { class: 'device' }, this.name.node, this.picture.node, this.picture.angle.node),
-      el('div', { class: 'feel' }, this.note.node, el('div', { class: 'motor' }, this.pushes.node, this.tryOut), this.rotation.node, ...sliders,
+      el('div', { class: 'feel' }, this.note.node, el('div', { class: 'motor' }, this.pushes.node, this.tryOut, this.reverse), this.rotation.node, ...sliders,
         this.choices, this.pedals, el('p', { class: 'limits' }, (input.force.motor === 'no wire' ? NO_WIRE : '') + CLUTCH), this.doing.node));
     this.content = [this.assistant.node, this.side, this.list.node];
   }
@@ -167,6 +169,7 @@ export class WheelPage {
     if (motor === 'no wire') return;
     this.pushes.text(trouble && motor !== 'trying' ? TROUBLES[trouble] : PUSHES[motor]);
     this.tryOut.hidden = motor !== 'new' && motor !== 'ready';
+    this.reverse.hidden = motor !== 'ready';
     this.tryWord.text(motor === 'ready' ? 'Try it again' : 'Switch the feedback on');
     this.tryOut.classList.toggle('primary', motor === 'new');
     this.tryOut.classList.toggle('outline', motor !== 'new');

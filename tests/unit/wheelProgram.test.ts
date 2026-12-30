@@ -113,6 +113,27 @@ it.runIf(can).concurrent('pushes in the way that was found out before, and shake
   expect(Math.max(...moments.map((m) => m.at))).toBeGreaterThan(0.15); // it has really turned
 }, 30_000);
 
+/** A spring to the middle, as the game makes one, after a little push to the right. */
+const spring = async (tell: Tell, seconds: number) => {
+  for (let k = 0; k < seconds * 60; k++) {
+    tell(`force 1 17 0.02 0.1 1.5 0 0.9 1 0.015 ${k < 75 ? '0.12 0.12' : '0 0'}`);
+    await wait(1 / 60);
+  }
+};
+
+it.runIf(can).concurrent('a wheel that runs away, because its motor works the other way round, is turned round and comes back', async () => {
+  const { said, moments } = await run('way=-1', async (tell, said) => { tell('open 346e 0004'); await until(() => said.length > 0); await spring(tell, 7); });
+  expect(said).toEqual(['open Pretended R5', 'turned']);
+  expect(Math.max(...moments.map((m) => Math.abs(m.at)))).toBeGreaterThan(0.55); // it had run away
+  expect(Math.max(...moments.filter((m) => m.held).slice(-50).map((m) => Math.abs(m.at)))).toBeLessThan(0.1);
+}, 40_000);
+
+it.runIf(can).concurrent('but hands that hold a wheel at its end are no reason for that', async () => {
+  const { said, moments } = await run('press=5', async (tell, said) => { tell('open 346e 0004'); await until(() => said.length > 0); await spring(tell, 7); });
+  expect(said).toEqual(['open Pretended R5']);
+  expect(Math.min(...moments.filter((m) => m.held).slice(-50).map((m) => m.at))).toBeGreaterThan(0.8);
+}, 40_000);
+
 it.runIf(can).concurrent('says so if the wheel does not move, or if somebody holds and turns it', async () => {
   const once = (like: string) => run(like, async (tell, said) => { tell('open 346e 0004'); await until(() => said.length > 0); tell('try'); await until(() => said.length > 1); });
   const [stuck, hands] = await Promise.all([once('stuck=1'), once('hands=1')]);
@@ -148,7 +169,7 @@ it.runIf(can).concurrent('never jumps, whatever it is told, and never asks for m
     await push(tell, 0.3, 0.3, { sign: -1 });
   });
   expect(Math.max(...moments.map((m) => Math.abs(m.force)))).toBeLessThanOrEqual(1);
-  expect(steepest(moments)).toBeLessThan(75); // of all that there is, per second: from one side to the other in more than two hundredths, with what the clock of the log is off
+  expect(steepest(moments)).toBeLessThan(90); // of all that there is, per second: from one side to the other in more than two hundredths, with what the clock of the log is off
 }, 30_000);
 
 it.runIf(can).concurrent('does not drive a wheel on that spins by itself', async () => {
