@@ -43,9 +43,9 @@ async function run(like: string, play: (tell: Tell, said: string[]) => Promise<v
 }
 const until = async (what: () => boolean, seconds = 8) => { for (let k = 0; k < seconds * 50 && !what(); k++) await wait(0.02); };
 /** The same force for so long, told 60 times a second as the game does. */
-const push = async (tell: Tell, force: number, seconds: number, { sign = 1, friction = 0, damper = 0 } = {}) => {
+const push = async (tell: Tell, force: number, seconds: number, { sign = 1, friction = 0, damper = 0, stop = 0 } = {}) => {
   for (let k = 0; k < seconds * 60; k++) {
-    tell(`force ${sign} 17 ${friction} ${damper} 0 0 ${force} ${force}`);
+    tell(`force ${sign} 17 ${friction} ${damper} 0 0 ${stop} ${stop ? 1 : 0} 0.015 ${force} ${force}`);
     await wait(1 / 60);
   }
 };
@@ -129,7 +129,7 @@ it.runIf(can).concurrent('never jumps, whatever it is told, and never asks for m
     await until(() => said.length > 0);
     await push(tell, 1, 1.2);
     for (const force of [-1, 1, -5, 99, 0, -1]) await push(tell, force, 0.15);
-    for (const line of ['force', 'force 1', 'force x y z', `force 1 17 0 0 0 0 ${'1 '.repeat(300)}`, 'force 1 nan inf 0 0 0 1e9', 'nonsense', '']) tell(line);
+    for (const line of ['force', 'force 1', 'force x y z', `force 1 17 0 0 0 0 0 0 0 ${'1 '.repeat(300)}`, 'force 1 nan inf 0 0 0 1e9', 'nonsense', '']) tell(line);
     await wait(0.1);
     await push(tell, 0.3, 0.3, { sign: -1 });
   });
@@ -156,6 +156,14 @@ it.runIf(can).concurrent('friction and damping hold against the movement, also w
   expect(mirrored / calm).toBeGreaterThan(0.6);
   expect(mirrored / calm).toBeLessThan(1.7);
 }, 40_000);
+
+it.runIf(can).concurrent('stops it like a wall where the game says, and it lies still there', async () => {
+  const { moments } = await run('', async (tell, said) => { tell('open 346e 0004'); await until(() => said.length > 0); await push(tell, 0.35, 4, { stop: 0.6, damper: 0.1 }); });
+  const end = moments.filter((m) => m.held).slice(-60, -20).map((m) => m.at);
+  expect(Math.max(...moments.map((m) => m.at))).toBeLessThan(0.7); // it spins into it with nobody holding it
+  expect(Math.min(...end)).toBeGreaterThan(0.58);
+  expect(Math.max(...end) - Math.min(...end)).toBeLessThan(0.01);
+}, 30_000);
 
 it.runIf(can).concurrent('says when the wheel is pulled out, and takes it again when it is back', async () => {
   const { said, moments } = await run('stuck=1 lost=1.5', async (tell, said) => {

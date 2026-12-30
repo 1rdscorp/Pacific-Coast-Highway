@@ -65,6 +65,7 @@ import { Silence } from './Silence';
 import { Around } from './surroundings';
 import { NEAR, Standstill } from './Standstill';
 import { note } from './Health';
+import { MarkerThumps } from './MarkerThumps';
 import { TooSlow } from './TooSlow';
 
 /** When the view moves further than this in one go, it has jumped to another place, metres. */
@@ -163,6 +164,7 @@ export class Game {
   private frameMs = 16;
   private readonly vibration: Vibration;
   private readonly awake = new StayAwake();
+  private readonly markers = new MarkerThumps();
   private readonly pacer = new FramePacer();
   private readonly tooSlow = new TooSlow();
   /** The last frame took very long. If the next one does too, that is the pace of this computer. */
@@ -915,6 +917,10 @@ export class Game {
     const driven = this.state === 'driving' && !this.ui.blocking;
     if (driven) this.explainAround(dt);
     this.awake.update(dt, driven);
+    if (driven && this.vehicle && this.section && this.input.force.motor === 'ready') {
+      const [left, right] = this.markers.update(this.section.road, this.vehicle);
+      if (left || right) this.input.force.thump((left ? 1 : -1) * PHYSICS.rim.shakes.marker);
+    }
     this.input.pushBack(dt, driven && !this.autodrive && this.cameras?.mode !== 'fly' ? this.vehicle : null);
     this.vibration.update(dt, driven && this.cameras?.mode !== 'fly' ? this.vehicle : null, this.padInHand);
     this.vehicle?.cockpit?.update(dt, Math.abs(this.vehicle.speed) * MPS_TO_MPH, this.vehicle.dash, this.camera.position);

@@ -92,7 +92,7 @@ check('and then it pushes back', /pushes back/.test(await motor()), await motor(
 check('that is remembered', await page.evaluate(() => JSON.stringify(localStorage).includes('motor')));
 await page.keyboard.press('Escape');
 await frames(30);
-check('then the menu says that it is on', /MOZA R5: feedback is on, 60%/.test(await news()), await news());
+check('then the menu says that it is on', /MOZA R5: feedback is on, 80%/.test(await news()), await news());
 
 await page.locator('.go .button').first().click();
 await page.evaluate(() => window.inPage.arrive());
@@ -108,8 +108,11 @@ await move(page, 0, { a0: 0.12 });
 await frames(40);
 const lines = await told();
 const last = lines.at(-1)?.split(' ') ?? [];
-check('in a bend to the right it is pushed to the left, once per frame, by a motor that works the other way round', lines.length >= 38 && last[0] === 'force' && last[1] === '-1' && Number(last.at(-1)) < -0.01, lines.at(-1));
+check('in a bend to the right it is pushed to the left, once per frame, by a motor that works the other way round', lines.length >= 38 && last[0] === 'force' && last[1] === '-1' && lines.slice(-30).reduce((sum, line) => sum + Number(line.split(' ').at(-1)), 0) / 30 < -0.02, lines.at(-1));
+check('with the place where the wheel of the car is at its end', Number(last[7]) === 0.98 && Number(last[8]) === 1, last);
 check('with the place of the wheel', Math.abs(Number(last[6]) - 0.12) < 0.02, last);
+const forces = lines.map((line) => Number(line.split(' ').at(-1)));
+check('and the road shakes it', new Set(forces.map((v) => v.toFixed(3))).size > 20, forces);
 await page.keyboard.press('Escape');
 await frames(3);
 check('in the menu it goes slack', (await told()).at(-1) === 'slack');

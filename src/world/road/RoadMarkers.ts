@@ -24,6 +24,9 @@ const POWER = [0.08, 0.32] as const;
 /** From here on they shine as points: nearer the driver sits too high above the lamps to see it, metres. */
 const GLINT_FROM = 6;
 
+/** Where they are, metres: how far apart, how far beside the middle of the road, and half as wide as one is. */
+export const MARKERS = { spacing: SPACING, aside: ASIDE, half: HALF_BASE };
+
 /** All of them along a road. */
 export function amberGlints(road: RoadPath): Glint[] {
   const any = random(24);

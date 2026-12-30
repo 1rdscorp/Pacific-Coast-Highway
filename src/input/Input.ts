@@ -5,6 +5,7 @@ import { meant, type Action } from '../config/controls';
 import { Emitter } from '../core/events';
 import { Controls } from './Controls';
 import { Devices, type Device } from './Devices';
+import { stopOf } from './feel';
 import { Grips, PUT_DOWN } from './Grips';
 import type { Using } from './InHand';
 import { Notches } from './Notches';
@@ -199,7 +200,8 @@ export class Input {
     const { wheel, controls, devices } = this;
     const way = (a: 'left' | 'right') => Math.max(0, ...(wheel ? controls.of(wheel.board)[a].map((part) => devices.read(wheel.board, part)) : []));
     const turned = wheel ? { at: way('right') - way('left'), half: ((devices.rotation(wheel.board) / 2) * Math.PI) / 180 } : undefined;
-    this.force.update(dt, this.using === 'wheel' && !this.away ? vehicle : null, wheel, turned);
+    const stop = turned && stopOf(turned.half, this.grips.lock, controls.dial('wheelSteering'));
+    this.force.update(dt, this.using === 'wheel' && !this.away ? vehicle : null, wheel, turned && { ...turned, stop });
   }
 
   /** The gamepad or the wheel has the steering or the pedals. */

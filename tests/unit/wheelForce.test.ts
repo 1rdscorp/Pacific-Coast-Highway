@@ -7,9 +7,9 @@ import { shareOf, WheelForce, type WheelWire } from '../../src/input/WheelForce'
 import type { Vehicle } from '../../src/vehicles/Vehicle';
 
 const wheel = (id = '346e-0004') => ({ id, board: id, kind: 'wheel', name: 'MOZA R5', index: 0, ready: true, note: null }) as Device;
-const vehicle = (torques: number[] = [1, 1]) => {
+const vehicle = (torques: number[] = [1, 1], shakes: number[] = []) => {
   const velocity = { x: 0, y: 0, z: 10 };
-  return { velocity, rim: { torques, friction: 0.25, damper: 2, stiffness: 1 }, bodies: [{ rigid: { linvel: () => ({ ...velocity }), rotation: () => ({ x: 0, y: 0, z: 0, w: 1 }) } }] };
+  return { velocity, rim: { torques, shakes, friction: 0.25, damper: 2, stiffness: 1 }, bodies: [{ rigid: { linvel: () => ({ ...velocity }), rotation: () => ({ x: 0, y: 0, z: 0, w: 1 }) } }] };
 };
 const asVehicle = (v: ReturnType<typeof vehicle>) => v as unknown as Vehicle;
 
@@ -107,15 +107,45 @@ describe('in the Windows program', () => {
     say('open MOZA R5');
     const v = vehicle([2, -4, 60]);
     force.update(1 / 60, asVehicle(v), wheel(), TURNED);
-    const [word, sign, ms, friction, damper, stiffness, place, ...forces] = last()!.split(' ');
+    const [word, sign, ms, friction, damper, stiffness, place, ...rest] = last()!.split(' ');
     expect([word, sign, ms, place]).toEqual(['force', '1', '17', '0.1']);
-    const share = 0.6 / PHYSICS.rim.full;
+    const forces = rest.slice(3);
+    const share = 0.8 / PHYSICS.rim.full;
     expect(Number(friction)).toBeCloseTo(0.25 * share, 3);
     expect(Number(damper)).toBeCloseTo(2 * share, 3);
     expect(Number(stiffness)).toBeCloseTo(7.85 * share, 3);
     expect(forces.map(Number)).toEqual([expect.closeTo(2 * share, 3), expect.closeTo(-4 * share, 3), expect.closeTo(1, 1)]);
     expect(Number(forces[2])).toBeLessThanOrEqual(1);
     expect(v.rim.torques).toEqual([]);
+  });
+
+  it('adds what shakes it, as much as the player wants, and tells where the wheel has to stop', () => {
+    const { force, say, last, controls } = setUp(1);
+    force.update(1 / 60, null, wheel());
+    say('open MOZA R5');
+    const share = 0.8 / PHYSICS.rim.full;
+    const parts = () => {
+      force.update(1 / 60, asVehicle(vehicle([1, 1], [1, -1])), wheel(), { ...TURNED, stop: 0.9 });
+      return last()!.split(' ').slice(7).map(Number);
+    };
+    expect(parts()).toEqual([0.9, 1, PHYSICS.rim.stop.gives, expect.closeTo(2 * share, 3), 0]);
+    controls.turn('roadFeel', 0);
+    expect(parts().slice(3)).toEqual([expect.closeTo(share, 3), expect.closeTo(share, 3)]);
+    controls.turn('roadFeel', 1);
+    controls.turn('wheelForce', 0.2); // a light wheel stops as well
+    expect(parts()[1]).toBeCloseTo(0.7, 5);
+  });
+
+  it('knocks for a moment when something small is run over', () => {
+    const { force, say, last } = setUp(1);
+    force.update(1 / 60, null, wheel());
+    say('open MOZA R5');
+    const now = () => { force.update(1 / 60, asVehicle(vehicle([0])), wheel(), TURNED); return Number(last()!.split(' ').at(-1)); };
+    now();
+    force.thump(2);
+    expect(now()).toBeGreaterThan(0.1);
+    for (let k = 0; k < 8; k++) now();
+    expect(now()).toBe(0);
   });
 
   it('lets the wheel go slack, once, when nobody drives, when the slider is at 0 and when another one is in hand', () => {
@@ -161,9 +191,10 @@ describe('in the Windows program', () => {
 });
 
 it('the strength goes in proportion at first, and bends over instead of cutting off', () => {
-  expect(shareOf(4, 1)).toBeCloseTo(0.5, 6);
-  expect(shareOf(-4, 0.5)).toBeCloseTo(-0.25, 6);
-  const [near, over, far] = [shareOf(6.5, 1), shareOf(8, 1), shareOf(16, 1)];
+  const { full } = PHYSICS.rim;
+  expect(shareOf(full / 2, 1)).toBeCloseTo(0.5, 6);
+  expect(shareOf(-full / 2, 0.5)).toBeCloseTo(-0.25, 6);
+  const [near, over, far] = [shareOf(0.8 * full, 1), shareOf(full, 1), shareOf(2 * full, 1)];
   expect(near).toBeLessThan(over);
   expect(over).toBeLessThan(far);
   expect(far).toBeLessThanOrEqual(1);

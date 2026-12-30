@@ -139,7 +139,7 @@ export class Car implements Vehicle {
     this.brakes = new Brakes(CAR.brakes, this.chassis, CAR.mass * G);
     this.stability = new StabilityControl(CAR.stability, this.chassis);
     this.feet = new Feet(CAR, this.gearbox, this.chassis);
-    this.rim = new SteeringFeel(CAR.rim, this.chassis.wheels.slice(0, 2), CAR.steering.ratio);
+    this.rim = new SteeringFeel(CAR.rim, this.chassis.wheels.slice(0, 2), CAR.steering.ratio, { rpm: () => this.engine.rpm, abs: () => this.brakes.active });
     this.steering = new Steering(CAR.steering, CAR.wheelbase, FRONT, CAR.track.front, understeer(CAR, tyres), CAR.tires);
     this.handling = {
       steerFor: (curvature, pull) => this.steering.handsFor(curvature, pull), rearAxle: REAR, nose: MIDDLE + CAR.bodyAhead + CAR.size.length / 2, tail: this.tail, half: CAR.size.width / 2,

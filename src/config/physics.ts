@@ -137,8 +137,8 @@ export const PHYSICS = {
    * slider is on the page Wheel of the controls.
    */
   rim: {
-    /** So many N m at the rim are all that a motor gives with the slider at 100%, whatever it can really do. Beyond `soft` of that it comes nearer and nearer, but never cuts off. */
-    full: 8,
+    /** So many N m at the rim are all that a motor gives with the slider at 100%, whatever it can really do: 5.5 makes them real on a small base. Beyond `soft` of that it comes nearer and nearer, but never cuts off. */
+    full: 5.5,
     soft: 0.7,
     /** Speeds between which the forces of a rolling tire fade in, and those up to which it is as hard to turn as standing still, m/s. */
     rolls: [0.3, 2.5] as [number, number],
@@ -146,8 +146,28 @@ export const PHYSICS = {
     /** Between these speeds the damping of each vehicle goes from its first number to its second, m/s: the faster it goes, the more a wheel that nobody holds would swing to and fro.
      * Beyond them it goes on growing, faster than the speed does. */
     calms: [3, 25] as [number, number],
-    /** Loose ground: N m to and fro at the most, for ground with bumps between these heights, meters, and at speeds between these, m/s. */
-    rough: { most: 4, bumps: [0.002, 0.02] as [number, number], between: [0.5, 6] as [number, number] },
+    /**
+     * Where the vehicle's own steering wheel is at its end, the motor stops the real one: from no force to all of it within this share of half its way. `ends`: a wheel that turns less than that of
+     * the vehicle reaches that end at this share of its own way, a little before its own stop, or one would only feel that.
+     */
+    stop: { gives: 0.015, ends: 0.98 },
+    /** What shakes it (RoadFeel.ts), N m and m/s. How much of the road and of the engine gets through stands under `rim` of each vehicle. The player has a slider for all of it. */
+    shakes: {
+      /** The road: how long its waves are, meters, and how much of each there is. Waves that come more often than `most` times a second are left out. */
+      bumps: { lengths: [[0.45, 0.45], [1.3, 0.4], [3.7, 0.25]] as [number, number][], most: 48, between: [0.8, 14] as [number, number] },
+      /** Cracks and patches: in this share of stretches of so many meters there is one, so much harder than the rest, as long as this, meters, but never felt shorter than so many seconds. */
+      cracks: { every: 17, share: 0.45, hard: 2.2, length: 0.3, seconds: 0.03 },
+      /** Loose ground: to and fro at the most, for ground with bumps between these heights, meters, and at speeds between these. */
+      loose: { most: 5.5, bumps: [0.002, 0.012] as [number, number], between: [0.5, 6] as [number, number] },
+      /** Front tires that slide: from this slip up to that one (1 is where they hold best), so many times a second. */
+      slides: { most: 2.4, from: [0.95, 1.8] as [number, number], between: [2, 7] as [number, number], times: 22 },
+      /** Anti-lock brakes at work: so hard, so many times a second. */
+      abs: { hard: 1.1, times: 14 },
+      /** The engine is felt up to so many turns a second. */
+      engine: { fades: [18, 40] as [number, number] },
+      /** A reflector on the center line under a front tire. */
+      marker: 2.6,
+    },
     /** A hit: N m for each m/s by which it throws the front aside, the most, and how long one feels it, seconds. */
     hit: { each: 1.2, most: 5, seconds: 0.14 },
   },
@@ -275,7 +295,7 @@ export const PHYSICS = {
     },
 
     /** What the driver feels in the steering wheel: see SteeringFeel.ts. `hands` is what the power steering leaves over: less makes it lighter. */
-    rim: { caster: 0.022, scrub: 0.012, lifts: 0.008, hands: 0.2, friction: 0.25, parking: 2, damper: [0.6, 5] },
+    rim: { caster: 0.016, scrub: 0.012, lifts: 0.008, hands: 0.3, friction: 0.25, parking: 2, damper: [0.6, 5], road: 1.5, engine: 0.07 },
 
     steering: {
       /** Largest angle of the front wheels, radians, and turns of the steering wheel for each turn of theirs. */
@@ -560,7 +580,7 @@ export const PHYSICS = {
     },
 
     /** No power steering, as in the real ones of that time: heavy, and full of what the road does. */
-    rim: { caster: 0.024, scrub: 0.016, lifts: 0.010, hands: 0.55, friction: 0.25, parking: 3.4, damper: [0.8, 9] },
+    rim: { caster: 0.018, scrub: 0.016, lifts: 0.010, hands: 0.65, friction: 0.25, parking: 3.4, damper: [0.8, 9], road: 2.4, engine: 0.2 },
 
     steering: {
       maxAngle: 0.56,
@@ -805,7 +825,7 @@ export const PHYSICS = {
 
     /** Everything happens more slowly than in the car: a big wheel, 19 turns of it for one of the front wheels. */
     /** What the driver feels in the steering wheel: see SteeringFeel.ts. A large wheel with much power steering: slow, heavy with friction, and little of the road. */
-    rim: { caster: 0.035, scrub: 0.02, lifts: 0.012, hands: 0.055, friction: 0.5, parking: 2.2, damper: [1, 4] },
+    rim: { caster: 0.035, scrub: 0.02, lifts: 0.012, hands: 0.055, friction: 0.5, parking: 2.2, damper: [1, 4], road: 1.1, engine: 0.25 },
 
     steering: {
       maxAngle: 0.76,

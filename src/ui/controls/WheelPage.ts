@@ -59,7 +59,7 @@ export class WheelPage {
   private readonly pushes = new Live(el('p', { role: 'status' }));
   private readonly tryOut: HTMLButtonElement;
   private readonly tryWord = new Live(el('span', {}, 'Switch the feedback on'));
-  private readonly strength: HTMLElement;
+  private readonly strength: HTMLElement[];
   private last = -1;
 
   /** Where the steering wheel was when it last moved, and whether it moves. */
@@ -85,7 +85,7 @@ export class WheelPage {
     this.setUp = el('button', { class: 'button outline small', type: 'button', onclick: () => this.showAssistant(true) }, 'Set it up step by step');
     this.tryOut = el('button', { class: 'button small', type: 'button', onclick: () => input.force.tryOut() }, this.tryWord.node);
     const sliders = dials.map((name) => dialSlider(name, controls));
-    this.strength = sliders[dials.indexOf('wheelForce')]!;
+    this.strength = (['wheelForce', 'roadFeel'] as const).map((name) => sliders[dials.indexOf(name)]!);
     this.choices = el('div', { class: 'choices' }, this.setUp,
       el('button', { class: 'button outline small', type: 'button', onclick: () => actions.tryOut() }, 'Try it out'),
       el('button', { class: 'button outline small', type: 'button', onclick: () => { if (this.device) actions.declare(this.device, 'pad'); } }, 'This is a gamepad'));
@@ -163,7 +163,7 @@ export class WheelPage {
   private showMotor(there: boolean): void {
     const { motor, trouble } = this.input.force;
     this.pushes.node.parentElement!.hidden = !there || motor === 'no wire';
-    this.strength.hidden = motor === 'no wire';
+    for (const slider of this.strength) slider.hidden = motor === 'no wire';
     if (motor === 'no wire') return;
     this.pushes.text(trouble && motor !== 'trying' ? TROUBLES[trouble] : PUSHES[motor]);
     this.tryOut.hidden = motor !== 'new' && motor !== 'ready';

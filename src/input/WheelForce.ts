@@ -25,8 +25,8 @@ export type Trouble = 'still' | 'busy' | 'gone' | 'taken' | null;
 /** A game controller, as Windows itself sees it: also one that the browser part does not show yet, because nobody has pressed a button on it. `pushes`: it has a motor. */
 export interface Seen { maker: string; model: string; pushes: boolean; name: string }
 
-/** Where the wheel in hand is, -1 to 1 to the right, and how far it turns to each side, radians. */
-export interface Turned { at: number; half: number }
+/** Where the wheel in hand is, -1 to 1 to the right, how far it turns to each side, radians, and at which share of that it is to stop, because the vehicle's own is at its end. */
+export interface Turned { at: number; half: number; stop?: number | undefined }
 
 /** The maker and the model of a wheel, as the browser tells them. */
 const NUMBERS = /^([0-9a-f]{4})-([0-9a-f]{4})$/;
@@ -58,6 +58,8 @@ export class WheelForce {
   /** A hit: N m to the right at its beginning, and how long it is still felt. */
   private hit = 0;
   private ring = 0;
+  /** How long that one lasts in all. */
+  private lasts: number = RIM.hit.seconds;
   private before: { x: number; z: number } | null = null;
 
   /** `found`: a wheel that could push back is there for the first time, and has to be tried out. */
@@ -87,7 +89,7 @@ export class WheelForce {
     }
     const strength = this.controls.dial('wheelForce');
     this.feelHit(dt, vehicle);
-    const torques = vehicle?.rim.torques.splice(0) ?? [];
+    const [torques, shakes] = [vehicle?.rim.torques.splice(0) ?? [], vehicle?.rim.shakes.splice(0) ?? []];
     if (!vehicle || !wheel || wheel.id !== this.id || this.motor !== 'ready' || !strength) {
       if (!this.slack) wire.tell('slack');
       this.slack = true;
@@ -97,11 +99,21 @@ export class WheelForce {
     if (!torques.length) return;
     this.slack = false;
     const { friction, damper, stiffness } = vehicle.rim;
-    const blow = this.ring > 0 ? (this.hit * this.ring) / RIM.hit.seconds : 0;
+    const blow = this.ring > 0 ? (this.hit * this.ring) / this.lasts : 0;
     const say = (v: number) => Number(v.toFixed(4)).toString();
-    const forces = torques.slice(-16).map((t) => say(shareOf(t + blow, strength)));
+    const road = this.controls.dial('roadFeel');
+    const forces = torques.map((t, k) => say(shareOf(t + blow + road * (shakes[k] ?? 0), strength))).slice(-16);
+    // a stop is a stop, also for somebody who likes a light wheel
+    const wall = turned.stop ? [turned.stop, Math.min(1, 0.5 + strength), RIM.stop.gives] : [0, 0, 0];
     const calm = strength / RIM.full;
-    wire.tell(`force ${this.way} ${Math.round(clamp(dt, 0.004, 0.1) * 1000)} ${say(friction * calm)} ${say(damper * calm)} ${say(stiffness * turned.half * calm)} ${say(turned.at)} ${forces.join(' ')}`);
+    wire.tell(`force ${this.way} ${Math.round(clamp(dt, 0.004, 0.1) * 1000)} ${say(friction * calm)} ${say(damper * calm)} ${say(stiffness * turned.half * calm)} ${say(turned.at)} ${wall.map(say).join(' ')} ${forces.join(' ')}`);
+  }
+
+  /** Something small has been run over: N m to the right. */
+  thump(torque: number): void {
+    if (this.ring > 0 && Math.abs(this.hit) > Math.abs(torque)) return;
+    this.hit = torque * this.controls.dial('roadFeel');
+    this.ring = this.lasts = RIM.hit.seconds / 2;
   }
 
   /** Turns the wheel a little to find out which way its motor works. */
@@ -165,7 +177,7 @@ export class WheelForce {
         const hard = Math.min(RIM.hit.most, RIM.hit.each * beyond);
         // the wheels are thrown to the side to which the front is; a hit from straight ahead only jerks them
         this.hit = -Math.sign(aside || 1) * hard * clamp(0.3 + Math.abs(aside) / Math.max(beyond, 0.1), 0, 1);
-        this.ring = RIM.hit.seconds;
+        this.ring = this.lasts = RIM.hit.seconds;
       }
     }
     this.before = v ? { x: v.x, z: v.z } : null;

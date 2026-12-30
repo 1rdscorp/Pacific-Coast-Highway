@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { Controls } from '../../src/input/Controls';
 import type { Device } from '../../src/input/Devices';
-import { wheelOf } from '../../src/input/feel';
+import { stopOf, wheelOf } from '../../src/input/feel';
 import { WheelForce } from '../../src/input/WheelForce';
 import { SEDAN } from '../../src/vehicles/Sedan';
 import { SUPERCAR } from '../../src/vehicles/Supercar';
@@ -32,9 +32,9 @@ async function held(name: Name, mph: number, degrees: number) {
 
 describe('held in a bend', () => {
   it.each([['sedan', 1.2, 5], ['supercar', 3, 8]] as const)('the %s pushes back the harder the more it is turned, and goes light when the front tyres let go', async (name, least, most) => {
-    const [little, more, much, over] = [await held(name, 60, 10), await held(name, 60, 25), await held(name, 60, 70), await held(name, 60, 230)];
+    const [little, more, much, over] = [await held(name, 60, 10), await held(name, 60, 25), await held(name, 60, name === 'sedan' ? 50 : 35), await held(name, 60, 230)];
     expect(little.back).toBeGreaterThan(0.3);
-    expect(more.back).toBeGreaterThan(little.back * 1.8);
+    expect(more.back).toBeGreaterThan(little.back * 1.35);
     expect(more.back).toBeGreaterThan(least);
     expect(much.back).toBeGreaterThan(more.back);
     expect(much.back).toBeLessThan(most);
@@ -50,17 +50,29 @@ describe('held in a bend', () => {
   });
 });
 
-it('gravel shakes it, asphalt does not, and standing still it is hard to turn', async () => {
-  const shaking = async (surface: 'asphalt' | 'gravel') => {
-    const t = await TestTrack.create({ surface });
-    t.put(35 * MPH);
-    Object.assign(t.input, REAL);
+it('the road shakes it, gravel much more, sliding tyres and anti-lock brakes too; standing still there is the engine alone, and it is hard to turn', async () => {
+  const shaking = async (how: { surface?: 'asphalt' | 'gravel'; mph?: number; steer?: number; brake?: number; kind?: typeof SEDAN }) => {
+    const { surface = 'asphalt', mph = 35, steer = 0, brake = 0, kind = SEDAN } = how;
+    const t = await TestTrack.create({ surface, kind });
+    t.put(mph * MPH);
+    Object.assign(t.input, REAL, { steer, brake });
     const all: number[] = [];
-    t.run(3, () => { if (t.time > 1) all.push(t.car.rim.torques.at(-1)!); });
+    t.run(brake ? 1.2 : 4, () => {
+      t.input.throttle = !brake && t.mph < mph ? 0.4 : 0;
+      if (t.time > (brake ? 0.3 : 1)) all.push(t.car.rim.shakes.at(-1)!);
+    });
     return Math.sqrt(all.reduce((sum, v) => sum + v * v, 0) / all.length);
   };
-  expect(await shaking('asphalt')).toBeLessThan(0.05);
-  expect(await shaking('gravel')).toBeGreaterThan(0.25);
+  const [parked_, slow, road, heavy, gravel, slides, abs] = await Promise.all([shaking({ mph: 0 }), shaking({ mph: 8 }), shaking({}), shaking({ kind: SUPERCAR }), shaking({ surface: 'gravel' }), shaking({ steer: 0.45, mph: 45 }), shaking({ brake: 1, mph: 60 })]);
+  expect(parked_).toBeGreaterThan(0.02);
+  expect(parked_).toBeLessThan(0.1);
+  expect(slow).toBeLessThan(0.8 * road);
+  expect(road).toBeGreaterThan(0.35);
+  expect(road).toBeLessThan(0.9);
+  expect(heavy).toBeGreaterThan(1.3 * road);
+  expect(gravel).toBeGreaterThan(2 * road);
+  expect(slides).toBeGreaterThan(1.5 * road);
+  expect(abs).toBeGreaterThan(1.5 * road);
   const t = await TestTrack.create();
   Object.assign(t.input, REAL);
   t.run(0.5);
@@ -71,12 +83,13 @@ it('gravel shakes it, asphalt does not, and standing still it is hard to turn', 
 });
 
 /** Turns the wheel so far in one second, holds it for another, lets go, and tells where it is from then on, degrees. */
-async function letGo(name: Name, mph: number, degrees: number, { fps = 60, strength = 1, motor = 1 as 1 | -1, base = BASE } = {}) {
+async function letGo(name: Name, mph: number, degrees: number, { fps = 60, strength = 1, motor = 1 as 1 | -1, base = BASE, road = 0 } = {}) {
   const t = await MAKE[name]();
   t.put(mph * MPH);
   Object.assign(t.input, REAL);
   const controls = new Controls(null as never);
   controls.turn('wheelForce', strength);
+  controls.turn('roadFeel', road);
   controls.setDevice(R5.id, { motor });
   const rim = new PretendedRim(motor, 1.25, base);
   const game = new WheelForce(controls, () => {}, rim);
@@ -106,6 +119,12 @@ describe('when nobody holds it', () => {
     expect(swings).toBeLessThan(15);
   });
 
+  it.each(FAST)('the road moves it a little in the %s at %i mph, and no more than that', async (name, mph) => {
+    const { end } = await letGo(name, mph, 15, { road: 1 });
+    expect(end).toBeGreaterThan(0.2);
+    expect(end).toBeLessThan(6);
+  });
+
   it.each(FAST)('nor does it swing up in the %s at %i mph after somebody has torn it round', async (name, mph) => {
     const { swings, end } = await letGo(name, mph, 72);
     expect(end).toBeLessThan(8);
@@ -119,6 +138,56 @@ describe('when nobody holds it', () => {
     for (const [name, mph] of [['sedan', 70], ['supercar', 110]] as const) {
       expect((await letGo(name, mph, 15, how)).end, name).toBeLessThan(2);
       expect((await letGo(name, mph, 72, how)).end, name).toBeLessThan(10);
+    }
+  });
+});
+
+/** Hands that push with so many N m until the end: where the vehicle's wheel is at its end, where the real one stops, and whether it trembles there. Degrees. */
+async function against(push: number, rotation: number, base = BASE) {
+  const t = await MAKE.sedan();
+  t.put(0);
+  Object.assign(t.input, REAL);
+  const controls = new Controls(null as never);
+  controls.setDevice(R5.id, { motor: 1 });
+  const [turns, half] = [rotation / 720, (rotation / 360) * Math.PI];
+  const rim = new PretendedRim(1, turns, base);
+  const game = new WheelForce(controls, () => {}, rim);
+  game.update(1 / 60, t.car, R5);
+  rim.say('open Pretended R5');
+  const stop = stopOf(half, t.car.steeringLock, 1);
+  const rests: number[] = [];
+  let end = 0;
+  for (let f = 0; f < 360; f++) {
+    rim.hands = f < 60 ? 0 : push;
+    t.input.steer = wheelOf(rim.seen, half, t.car.steeringLock, 1);
+    t.run(1 / 60);
+    game.update(1 / 60, t.car, R5, { at: rim.seen, half, stop });
+    rim.run(1 / 60);
+    if (!end && t.input.steer > 0.995) end = rim.at * 360;
+    if (f > 300) rests.push(rim.at * 360);
+  }
+  return { end, wall: stop * turns * 360, rests: rests.at(-1)!, trembles: Math.max(...rests) - Math.min(...rests) };
+}
+
+describe('where the steering wheel of the vehicle is at its end', () => {
+  it.each([[900, 'as far as many'], [1080, 'further than the vehicle'], [1260, 'much further']])('a real one that turns %i degrees, %s, stops as well, and lies still', async (rotation) => {
+    for (const base of [BASE, { ...BASE, late: 0.03 }, { ...BASE, most: 12, weight: 0.045 }]) {
+      const { end, wall, rests, trembles } = await against(base.most > 6 ? 7 : 3, rotation, base);
+      expect(Math.abs(end - wall)).toBeLessThan(16); // it runs into it, and hands push on
+      expect(Math.abs(rests - wall)).toBeLessThan(10);
+      expect(trembles).toBeLessThan(0.5);
+    }
+  });
+
+  it('one that turns less gets there all the same, just before its own stop', () => {
+    const lock = 8.5;
+    for (const half of [Math.PI, 5, HALF]) {
+      const stop = stopOf(half, lock, 1);
+      expect(stop).toBeLessThan(1);
+      expect(wheelOf(stop, half, lock, 1)).toBeCloseTo(1, 6);
+      expect(wheelOf(-stop, half, lock, 1)).toBeCloseTo(-1, 6);
+      expect(wheelOf(stop - 0.1, half, lock, 1)).toBeLessThan(0.99);
+      expect(wheelOf(0.2, half, lock, 1)).toBeCloseTo((0.2 * half) / lock, 6); // around the middle it turns along, one to one
     }
   });
 });

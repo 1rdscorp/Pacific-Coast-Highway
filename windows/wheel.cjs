@@ -2,7 +2,7 @@
 const { spawn } = require('node:child_process');
 
 /** What the game may say. Everything else is dropped. */
-const LINES = /^(open [0-9a-f]{4} [0-9a-f]{4}|force( -?\d+(\.\d+)?){7,22}|slack|try|look|close)$/;
+const LINES = /^(open [0-9a-f]{4} [0-9a-f]{4}|force( -?\d+(\.\d+)?){10,25}|slack|try|look|close)$/;
 
 class Wheel {
   /** `pretended`: only for tests, a wheel that takes the place of real ones (wheel/pretended.c). */

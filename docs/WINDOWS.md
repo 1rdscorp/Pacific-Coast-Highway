@@ -17,14 +17,18 @@ Settings and best results are kept in `%APPDATA%\Pacific Coast Highway`, apart f
 2. Start the game and press any button on the wheel. The game cannot use it before that.
 3. The menu says above the controls what the game sees of your wheel. When it says **feedback is off**, let go of the wheel and click **Switch it on**. The wheel turns a little to one side and back: so the
    game finds out which way its motor works. This is needed only once.
-4. Under **Change controls**, **Wheel and pedals**, there is a slider for how far your wheel turns: it should say what the wheel's own software says. **Feedback** sets how strong it is: 60% to begin with.
+4. Under **Change controls**, **Wheel and pedals**, there is a slider for how far your wheel turns: it should say what the wheel's own software says. **Feedback** sets how strong it is, 80% to begin with, and **Road feel** how much bumps, gravel and
+   sliding tires shake it.
 
-What you feel: the wheel comes back to the middle, the harder the faster and the sharper you drive. Just before the front tires let go it gets *lighter*: that is the sign to ease off. Gravel shakes it,
-a hit jerks it, and standing still it is heavy to turn. The supercar has no power steering, so it is nearly twice as heavy as the sedan. While auto-drive steers, and in every menu, the wheel is slack.
+What you feel: the wheel comes back to the middle, the harder the faster and the sharper you drive. Just before the front tires let go it gets *lighter*: that is the sign to ease off. Then it also
+shudders. The road is always there: its grain, now and then a crack or a patch, and the reflectors when you cross the center line. Gravel shakes it hard, anti-lock brakes hammer in it, a hit jerks it, and
+standing still it is heavy to turn. Where the steering wheel of the vehicle comes to its end, the motor stops yours. The supercar has no power steering, so it is nearly twice as heavy as the sedan. While auto-drive steers, and in every menu, the wheel is slack.
 
 | It does | What helps |
 |---|---|
 | nothing at all | Close other games: a motor belongs to one program alone. Look in the wheel's own software whether its strength is at 0 |
+| feel smooth, with little of the road | Raise **Road feel**, and in MOZA Pit House "Road Sensitivity" to 8 or more: with a low number it swallows what the game sends |
+| stop too early or too late | Set the slider for how far your wheel turns to the same number as in the wheel's own software: "Maximum Steering Angle" in Pit House |
 | swing to and fro when you let go | Lower **Feedback**, or raise the damping in the wheel's own software |
 | feel weak, though **Feedback** is at 100% | Raise the strength in the wheel's own software: in MOZA Pit House "Game Force Feedback Intensity" and "Maximum Output Torque Limit" can both be at 100% for an R5 |
 

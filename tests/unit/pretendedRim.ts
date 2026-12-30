@@ -5,7 +5,7 @@
 import { clamp } from '../../src/core/math';
 import type { WheelWire } from '../../src/input/WheelForce';
 
-const [STEP, HOLDS, FADES, WAKES, SWING, SPINS, CREEPS, SMOOTH] = [0.004, 0.12, 0.15, 0.8, 0.03, 1.6, 0.025, 0.012]; // as in wheel.c
+const [STEP, HOLDS, FADES, WAKES, SWING, SPINS, CREEPS, SMOOTH, WALL] = [0.004, 0.12, 0.15, 0.8, 0.014, 1.6, 0.025, 0.012, 1.2]; // as in wheel.c
 /** kg m^2, N m, and N m of its own friction. From the page to the motor, and from the wheel to the page, it takes so long, seconds. */
 export const BASE = { weight: 0.03, most: 5.5, rubs: 0.12, late: 0.014, read: 0.008 };
 
@@ -26,7 +26,7 @@ export class PretendedRim implements WheelWire {
   private awake = 0;
   private spare = 0;
   private way: 1 | -1 = 1;
-  private wish = { since: -9, lasts: 0.016, from: 0, friction: 0, damper: 0, stiffness: 0, place: 0, list: [] as number[] };
+  private wish = { since: -9, lasts: 0.016, from: 0, friction: 0, damper: 0, stiffness: 0, place: 0, stop: 0, hard: 0, gives: 1, list: [] as number[] };
 
   constructor(private readonly motor: 1 | -1 = 1, private readonly half = 1.25, private readonly base = BASE) {}
 
@@ -65,8 +65,8 @@ export class PretendedRim implements WheelWire {
     const [word, ...rest] = line.split(' ');
     if (word === 'slack') this.wish.list = [];
     if (word !== 'force') return;
-    const [way, ms, friction, damper, stiffness, place, ...list] = rest.map(Number) as [number, number, number, number, number, number, ...number[]];
-    this.wish = { from: this.wish.list.length ? this.wanted() : 0, since: this.time, lasts: ms / 1000, friction, damper, stiffness, place, list };
+    const [way, ms, friction, damper, stiffness, place, stop, hard, gives, ...list] = rest.map(Number) as [number, number, number, number, number, number, number, number, number, ...number[]];
+    this.wish = { from: this.wish.list.length ? this.wanted() : 0, since: this.time, lasts: ms / 1000, friction, damper, stiffness, place, stop, hard, gives, list };
     this.way = way as 1 | -1;
   }
 
@@ -80,7 +80,7 @@ export class PretendedRim implements WheelWire {
   }
 
   private decide(): number {
-    const { list, friction, damper, stiffness, place, since, lasts } = this.wish;
+    const { list, friction, damper, stiffness, place, stop, hard, gives, since, lasts } = this.wish;
     if (!list.length || this.time - since > lasts + HOLDS + FADES) {
       this.awake = 0;
       return 0;
@@ -90,6 +90,12 @@ export class PretendedRim implements WheelWire {
     let force = this.wanted() - clamp(stiffness * (this.at / this.half - place), -0.5, 0.5) - hold;
     const pace = Math.abs(this.smooth);
     if (force * this.smooth > 0 && pace > SPINS) force *= clamp(2 - pace / SPINS, 0, 1);
+    const at = this.at / this.half;
+    if (stop > 0 && Math.abs(at) > stop) {
+      const [side, deep] = [Math.sign(at), clamp((Math.abs(at) - stop) / gives, 0, 1)];
+      force = clamp(force * (1 - deep), -1, 1) - side * hard * deep;
+      force -= clamp(WALL * this.smooth, -hard, hard) * (this.smooth * side > 0 ? 1 : deep);
+    }
     return clamp(force, -1, 1) * this.awake;
   }
 }

@@ -3,6 +3,7 @@
  * dials that the player turns come in as arguments.
  */
 import { DIALS, FEEL } from '../config/controls';
+import { PHYSICS } from '../config/physics';
 import { clamp } from '../core/math';
 
 /** What is left of a way after nothing happens at its beginning and at its end, 0 to 1. It starts from 0 there, without a jump. */
@@ -36,10 +37,15 @@ export function lookOf(x: number, y: number): [x: number, y: number] {
  * at the end of the real wheel it always is all the way over.
  */
 export function wheelOf(at: number, half: number, lock: number, strength: number): number {
-  const step = (strength * half) / lock;
-  if (step >= 1) return clamp(step * at, -1, 1);
-  return step * at + (1 - step) * Math.sign(at) * Math.max(0, 2 * Math.abs(at) - 1) ** 2;
+  const { ends } = PHYSICS.rim.stop;
+  const step = (strength * half * ends) / lock;
+  const way = at / ends;
+  if (step >= 1) return clamp(step * way, -1, 1);
+  return clamp(step * way + (1 - step) * Math.sign(at) * Math.max(0, 2 * Math.abs(way) - 1) ** 2, -1, 1);
 }
+
+/** Where on its way, 0 to 1, a real steering wheel is when that of the vehicle has come to its end: there the motor stops it. */
+export const stopOf = (half: number, lock: number, strength: number): number => Math.min(PHYSICS.rim.stop.ends, lock / (strength * half));
 
 /** How hard a brake pedal or trigger brakes. `pressure` is the player's dial: the higher, the harder it has to be pressed. */
 export const brakingOf = (way: number, vehicle: 'car' | 'truck', pressure: number): number => way ** (FEEL.brake[vehicle] * pressure);

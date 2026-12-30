@@ -4,10 +4,11 @@
  *
  * It hears (numbers with a point, "." and not ","):
  *   open <maker> <model>               looks for this wheel (USB numbers, four hexadecimal digits each) and takes hold of its motor
- *   force <sign> <ms> <friction> <damper> <stiffness> <place> <f1> [<f2> ...]
+ *   force <sign> <ms> <friction> <damper> <stiffness> <place> <stop> <hard> <gives> <f1> [<f2> ...]
  *                                      what to do in the next `ms` milliseconds: forces from -1 (all to the left) to 1 (all to the right), evenly spaced. `friction` holds against any movement
  *                                      and `damper` the more the faster it turns, per turn in a second, both as a share of all. The forces belong to a wheel that is at `place`, -1 to 1; for
- *                                      each 1 further they are to be less by `stiffness`. Every word is some hundredths of a second old when it gets here, and that makes up for it. `sign` is 1, or -1 for a motor that works the other way round
+ *                                      each 1 further they are to be less by `stiffness`. Every word is some hundredths of a second old when it gets here, and that makes up for it. `sign` is 1, or -1 for a motor that works the other way round.
+ *                                      At `stop`, 0 to 1, to either side, the wheel meets a wall: up to `hard` of all the force, within `gives` more of its way. 0: there is none
  *   look                               tells what game controllers there are, also those that the browser part does not show yet
  *   try                                finds that out: it turns the wheel a little, and sees which way it goes
  *   slack                              no force at all
@@ -42,19 +43,21 @@
 #define FADES 0.15
 /* From slack to full force it takes so long, seconds; and no force changes faster than this, all of it in so many seconds. */
 #define WAKES 0.8
-#define SWING 0.03
+#define SWING 0.014
 /* A wheel that turns this fast, turns per second of a 900 degree wheel, and is being pushed on, gets less, and nothing at twice the speed. */
 #define SPINS 1.6
 /* Speeds below which friction fades in, so that it does not chatter; and how long the speed of the wheel is averaged, seconds. */
 #define CREEPS 0.025
 #define SMOOTH 0.012
+/* The wall at the end of the way: so much of all the force for each turn per second. */
+#define WALL 1.2
 /* `try`: the force grows by so much per second up to the most, until the wheel has moved by this share of its way to one side. */
 #define TRY_GROWS 0.22
 #define TRY_MOST 0.40
 #define TRY_MOVES 0.008
 #define TURNS 1.25 /* from the middle to one side, turns: 450 degrees */
 #define MOST 10000.0
-#define SAMPLES 16
+#define SAMPLES 16 /* and nine numbers before them */
 
 static HANDLE out, lock;
 static HWND window;
@@ -75,7 +78,7 @@ static void trouble(HRESULT hr, const char *where) {
 static struct {
   int open, closing, trying, looking;
   unsigned maker, model;
-  double sign, friction, damper, stiffness, place, lasts, force[SAMPLES];
+  double sign, friction, damper, stiffness, place, stop, hard, gives, lasts, force[SAMPLES];
   int count, fresh, slack;
 } wish = { .sign = 1, .slack = 1 };
 
@@ -104,6 +107,9 @@ static void obey(char *line) {
     wish.damper = within(number(&at), 0, 4);
     wish.stiffness = within(number(&at), 0, 20);
     wish.place = within(number(&at), -1, 1);
+    wish.stop = within(number(&at), 0, 1);
+    wish.hard = within(number(&at), 0, 1);
+    wish.gives = within(number(&at), 0.004, 0.2);
     wish.count = 0;
     while (*at && wish.count < SAMPLES) {
       char *before = at;
@@ -307,7 +313,7 @@ static double seconds(void) {
   return (double)now.QuadPart / (double)each.QuadPart;
 }
 
-static struct { double at, speed, force, awake, from, since, sign, friction, damper, stiffness, place, lasts, list[SAMPLES]; int count; } now_;
+static struct { double at, speed, force, awake, from, since, sign, friction, damper, stiffness, place, stop, hard, gives, lasts, list[SAMPLES]; int count; } now_;
 static struct { int stage; double from, force, since, still, sign; } trial;
 
 static void forget(void) {
@@ -376,6 +382,11 @@ static double decide(double t, double dt, int slack) {
   hold = now_.friction * tanh(now_.speed / CREEPS) + now_.damper * now_.speed;
   force -= within(hold, -0.9, 0.9);
   if (force * now_.speed > 0 && pace > SPINS) force *= within(2 - pace / SPINS, 0, 1);
+  if (now_.stop > 0 && fabs(now_.at) > now_.stop) { /* the end of the way: worked out here for the same reason, a wall that comes late is a trampoline */
+    double side = now_.at > 0 ? 1 : -1, deep = within((fabs(now_.at) - now_.stop) / now_.gives, 0, 1);
+    force = within(force * (1 - deep), -1, 1) - side * now_.hard * deep;
+    force -= within(WALL * now_.speed, -now_.hard, now_.hard) * (now_.speed * side > 0 ? 1 : deep); /* it swallows what runs into it, and does not throw it back */
+  }
   return within(force, -1, 1) * now_.awake;
 }
 
@@ -426,7 +437,7 @@ int WINAPI WinMain(HINSTANCE me, HINSTANCE before, LPSTR how, int show) {
       now_.from = now_.count ? wanted(t) : 0;
       now_.count = wish.count;
       memcpy(now_.list, wish.force, sizeof wish.force);
-      now_.lasts = wish.lasts, now_.friction = wish.friction, now_.damper = wish.damper, now_.stiffness = wish.stiffness, now_.place = wish.place, now_.sign = wish.sign, now_.since = t;
+      now_.lasts = wish.lasts, now_.friction = wish.friction, now_.damper = wish.damper, now_.stiffness = wish.stiffness, now_.place = wish.place, now_.stop = wish.stop, now_.hard = wish.hard, now_.gives = wish.gives, now_.sign = wish.sign, now_.since = t;
     }
     ReleaseMutex(lock);
 
