@@ -20,6 +20,23 @@ Settings and best results are kept in `%APPDATA%\Pacific Coast Highway`, apart f
 4. Under **Change controls**, **Wheel and pedals**, there is a slider for how far your wheel turns: it should say what the wheel's own software says. **Feedback** sets how strong it is, 80% to begin with, and **Road feel** how much bumps, gravel and
    sliding tires shake it.
 
+### A profile for MOZA Pit House
+
+[`windows/pit-house/Pacific-Coast-Highway-R5.mzpreset`](../windows/pit-house/Pacific-Coast-Highway-R5.mzpreset) sets an R5 up for this game. In Pit House 1.4 it is loaded on the page of the wheelbase, in the menu with
+the three dots, **Import Preset**. It was built after a file that Pit House 1.4 has exported, and nobody has loaded it into version 2 so far. By hand it is this:
+
+| In Pit House | Value | Why |
+|---|---|---|
+| Force Feedback Reversal | off | Otherwise the wheel runs away from the middle |
+| Horizon compatibility mode | off | It is only for Forza. No profile holds it, so it has to be switched by hand |
+| Maximum Steering Angle | 900° | The same number belongs into the game |
+| Game Force Feedback Intensity, Maximum Output Torque Limit | 100% | How strong it is, the game decides |
+| Wheel Spring | 0% | The game brings the wheel back to the middle by itself |
+| Wheel Damper, Wheel Friction | 10%, 5% | More would swallow the road |
+| Natural Inertia | 130 | |
+| Equalizer | all at 100% | |
+| Road Sensitivity | 10 | Where there is such a slider |
+
 What you feel: the wheel comes back to the middle by itself as soon as you roll, the harder the faster and the sharper you drive. Just before the front tires let go it gets *lighter*: that is the sign to ease off. Then it also
 shudders. The road is always there: its grain, now and then a crack or a patch, and the reflectors when you cross the center line. Gravel shakes it hard, anti-lock brakes hammer in it, a hit jerks it, and
 standing still it is heavy to turn. Where the steering wheel of the vehicle comes to its end, the motor stops yours. The supercar has no power steering, so it is nearly twice as heavy as the sedan. While auto-drive steers, and in every menu, the wheel is slack.
