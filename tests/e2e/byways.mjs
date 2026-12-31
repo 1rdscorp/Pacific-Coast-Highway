@@ -61,6 +61,9 @@ check('the key for getting back on the road leads to the road that one has left'
 const facing = await page.evaluate(() => { const g = window.pch, b = g.section.byways.find((q) => q.id === 'old-coast-road'); const p = b.at(5000); const e = g.vehicle.object.matrixWorld.elements; return e[8] * p.tx + e[10] * p.tz; });
 check('and in the direction in which one was going', facing < -0.9, facing);
 
+// auto-drive is still on, and would drive away from where the next ones begin
+await page.keyboard.press('KeyP');
+await frames(3);
 await menu();
 at = await begin('Old Coast Road', false);
 check('northbound the Old Coast Road begins at its other end', at.id === 'old-coast-road' && at.long - at.s < 30, at);

@@ -158,13 +158,18 @@
   .start footer { margin: 0 -0.9rem; padding-inline: 0.9rem; }
 }
 /* Shallow panes: just the names. The pause menu has one more button, so there it happens sooner. */
-@media (max-height: 48em) and (min-width: 42.5625em) {
+@media (max-height: 52em) and (min-width: 42.5625em) {
   .place-blurb { display: none; }
   .place { padding-block: 0.3rem; }
 }
 @media (max-height: 57em) and (min-width: 42.5625em) {
   .paused .place-blurb { display: none; }
   .paused .place { padding-block: 0.3rem; }
+}
+@media (max-height: 48em) and (min-width: 42.5625em) {
+  .paused .place { padding-block: 0.2rem; }
+  .paused .vehicles { margin-bottom: 0.65rem; }
+  .paused .headings { margin-top: 0.5rem; }
 }
 /* What a page inside another one leaves on a laptop: everything moves closer together. */
 @media (max-height: 41.25em) and (min-width: 42.5625em) {

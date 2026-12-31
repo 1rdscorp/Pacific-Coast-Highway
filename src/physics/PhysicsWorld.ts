@@ -60,7 +60,7 @@ export class PhysicsWorld {
   }
 
   static async create(origin: FloatingOrigin): Promise<PhysicsWorld> {
-    await RAPIER.init();
+    await (loading ??= RAPIER.init());
     const p = new PhysicsWorld(origin);
     p.world.step(); // the very first step is slow; take it while the loading screen is up
     return p;
@@ -108,5 +108,8 @@ export class PhysicsWorld {
     this.world.free();
   }
 }
+
+/** Rapier is loaded only once. Two calls of init() at the same time load it twice, and the world that was made first goes on in the memory of the other one. */
+let loading: Promise<void> | undefined;
 
 const scratch = { x: 0, y: 0, z: 0 };
