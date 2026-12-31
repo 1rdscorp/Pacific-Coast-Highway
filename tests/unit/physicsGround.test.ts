@@ -1,3 +1,4 @@
+import type { RoadPath } from '../../src/map/RoadPath';
 import { beforeEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
 import { random } from '../../src/core/math';
@@ -20,6 +21,12 @@ function finish(rig: Rig): void {
 }
 const count = () => new Map<string, number>();
 const packs = (ring: PackInfo['ring']) => map.manifest.terrain.packs.filter((p) => p.ring === ring);
+
+/** How far a place lies outside the gravel of a road, metres. */
+const beyond = (road: RoadPath, x: number, z: number): number => {
+  const at = road.locate(x, z);
+  return at ? Math.abs(at.d) - road.edge(at.s, at.d) : 99;
+};
 
 describe('solid ground', () => {
   it('feels like what one sees beside the asphalt: gravel where people stop, and else a strip of dirt and then grass', () => {
@@ -93,16 +100,46 @@ describe('solid ground', () => {
         const z = rig.z + (rnd() - 0.5) * 420;
         const g = ctx.ground.sample(x, z, Infinity)!;
         const solid = rig.solidHeight(x, z, g.height + 30)!;
-        const at = road.locate(x, z);
-        const past = at ? Math.abs(at.d) - road.edge(at.s, at.d) : 99;
+        const past = beyond(road, x, z);
+        const small = Math.min(...map.byways.map((byway) => beyond(byway, x, z)));
         if (past < 0) onRoad = Math.max(onRoad, Math.abs(solid - g.height));
-        else if (past > 2.2) offRoad = Math.max(offRoad, Math.abs(solid - g.height));
+        else if (Math.min(past, small) > 2.2) offRoad = Math.max(offRoad, Math.abs(solid - g.height));
         checked++;
       }
       expect(onRoad, `road near s ${s}`).toBeLessThan(0.02);
       expect(offRoad, `terrain near s ${s}`).toBeLessThan(0.02);
     }
     expect(checked).toBeGreaterThan(10000);
+  }, LONG_MS);
+
+  it('is the same along the smaller roads, but for a few centimetres where they leave the highway', async () => {
+    map.loadAll();
+    const rig = await Rig.create(map);
+    const { road, ctx } = rig;
+    const rnd = random(12);
+    for (const byway of map.byways) {
+      for (const s of [20, byway.length * 0.35, byway.length * 0.7]) {
+        const p = byway.at(s);
+        rig.putAt(p.x, byway.height(s, 0), p.z, p.heading, 0);
+        finish(rig);
+        const worst = { mouth: 0, road: 0, land: 0 };
+        for (let k = 0; k < 1500; k++) {
+          const x = p.x + (rnd() - 0.5) * 60;
+          const z = p.z + (rnd() - 0.5) * 60;
+          const g = ctx.ground.sample(x, z, Infinity)!;
+          const off = Math.abs(rig.solidHeight(x, z, g.height + 30)! - g.height);
+          const at = byway.locate(x, z);
+          const on = at !== null && beyond(byway, x, z) < 0 && at.s > 0.5 && at.s < byway.length - 0.5;
+          const others = Math.min(beyond(road, x, z), ...map.byways.filter((b) => b !== byway).map((b) => beyond(b, x, z)));
+          if (on) worst[others < 12 ? 'mouth' : 'road'] = Math.max(worst[others < 12 ? 'mouth' : 'road'], off);
+          else if (Math.min(others, beyond(byway, x, z)) > 2.2) worst.land = Math.max(worst.land, off);
+        }
+        const where = `${byway.id} near ${s.toFixed(0)}`;
+        expect(worst.mouth, `${where}: mouth`).toBeLessThan(0.12);
+        expect(worst.road, `${where}: road`).toBeLessThan(0.02);
+        expect(worst.land, `${where}: land`).toBeLessThan(0.02);
+      }
+    }
   }, LONG_MS);
 
   it('waits for the detailed terrain instead of letting coarse hills stick up through the road', async () => {
