@@ -842,5 +842,68 @@
    "added": true
   }
  ],
- "signs_about": "Signs seen on the real road in street-level photos from 2016 to 2020, by postmile. MPH means the photo was not readable and the speed is worked out from the bend. Entries with added: true are not from the survey."
+ "signs_about": "Signs seen on the real road in street-level photos from 2016 to 2020, by postmile. MPH means the photo was not readable and the speed is worked out from the bend. Entries with added: true are not from the survey.",
+ "byways": [
+  {
+   "id": "point-sur",
+   "name": "Point Sur Light Station Road",
+   "short": "Lighthouse road",
+   "kind": "narrow",
+   "ways": [
+    "1311112591",
+    "1311112590",
+    "1311112589",
+    "1311112588",
+    "1311112587",
+    "10453132"
+   ],
+   "stops": 24
+  },
+  {
+   "id": "point-sur-summit",
+   "name": "Point Sur Light Station",
+   "kind": "narrow",
+   "from": "point-sur",
+   "ways": [
+    "1311128806"
+   ],
+   "stops": 44,
+   "wider": 0.3,
+   "narrower": 0.3
+  },
+  {
+   "id": "old-coast-road",
+   "name": "Old Coast Road",
+   "kind": "dirt",
+   "ways": [
+    "10463920",
+    "906048950",
+    "906048951",
+    "10463950",
+    "53504685"
+   ],
+   "returns": true,
+   "wider": 2.4
+  },
+  {
+   "id": "palo-colorado",
+   "name": "Palo Colorado Road",
+   "short": "Palo Colorado",
+   "kind": "paved",
+   "ways": [
+    "127095386",
+    "179509978",
+    "179510006",
+    "179509980",
+    "179509998",
+    "179509994",
+    "179510013",
+    "179509986",
+    "179509975",
+    "179509984",
+    "179510002"
+   ]
+  }
+ ],
+ "byways_about": "Real roads that leave the highway and can be driven. `short`: the name on the small button of the start screen. `ways`: their pieces in OpenStreetMap, in the order in which one drives from the highway on. `from`: it leaves another one of these roads and not the highway. `returns`: it comes back to the highway. `stops`: it ends so many meters before its line does. `wider`: so many meters more it has on each side where it meets the highway, if there is little room. `narrower`: so many meters less on each side than others of its kind. `kind`: paved, narrow (paved for one car) or dirt."
 }

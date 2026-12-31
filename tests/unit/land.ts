@@ -4,7 +4,7 @@ import { decodeHeights, decodeMaterials, openPack, type PackFile, type TileBlock
 import { tileKey, type MapSection, type TileData } from '../../src/map/MapSection';
 import type { Storey } from '../../src/map/openness';
 import { buildTileAttributes } from '../../src/map/tileMesh';
-import { features, loadRoad, manifest, readBuffer, SECTION_DIR } from './helpers';
+import { features, loadByways, loadRoad, manifest, readBuffer, SECTION_DIR } from './helpers';
 
 export const CELLS = 128;
 
@@ -59,7 +59,7 @@ export class Land {
 
   /** Stands in for the loaded map: it knows the tiles that have been asked for so far. */
   async section(): Promise<MapSection> {
-    const road = await loadRoad();
+    const [road, byways] = [await loadRoad(), await loadByways()];
     const finestTile = (x: number, z: number) => {
       for (let l = 0; l < 7; l++) {
         const t = this.tiles.get(tileKey(l, Math.floor(x / (CELLS << l)), Math.floor(z / (CELLS << l))));
@@ -67,6 +67,6 @@ export class Land {
       }
       return undefined;
     };
-    return { manifest: manifest(), features: features(), road, finestTile, tile: (l: number, i: number, j: number) => this.tiles.get(tileKey(l, i, j)) } as unknown as MapSection;
+    return { manifest: manifest(), features: features(), road, byways, finestTile, tile: (l: number, i: number, j: number) => this.tiles.get(tileKey(l, i, j)) } as unknown as MapSection;
   }
 }

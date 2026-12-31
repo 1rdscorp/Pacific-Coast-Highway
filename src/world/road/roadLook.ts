@@ -59,6 +59,8 @@ export const LOOK = {
     colour: [0.285, 0.247, 0.19],
     roughness: 0.96,
   },
+  /** The hard dirt of a dirt road: tan, darker where tyres run. `wheels`: how far from its middle that is, metres, also on paved roads for one car. */
+  track: { colour: [0.235, 0.17, 0.105], wheels: 0.78 },
   concrete: { tile: 128 / 60, mean: [0.258, 0.226, 0.157], colour: [0.268, 0.258, 0.232], mapRough: 0.775, roughness: 0.84, bump: 1.6, jointEvery: 6.4 },
   verge: {
     /** How far the edge of the gravel wanders, metres. Where it is on average, and at the foot of a rising bank, is in map/vergeShape.ts. */

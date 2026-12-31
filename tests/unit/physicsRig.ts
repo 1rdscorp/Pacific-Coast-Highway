@@ -23,7 +23,8 @@ import { Autopilot } from '../../src/vehicles/Autopilot';
 import { createSedan } from '../../src/vehicles/Sedan';
 import type { Vehicle } from '../../src/vehicles/Vehicle';
 import type { WorldContext } from '../../src/world/context';
-import { features, loadRoad, manifest, readBuffer, SECTION_DIR } from './helpers';
+import type { Byway } from '../../src/map/Byway';
+import { features, loadByways, loadRoad, manifest, readBuffer, SECTION_DIR } from './helpers';
 
 export const LANE = PHYSICS.autopilot.laneCenter;
 export const MPH = 0.44704;
@@ -60,13 +61,13 @@ export class TestSection {
   private readonly tiles = new Map<string, TileData>();
   private readonly contents = new Map<PackInfo, TileData[]>();
 
-  private constructor(readonly road: RoadPath) {
+  private constructor(readonly road: RoadPath, readonly byways: readonly Byway[]) {
     for (const p of this.manifest.terrain.packs) for (const t of p.tiles) this.refs.set(tileKey(t[0], t[1], t[2]), t);
   }
 
   /** Reads every pack into memory. `load()` and `stream()` then decide which ones the game can see. */
   static async read(): Promise<TestSection> {
-    const s = new TestSection(await loadRoad());
+    const s = new TestSection(await loadRoad(), await loadByways());
     for (const p of s.manifest.terrain.packs) s.contents.set(p, await readTiles(p, s.manifest.terrain.cells));
     return s;
   }

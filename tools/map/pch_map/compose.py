@@ -90,6 +90,7 @@ class FineSurface:
         self.x1, self.z1 = self.x0 + int(self.e1 - self.e0), self.z0 + int(self.n1 - self.n0)
         self.deep, self.dist8 = deep, dist8
         self.road = self.bridge = None
+        self.byways = []           # RoadFields of the smaller roads, see byways.py
         self._cache = {}
         self.sea_levels = self._find_sea_levels()
         self.near_sea = self._open_water()
@@ -173,6 +174,7 @@ class FineSurface:
         if self.road is not None:
             lat = Lattice(w, x0, z0, 1)
             carve(0, lat, self.road, self.bridge)
+            carve_byways(0, lat, self.byways, self.road)
             w = lat.data
         return w
 
@@ -317,8 +319,16 @@ def smoothstep(t):
     return t * t * (3 - 2 * t)
 
 
-def carve(level, lat, road, bridge_mask):
-    """Fits the terrain to the road at one level of detail."""
+def carve_byways(level, lat, fields, highway):
+    """Fits the terrain to the smaller roads, but never lifts it into a road that is there already."""
+    done = [highway]
+    for road in fields:
+        carve(level, lat, road, np.zeros(len(road.p), bool), done)
+        done.append(road)
+
+
+def carve(level, lat, road, bridge_mask, others=()):
+    """Fits the terrain to the road at one level of detail. It is not lifted under the `others`."""
     step = lat.step
     reach = 40.0 + step
     pts = road.p
@@ -343,7 +353,7 @@ def carve(level, lat, road, bridge_mask):
     deck[deck] = np.abs(d[deck]) < road.edge(f[deck], d[deck]) + max(1.0, step * 1.45)
     slab = road.surface(f[deck], d[deck]) - ROAD_DROP * (1.0 if level == 0 else 1.0 + 0.35 * level)
     lat.data[rr[deck], cc[deck]] = np.minimum(lat.data[rr[deck], cc[deck]], slab)
-    hit &= ~on_bridge
+    hit = hit & ~on_bridge
     rr, cc, f, d = rr[hit], cc[hit], f[hit], d[hit]
     nat = lat.data[rr, cc].astype(float)
     ad = np.abs(d)
@@ -360,6 +370,10 @@ def carve(level, lat, road, bridge_mask):
         new = np.where(inner, np.minimum(new, surf - drop * (1 - smoothstep((out - 0.1) / 0.7))), new)
     else:
         new = np.where(inner, np.minimum(new, surf - drop), new)
+    for other in others:
+        there, g, e = other.locate(x[hit], z[hit], reach)
+        under = there & (np.abs(e) - other.edge(g, e) < max(margin, 1.6))
+        new = np.where(under, np.minimum(new, nat), new)
     lat.data[rr, cc] = new
 
 
@@ -375,9 +389,9 @@ def halve(lat):
     return Lattice(f[r0::2, c0::2].astype(np.float32).copy(), lat.x0 + c0 * lat.step, lat.z0 + r0 * lat.step, step)
 
 
-def build_levels(sec, r, bridges):
-    """Returns the seven height lattices, finest first, plus signed distance to the mainland and the road."""
-    road = RoadField(r)
+def build_levels(sec, road, bridges, byways=()):
+    """Returns the seven height lattices, finest first, plus signed distance to the mainland. `road` is the RoadField of the highway, and `byways` those of the smaller roads."""
+    r = road.r
     mask = np.zeros(len(r["x"]), bool)
     for b in bridges:
         mask[b["i0"] + 1:b["i1"]] = True
@@ -395,10 +409,11 @@ def build_levels(sec, r, bridges):
     natural.append(h8)
     for lv in range(4, LEVELS):
         natural.append(halve(natural[-1]))
-    fine.road, fine.bridge = road, mask               # level 0 is carved window by window
+    fine.road, fine.bridge, fine.byways = road, mask, list(byways)      # level 0 is carved window by window
     for lv in (1, 2, 3):
         carve(lv, natural[lv], road, mask)
+        carve_byways(lv, natural[lv], byways, road)
     for lv, lat in enumerate(natural):
         assert lat.step == 1 << lv, (lv, lat.step)
         assert lat.x0 % lat.step == 0 and lat.z0 % lat.step == 0
-    return natural, shore, road
+    return natural, shore

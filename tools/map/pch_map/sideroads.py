@@ -78,6 +78,20 @@ def side_roads(sec, osm, x, z, postmile, land):
     return result
 
 
+def along_byway(short, small):
+    """A side road that is one of the finished smaller roads (byways.py) has the very line of that one, or traffic would drive beside it."""
+    points = np.array(short["points"])
+    long = np.hypot(*np.diff(points, axis=0).T).sum()
+    for one in small:
+        lines = [one["field"].p] + ([one["field"].p[::-1]] if one["returns"] else [])
+        for line in lines:
+            if one["from"] or np.hypot(*(line[0] - points[0])) > 20:
+                continue
+            line = np.concatenate([points[:1], line[:int(long / STATION)]])
+            return {**short, "points": [[round(float(px), 1), round(float(pz), 1)] for px, pz in needed(line)]}
+    return short
+
+
 def follow(a, b, way, links, highway, here, length):
     """The straightest way on from node a over node b, so many metres long."""
     points, seen, done = [here[a]], {a, b}, 0.0
@@ -103,15 +117,15 @@ def follow(a, b, way, links, highway, here, length):
         a, b = b, c
 
 
-def onto_strip(line, land):
+def onto_strip(line, land, reach=REACH, strays=STRAYS):
     """The line, moved sideways onto the level strip of ground beside it, with points `STEP` metres apart."""
     line = evenly(line)
     line[1:-1] = gaussian_filter1d(line, CALM, axis=0, mode="nearest")[1:-1]
     side = right(line)
-    away = np.arange(-REACH, REACH + APART / 2, APART)
+    away = np.arange(-reach, reach + APART / 2, APART)
     places = line[:, None] + side[:, None] * away[:, None]              # [point of the line, place beside it, x or z]
     middle = land(places[..., 0], places[..., 1])
-    cost = np.tile(STRAYS * away ** 2, (len(line), 1))
+    cost = np.tile(strays * away ** 2, (len(line), 1))
     for w in STRIP:
         there = places + side[:, None] * w
         slope = np.abs(land(there[..., 0], there[..., 1]) - middle) / abs(w)
@@ -145,10 +159,10 @@ def drivable(line, land):
     return needed(line[:end]), (end - 1) * STEP
 
 
-def evenly(line):
+def evenly(line, step=STEP):
     """The same line with points `STEP` metres apart."""
     ends = np.r_[0, np.cumsum(np.hypot(*np.diff(line, axis=0).T))]
-    along = np.arange(0, ends[-1] + 1e-6, STEP)
+    along = np.arange(0, ends[-1] + 1e-6, step)
     return np.stack([np.interp(along, ends, line[:, 0]), np.interp(along, ends, line[:, 1])], axis=1)
 
 

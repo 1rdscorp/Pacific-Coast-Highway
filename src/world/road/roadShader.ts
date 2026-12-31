@@ -15,7 +15,7 @@ import { f, rgb } from './glsl';
 import { LOOK } from './roadLook';
 import { WATER_GLSL } from './waterShader';
 
-const { paint, asphalt, tar, gravel, concrete, verge, rain, rumble } = LOOK;
+const { paint, asphalt, tar, gravel, track, concrete, verge, rain, rumble } = LOOK;
 
 /** Metres that the picture of noise covers where it is laid on most broadly, and metres between two stretches that were resurfaced at different times. */
 const [BROAD, STRETCH] = [260, 512];
@@ -92,6 +92,7 @@ uniform sampler2D uNoise, uAsphalt, uAsphaltN, uGravel, uConcrete, uConcreteN, u
 uniform highp sampler2DArray uScanColor, uScanNormal;  // scans of the land, see terrain/ScanTextures.ts
 uniform sampler2D uGrain;     // what the land has in their place on Low, see terrain/GrainTexture.ts
 uniform float uDetail;        // 0 until they have arrived, then 1
+uniform float uByway;         // 0 on the highway, 1 on a small paved road, 2 on a dirt road
 uniform float uRush;          // metres that the eye moves over the road while a shutter would be open
 varying vec4 vRoad;           // d, s from the start of this piece, distance to asphalt edge, to gravel edge
 varying vec4 vFlags;          // on a deck, paved pullout, metres past the gravel, metres onto a deck
@@ -182,6 +183,7 @@ float streaks() {
 // How strongly tyres have marked the surface here: x = wheel paths, y = the oily strip between them.
 vec2 traffic() {
   float wander = 0.25 * (broad.g - 0.5);
+  if (uByway > 0.5) return vec2(exp(-pow2((side - ${f(track.wheels)} + 0.6 * wander) / 0.3)) * (0.6 + 0.8 * mid.r), 0.0); // everybody drives in the middle
   float wheel = exp(-pow2((abs(side - ${f(asphalt.lane)}) - ${f(asphalt.wheel)} + wander) / 0.3)) * (0.6 + 0.8 * mid.r);
   float oil = exp(-pow2((side - ${f(asphalt.lane)} + 0.5 * wander) / 0.22)) * mid.g;
   return vec2(wheel, oil);
@@ -189,6 +191,7 @@ vec2 traffic() {
 
 // The asphalt breaks off along a ragged line: how far within that line we are, metres, below 0 beyond it. A paved pullout goes on to the edge of the gravel.
 float insideEdge() {
+  if (uByway > 1.5) return -1.0 - side; // no asphalt at all
   float ragged = ${f(asphalt.ragged)} * ((mid.b - 0.5) + 1.2 * (fine.b - 0.5) + 0.5 * (fine.a - 0.5));
   return mix(vRoad.z, vRoad.w, step(0.5, vFlags.y)) + ragged - side;
 }
@@ -315,10 +318,12 @@ Layer roadSurface(out float cover) {
     if (deck < 1.0) hard = asphaltLayer();
     if (deck > 0.0) hard = blend(hard, concreteLayer(), deck);
     hard.colour = mix(hard.colour, ${rgb(gravel.colour)} * 0.7, dust);
-    addPaint(hard);
-    #ifndef ROAD_SIMPLE
-      if (deck <= 0.0) addRumble(hard);
-    #endif
+    if (uByway < 0.5) {
+      addPaint(hard);
+      #ifndef ROAD_SIMPLE
+        if (deck <= 0.0) addRumble(hard);
+      #endif
+    }
     if (paved < 1.0) o = blend(o, hard, paved);
     else o = hard;
   }

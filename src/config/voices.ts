@@ -38,6 +38,7 @@ export const TIRES = {
   ground: {
     asphalt: { loose: false, inside: 0, outside: 0 },
     concrete: { loose: false, inside: 2, outside: 1.5 },
+    packed: { loose: true, inside: 4, outside: 3, top: 5000 },
     gravel: { loose: true, inside: 9, outside: 8, top: 9000 },
     dirt: { loose: true, inside: 6, outside: 4, top: 3000 },
     grass: { loose: true, inside: 5, outside: 1, top: 1400 },
@@ -72,7 +73,7 @@ export const JOINTS = {
   knock: -6, seconds: 0.2, tones: [[228, 1, 0.036], [317, 0.8, 0.03], [452, 0.7, 0.022], [655, 0.45, 0.016], [940, 0.22, 0.01]],
 } as const;
 /** Off the road something thumps every so many meters. `inside` is for 30 mph; `outside`: dB more there; `perTen`: dB more for ten times the speed. */
-export const ROUGH = { meters: [2, 7], inside: { grass: 63, dirt: 62, rock: 67, gravel: 54, sand: 50, water: 0, asphalt: 0, concrete: 0 }, outside: 4, perTen: 24 } as const;
+export const ROUGH = { meters: [2, 7], inside: { grass: 63, dirt: 62, rock: 67, gravel: 54, sand: 50, water: 0, asphalt: 0, concrete: 0, packed: 50 }, outside: 4, perTen: 24 } as const;
 
 export const WIND = {
   /** The wind of the weather is measured high above the ground. So much of it arrives down at the road, and gusts change that by up to this share of it, about once in so many seconds. */

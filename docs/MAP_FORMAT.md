@@ -18,6 +18,7 @@ end. In Big Sur that is the ocean side.
 | `section.json` | Name, direction of travel from start to end, origin, place on earth, kinds of rock, list of terrain packs and the tiles in each |
 | `road.bin` | The road, one record every 2 m |
 | `course.json` | Deliveries and lessons, written by hand: [MODES.md](MODES.md#change-them-or-add-your-own). `index.json` names it, not `section.json`, which the map tool writes anew |
+| `byways/*.bin` | Smaller roads that can be driven like the highway, each in the format of `road.bin`. Optional |
 | `features.json` | Landmarks, bridges, signs, guardrails, pullouts, bends, buildings, side roads |
 | `shore.bin` | Distance to the shoreline of the mainland on an 8 m grid, for the whole section |
 | `surf.bin` | More about the water near the shore on a 4 m grid: the water line, where waves break, milky water, shelter. Optional |
@@ -34,6 +35,12 @@ Two entries are about the coast and not about files. You can change them by hand
   (`x`, `z`) and the number of `people` of the towns whose lights make the sky glow at night.
 - `rocks`: optional, up to 8 places along the road. `s` is meters from the start, `kind` has the shares of angular blocks, of large slabs between
   joints, and of rock that crumbles. Together they are 1.
+
+### Byways
+
+`byways` in `section.json` lists the smaller roads that leave the highway: `id`, `name`, `short` (for a small button), `kind` (`paved` or `dirt`), `returns` (it comes back to the highway at its end) and
+`road`, which says the same about its file as `road` does about that of the highway. `from` is there if it leaves another byway, which has to stand before it in the list. Each has an `s` and a `d` of its own.
+Where it leaves another road the game gives it the height of that one: `src/map/Byway.ts`. A dirt road has no asphalt: `paved_l` and `paved_r` are 0, and all of it lies between `gravel_l` and `gravel_r`.
 
 ### features.json
 

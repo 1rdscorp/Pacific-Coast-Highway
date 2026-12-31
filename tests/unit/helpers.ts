@@ -2,7 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { onTheDay } from '../../src/conditions/Conditions';
 import { decodeHeights, decodeRoad, openPack } from '../../src/map/decode';
-import type { MapSection, TileData } from '../../src/map/MapSection';
+import type { Byway } from '../../src/map/Byway';
+import { makeByways, type MapSection, type TileData } from '../../src/map/MapSection';
 import { RoadPath } from '../../src/map/RoadPath';
 import type { Features, SectionManifest, TileRef } from '../../src/map/types';
 import type { Course } from '../../src/modes/types';
@@ -42,6 +43,12 @@ export function loadRoad(): Promise<RoadPath> {
     const ch = await decodeRoad(readBytes(resolve(SECTION_DIR, m.road.file)), m.road);
     return new RoadPath(ch, m.road.spacing, m.road.verge);
   })());
+}
+
+/** The smaller roads that leave it. */
+export async function loadByways(): Promise<Byway[]> {
+  const { byways = [] } = manifest();
+  return makeByways(byways, await Promise.all(byways.map((b) => decodeRoad(readBytes(resolve(SECTION_DIR, b.road.file)), b.road))), await loadRoad());
 }
 
 /** A stand-in for the loaded map with only the finest terrain in it. */

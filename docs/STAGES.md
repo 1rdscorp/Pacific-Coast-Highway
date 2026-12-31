@@ -16,6 +16,9 @@ Added after the stages: a supercar, invented after the fastest cars of the 1990s
 
 Then a version to install on Windows, in which a steering wheel pushes back ([WINDOWS.md](WINDOWS.md)).
 
+Then real side roads that can be driven: the Point Sur Light Station Road up to the lighthouse and on to the top of its rock, the Old Coast Road, 7 miles of dirt road over the mountains from Bixby Bridge to the Little Sur River,
+and the first 3 miles of Palo Colorado Road into its canyon. The last part of the Old Coast Road and the road to the lighthouse are private or open for tours only in the real world.
+
 Invented names: the car is a Dovemont Whimbrel, the supercar a Lindenmoor Pratincole, the truck a Harraven Homeward. The vehicles of the traffic come from these two makers and from four more, Merrowby, Tarnwick,
 Stavelock and Lindenmoor, and are named after birds. They wear at most a small badge, and the game never shows their names. Every name was searched on the web and compared with the list of vehicle makes that the US
 government keeps, and those that belong to a real vehicle were replaced: [notes/names.md](notes/names.md) has the table. **No trademark register was searched.** That is no legal advice either: have all names, badges and

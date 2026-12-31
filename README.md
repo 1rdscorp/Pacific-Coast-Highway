@@ -1,7 +1,7 @@
 # Pacific Coast Highway
 
 A driving simulator of California's Highway 1 that runs in the browser. The first map is the real Big Sur coast, 14.7 miles
-(23.6 km) from Garrapata State Park to Point Sur Lighthouse, built from OpenStreetMap, 1 m lidar and aerial photos.
+(23.6 km) from Garrapata State Park to Point Sur Lighthouse, built from OpenStreetMap, 1 m lidar and aerial photos. Real side roads lead up to the lighthouse, over the mountains on the Old Coast Road, and into Palo Colorado Canyon.
 
 **Status: Stage 7 of 7, game modes.** Drive freely, haul loads on time, or go to the driving school, which teaches lane control, mountain curves, downhill braking, backing a trailer and
 parking: [docs/MODES.md](docs/MODES.md). The whole route is in, with a 3,500 lb sedan, a V12 supercar and an 80,000 lb tractor-trailer that you can sit in and drive

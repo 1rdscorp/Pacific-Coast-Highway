@@ -18,15 +18,17 @@ from scipy.spatial import cKDTree
 
 from . import fetch, surf
 from .about import about
-from .compose import VERGE, build_levels
+from .byways import byways, covers, opened, write as write_byways
+from .compose import VERGE, RoadField, build_levels
 from .config import LEVELS, PACK_RINGS, STATION, TILE_CELLS, TILE_VERTS, tile_size
 from .osm import Osm
 from .rockpaint import RockPaint
-from .sideroads import bare_land, side_roads
+from .sideroads import along_byway, bare_land, side_roads
 
 VERSION = 1
 HEIGHT_STEP = [0.01, 0.02, 0.03, 0.06, 0.12, 0.25, 0.5]     # metres per stored unit, by level
 REACH = [52, 170, 620, 1800, 4600, 9500, 1e9]              # a tile exists if the road passes this close
+BYWAY_REACH = [30, 150, 480, 1500, 0, 0, 0]                 # the same for the smaller roads: the coarse levels are there anyway
 # Rocks in the sea are small and stand alone, so they get finer tiles than the land at their distance. By level: how close the
 # road must pass, and the least area (square metres) and height (metres) of a rock that is worth it
 ROCK_REACH = {0: (260, 400, 4), 1: (620, 60, 2), 2: (1800, 60, 2)}
@@ -250,7 +252,8 @@ def _tile(job):
         if lv <= 4:
             rgb = _W["rock_paint"](rgb, xx, zz)
         if lv <= 2:
-            rgb = _W["paint"](rgb, xx, zz)
+            for paint in _W["paint"]:
+                rgb = paint(rgb, xx, zz)
         buf = io.BytesIO()
         Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8)).save(buf, "WEBP", quality=PHOTO_QUALITY[lv], method=5)
         pb = buf.getvalue()
@@ -328,6 +331,15 @@ def _rock_tiles(rocks, road):
     return tiles
 
 
+def _passes(tree, reach, cx, cz, size):
+    """Whether one of these points lies this close to a tile."""
+    near = tree.query([cx, cz], distance_upper_bound=reach + size * 0.75 if reach < 1e8 else np.inf)[1]
+    if near >= len(tree.data):
+        return False
+    q = tree.data[near]
+    return np.hypot(max(abs(q[0] - cx) - size / 2, 0), max(abs(q[1] - cz) - size / 2, 0)) <= reach
+
+
 def build(sec):
     r = dict(np.load(sec.cache / "route.npz"))
     f = dict(np.load(sec.cache / "features.npz"))
@@ -335,13 +347,17 @@ def build(sec):
     r["paved_l"] = r["paved_r"] = f["paved"]
     for k in ("gravel_l", "gravel_r", "gslope_l", "gslope_r"):
         r[k] = f[k]
-    levels, mainland, road = build_levels(sec, r, feats["bridges"])
+    road, osm, land = RoadField(r), Osm(fetch.osm(sec), sec.crs), bare_land(sec)
+    small = byways(sec, osm, land, road)
+    fields = [one["field"] for one in small]
+    levels, mainland = build_levels(sec, road, feats["bridges"], fields)
 
     # which tiles exist
     e0, n0, e1, n1 = fetch.sec_full_bounds(sec)
     x0, z1 = sec.to_game(e0, n0)
     x1, z0 = sec.to_game(e1, n1)
     tree = cKDTree(road.p[::4])
+    small_tree = cKDTree(np.concatenate([one.p[::4] for one in fields])) if fields else None
     rocks = levels[0].rocks
     rock_tiles = _rock_tiles(rocks, tree)
     fetch.naip_squares(sec, "rocks05", {(i, j) for lv, i, j in rock_tiles if lv == 1} - fetch.road_squares(sec))
@@ -356,12 +372,7 @@ def build(sec):
                     continue
                 cx, cz = (i + 0.5) * size, (j + 0.5) * size
                 if (lv, i, j) not in rock_tiles:
-                    near = tree.query([cx, cz], distance_upper_bound=REACH[lv] + size * 0.75 if REACH[lv] < 1e8 else np.inf)[1]
-                    if near >= len(tree.data):
-                        continue
-                    q = tree.data[near]
-                    gap = np.hypot(max(abs(q[0] - cx) - size / 2, 0), max(abs(q[1] - cz) - size / 2, 0))
-                    if gap > REACH[lv]:
+                    if not (_passes(tree, REACH[lv], cx, cz, size) or (small_tree and _passes(small_tree, BYWAY_REACH[lv], cx, cz, size))):
                         continue
                 if lv < 3 and not lat.contains(i * size, j * size, (i + 1) * size, (j + 1) * size):
                     continue
@@ -372,7 +383,7 @@ def build(sec):
     print("  tiles per level:", [sum(1 for t in have if t[0] == lv) for lv in range(LEVELS)])
 
     shared = {"sec": sec, "levels": levels, "rocks": rocks, "photos": photos, "have": have,
-              "paint": RoadPaint(road, photos, f["on_bridge"]),
+              "paint": [RoadPaint(road, photos, f["on_bridge"])] + [RoadPaint(one, photos, np.zeros(len(one.p), bool)) for one in fields],
               "rock_paint": RockPaint(rocks, lambda x, z: tidy_photo(photos.sample(x, z)[None], None)[0])}
     jobs = sorted((lv, i, j, lv > 0) for lv, i, j in have)
     _init(shared)                                             # forked workers inherit this without copying
@@ -429,10 +440,10 @@ def build(sec):
         if f"packs/{old.name}" not in {p["file"] for p in packs}:
             old.unlink()
     sea = surf.write(sec, mainland, levels[1], fetch.load_grid(sec.cache / "naip_near1.npy"), road.p)
-    write_road(sec, r, f, feats, levels, road, packs, sea)
+    write_road(sec, r, f, feats, levels, road, packs, sea, side_roads(sec, osm, r["x"], r["z"], f["postmile"], land), small)
 
 
-def write_road(sec, r, f, feats, levels, road, packs, sea):
+def write_road(sec, r, f, feats, levels, road, packs, sea, short, small):
     n = len(r["x"])
     # terrain height where the road mesh ends, so its skirt lands exactly on the ground
     verge = {}
@@ -463,6 +474,8 @@ def write_road(sec, r, f, feats, levels, road, packs, sea):
     signs = []
     for q in feats["signs"]:
         x, z = pos(q["i"], q["side"], q["d"])
+        if covers(small, x, z):
+            continue
         t = road.t[q["i"]]
         y = float(np.ravel(levels[0].at(x, z))[0])
         surf = float(road.surface(np.array([float(q["i"])]), np.array([(-1 if q["side"] == "l" else 1) * q["d"]]))[0])
@@ -493,12 +506,12 @@ def write_road(sec, r, f, feats, levels, road, packs, sea):
                         "low": [round(float(v), 1) for v in low]})
     features = {
         "landmarks": landmarks, "bridges": bridges, "signs": signs, "buildings": bld,
-        "guardrails": [{"side": q["side"], "s0": q["i0"] * STATION, "s1": q["i1"] * STATION} for q in feats["guardrails"]],
+        "guardrails": [{"side": q["side"], "s0": q["i0"] * STATION, "s1": q["i1"] * STATION} for q in opened(feats["guardrails"], small, road)],
         "pullouts": [{"side": q["side"], "s0": q["i0"] * STATION, "s1": q["i1"] * STATION, "width": round(q["width"], 1),
                       "surface": q["surface"]} for q in feats["pullouts"]],
         "curves": [{"s0": c["i0"] * STATION, "s1": c["i1"] * STATION, "radius": round(c["radius"]), "turn": c["turn"], "mph": c["mph"]}
                    for c in feats["curves"]],
-        "sideRoads": side_roads(sec, Osm(fetch.osm(sec), sec.crs), r["x"], r["z"], f["postmile"], bare_land(sec)),
+        "sideRoads": [along_byway(q, small) for q in short],
     }
     (sec.out / "features.json").write_text(json.dumps(features, separators=(",", ":")))
     section = {
@@ -506,6 +519,7 @@ def write_road(sec, r, f, feats, levels, road, packs, sea):
         "origin": {"epsg": sec.crs, "e": sec.e0, "n": sec.n0, "note": "x = east - e, z = n - north, y = metres above mean sea level"},
         **about(sec, r["x"], r["z"], f["postmile"]),
         "road": {"file": "road.bin", "stations": n, "spacing": STATION, "channels": names, "verge": VERGE},
+        **write_byways(sec, small, levels[0].at, VERGE),
         **sea,
         "features": "features.json",
         "terrain": {"cells": TILE_CELLS, "levels": LEVELS, "photo_px": PHOTO_PX, "packs": packs},

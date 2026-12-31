@@ -1,8 +1,9 @@
 /** "What is under this point?" for physics, cameras and placing things. Map coordinates. */
 import { lerp, smoothstep } from '../core/math';
+import type { Byway } from './Byway';
 import type { MapSection, TileData } from './MapSection';
 import { besideAsphalt } from './roadEdge';
-import type { RoadLocation } from './RoadPath';
+import type { RoadLocation, RoadPath } from './RoadPath';
 import { sampleTile } from './tileMesh';
 import type { Surface } from './types';
 import { besideRoad, GRAVEL } from './vergeShape';
@@ -14,7 +15,7 @@ export interface GroundSample {
   /** On the asphalt, a bridge deck or the shoulder. */
   onRoad: boolean;
   bridge: boolean;
-  /** Road position, when near the road. */
+  /** Position along the highway, when near that. */
   s: number | null;
   d: number | null;
 }
@@ -29,6 +30,9 @@ const UNDER_DECK = 2.5;
 /** Whether something is hidden is looked at so often on the way there, metres, and what is so close to either end does not count. */
 const LOOKS = 5;
 const CLOSE = 3;
+/** A byway counts for points up to this far from its centreline, and no further than this beyond its ends, metres. */
+const BESIDE = 12;
+const PAST_END = 0.05;
 
 export class Ground {
   /** The tile that was looked at last: the next place is mostly on it as well. */
@@ -50,6 +54,13 @@ export class Ground {
   sample(x: number, z: number, y = Infinity): GroundSample | null {
     const road = this.section.road;
     const at = road.locate(x, z, REACH);
+    const side = this.byway(x, z);
+    if (side && side.over <= 0 && !(at && Math.abs(at.d) <= road.value(at.d < 0 ? 'paved_l' : 'paved_r', at.s))) {
+      const { byway } = side;
+      const { height, nx, ny, nz } = byway.surface(side.at.s, side.at.d)!;
+      const paved = Math.abs(side.at.d) <= byway.value(side.at.d < 0 ? 'paved_l' : 'paved_r', side.at.s);
+      return { height, nx, ny, nz, surface: byway.kind === 'dirt' ? 'packed' : paved ? 'asphalt' : 'gravel', onRoad: true, bridge: false, s: at?.s ?? null, d: at?.d ?? null };
+    }
     if (at) {
       const top = road.surface(at.s, at.d);
       if (top && (!top.bridge || y > top.height - UNDER_DECK)) {
@@ -61,7 +72,8 @@ export class Ground {
     if (!land) return null;
     const len = Math.hypot(land.gx, 1, land.gz);
     const over = at ? this.overEdge(at) : Infinity;
-    const height = this.withVerge(at, over, land.height);
+    let height = this.withVerge(road, at, over, land.height);
+    if (side) height = this.withVerge(side.byway, side.at, side.over, height);
     let surface: Surface | null = null;
     if (at && over < road.verge) {
       const p = road.at(at.s);
@@ -76,12 +88,16 @@ export class Ground {
   height(x: number, z: number, y = Infinity): number {
     const road = this.section.road;
     const at = road.locate(x, z, REACH);
+    const side = this.byway(x, z);
+    if (side && side.over <= 0 && !(at && Math.abs(at.d) <= road.value(at.d < 0 ? 'paved_l' : 'paved_r', at.s))) return side.byway.height(side.at.s, side.at.d);
     if (at && Math.abs(at.d) <= road.edge(at.s, at.d)) {
       const height = road.height(at.s, at.d);
       if (!road.isBridge(at.s) || y > height - UNDER_DECK) return height;
     }
     const land = this.terrain(x, z);
-    return land ? this.withVerge(at, at ? this.overEdge(at) : Infinity, land.height) : 0;
+    if (!land) return 0;
+    const height = this.withVerge(road, at, at ? this.overEdge(at) : Infinity, land.height);
+    return side ? this.withVerge(side.byway, side.at, side.over, height) : height;
   }
 
   /**
@@ -118,6 +134,19 @@ export class Ground {
     return lerp(lerp(heights[k]!, heights[k + 1]!, u - c), lerp(heights[k + w]!, heights[k + w + 1]!, u - c), v - r);
   }
 
+  /** The smaller road at this place, or right beside it, with the metres from its outer edge. */
+  private byway(x: number, z: number): { byway: Byway; at: RoadLocation; over: number } | null {
+    let best: { byway: Byway; at: RoadLocation; over: number } | null = null;
+    for (const byway of this.section.byways) {
+      if (!byway.mayReach(x, z)) continue;
+      const at = byway.locate(x, z, BESIDE);
+      if (!at || at.distance > Math.abs(at.d) + PAST_END) continue; // it ends before that
+      const over = Math.abs(at.d) - byway.edge(at.s, at.d);
+      if (over < byway.verge && over < (best?.over ?? Infinity)) best = { byway, at, over };
+    }
+    return best;
+  }
+
   /** Metres from the outer edge of the drivable strip. There is no verge beside a bridge. */
   private overEdge(at: RoadLocation): number {
     const { road } = this.section;
@@ -125,8 +154,7 @@ export class Ground {
   }
 
   /** The terrain is sunk under the road's rim; the verge strip bridges from the gravel to the ground. */
-  private withVerge(at: RoadLocation | null, over: number, land: number): number {
-    const { road } = this.section;
+  private withVerge(road: RoadPath, at: RoadLocation | null, over: number, land: number): number {
     return at && over < road.verge ? Math.max(land, besideRoad(road, at.s, Math.sign(at.d), Math.max(0, over), land)) : land;
   }
 

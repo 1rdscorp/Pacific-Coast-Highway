@@ -68,6 +68,16 @@
 .place:has(:focus-visible), .by-pad .place:has(:focus) { outline: 3px solid var(--focus); outline-offset: -1px; }
 .place input:focus-visible, .by-pad .place input:focus { outline: none; }
 
+.side-roads { clear: both; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0.4rem; padding: 0.3rem 0 0; }
+.side-roads label {
+  position: relative; display: grid; place-content: center; min-height: 1.75rem; padding: 0.1rem 0.4rem; border-radius: 0.5rem; text-align: center; cursor: pointer;
+  box-shadow: inset 0 0 0 0.11rem color-mix(in srgb, var(--white) 50%, transparent); line-height: 1.1;
+}
+.side-roads input { appearance: none; position: absolute; inset: 0; margin: 0; border-radius: inherit; cursor: pointer; }
+.side-roads b { font-size: 0.95rem; font-weight: 800; }
+.side-roads label:hover { background: #ffffff1a; }
+.side-roads label:has(input:checked) { background: var(--yellow); color: var(--ink); box-shadow: none; }
+
 .headings { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin: 0.75rem 0 0; }
 .headings label { align-content: center; padding: 0.42rem 0.9rem 0.38rem; }
 

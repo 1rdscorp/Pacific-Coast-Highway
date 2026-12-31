@@ -12,7 +12,7 @@ export const PLACES = 40;
 export const APART = 0.8;
 /** Most places that are measured in one frame. After a jump there are many of them. */
 const PER_FRAME = 160;
-const HARD: Partial<Record<Surface, number>> = { asphalt: 1, concrete: 1, rock: 0.8, water: 0.7, gravel: 0.4, dirt: 0.25 };
+const HARD: Partial<Record<Surface, number>> = { asphalt: 1, concrete: 1, rock: 0.8, water: 0.7, gravel: 0.4, packed: 0.6, dirt: 0.25 };
 
 export class GroundPatch {
   readonly texture: THREE.DataTexture;

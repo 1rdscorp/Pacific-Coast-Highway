@@ -60,6 +60,12 @@ export class Autopilot {
     this.joining.begin();
   }
 
+  /** It has come to the end of its road. */
+  arrived(x: number, z: number): boolean {
+    const at = this.road.locate(x, z, REACH);
+    return !!at && (this.direction > 0 ? this.road.length - at.s : at.s) < this.handling.manner.stopBeforeEnd + 6;
+  }
+
   /** What to tell the player while it stands beside its lane: it waits for a gap in the traffic, and for how many seconds already, or something is in its way that will not go away. Null when there is nothing to tell. */
   get waits(): 'gap' | 'way' | null {
     const { state, room } = this.joining;

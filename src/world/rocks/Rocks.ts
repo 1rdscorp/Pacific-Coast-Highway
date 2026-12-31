@@ -76,7 +76,7 @@ export class Rocks implements WorldPart, RockGround {
 
   constructor(private readonly ctx: WorldContext, terrain: Terrain, private readonly reach: GraphicsPreset['rocks']) {
     const { section, models, root, graphics } = ctx;
-    this.scatter = new Scatter(section, new Keepout(section.road, section.features), reach.share);
+    this.scatter = new Scatter(section, new Keepout(section.road, section.features, section.byways), reach.share);
     this.boulders = new RoadsideBoulders(ctx);
     this.readPhoto = canvasReader(section);
     this.group.name = 'rocks';

@@ -83,7 +83,8 @@ export class DrivingDisplay {
     this.limitMph.text(String(state.limitMph));
     this.root.classList.toggle('speeding', state.tooFast);
     this.autodrive.hide(!state.autodrive);
-    this.postmile.text(postmile(state.postmile));
+    this.paddle.hidden = Number.isNaN(state.postmile);
+    if (!this.paddle.hidden) this.postmile.text(postmile(state.postmile));
     this.place.text(flying ? 'Free camera' : state.place);
     this.course.text(flying ? `${feet(state.altitude)} above the sea` : bound(state.course));
 

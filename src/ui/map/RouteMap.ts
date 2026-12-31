@@ -1,5 +1,6 @@
 /** The route map: the whole drive at a glance, and a way to jump anywhere on it. */
 import { METRES_PER_MILE } from '../../core/math';
+import type { Byway } from '../../map/Byway';
 import type { MapSection } from '../../map/MapSection';
 import type { BridgeInfo, Landmark } from '../../map/types';
 import type { HudState } from '../Ui';
@@ -24,6 +25,8 @@ export interface MapActions {
   jump(s: number): void;
   /** Starts before a stretch of road: at `s0` driving along the route, at `s1` coming back. */
   approach(s0: number, s1: number): void;
+  /** Starts on one of the smaller roads. */
+  turnOff(byway: string): void;
   close(): void;
 }
 
@@ -31,6 +34,7 @@ export class RouteMap {
   readonly root: HTMLElement;
   private readonly route: RouteOutline;
   private readonly stops: MapStop[];
+  private readonly smaller: { byway: Byway; line: RouteOutline }[];
   private readonly strip: ElevationStrip;
   private readonly canvas = el('canvas', { role: 'img', 'aria-label': 'Map of the road along the coast' });
   private readonly land: HTMLElement;
@@ -54,6 +58,7 @@ export class RouteMap {
 
   constructor(private readonly section: MapSection, private readonly actions: MapActions) {
     this.route = new RouteOutline(section.road);
+    this.smaller = section.byways.map((byway) => ({ byway, line: new RouteOutline(byway) }));
     this.stops = this.findStops();
     this.strip = new ElevationStrip(this.route, section.features.landmarks, {
       preview: (s, title) => this.preview(s, title),
@@ -138,7 +143,7 @@ export class RouteMap {
     const { clientWidth, clientHeight } = this.land;
     const view = (this.view = fitView(clientWidth, clientHeight, this.route, this.relief?.x1 ?? Infinity));
     const labels = placeLabels(this.stops, this.section, view, unit * 1.45, unit * 0.9);
-    drawPicture(this.canvas, view, this.route, labels, this.relief, unit);
+    drawPicture(this.canvas, view, this.route, labels, this.relief, unit, this.smaller.map(({ line }) => line));
     this.scaleBar.style.width = `${SCALE_MILES * METRES_PER_MILE * view.scale}px`;
     const focused = [...this.names.children].indexOf(document.activeElement!);
     this.names.replaceChildren(...labels.map((l) => this.name(l, view)));
@@ -171,6 +176,13 @@ export class RouteMap {
     const unit = parseFloat(getComputedStyle(document.documentElement).fontSize);
     const { s, pixels } = this.route.nearest(this.view, e.offsetX, e.offsetY);
     const near = pixels < REACH * unit;
+    const side = this.smaller.map(({ byway, line }) => ({ byway, pixels: line.nearest(this.view!, e.offsetX, e.offsetY).pixels })).reduce<{ byway: Byway; pixels: number } | null>((a, b) => (a && a.pixels <= b.pixels ? a : b), null);
+    if (side && side.pixels < Math.min(pixels, (REACH / 2) * unit)) {
+      this.land.classList.add('on-road');
+      if (go) this.actions.turnOff(side.byway.id);
+      else this.offer(side.byway);
+      return;
+    }
     this.land.classList.toggle('on-road', near);
     if (near && go) this.actions.jump(s);
     else this.preview(near ? s : null);
@@ -178,10 +190,11 @@ export class RouteMap {
 
   private showCar(): void {
     if (!this.view || !this.state) return;
-    const { s, direction } = this.state;
+    const { s, direction, byway } = this.state;
     const p = this.section.road.at(s);
-    this.put(this.car, p.x, p.z);
-    this.car.style.rotate = `${p.heading + (direction > 0 ? 0 : Math.PI)}rad`;
+    if (byway) this.put(this.car, this.state.x, this.state.z);
+    else this.put(this.car, p.x, p.z);
+    this.car.style.rotate = `${byway?.heading ?? p.heading + (direction > 0 ? 0 : Math.PI)}rad`;
     this.strip.showCar(s);
     const { task } = this.state;
     this.goal.hidden = !task;
@@ -213,17 +226,32 @@ export class RouteMap {
 
   private readCar(): void {
     if (!this.state) return;
-    const { s, direction } = this.state;
-    this.read('You are here', s, `${bound(course(this.section.manifest.direction, direction))}, ${feet(this.section.road.at(s).y)} above the sea`);
+    const { s, direction, byway, place, course: way } = this.state;
+    if (byway) this.say('You are here', null, place, `${bound(way)}, ${feet(byway.height)} above the sea`);
+    else this.read('You are here', s, `${bound(course(this.section.manifest.direction, direction))}, ${feet(this.section.road.at(s).y)} above the sea`);
+  }
+
+  /** What a click on one of the smaller roads does. */
+  private offer({ name, length, kind, ch }: Byway): void {
+    this.marked = null;
+    this.pin.hidden = true;
+    this.strip.showPin(null);
+    this.say('Click to drive there', null, name, `${distance(length / METRES_PER_MILE)}${kind === 'dirt' ? ' of dirt road' : ''}, up to ${feet(Math.max(...ch.y))} above the sea`);
+  }
+
+  /** `mark` is the postmile. Only the highway has those. */
+  private say(title: string, mark: string | null, place: string, detail: string): void {
+    this.title.text(title);
+    this.postmile.node.parentElement!.style.visibility = mark === null ? 'hidden' : '';
+    if (mark !== null) this.postmile.text(mark);
+    this.place.text(place);
+    this.detail.text(detail);
   }
 
   private read(title: string, s: number, detail: string): void {
     const place = `Near ${nearestLandmark(this.section.features.landmarks, s).name}`;
     const mark = postmile(this.section.road.value('postmile', s));
-    this.title.text(title);
-    this.postmile.text(mark);
-    this.place.text(place);
-    this.detail.text(detail);
+    this.say(title, mark, place, detail);
     this.strip.slider.setAttribute('aria-valuetext', `Postmile ${mark}. ${place}. ${detail}.`);
   }
 }

@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { METRES_PER_MILE } from '../../core/math';
 import type { MapSection } from '../../map/MapSection';
+import type { RoadPath } from '../../map/RoadPath';
 import { clockTime } from '../../ui/timeWords';
 import { distance, postmile } from '../../ui/words';
 import type { FlatPiece } from './FlatPiece';
@@ -25,6 +26,8 @@ export interface Here {
   /** Along the route, metres, and which way: +1 to its end, -1 back. */
   s: number;
   direction: 1 | -1;
+  /** The smaller road that it is on. Then `s` and `direction` belong to that. */
+  road?: RoadPath;
   place: string;
   postmile: number;
   next: { name: string; miles: number } | null;
@@ -172,7 +175,7 @@ export class MapScreen implements Picture {
     at.value.set(x, z);
     ahead.value.set(Math.sin(heading), -Math.cos(heading));
     const lay = (point: THREE.Vector2, along: number) => {
-      const p = section.road.at(along, spot);
+      const p = (here.road ?? section.road).at(along, spot);
       const [dx, dz] = [p.x - x, p.z - z];
       point.set(dz * ahead.value.x - dx * ahead.value.y, dx * ahead.value.x + dz * ahead.value.y);
     };

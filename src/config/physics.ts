@@ -25,6 +25,8 @@ export const PHYSICS = {
   surfaces: {
     asphalt: { grip: 1.0, slide: 0.74, stiffness: 1.0, rolling: 0.0095, bumps: 0.0012, wet: { grip: 0.87, slide: 0.86 } },
     concrete: { grip: 0.97, slide: 0.74, stiffness: 1.0, rolling: 0.0095, bumps: 0.001, wet: { grip: 0.83, slide: 0.76 } },
+    /** A dirt road, graded and driven hard. */
+    packed: { grip: 0.8, slide: 0.9, stiffness: 0.75, rolling: 0.018, bumps: 0.0032, wet: { grip: 0.75, slide: 0.9 } },
     gravel: { grip: 0.6, slide: 1.0, stiffness: 0.42, rolling: 0.05, bumps: 0.008, wet: { grip: 0.92, slide: 1.0 } },
     dirt: { grip: 0.68, slide: 0.95, stiffness: 0.55, rolling: 0.045, bumps: 0.012, wet: { grip: 0.72, slide: 0.9 } },
     grass: { grip: 0.45, slide: 0.85, stiffness: 0.45, rolling: 0.07, bumps: 0.014, wet: { grip: 0.65, slide: 0.95 } },
@@ -1136,6 +1138,12 @@ export const PHYSICS = {
   },
 
   /** How auto-drive behaves. */
+  /** The smaller roads that leave the highway. */
+  byways: {
+    /** What auto-drive does differently there: it keeps to the middle, takes its time in the bends, and stops this far before the end. */
+    autopilot: { laneCenter: 0, cornering: 2.2, withBank: 2.6, stopBeforeEnd: 9, returnSpeed: 5 },
+  },
+
   autopilot: {
     /** Meters from the centerline to the middle of the lane. */
     laneCenter: 1.8,

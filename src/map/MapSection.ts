@@ -7,12 +7,13 @@
 import { Emitter } from '../core/events';
 import { loadBytes, loadJson } from '../core/files';
 import type { Course } from '../modes/types';
+import { Byway } from './Byway';
 import { decodeRoad, decodeShore, shoreMetres } from './decode';
 import { RoadPath } from './RoadPath';
 import { decodeSurf, guessSurf, type SurfMap } from './surf';
 import type { TileAttributes } from './tileMesh';
 import type { WorkerReply, WorkerRequest, WorkerTile } from './terrain.worker';
-import type { Catalog, CatalogEntry, Features, PackInfo, SectionManifest, TileRef } from './types';
+import type { BywayInfo, Catalog, CatalogEntry, Features, PackInfo, RoadChannel, SectionManifest, TileRef } from './types';
 
 export interface TileData {
   key: string;
@@ -53,6 +54,20 @@ export function sectionFor({ sections, default: usual }: Catalog, id: string = u
   return { entry, instead: `${wanted ? `${wanted.name} is coming later` : 'There is no such map'}. This is ${entry.name}.` };
 }
 
+/** The smaller roads of a section, in the order of its list. */
+async function loadByways(dir: string, { byways = [] }: SectionManifest, highway: RoadPath): Promise<Byway[]> {
+  const files = await Promise.all(byways.map(async ({ road }) => decodeRoad(await loadBytes(dir + road.file), road)));
+  return makeByways(byways, files, highway);
+}
+export function makeByways(infos: readonly BywayInfo[], files: readonly Record<RoadChannel, Float32Array>[], highway: RoadPath): Byway[] {
+  const made = new Map<string, Byway>();
+  infos.forEach((info, k) => made.set(info.id, new Byway(info, files[k]!, made.get(info.from ?? '') ?? highway, highway)));
+  return [...made.values()];
+}
+
+/** A place on one of the roads: `road` is the highway or a byway. `beyond`: metres outside its drivable strip, less than 0 on it. */
+export interface OnARoad { road: RoadPath; byway: Byway | null; s: number; d: number; beyond: number }
+
 export class MapSection {
   readonly events = new Emitter<{ add: TileData; remove: TileData }>();
   /** Every tile that exists, loaded or not. */
@@ -72,6 +87,8 @@ export class MapSection {
     readonly features: Features,
     readonly course: Course,
     readonly road: RoadPath,
+    /** The smaller roads that leave it. */
+    readonly byways: readonly Byway[],
     readonly shore: Uint8Array,
     private readonly surfFile: Uint8Array | null,
   ) {
@@ -92,7 +109,8 @@ export class MapSection {
     ]);
     progress?.(0.25, 'Laying the road');
     const [channels, shore] = await Promise.all([decodeRoad(roadFile, manifest.road), decodeShore(shoreFile, manifest.shore)]);
-    const section = new MapSection(dir, manifest, features, course, new RoadPath(channels, manifest.road.spacing, manifest.road.verge), shore, surfFile);
+    const road = new RoadPath(channels, manifest.road.spacing, manifest.road.verge);
+    const section = new MapSection(dir, manifest, features, course, road, await loadByways(dir, manifest, road), shore, surfFile);
     progress?.(0.35, 'Raising the hills');
     await Promise.all(section.packs.filter((p) => p.info.ring === 'base').map((p) => section.loadPack(p)));
     progress?.(0.5, 'Raising the hills');
@@ -151,6 +169,20 @@ export class MapSection {
       if (t) return t;
     }
     return undefined;
+  }
+
+  /** The road that one is on, or else the nearest one. On a junction the highway counts. */
+  roadAt(x: number, z: number): OnARoad {
+    const { road } = this;
+    const at = road.nearest(x, z);
+    let best: OnARoad = { road, byway: null, s: at.s, d: at.d, beyond: at.distance - road.edge(at.s, at.d) };
+    if (best.beyond <= 0) return best;
+    for (const byway of this.byways) {
+      const q = byway.nearest(x, z);
+      const beyond = q.distance - byway.edge(q.s, q.d);
+      if (beyond < best.beyond) best = { road: byway, byway, s: q.s, d: q.d, beyond };
+    }
+    return best;
   }
 
   /** Metres from the shoreline of the mainland, positive over water. Clamped at the edge of the data. */

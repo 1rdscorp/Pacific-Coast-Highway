@@ -51,13 +51,15 @@ export class StaticColliders {
     const { road, features, manifest, events } = ctx.section;
     this.size = manifest.terrain.cells;
     this.limits = deckLimits(road, features.bridges);
-    const along = (s0: number, s1: number, make: () => RAPIER.RigidBody) => {
-      const p = road.at((s0 + s1) / 2);
+    const along = (s0: number, s1: number, make: () => RAPIER.RigidBody, on = road) => {
+      const p = on.at((s0 + s1) / 2);
       this.fixtures.push({ x: p.x, z: p.z, r: (s1 - s0) / 2 + 20, make, body: null });
     };
-    for (let s0 = 0; s0 < road.length - 1; s0 += ROAD_PIECE) {
-      const s1 = Math.min(s0 + ROAD_PIECE, road.length);
-      along(s0, s1, () => addRoadPiece(physics, road, s0, s1));
+    for (const one of [road, ...ctx.section.byways]) {
+      for (let s0 = 0; s0 < one.length - 1; s0 += ROAD_PIECE) {
+        const s1 = Math.min(s0 + ROAD_PIECE, one.length);
+        along(s0, s1, () => addRoadPiece(physics, one, s0, s1), one);
+      }
     }
     for (const rail of allRails(road, features)) along(rail.s0, rail.s1, () => addRail(physics, rail));
     for (const { barrier } of roadClosures(road)) along(barrier, barrier, () => addClosure(physics, road, barrier));

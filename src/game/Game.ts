@@ -19,8 +19,10 @@ import type { Device } from '../input/Devices';
 import { Input, type DriveInput } from '../input/Input';
 import { StayAwake } from '../input/StayAwake';
 import { Vibration } from '../input/Vibration';
+import { Byway } from '../map/Byway';
 import { Ground } from '../map/Ground';
-import { loadCatalog, MapSection, sectionFor } from '../map/MapSection';
+import { loadCatalog, MapSection, sectionFor, type OnARoad } from '../map/MapSection';
+import type { RoadPath } from '../map/RoadPath';
 import type { Catalog, Landmark } from '../map/types';
 import { Modes, type Outside as Choices } from '../modes/Modes';
 import { outlinesOf } from '../modes/outline';
@@ -56,6 +58,7 @@ import type { Vehicle, VehicleCommand } from '../vehicles/Vehicle';
 import { World } from '../world/World';
 import { deckAbove } from '../world/weather/shelter';
 import { Dazzled } from './Dazzled';
+import { beginningOf, introduce, towards } from './byways';
 import { DisplaySwitch } from './DisplaySwitch';
 import { Listener } from './Listener';
 import { MirrorSwitch } from './MirrorSwitch';
@@ -84,6 +87,9 @@ const VIEW_KEYS: Partial<Record<Action, CameraMode>> = { viewSeat: 'seat', viewH
 const SPACE = { behind: 27, ahead: 30 };
 /** A vehicle that reaches further back than this from its centre of mass cannot turn round on the road, metres. */
 const TURNS_ROUND = 8;
+/** On a smaller road the vehicle is put down so far from its ends at least, metres; and its name is told so far into it. */
+const BYWAY_SPACE = 9;
+const TOLD_AFTER = 18;
 /** Put down again within this distance the player meets the same traffic as before, metres. Whoever is closer to that place than the second number goes, in front of the vehicle and behind its tail. */
 const SAME_TRAFFIC = 400;
 const ROOM = 45;
@@ -146,7 +152,12 @@ export class Game {
   private readonly commands: DriveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
   private spare = 0;
   /** Where it stands: `d` metres to the right of the centreline as seen along the route, or in its lane. */
-  private arrival: StartSpec = { s: 0, direction: 1 };
+  /** On the highway, or on one of the smaller roads. */
+  private arrival: StartSpec & { byway: Byway | null } = { s: 0, direction: 1, byway: null };
+  /** The smaller road that the player drives on, which way along it, and whether he has been told its name. */
+  private along: { byway: Byway; way: 1 | -1; told: boolean } | null = null;
+  /** One driver for each road, for the vehicle that is there. */
+  private readonly pilots = new Map<RoadPath, Autopilot>();
   /** The way the car was last properly driven along the road. A crash or a spin does not change it. */
   private course: 1 | -1 = 1;
   private readonly standstill = new Standstill();
@@ -362,10 +373,23 @@ export class Game {
     this.signals.begin();
     this.input.fit(vehicle);
     vehicle.cockpit?.setPreset(GRAPHICS[this.quality]);
-    this.autopilot = new Autopilot(this.section!.road, vehicle.handling, this.section!.features.guardrails);
-    this.autopilot.others = this.traffic;
+    this.pilots.clear();
+    this.autopilot = this.pilotOf(this.section!.road);
     this.renderer.carry(vehicle);
     if (vehicle.views.panels) this.ui.mirrors.fit(vehicle.views.mirrors!);
+  }
+
+  /** Whoever drives by himself on this road. On the smaller ones he keeps to the middle, because there is no room for two lanes. */
+  private pilotOf(road: RoadPath): Autopilot {
+    let pilot = this.pilots.get(road);
+    if (!pilot) {
+      const { handling } = this.vehicle!;
+      const highway = road === this.section!.road;
+      pilot = new Autopilot(road, highway ? handling : { ...handling, manner: { ...handling.manner, ...PHYSICS.byways.autopilot } }, highway ? this.section!.features.guardrails : []);
+      if (highway) pilot.others = this.traffic;
+      this.pilots.set(road, pilot);
+    }
+    return pilot;
   }
 
   /** Swaps the vehicle for another one, at the place where the old one is. Tells which one is there when that is done. */
@@ -465,6 +489,7 @@ export class Game {
   private rebuild(): void {
     const preset = GRAPHICS[this.quality];
     const here = this.vehicle && this.state === 'driving' ? this.where() : null;
+    const side = here && !this.task ? this.here : null;
     this.pacer.reset();
     this.renderer.share = 1;
     this.renderer.spare = false;
@@ -476,7 +501,8 @@ export class Game {
     if (!this.cameras) return; // nothing has been built so far
     this.clear();
     this.buildWorld();
-    if (here) this.goTo(here.s, here.direction, this.cameras!.mode === 'fly', this.task ? here.d : undefined); // whoever is about to park beside the road stays there
+    if (side?.byway) this.goTo(side.s, side.way, this.cameras!.mode === 'fly', undefined, side.byway);
+    else if (here) this.goTo(here.s, here.direction, this.cameras!.mode === 'fly', this.task ? here.d : undefined); // whoever is about to park beside the road stays there
   }
 
   /** Takes the scenery down, with everything that is made for it. */
@@ -492,18 +518,20 @@ export class Game {
   /** `direction` is +1 along the route (south in Big Sur), -1 back. */
   start(landmark: string, direction: 1 | -1 = 1): void {
     this.modes.stop();
+    const byway = this.section!.byways.find((q) => q.id === landmark);
     const l = this.landmarks.find((q) => q.id === landmark) ?? this.landmarks[0]!;
-    this.setOut(approach(l, direction), direction);
+    if (byway) this.setOut(...beginningOf(byway, direction));
+    else this.setOut(approach(l, direction), direction);
     this.ui.playing();
   }
 
   /** A new drive from another place: the chosen weather is there, lamps and wipers look after themselves, and nobody signals. */
-  private setOut(s: number, direction: 1 | -1, d?: number): void {
+  private setOut(s: number, direction: 1 | -1, d?: number, byway: Byway | null = null): void {
     this.conditions.begin();
     this.outdoors.begin();
     this.signals.begin();
     this.freshTraffic = true;
-    this.goTo(s, direction, false, d);
+    this.goTo(s, direction, false, d, byway);
   }
 
   /** What the player has chosen of time, weather and traffic. */
@@ -660,7 +688,9 @@ export class Game {
     this.autodrive = on;
     this.standstill.begin();
     if (on) {
-      this.autopilot?.begin(this.where().direction);
+      const { road, way } = this.here;
+      this.autopilot = this.pilotOf(road);
+      this.autopilot.begin(way);
       this.input.letGo();
       this.vehicle?.command('automatic'); // it only knows how to work the pedals
     }
@@ -668,15 +698,19 @@ export class Game {
   }
 
   /** Puts the car in its lane at `s`. It is held still until the ground there has loaded. The view goes there too, unless it is to `stay`. */
-  goTo(s: number, direction: 1 | -1, stay = false, d?: number): void {
-    const road = this.section!.road;
+  goTo(s: number, direction: 1 | -1, stay = false, d?: number, byway: Byway | null = null): void {
+    const road = byway ?? this.section!.road;
     // the whole vehicle has to fit on the road, its trailer too
     const { room } = this.vehicle!;
-    this.arrival = { s: direction > 0 ? clamp(s, SPACE.behind + room, road.length - SPACE.ahead) : clamp(s, SPACE.ahead, road.length - SPACE.behind - room), direction, ...(d === undefined ? {} : { d }) };
-    this.course = direction;
+    const [behind, ahead] = byway ? [BYWAY_SPACE + room / 2, BYWAY_SPACE + room / 2] : [SPACE.behind + room, SPACE.ahead];
+    const [least, most] = direction > 0 ? [behind, road.length - ahead] : [ahead, road.length - behind];
+    this.arrival = { s: least < most ? clamp(s, least, most) : road.length / 2, direction, byway, ...(d === undefined ? {} : { d }) };
+    if (byway) this.along = { byway, way: direction, told: true };
+    else this.course = direction;
+    this.autopilot = this.pilotOf(road);
     this.standstill.begin();
     this.dazzled.begin();
-    if (this.state === 'loading' || this.state === 'menu' || Math.abs(this.surroundings.player.s - this.arrival.s) > SAME_TRAFFIC) this.freshTraffic = true;
+    if (this.state === 'loading' || this.state === 'menu' || Math.abs(this.surroundings.player.s - this.arriving.s) > SAME_TRAFFIC) this.freshTraffic = true;
     this.autopilot?.begin(direction);
     const { x, z } = road.at(this.arrival.s);
     this.cover(x, z);
@@ -700,9 +734,9 @@ export class Game {
   }
 
   private settle(): void {
-    const { s, direction } = this.arrival;
-    const road = this.section!.road;
-    const lane = this.arrival.d ?? PHYSICS.autopilot.laneCenter * direction;
+    const { s, direction, byway } = this.arrival;
+    const road = byway ?? this.section!.road;
+    const lane = this.arrival.d ?? (byway ? 0 : PHYSICS.autopilot.laneCenter * direction);
     const p = road.offset(s, lane);
     const h = road.at(s).heading;
     this.origin.focus(p.x, p.z);
@@ -714,7 +748,9 @@ export class Game {
     this.signals.begin();
     this.clearsRoad = true;
     const again = this.modes.putBack();
+    const { byway, s, way } = this.here;
     if (again) this.goTo(again.s, again.direction, false, again.d);
+    else if (byway) this.goTo(s, this.along && this.along.byway === byway ? this.along.way : way, false, undefined, byway);
     else this.goTo(this.where().s, this.course);
   }
 
@@ -739,6 +775,23 @@ export class Game {
     this.ui.toast(l.name);
   }
 
+  /** Where the vehicle is put down, as a place on the highway: for the traffic there. */
+  private get arriving(): { s: number; direction: 1 | -1 } {
+    const { s, direction, byway } = this.arrival;
+    if (!byway) return { s, direction };
+    const { x, z } = byway.at(s);
+    return { s: this.section!.road.nearest(x, z).s, direction };
+  }
+
+  /** The road that the car is on, or else the nearest one, and where on it. */
+  private get here(): OnARoad & { way: 1 | -1; onRoad: boolean } {
+    const v = this.vehicle!;
+    const on = this.section!.roadAt(this.origin.toMapX(v.object.position.x), this.origin.toMapZ(v.object.position.z));
+    const p = on.road.at(on.s);
+    const fwd = forward.set(0, 0, 1).applyQuaternion(v.object.quaternion);
+    return { ...on, way: fwd.x * p.tx + fwd.z * p.tz >= 0 ? 1 : -1, onRoad: on.beyond < 0.5 && Math.abs(v.object.position.y - on.road.height(on.s, on.d)) < 3 };
+  }
+
   /** Where the car is on the route. */
   where(): { s: number; d: number; direction: 1 | -1; onRoad: boolean } {
     const v = this.vehicle!;
@@ -761,7 +814,7 @@ export class Game {
 
   /** The player has been put down on the road. Close to the last place all go on as they did, except whoever would be in the way. */
   private meetTraffic(): void {
-    const { arrival: { s, direction }, vehicle, section } = this;
+    const { arriving: { s, direction }, vehicle, section } = this;
     if (this.freshTraffic) this.traffic?.begin(s, direction);
     else {
       const { x, z } = section!.road.at(s - (direction * vehicle!.room) / 2);
@@ -835,7 +888,11 @@ export class Game {
     if (left && (v.dash.selector === 'R' || v.speed < -STANDS)) c.handbrake = true;
     const alone = left && v.speed > STANDS;
     if (this.autopilot && (this.autodrive || alone)) {
-      if (alone) this.autopilot.direction = this.where().direction;
+      if (alone) {
+        const { road, way } = this.here;
+        this.autopilot = this.pilotOf(road);
+        this.autopilot.direction = way;
+      }
       const f = forward.set(0, 0, 1).applyQuaternion(v.object.quaternion);
       this.autopilot.look(dt, this.conditions, v.object.position.y, v.speed, v.outside.headlights);
       this.autopilot.drive(x, z, Math.atan2(f.x, -f.z), v.speed, c);
@@ -844,6 +901,7 @@ export class Game {
     if (this.autodrive && this.autopilot!.waits && !v.upset) this.standstill.begin(); // beside its lane it stands for a reason, and the player is told
     else this.standstill.update(dt, v.speed, this.autodrive ? this.autopilot!.ahead : Math.abs(v.speed) < STANDS ? this.ahead : null, this.autodrive, v.upset);
     if (this.standstill.givesUp) this.setAutodrive(false, 'Auto-drive has stopped');
+    if (this.autodrive && Math.abs(v.speed) < STANDS && this.autopilot!.road instanceof Byway && this.autopilot!.arrived(x, z)) this.setAutodrive(false, 'Auto-drive off: this road ends here');
     const { traffic, near } = this;
     near?.look(dt, v);
     this.lookAround(dt);
@@ -867,7 +925,7 @@ export class Game {
     // move the origin between frames, when nothing is halfway through a step
     if (this.origin.focus(this.origin.toMapX(v.object.position.x), this.origin.toMapZ(v.object.position.z))) v.present(this.spare / physics.dt, 0);
     const { x: px, y: py, z: pz } = v.object.position;
-    if (!v.bodies[0]!.rigid.isEnabled() || !Number.isFinite(px + py + pz)) this.goTo(this.arrival.s, this.arrival.direction); // should never happen
+    if (!v.bodies[0]!.rigid.isEnabled() || !Number.isFinite(px + py + pz)) this.goTo(this.arrival.s, this.arrival.direction, false, undefined, this.arrival.byway); // should never happen
     else if (py < SUNK) {
       this.ui.toast('Too deep. Back to the road.');
       this.reset();
@@ -997,6 +1055,20 @@ export class Game {
       this.input.force.motor, ...doing].filter(Boolean).join(', ');
   }
 
+  /** Tells the name of a smaller road when the player has turned into it, and remembers which way he drives there. */
+  private follow({ byway, onRoad, s, way }: { byway: Byway | null; onRoad: boolean; s: number; way: 1 | -1 }): void {
+    if (!byway) {
+      if (onRoad) this.along = null;
+      return;
+    }
+    if (this.along?.byway !== byway) this.along = { byway, way, told: false };
+    const { along, vehicle } = this;
+    if (onRoad && vehicle!.speed > 3) along.way = way;
+    if (along.told || !onRoad || this.state !== 'driving' || Math.min(s, byway.length - s) < TOLD_AFTER) return;
+    along.told = true;
+    this.ui.toast(introduce(byway, !!vehicle!.dash.truck));
+  }
+
   private report(dt: number): void {
     this.hudAt -= dt;
     this.statsAt -= dt;
@@ -1004,30 +1076,33 @@ export class Game {
       this.hudAt = 0.1;
       const road = this.section.road;
       const w = this.where();
+      const on = this.here;
+      this.follow(on);
       const v = this.vehicle;
       const list = this.landmarks;
       const ahead = w.direction > 0 ? list.find((l) => l.s > w.s + 30) : [...list].reverse().find((l) => l.s < w.s - 30);
       const nearest = list.reduce((a, b) => (Math.abs(b.s - w.s) < Math.abs(a.s - w.s) ? b : a));
       const still = Math.abs(v.speed) < 0.5;
       if (w.onRoad && v.speed > 4.5) this.course = w.direction;
-      const ending = w.direction > 0 ? w.s > road.length - ROAD_ENDS : w.s < ROAD_ENDS;
+      const ending = !on.byway && (w.direction > 0 ? w.s > road.length - ROAD_ENDS : w.s < ROAD_ENDS);
       const back = placesOf('reset').length ? 'Press {reset} to get back on the road' : 'No key for getting back on the road. Give it one in the menu, under Change controls.';
       const elsewhere = placesOf('map').length ? 'press {map} to go somewhere else' : 'choose another place on the map';
       const { stranger } = this.input;
       this.hint = stranger ? notSetUp(stranger) : v.upset ? `${v.hint ? `${v.hint} ` : ''}${back}` : this.autodrive && this.autopilot!.waits ? this.waiting(this.autopilot!) : this.task?.live.hint && !v.hint && !this.standstill.blocked ? this.task.live.hint
-        : !w.onRoad && still ? back
+        : !on.onRoad && still ? back
         : ending && still ? `The road is closed here: ${v.tail > TURNS_ROUND ? '' : 'turn around, or '}${elsewhere}.`
         : this.standstill.blocked ? `The road is blocked. ${this.autodrive ? 'Steer to take over' : 'Drive around it'}${placesOf('reset').length ? ', or press {reset} to clear it' : ''}.` : v.hint;
       const here = {
         x: this.origin.toMapX(v.object.position.x), z: this.origin.toMapZ(v.object.position.z), s: w.s, direction: w.direction,
-        place: Math.abs(nearest.s - w.s) < AT_PLACE ? nearest.name : `Near ${nearest.name}`, postmile: road.value('postmile', w.s),
-        next: ahead ? { name: ahead.name, miles: Math.abs(ahead.s - w.s) / METRES_PER_MILE } : null, clock: this.conditions.clock,
+        place: on.byway ? on.byway.name : Math.abs(nearest.s - w.s) < AT_PLACE ? nearest.name : `Near ${nearest.name}`, postmile: on.byway ? NaN : road.value('postmile', w.s),
+        next: ahead && !on.byway ? { name: ahead.name, miles: Math.abs(ahead.s - w.s) / METRES_PER_MILE } : null, clock: this.conditions.clock,
       };
       const { task } = this;
-      const limitMph = task?.live.mph ?? road.nearestValue('limit', w.s);
+      const limitMph = task?.live.mph ?? on.road.nearestValue('limit', on.s);
       this.tooFast = tooFast(Math.abs(v.speed) * MPS_TO_MPH, limitMph, this.tooFast);
       this.ui.hud({
-        ...here, task: task && { ...task.live, goal: task.goal }, limitMph, tooFast: this.tooFast, autodrive: this.autodrive, course: course(this.section.manifest.direction, w.direction),
+        ...here, task: task && { ...task.live, goal: task.goal }, limitMph, tooFast: this.tooFast, autodrive: this.autodrive, course: on.byway ? towards(forward.set(0, 0, 1).applyQuaternion(v.object.quaternion)) : course(this.section.manifest.direction, w.direction),
+        byway: on.byway && { height: on.road.at(on.s).y, heading: on.road.at(on.s).heading + (on.way > 0 ? 0 : Math.PI) },
         view: this.cameras?.mode ?? 'chase', instruments: this.instruments, cabin: this.displaySwitch.cabin,
         eye: { x: this.origin.toMapX(this.camera.position.x), z: this.origin.toMapZ(this.camera.position.z) },
         altitude: this.camera.position.y, hint: this.hint, built: !!this.world?.built && !this.lost && !this.renderer.waiting,
@@ -1035,7 +1110,7 @@ export class Game {
       });
       const fwd = forward.set(0, 0, 1).applyQuaternion(v.object.quaternion);
       if (v.cockpit) {
-        v.cockpit.guide(this.section, { ...here, heading: Math.atan2(fwd.x, -fwd.z) });
+        v.cockpit.guide(this.section, { ...here, ...(on.byway ? { road: on.byway, s: on.s, direction: on.way } : {}), heading: Math.atan2(fwd.x, -fwd.z) });
         v.cockpit.tooFast = this.tooFast;
       }
     }

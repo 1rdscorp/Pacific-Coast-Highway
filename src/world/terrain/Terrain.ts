@@ -62,7 +62,10 @@ export class Terrain implements WorldPart {
   private readonly grid: TileGrid;
   /** On Low most tiles draw every other vertex, on this grid. */
   private readonly thin: TileGrid | null;
-  private readonly roadside: Roadside;
+  /** Of the highway and of the smaller roads. */
+  private readonly roadsides: Roadside[];
+  /** Those of dirt roads: no gravel is drawn beside them. */
+  private readonly dirt: ReadonlySet<Roadside>;
   /** How far each level is drawn. */
   private readonly reach: number[] = [];
   private readonly shadowReach: { cast: number; receive: number; sharp: number };
@@ -88,7 +91,8 @@ export class Terrain implements WorldPart {
     this.rocks = kindsOf(section.manifest, section.road);
     this.grid = TileGrid.of(cells);
     this.thin = vertexStep === 2 ? TileGrid.of(cells / 2) : null;
-    this.roadside = new Roadside(section.road);
+    this.roadsides = [section.road, ...section.byways].map((road) => new Roadside(road));
+    this.dirt = new Set(this.roadsides.filter((_, k) => k > 0 && section.byways[k - 1]!.kind === 'dirt'));
     const { distance, mapSize } = graphics.shadows ?? { distance: 0, mapSize: 0 };
     this.shadowReach = { cast: distance * SHADOWS.cast, receive: distance * SHADOWS.receive, sharp: (mapSize / 1000) * SHARP_SHADOW_REACH };
     for (let l = 0; l < levels; l++) this.reach.push(l === levels - 1 ? Infinity : graphics.terrain.detail * (cells << l));
@@ -207,7 +211,7 @@ export class Terrain implements WorldPart {
     if (this.budget <= 0 && n.level < this.reach.length - 1) return null;
     this.budget--;
     const shape = this.shapeOf(n);
-    const gravel = n.level <= 1 ? this.roadside.mark(n, shape.grid.cells) : null;
+    const gravel = n.level <= 1 ? this.marks(n, shape.grid.cells) : null;
     n.view = new TileView(this.style, n.data!, shape, gravel, this.reach[n.level]!);
     const [north, south] = [kindAt(this.rocks, n.z0), kindAt(this.rocks, n.z0 + n.size)];
     n.view.uniforms.uKinds.value.set(north[1], north[2], south[1], south[2]);
@@ -234,7 +238,18 @@ export class Terrain implements WorldPart {
 
   /** Where vehicles drive on a tile, and what lies right beside that: one byte per corner; null where the road is far. See roadside.ts. */
   gravelOf(t: TileData): Uint8Array | null {
-    return this.roadside.mark(t, this.grid.cells, true);
+    return this.marks(t, this.grid.cells, true);
+  }
+
+  private marks(t: Pick<TileData, 'x0' | 'z0' | 'size'>, cells: number, drivable = false): Uint8Array | null {
+    let all: Uint8Array | null = null;
+    for (const roadside of this.roadsides) {
+      if (!drivable && this.dirt.has(roadside)) continue;
+      const one = roadside.mark(t, cells, drivable);
+      if (all && one) for (let v = 0; v < all.length; v++) all[v] = Math.max(all[v]!, one[v]!);
+      else all ??= one;
+    }
+    return all;
   }
 
   /** What belongs to one tile only, such as its photo, for things that lie on it. Null while it is not drawn. */

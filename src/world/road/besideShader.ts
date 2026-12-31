@@ -8,7 +8,7 @@ import { LAYER } from '../terrain/groundRules';
 import { f, rgb } from './glsl';
 import { LOOK } from './roadLook';
 
-const { gravel, verge } = LOOK;
+const { gravel, track, verge } = LOOK;
 const { low, ownColour } = GROUND;
 
 const scan = (name: 'gravel' | 'drygrass' | 'greengrass'): string => {
@@ -49,12 +49,18 @@ Layer besideLayer(float past) {
   float fromTrack = side - vRoad.z - 0.32 * width + 0.7 * (broad.b - 0.5) + 0.3 * (mid.r - 0.5);
   float tracks = exp(-pow2((fromTrack + 0.8) / 0.28)) + exp(-pow2((fromTrack - 0.8) / 0.28));
   tracks *= smoothstep(1.8, 3.5, width) * (0.4 + 0.9 * mid.g);
+  if (uByway > 1.5) tracks = exp(-pow2((side - ${f(track.wheels)} + 0.2 * (broad.b - 0.5) + 0.15 * (mid.r - 0.5)) / 0.34)) * (0.7 + 0.5 * mid.g);
   // light and dark patches, but none at the outer edge, where the terrain carries the gravel on
   float patchy = 0.45 * (broad.r - 0.5) + 0.5 * (mid.r - 0.5) + 0.3 * (fine.r - 0.5) + 0.12 * tracks;
   float tone = 1.0 + patchy * (1.0 - smoothstep(0.0, 1.8, vFlags.z));
   // off the shoulder it is dirt with a few stones, and darker
   tone *= mix(${f(verge.dirt)}, 1.0, smoothstep(0.3, 0.8, vBare));
   vec3 paint = mix(land.rgb, ${rgb(gravel.colour)}, 0.85) * tone;
+  if (uByway > 1.5) {
+    // packed earth, a little darker where tyres run, and with some dry grass between them
+    paint = mix(land.rgb, ${rgb(track.colour)}, 0.8) * (1.0 + 0.8 * patchy) * (1.0 - 0.16 * tracks);
+    paint = mix(paint, land.rgb * 0.9, 0.55 * (1.0 - smoothstep(0.12, 0.42, side + 0.25 * (fine.b - 0.5))) * smoothstep(0.4, 0.7, mid.r + 0.3 * (fine.g - 0.5)));
+  }
   #ifdef ROAD_SIMPLE
     vec3 stones = TILE(uGravel, ${f(gravel.tile)}).rgb / ${rgb(gravel.mean)};
     o.high = clamp(0.5 * stones.g, 0.0, 1.0);

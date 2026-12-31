@@ -1,5 +1,6 @@
 /** Builds the road's material: three.js's standard lighting with our own painted surface (roadShader.ts). */
 import * as THREE from 'three';
+import type { Byway } from '../../map/Byway';
 import type { WorldContext } from '../context';
 import type { Terrain } from '../terrain/Terrain';
 import { makeNoiseTexture } from './noiseTexture';
@@ -24,6 +25,8 @@ export interface RoadMaterial {
   uniforms: Record<string, THREE.IUniform>;
   /** 1 while the main view is painted, in which WetMirror.ts puts a second coat on the wet road, and 0 for the mirrors of the vehicle. */
   mirrored: { value: number };
+  /** The same for the smaller roads: without paint, or of packed dirt. It is one program for all. */
+  readonly byways: Record<Byway['kind'], THREE.MeshStandardMaterial>;
   /** Call once per frame: how fast the eye moves over the road, m/s. */
   rush(speed: number, dt: number): void;
   dispose(): void;
@@ -48,7 +51,7 @@ export function makeRoadMaterial(ctx: WorldContext, ground: Pick<Terrain, 'style
   };
   const mirrored = { value: 0 }, rush = { value: 0 };
   const uniforms: Record<string, THREE.IUniform> = {
-    uMirrored: mirrored, uRush: rush,
+    uMirrored: mirrored, uRush: rush, uByway: { value: 0 },
     uNoise: { value: noise },
     uAsphalt: surface('asphalt_c.webp', LOOK.asphalt.mean, true),
     uConcrete: surface('concrete_c.webp', LOOK.concrete.mean, true),
@@ -63,13 +66,15 @@ export function makeRoadMaterial(ctx: WorldContext, ground: Pick<Terrain, 'style
   }
   for (const name of simple ? ['uGrain', 'uDetail'] : ['uScanColor', 'uScanNormal', 'uDetail']) uniforms[name] = ground.style.uniforms[name]!;
 
+  /** The wet mirror of WetMirror.ts lies only on the highway. */
+  const make = (own: Record<string, THREE.IUniform>) => {
   const material = new THREE.MeshStandardMaterial({ metalness: 0 });
   material.name = 'road';
   material.alphaToCoverage = ctx.graphics.msaa > 0; // smooths the broken edge of the verge
   if (simple) material.defines = { ...material.defines, ROAD_SIMPLE: '' };
   material.customProgramCacheKey = () => (simple ? 'road-simple' : 'road-full');
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
+    Object.assign(shader.uniforms, uniforms, own);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${ROAD_VERTEX_HEAD}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${ROAD_VERTEX}`);
@@ -81,11 +86,16 @@ export function makeRoadMaterial(ctx: WorldContext, ground: Pick<Terrain, 'style
       .replace('#include <roughnessmap_fragment>', ROAD_ROUGHNESS)
       .replace('#include <normal_fragment_maps>', simple ? '' : ROAD_NORMAL);
   };
+  return material;
+  };
+  const material = make({});
+  const small = (kind: 1 | 2) => make({ uByway: { value: kind }, uMirrored: { value: 0 } });
+  const byways = { paved: small(1), dirt: small(2) };
   return {
-    material, uniforms, mirrored,
+    material, uniforms, mirrored, byways,
     rush: (speed, dt) => { rush.value = Math.min(speed * Math.min(dt, SHUTTER.longest) * SHUTTER.share, ctx.graphics.anisotropy * SHUTTER.perLook); },
     dispose: () => {
-      material.dispose();
+      for (const m of [material, byways.paved, byways.dirt]) m.dispose();
       noise.dispose();
       for (const t of spare) t.dispose();
     },

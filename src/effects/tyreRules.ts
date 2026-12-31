@@ -18,6 +18,7 @@ const mix = (a: Colour, b: Colour, t: number): Colour => a.map((v, k) => lerp(v,
 const HARD: Partial<Record<Surface, number>> = { asphalt: 1, concrete: 1, rock: 0.4 };
 /** Loose ground takes ruts and gives off dust, each compared with the best there is. Its colour is that of the ground itself. */
 const LOOSE: Partial<Record<Surface, { ruts: number; dusty: number; colour: Colour }>> = {
+  packed: { ruts: 0.25, dusty: 1.1, colour: ROAD.track.colour },
   gravel: { ruts: 0.8, dusty: 1, colour: ROAD.gravel.colour },
   dirt: { ruts: 1, dusty: 1.3, colour: SCANS.earth.paint },
   sand: { ruts: 1, dusty: 0.7, colour: SCANS.sand.paint },

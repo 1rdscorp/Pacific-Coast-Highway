@@ -1,0 +1,73 @@
+/**
+ * A real road that leaves the highway and can be driven like it: up to a lighthouse, over the mountains, into a canyon. tools/map/pch_map/byways.py makes them.
+ *
+ * It is a RoadPath of its own, with its own `s` and `d`. Where it leaves another road, and where it comes back to one, it takes on the shape of that one, so that no wheel feels a step.
+ */
+import { lerp, smoothstep } from '../core/math';
+import { RoadPath } from './RoadPath';
+import type { BywayInfo, RoadChannel } from './types';
+
+/** So far along itself it looks whether the other road is still near, metres; and so far beyond the edge of that one it goes over into its own shape. */
+const NEAR = 45;
+const JOINS = 4;
+/** The same where it leaves another byway, because the two may go on right beside each other at different heights. */
+const FORKS = 0.5;
+/** On the asphalt of the other road it lies this far below that, and beside it this far above, metres: so one sees and drives on only one of them. */
+const UNDER = -0.03;
+const OVER = 0.02;
+
+export class Byway extends RoadPath {
+  readonly id: string;
+  readonly name: string;
+  /** What it is made of. */
+  readonly kind: 'paved' | 'dirt';
+  /** It comes back to the highway at its end. Others stop there. */
+  readonly returns: boolean;
+  /** It leaves the highway, and not another one of these roads. */
+  readonly joins: boolean;
+  /** Its name where there is little room. */
+  readonly short: string;
+  /** A square around it, and a little more, map metres. */
+  private readonly box = { x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity };
+
+  constructor(info: BywayInfo, channels: Record<RoadChannel, Float32Array>, private readonly from: RoadPath, private readonly highway: RoadPath) {
+    super(channels, info.road.spacing, info.road.verge);
+    ({ id: this.id, name: this.name, kind: this.kind, returns: this.returns } = info);
+    this.joins = !info.from;
+    this.short = info.short ?? info.name;
+    const { box } = this;
+    for (let k = 0; k < this.count; k++) {
+      box.x0 = Math.min(box.x0, channels.x[k]! - NEAR);
+      box.x1 = Math.max(box.x1, channels.x[k]! + NEAR);
+      box.z0 = Math.min(box.z0, channels.z[k]! - NEAR);
+      box.z1 = Math.max(box.z1, channels.z[k]! + NEAR);
+    }
+  }
+
+  /** Quickly says no for most places on the map. */
+  mayReach(x: number, z: number): boolean {
+    const { x0, z0, x1, z1 } = this.box;
+    return x > x0 && x < x1 && z > z0 && z < z1;
+  }
+
+  /** The highway, or the byway, that it touches at this place, or null along the way. */
+  private other(s: number): RoadPath | null {
+    return s < NEAR ? this.from : this.returns && s > this.length - NEAR ? this.highway : null;
+  }
+
+  override height(s: number, d: number): number {
+    const own = super.height(s, d);
+    const other = this.other(s);
+    if (!other) return own;
+    const p = this.at(s, here);
+    const at = other.locate(p.x - p.tz * d, p.z + p.tx * d, 30);
+    if (!at) return own;
+    const across = Math.abs(at.d);
+    const share = 1 - smoothstep(0, this.joins ? JOINS : FORKS, across - other.edge(at.s, at.d));
+    if (share <= 0) return own;
+    const paved = other.value(at.d < 0 ? 'paved_l' : 'paved_r', at.s);
+    return lerp(own, other.height(at.s, at.d) + lerp(UNDER, OVER, smoothstep(-0.1, 0.5, across - paved)), share);
+  }
+}
+
+const here = {} as ReturnType<RoadPath['at']>;

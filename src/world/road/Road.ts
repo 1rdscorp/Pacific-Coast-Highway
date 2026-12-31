@@ -1,8 +1,10 @@
 /**
- * Draws the highway in pieces: short, detailed ones near the camera and long, simple ones far away.
+ * Draws the highway and the smaller roads in pieces: short, detailed ones near the camera and long, simple ones far away.
  * New pieces are built a few milliseconds per frame, nearest first, so driving never stutters.
  */
 import * as THREE from 'three';
+import { Byway } from '../../map/Byway';
+import type { RoadPath } from '../../map/RoadPath';
 import type { LandView } from '../../render/LandView';
 import { ONLY_MAIN_VIEW } from '../../render/layers';
 import type { ViewInfo, WorldContext, WorldPart } from '../context';
@@ -32,7 +34,7 @@ const RESTS = 3;
 const JUMP = 20;
 
 /** `mirror` is its second coat when it is wet. */
-interface Piece { s0: number; s1: number; step: number; fit: VergeFit; mesh: THREE.Mesh | null; mirror: THREE.Mesh | null }
+interface Piece { road: RoadPath; s0: number; s1: number; step: number; fit: VergeFit; mesh: THREE.Mesh | null; mirror: THREE.Mesh | null }
 interface Circle { x: number; z: number; r: number }
 interface Section extends Circle { near: Piece; middle: Piece; tiles: [i: number, j: number][] }
 interface Span extends Circle { far: Piece; sections: Section[] }
@@ -60,9 +62,9 @@ export class Road implements WorldPart {
     this.photo = 'OffscreenCanvas' in globalThis ? canvasReader(ctx.section) : null;
     this.mirror = ctx.graphics.wetRoad && new WetMirror(ctx, this.look.uniforms, ctx.graphics.wetRoad);
     this.reach = ctx.graphics.roadDistance;
-    const road = ctx.section.road;
     const ground = drawnGround(ctx.section);
-    const piece = (s0: number, length: number, step: number, fit: VergeFit): Piece => ({ s0, s1: Math.min(s0 + length, road.length), step, fit, mesh: null, mirror: null });
+    for (const road of [ctx.section.road, ...ctx.section.byways]) {
+    const piece = (s0: number, length: number, step: number, fit: VergeFit): Piece => ({ road, s0, s1: Math.min(s0 + length, road.length), step, fit, mesh: null, mirror: null });
     for (let a = 0; a < road.length - 1; a += PIECE * PIECES_PER_SPAN) {
       const far = piece(a, PIECE * PIECES_PER_SPAN, FAR.step, { dive: FAR.dive });
       const sections: Section[] = [];
@@ -71,6 +73,7 @@ export class Road implements WorldPart {
         sections.push({ ...this.circle(near), near, middle: piece(s0, PIECE, MIDDLE.step, { dive: MIDDLE.dive }), tiles: this.tilesUnder(near) });
       }
       this.spans.push({ ...this.circle(far), far, sections });
+    }
     }
     this.markers = ctx.graphics.name === 'low' ? null : new RoadMarkers(ctx.section.road, this.group);
     ctx.lamps.glints.add(amberGlints(ctx.section.road));
@@ -146,8 +149,9 @@ export class Road implements WorldPart {
 
   private build(p: Piece): void {
     const { section } = this.ctx;
-    const strip = buildRoadStrip(section.road, p.s0, p.s1, p.step, p.fit);
-    const dress = dressRows(section, strip, p.s0, p.s1, this.photo);
+    const { road } = p;
+    const strip = buildRoadStrip(road, p.s0, p.s1, p.step, p.fit);
+    const dress = dressRows({ road, manifest: section.manifest, finestTile: (x, z) => section.finestTile(x, z) }, strip, p.s0, p.s1, this.photo);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(strip.position, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(strip.normal, 3));
@@ -160,18 +164,18 @@ export class Road implements WorldPart {
     g.setIndex(new THREE.BufferAttribute(strip.index, 1));
     g.computeBoundingSphere();
     g.computeBoundingBox();
-    const m = new THREE.Mesh(g, this.look.material);
+    const m = new THREE.Mesh(g, road instanceof Byway ? this.look.byways[road.kind] : this.look.material);
     cullByBox(m, g.boundingBox!);
     m.position.set(strip.origin.x, strip.origin.y, strip.origin.z);
     m.updateMatrix();
     m.matrixAutoUpdate = false;
     m.receiveShadow = true;
     m.renderOrder = -1; // before the terrain, which then skips everything hidden under the road
-    m.name = `road ${p.s0}`;
-    m.onBeforeRender = this.tellMirrors;
+    m.name = `${road instanceof Byway ? road.id : 'road'} ${p.s0}`;
+    if (road === section.road) m.onBeforeRender = this.tellMirrors;
     this.group.add(m);
     p.mesh = m;
-    if (!this.mirror || p.step === FAR.step) return;
+    if (!this.mirror || p.step === FAR.step || road !== section.road) return;
     p.mirror = this.mirror.cover(m);
     this.group.add(p.mirror);
   }
@@ -200,7 +204,7 @@ export class Road implements WorldPart {
     const found = new Map<string, [number, number]>();
     for (let s = p.s0; s <= p.s1; s += 8) {
       for (const side of [-1, 1]) {
-        const at = section.road.offset(s, side * (section.road.edge(s, side) + 2 * section.road.verge));
+        const at = p.road.offset(s, side * (p.road.edge(s, side) + 2 * p.road.verge));
         const i = Math.floor(at.x / size);
         const j = Math.floor(at.z / size);
         if (section.refs.has(`0/${i}/${j}`)) found.set(`${i}/${j}`, [i, j]);
@@ -210,7 +214,7 @@ export class Road implements WorldPart {
   }
 
   private circle(p: Piece): Circle {
-    const road = this.ctx.section.road;
+    const { road } = p;
     const mid = road.at((p.s0 + p.s1) / 2);
     const { x, z } = mid;
     let r = 0;

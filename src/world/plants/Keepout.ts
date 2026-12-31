@@ -1,4 +1,5 @@
 /** Where plants must not stand: on the road and on the small roads that traffic uses, through rails, under bridges, in houses or in front of signs. */
+import type { Byway } from '../../map/Byway';
 import { growsFrom } from '../../map/roadEdge';
 import type { RoadPath, RoadPoint } from '../../map/RoadPath';
 import type { BuildingInfo, Features, SignInfo } from '../../map/types';
@@ -10,6 +11,8 @@ const PANEL_BOTTOM = 0.8; // of the lowest signs, above their ground
 const SIGHT_STEP = 7; // metres between the eye positions checked along the way to a sign
 const ROAD_REACH = 34; // further than the widest pullout plus the largest tree
 const SIDE_ROAD = 2.4; // half the width of a small road that leaves the highway
+const BYWAY_REACH = 14; // a smaller road counts for spots up to this far from its middle
+const BYWAY_CLEAR = 0.5; // so much free ground there is beside it
 const TRUNK = 0.8; // more than this of a tree may not reach over such a road: only its leaves do
 
 /** A straight piece of a side road: where it begins, which way it goes, and how far. */
@@ -43,7 +46,10 @@ export class Keepout {
   private readonly pieces: Piece[];
   private nearPieces: Piece[] = [];
 
-  constructor(private readonly road: RoadPath, features: Features) {
+  /** The finished smaller roads, and those of them that come near the current square. */
+  private nearByways: Byway[] = [];
+
+  constructor(private readonly road: RoadPath, features: Features, private readonly byways: readonly Byway[] = []) {
     // one byte per road station: 1 = guardrail on the left, 2 = on the right
     this.railed = new Uint8Array(road.count);
     for (const g of features.guardrails) {
@@ -70,18 +76,29 @@ export class Keepout {
     }
     this.nearSights = this.stations.length ? this.sights.filter((q) => Math.hypot(q.x - cx, q.z - cz) < r + GROWING.signSight + 5) : [];
     this.nearHouses = this.houses.filter((q) => Math.hypot(q.x - cx, q.z - cz) < r + Math.hypot(q.halfW, q.halfL) + 4);
+    this.nearByways = this.byways.filter((b) => b.mayReach(cx, cz) && b.locate(cx, cz, r + BYWAY_REACH));
     this.nearPieces = this.pieces.filter((q) => far(q, cx, cz) < r + SIDE_ROAD + TRUNK);
   }
 
   /** Whether the road comes near the current square. */
   get nearRoad(): boolean {
-    return this.stations.length > 0;
+    return this.stations.length > 0 || this.nearByways.length > 0;
   }
 
   /** Metres from a spot to the edge of the gravel beside the road, less than 0 on it. Infinity where no road is near. */
   beyond(x: number, z: number): number {
     const at = this.locate(x, z);
-    return at ? Math.abs(at.d) - this.road.edge(at.s, at.d) : Infinity;
+    return Math.min(at ? Math.abs(at.d) - this.road.edge(at.s, at.d) : Infinity, this.besideByway(x, z));
+  }
+
+  /** The same for the smaller roads. */
+  private besideByway(x: number, z: number): number {
+    let least = Infinity;
+    for (const byway of this.nearByways) {
+      const at = byway.locate(x, z, BYWAY_REACH);
+      if (at) least = Math.min(least, at.distance - byway.edge(at.s, at.d));
+    }
+    return least;
   }
 
   private readonly place = { s: 0, d: 0, station: 0 };
@@ -118,6 +135,7 @@ export class Keepout {
     out.across = out.gap = out.past = Infinity;
     out.grown = 0;
     for (const piece of this.nearPieces) if (far(piece, x, z) < SIDE_ROAD + Math.min(radius, TRUNK)) return null;
+    if (this.nearByways.length && this.besideByway(x, z) < (creeps ? 0.15 : BYWAY_CLEAR) + Math.min(radius, TRUNK)) return null;
     const { road } = this;
     const at = this.locate(x, z);
     if (!at) return out;

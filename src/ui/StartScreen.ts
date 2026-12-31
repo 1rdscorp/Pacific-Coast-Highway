@@ -4,6 +4,7 @@ import type { PaceName, WeatherName } from '../config/conditions';
 import { GRAPHICS, type QualityName } from '../config/graphics';
 import type { TrafficLevel } from '../config/traffic';
 import { METRES_PER_MILE } from '../core/math';
+import type { Byway } from '../map/Byway';
 import type { MapSection } from '../map/MapSection';
 import type { Catalog, Landmark } from '../map/types';
 import type { Modes } from '../modes/Modes';
@@ -120,7 +121,8 @@ export class StartScreen {
       this.jobs.root, this.lessons.root,
       el('fieldset', { class: 'places' }, this.listTitle,
         el('span', { class: 'places-miles', 'aria-hidden': 'true' }, 'Miles of road left'),
-        ...this.landmarks.map((l, i) => this.place(l, i === 0)),
+        ...this.landmarks.map((l, i) => this.stop(l, i === 0)),
+        ...this.sideRoads(section.byways),
       ),
       el('fieldset', { class: 'headings' },
         el('legend', { class: 'visually-hidden' }, 'Direction'),
@@ -194,7 +196,7 @@ export class StartScreen {
     if (lesson) this.brief.show(lesson);
   }
 
-  private place(l: Landmark, checked: boolean): HTMLElement {
+  private stop(l: Landmark, checked: boolean): HTMLElement {
     const miles = el('span', { class: 'place-miles' });
     this.miles.push(miles);
     return el('label', { class: 'place' },
@@ -202,6 +204,14 @@ export class StartScreen {
       el('b', {}, l.name), el('span', { class: 'place-blurb' }, l.blurb),
       miles, el('span', { class: 'visually-hidden' }, 'miles of road left'),
     );
+  }
+
+  /** One line with the smaller roads, on which one can begin as well. */
+  private sideRoads(byways: readonly Byway[]): HTMLElement[] {
+    const own = byways.filter(({ joins }) => joins);
+    if (!own.length) return [];
+    return [el('div', { class: 'side-roads', role: 'group', 'aria-label': 'Or on a side road' }, ...own.map(({ id, short }) => el('label', {},
+      el('input', { type: 'radio', name: 'start-at', value: id }), el('b', {}, short))))];
   }
 
   open(paused: boolean): void {
@@ -255,9 +265,9 @@ export class StartScreen {
     }
   }
 
-  get landmark(): Landmark {
-    const id = this.chosen('start-at');
-    return this.landmarks.find((l) => l.id === id)!;
+  /** The id of the landmark, or of the smaller road, where the drive shall begin. */
+  get place(): string {
+    return this.chosen('start-at');
   }
 
   /** The chosen direction of travel: +1 along the route, -1 back. */

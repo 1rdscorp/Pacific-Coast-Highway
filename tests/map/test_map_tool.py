@@ -14,7 +14,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "map"))
-from pch_map import about, searocks, shoreline, sideroads  # noqa: E402
+from pch_map import byways, about, searocks, shoreline, sideroads  # noqa: E402
 from pch_map.config import Section  # noqa: E402
 
 SETTINGS = json.loads((ROOT / "tools/map/sections/big-sur.json").read_text())
@@ -181,6 +181,45 @@ class SideRoads(InFolder):
     def test_the_game_has_those_of_the_settings(self):
         features = json.loads((ROOT / "public/maps/big-sur/features.json").read_text())
         self.assertEqual([q["side"] for q in features["sideRoads"]], [q["side"] for q in SETTINGS["side_roads"]])
+
+
+class Byways(unittest.TestCase):
+    """The smaller roads that can be driven."""
+
+    def test_unties_knots_but_keeps_hairpins(self):
+        there = np.array([[0, 0], [60, 0], [80, 20], [60, 30], [50, -10], [50, -80]], float)
+        line = byways.untied(there)
+        self.assertLess(np.hypot(*np.diff(line, axis=0).T).sum(), 150)
+        hairpin = np.array([[0, 0], [70, 0], [76, 5], [70, 10], [0, 10]], float)
+        self.assertGreater(np.hypot(*np.diff(byways.untied(hairpin), axis=0).T).sum(), 150)
+
+    def test_draws_tight_bends_wider(self):
+        corner = sideroads.evenly(np.array([[0, 0], [40, 0], [40, 40]], float))
+        line = byways.equal(byways.rounded(corner))
+        r = {"x": line[:, 0], "z": line[:, 1]}
+        self.assertGreater(byways.tightest(r), 7.5)
+        np.testing.assert_allclose(line[[0, -1]], corner[[0, -1]], atol=0.01)
+
+    def test_never_gets_too_steep(self):
+        y = byways.eased(np.r_[np.zeros(40), np.full(40, 9.0)])
+        self.assertLess(np.abs(np.diff(y)).max(), byways.STEEPEST * 2 + 0.02)
+
+    def test_opens_the_guardrails(self):
+        class Highway:
+            def locate(self, x, z, reach):
+                return np.array([True]), np.array([100.0]), np.array([-4.0])
+
+        class Field:
+            p = np.zeros((5, 2))
+        one = {"from": None, "returns": False, "field": Field(), "r": {"gravel_l": np.full(5, 5.0)}}
+        rails = [{"side": "l", "i0": 60, "i1": 102}, {"side": "r", "i0": 60, "i1": 102}, {"side": "l", "i0": 200, "i1": 240}]
+        self.assertEqual(byways.opened(rails, [one], Highway()), [{"side": "l", "i0": 60, "i1": 96}, rails[1], rails[2]])
+
+    def test_the_game_has_those_of_the_settings(self):
+        section = json.loads((ROOT / "public/maps/big-sur/section.json").read_text())
+        self.assertEqual([(q["id"], q["name"]) for q in section["byways"]], [(q["id"], q["name"]) for q in SETTINGS["byways"]])
+        for q in section["byways"]:
+            self.assertTrue((ROOT / "public/maps/big-sur" / q["road"]["file"]).exists())
 
 
 if __name__ == "__main__":

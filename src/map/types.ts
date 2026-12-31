@@ -50,6 +50,19 @@ export interface RockStop {
   kind: readonly [blocks: number, slabs: number, crumble: number];
 }
 
+/** A road that leaves the highway and can be driven like it: Byway.ts. */
+export interface BywayInfo {
+  id: string;
+  name: string;
+  /** The same with fewer words, for a small button. */
+  short?: string;
+  kind: 'paved' | 'dirt';
+  /** It leaves another one of them, which stands before it in the list, and not the highway. */
+  from?: string;
+  returns: boolean;
+  road: { file: string; stations: number; spacing: number; channels: RoadChannel[]; verge: number };
+}
+
 export interface SectionManifest {
   format: number;
   id: string;
@@ -62,6 +75,8 @@ export interface SectionManifest {
   /** From the start of the road to its end. A section of which nobody has said anything has the same mixture everywhere. */
   rocks?: readonly RockStop[];
   road: { file: string; stations: number; spacing: number; channels: RoadChannel[]; verge: number };
+  /** Smaller roads. A section may do without. */
+  byways?: BywayInfo[];
   /** Distance to the shore of the mainland, one byte per cell. metres = sign(v) * (v / 5)^2 with v = byte - 90; positive is sea. */
   shore: MapFrame;
   /** Where waves break and more about the water near the shore; surf.ts reads it. Sections may do without. */
@@ -143,4 +158,5 @@ export interface Features {
   curves: CurveInfo[];
 }
 
-export type Surface = 'asphalt' | 'concrete' | 'gravel' | 'grass' | 'dirt' | 'sand' | 'rock' | 'water';
+/** `packed` is the smooth, hard track of a dirt road. */
+export type Surface = 'asphalt' | 'concrete' | 'packed' | 'gravel' | 'grass' | 'dirt' | 'sand' | 'rock' | 'water';

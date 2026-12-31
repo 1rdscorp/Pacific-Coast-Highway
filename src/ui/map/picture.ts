@@ -42,7 +42,7 @@ export function prepare(canvas: HTMLCanvasElement, width: number, height: number
 
 /** `unit` is the size of 1rem in pixels: line weights grow with the text. */
 export function drawPicture(
-  canvas: HTMLCanvasElement, view: MapView, route: RouteOutline, labels: PlacedLabel[], relief: Relief | null, unit: number,
+  canvas: HTMLCanvasElement, view: MapView, route: RouteOutline, labels: PlacedLabel[], relief: Relief | null, unit: number, smaller: readonly RouteOutline[] = [],
 ): void {
   const g = prepare(canvas, view.width, view.height);
   g.fillStyle = css(DEEP);
@@ -61,6 +61,15 @@ export function drawPicture(
     g.stroke();
   }
 
+  for (const one of smaller) {
+    const line = new Path2D();
+    for (let k = 0; k < one.count; k++) line.lineTo(screenX(view, one.x[k]!), screenY(view, one.z[k]!));
+    for (const [colour, width] of [[PAPER, 0.36], [ASPHALT, 0.18]] as const) {
+      g.strokeStyle = colour;
+      g.lineWidth = unit * width;
+      g.stroke(line);
+    }
+  }
   const road = new Path2D();
   for (let k = 0; k < route.count; k++) road.lineTo(screenX(view, route.x[k]!), screenY(view, route.z[k]!));
   for (const [colour, width] of [[PAPER, 0.62], [ASPHALT, 0.4], [CENTRELINE, 0.1]] as const) {

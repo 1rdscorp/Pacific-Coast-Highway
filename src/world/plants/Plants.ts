@@ -52,7 +52,7 @@ export class Plants implements WorldPart {
   constructor(private readonly ctx: WorldContext, private readonly vehicle: () => Vehicle | null) {
     const { graphics, section } = ctx;
     const cover = new GroundCover(section.manifest.terrain.cells, canvasReader(section));
-    this.planter = new Planter(section, cover, new Keepout(section.road, section.features), graphics.plantDensity, graphics.terrain.vertexStep, section.features.buildings);
+    this.planter = new Planter(section, cover, new Keepout(section.road, section.features, section.byways), graphics.plantDensity, graphics.terrain.vertexStep, section.features.buildings);
     this.off = section.events.on('add', () => (this.landChanged = true));
     const { scrub, grass, trees } = LAYERS;
     const reach = ({ reach: own, reachPerView }: Layer) => own + reachPerView * graphics.plantDistance;

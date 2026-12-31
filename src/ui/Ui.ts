@@ -14,7 +14,7 @@ import type { Cabin } from '../game/DisplaySwitch';
 import type { Device } from '../input/Devices';
 import type { Input } from '../input/Input';
 import type { MapSection } from '../map/MapSection';
-import type { Catalog, Compass, Landmark } from '../map/types';
+import type { Catalog, Compass } from '../map/types';
 import type { Modes } from '../modes/Modes';
 import type { Live, ModeId, Result } from '../modes/types';
 import type { VehicleId } from '../vehicles/catalog';
@@ -70,7 +70,7 @@ export interface HudState {
   limitMph: number;
   /** The vehicle is clearly faster than that. */
   tooFast: boolean;
-  /** Nearest named place, and the Caltrans postmile. */
+  /** Nearest named place, or the name of the smaller road, and the Caltrans postmile. Only the highway has those: NaN elsewhere. */
   place: string;
   postmile: number;
   next: { name: string; miles: number } | null;
@@ -86,6 +86,8 @@ export interface HudState {
   s: number;
   direction: 1 | -1;
   course: Compass;
+  /** On one of the smaller roads: how high that is there, metres, and which way it goes, radians. `s` and `direction` are those of the nearest place on the highway. */
+  byway: { height: number; heading: number } | null;
   /** Where the car is on the map, which can be far from the road. */
   x: number;
   z: number;
@@ -182,7 +184,7 @@ export class Ui {
   ready(section: MapSection, catalog: Catalog, modes: Modes): void {
     const start = new StartScreen(section, catalog, this.quality, this.vehicle, {
       drive: () => {
-        if (start.mode === 'free') this.leave('drive', () => this.callbacks.start({ landmark: start.landmark.id, direction: start.direction }));
+        if (start.mode === 'free') this.leave('drive', () => this.callbacks.start({ landmark: start.place, direction: start.direction }));
         else this.begin(start.mode, start.task);
       },
       mode: (mode) => remember('mode', mode),
@@ -208,7 +210,8 @@ export class Ui {
     }, this.loudness, modes, new WheelNews(this.input, () => this.toggleControls()));
     this.modes = modes;
     const map = new RouteMap(section, {
-      visit: (landmark) => this.driveTo(landmark),
+      visit: (landmark) => this.driveTo(landmark.id),
+      turnOff: (byway) => this.driveTo(byway),
       jump: (s) => this.jumpTo(s),
       approach: (s0, s1) => this.jumpTo(this.direction > 0 ? s0 : s1),
       close: () => this.toggleMap(),
@@ -400,9 +403,10 @@ export class Ui {
     });
   }
 
-  private driveTo(landmark: Landmark): void {
+  /** `landmark` is the id of a landmark, or of one of the smaller roads. */
+  private driveTo(landmark: string): void {
     const { direction } = this;
-    this.leave('drive', () => this.callbacks.start({ landmark: landmark.id, direction }));
+    this.leave('drive', () => this.callbacks.start({ landmark, direction }));
   }
 
   private jumpTo(s: number): void {
