@@ -16,6 +16,7 @@ from . import sideroads
 from .compose import RoadField, smoothstep
 from .config import STATION
 
+FINE = 0.25                 # metres between the points of a line while its ends are being cut
 GAP = 200.0                 # loose ends of its ways that are this close are one road all the same: metres
 REACH = 14.0                # the level strip is looked for so many metres to either side of the line
 STRAYS = 5e-6               # and this is what a metre away from the line costs, squared: see sideroads.py
@@ -33,7 +34,10 @@ KINDS = {                   # half the width of the asphalt or of the smooth tra
     "dirt": (0.0, 2.6, 20),
 }
 MOUTH, WIDER = 13.0, 4.0    # where it leaves another road it is wider, by so many metres on each side, and has its own width after so many
-END, ENDS_WIDER = 12.0, 3.2 # likewise at an end where one has to turn round
+END, ENDS_WIDER = 12.0, 3.2 # likewise at an end without a turning space
+ROUNDED = 3.0               # how square a turning space is: 2 is an ellipse
+FLARE = (2.0, 9.0)          # where the road opens into it it is already so much wider on each side, coming to that within so many metres
+LEVEL, RAMP = 0.03, 14.0    # it climbs no more than this, rise per metre, and the road goes over into that within so many metres
 CLEAR, SHORTEST_RAIL = 3.0, 14.0    # so many metres beside such a mouth there is no guardrail, and no guardrail is shorter than that
 JOINS = 9.0                 # so many metres beyond the edge of the highway it still has part of its height,
 ROOM = 0.5                  # where one of these roads leaves another one it goes on at the same height until there is so much room between both, metres; only then does it climb or fall
@@ -105,8 +109,11 @@ def build(q, line, land, parent, other, sea):
     if other:
         line = from_edge(line[::-1], other)[::-1]
     elif q.get("stops", 0):
-        line = line[:len(line) - int(q["stops"] / STATION)]
+        line = line[:len(line) - int(q["stops"] / FINE)]
     line = equal(line)
+    turn = q.get("turn")
+    if turn:
+        line = equal(straight_at(line, turn))
     n, side = len(line), sideroads.right(line)
     s = np.arange(n) * STATION
     paved, wide, limit = KINDS[q["kind"]]
@@ -121,6 +128,8 @@ def build(q, line, land, parent, other, sea):
     y = gaussian_filter1d(raw, EVEN, mode="nearest") * (1 - unsure) + gaussian_filter1d(raw, BRIDGES, mode="nearest") * unsure
     y = eased(gaussian_filter1d(y, 2, mode="nearest"))
     lean = np.clip(gaussian_filter1d(tilt * (1 - unsure), 4, mode="nearest"), -BANK, BANK)
+    if turn:
+        y, lean = levelled(y, lean, s, turn)
     fall = CROWN if paved else 0.0
     r = {"x": line[:, 0], "z": line[:, 1], "slope_l": -lean - fall, "slope_r": lean - fall}
     ends = [(parent, s)] + ([(other, s[::-1])] if other else [])
@@ -130,15 +139,47 @@ def build(q, line, land, parent, other, sea):
     more = np.zeros(n)
     for _, from_there in ends:
         more = np.maximum(more, q.get("wider", WIDER) * (1 - smoothstep(from_there / MOUTH)))
-    if not other:
+    if not other and not turn:
         more = np.maximum(more, ENDS_WIDER * (1 - smoothstep(s[::-1] / END)))
+    if turn:
+        before = s[-1] - turn["before"] - turn["long"] / 2 - s
+        more = np.where(before > -3, np.maximum(more, FLARE[0] * (1 - smoothstep(before / FLARE[1]))), more)
     r["y"] = y
-    for k in ("l", "r"):
-        r[f"paved_{k}"] = paved + more if paved else np.zeros(n)
-        r[f"gravel_{k}"] = wide + more
+    for k, sign in (("l", -1), ("r", 1)):
+        here = np.maximum(more, space(s, turn, sign) - wide) if turn else more
+        r[f"paved_{k}"] = paved + here if paved else np.zeros(n)
+        r[f"gravel_{k}"] = wide + here
         r[f"gslope_{k}"] = r[f"slope_{k}"] - (0.02 if paved else 0.0)
     r["limit"] = np.full(n, float(q.get("limit", limit)))
     return {"id": q["id"], "name": q["name"], "short": q.get("short"), "kind": "dirt" if q["kind"] == "dirt" else "paved", "from": q.get("from"), "returns": bool(other), "r": r, "field": RoadField(r)}
+
+
+def straight_at(line, turn):
+    """The line with a straight end, as long as its turning space: across a bend so wide a road would fold over itself."""
+    from_there = np.arange(len(line))[::-1] * STATION
+    first = int(np.argmax(from_there <= turn["before"] + turn["long"] / 2))
+    a, b = line[first], line[-1]
+    line = line.copy()
+    line[first:] = a + (b - a) * np.linspace(0, 1, len(line) - first)[:, None]
+    soft = gaussian_filter1d(line, 2.5, axis=0, mode="nearest")
+    share = np.clip(1 - np.abs(np.arange(len(line)) - first) / 9, 0, 1)[:, None]
+    return line * (1 - share) + soft * share
+
+
+def levelled(y, lean, s, turn):
+    """Heights and lean with an almost level piece where the turning space is."""
+    along = s - (s[-1] - turn["before"])
+    middle = np.interp(0, along, y) + turn.get("up", 0)
+    flat = middle + np.clip(np.interp(8, along, y) - np.interp(-8, along, y), -16 * LEVEL, 16 * LEVEL) / 16 * along
+    share = 1 - smoothstep((np.abs(along) - turn["long"] / 2) / RAMP)
+    return y * (1 - share) + flat * share, lean * (1 - share)
+
+
+def space(s, turn, sign):
+    """How far a turning space reaches from the middle of the road to one side: a rectangle with very round corners. A car needs its length more than its width."""
+    along = np.abs(s - (s[-1] - turn["before"])) / (turn["long"] / 2)
+    far = turn["wide"] / 2 * np.maximum(1 - along ** ROUNDED, 0) ** (1 / ROUNDED)
+    return np.where(far > 0, gaussian_filter1d(far + sign * turn.get("aside", 0) * (far > 0), 0.7, mode="nearest"), 0)
 
 
 def untied(line):
@@ -181,9 +222,9 @@ def begun_at(line, road):
 
 
 def from_edge(line, road):
-    """The line from where its middle leaves the asphalt of the other road on."""
-    line = sideroads.evenly(line, 0.25)
-    near = line[:int(60 / 0.25)]
+    """The line from where its middle leaves the asphalt of the other road on, with points `FINE` metres apart."""
+    line = sideroads.evenly(line, FINE)
+    near = line[:int(60 / FINE)]
     hit, f, d = road.locate(near[:, 0], near[:, 1], 40.0)
     paved = np.where(d < 0, road.lerp("paved_l", f), road.lerp("paved_r", f))
     on = np.where(hit & (np.abs(d) < paved - 0.4))[0]

@@ -857,7 +857,13 @@
     "1311112587",
     "10453132"
    ],
-   "stops": 24
+   "stops": 3,
+   "turn": {
+    "wide": 16.6,
+    "long": 22,
+    "before": 11,
+    "aside": 1
+   }
   },
   {
    "id": "point-sur-summit",
@@ -867,9 +873,15 @@
    "ways": [
     "1311128806"
    ],
-   "stops": 44,
+   "stops": 5.5,
    "wider": 0.3,
-   "narrower": 0.3
+   "narrower": 0.3,
+   "turn": {
+    "wide": 16.6,
+    "long": 20,
+    "before": 14,
+    "aside": -0.5
+   }
   },
   {
    "id": "old-coast-road",
@@ -902,10 +914,17 @@
     "179509975",
     "179509984",
     "179510002"
-   ]
+   ],
+   "stops": 72.5,
+   "turn": {
+    "wide": 20,
+    "long": 22,
+    "before": 11,
+    "aside": 1.5
+   }
   }
  ],
- "byways_about": "Real roads that leave the highway and can be driven. `short`: the name on the small button of the start screen. `ways`: their pieces in OpenStreetMap, in the order in which one drives from the highway on. `from`: it leaves another one of these roads and not the highway. `returns`: it comes back to the highway. `stops`: it ends so many meters before its line does. `wider`: so many meters more it has on each side where it meets the highway, if there is little room. `narrower`: so many meters less on each side than others of its kind. `kind`: paved, narrow (paved for one car) or dirt.",
+ "byways_about": "Real roads that leave the highway and can be driven. `short`: the name on the small button of the start screen. `ways`: their pieces in OpenStreetMap, in the order in which one drives from the highway on. `from`: it leaves another one of these roads and not the highway. `returns`: it comes back to the highway. `stops`: it ends so many meters before its line does. `wider`: so many meters more it has on each side where it meets the highway, if there is little room. `narrower`: so many meters less on each side than others of its kind. `kind`: paved, narrow (paved for one car) or dirt. `turn`: a space to turn around at an end where the road does not go on: how `wide` and `long` it is, how far its middle lies `before` the end, and how far to the right of the road (`aside`), all in meters.",
  "solids": [
   {
    "name": "oil house",

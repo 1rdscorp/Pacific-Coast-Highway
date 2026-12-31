@@ -12,7 +12,7 @@ export const beginningOf = (byway: Byway, direction: 1 | -1): [s: number, direct
 export function introduce({ name, length, kind, returns }: Byway, truck: boolean): string {
   const miles = length / METRES_PER_MILE;
   const long = miles < 0.2 ? '' : `, ${miles.toFixed(1)} miles${kind === 'dirt' ? ' of dirt road' : ''}`;
-  return `${name}${long}${returns ? ', back to the highway' : ', a dead end'}${truck ? '. It is tight for a long trailer' : ''}`;
+  return `${name}${long}${returns ? ', back to the highway' : ', a dead end with room to turn around'}${truck ? '. It is tight for a long trailer' : ''}`;
 }
 
 /** The point of the compass that somebody faces, seen from above: x is east and z south. */

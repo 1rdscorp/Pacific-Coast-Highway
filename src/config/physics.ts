@@ -1137,13 +1137,13 @@ export const PHYSICS = {
     },
   },
 
-  /** How auto-drive behaves. */
   /** The smaller roads that leave the highway. */
   byways: {
-    /** What auto-drive does differently there: it keeps to the middle, takes its time in the bends, and stops this far before the end. */
-    autopilot: { laneCenter: 0, cornering: 2.2, withBank: 2.6, stopBeforeEnd: 9, returnSpeed: 5 },
+    /** What auto-drive does differently there: it keeps to the middle, takes its time in the bends, and stops this far before the end, which is where the space to turn around begins. */
+    autopilot: { laneCenter: 0, cornering: 2.2, withBank: 2.6, stopBeforeEnd: 19, returnSpeed: 5 },
   },
 
+  /** How auto-drive behaves. */
   autopilot: {
     /** Meters from the centerline to the middle of the lane. */
     laneCenter: 1.8,

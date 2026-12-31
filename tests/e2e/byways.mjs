@@ -41,7 +41,7 @@ check('auto-drive drives there as well, in the middle', at.autodrive && at.id ==
 for (let k = 0; k < 40 && !/end of this road/.test(at.said); k++) { await frames(120, 10); at = await where(); }
 await frames(300, 10);
 const later = await where();
-check('and stays in front of the lighthouse', later.autodrive && later.id === 'point-sur' && later.long - later.s < 20 && Math.abs(later.speed) < 0.05 && Math.abs(later.s - at.s) < 0.2, [at, later]);
+check('and stays in front of the lighthouse', later.autodrive && later.id === 'point-sur' && later.long - later.s < 30 && Math.abs(later.speed) < 0.05 && Math.abs(later.s - at.s) < 0.2, [at, later]);
 await picture('lighthouse');
 
 // into the ditch and back
@@ -79,7 +79,7 @@ await page.keyboard.down('KeyW');
 await frames(150, 10);
 await page.keyboard.up('KeyW');
 at = await where();
-check('whoever turns into one is told its name and how long it is', at.said.includes(turned) && /3\.0 miles, a dead end/.test(at.said), at);
+check('whoever turns into one is told its name and how long it is', at.said.includes(turned) && /3\.0 miles, a dead end with room to turn around/.test(at.said), at);
 
 await page.keyboard.press('KeyM');
 await frames(5);
