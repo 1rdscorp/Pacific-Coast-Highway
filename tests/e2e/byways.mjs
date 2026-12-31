@@ -29,7 +29,7 @@ await frames(3);
 check('the start screen offers three smaller roads', (await page.locator('.side-roads label').allTextContents()).join() === 'Lighthouse road,Old Coast Road,Palo Colorado');
 let at = await begin('Lighthouse road');
 check('one of them is where the drive begins, on its asphalt', at.id === 'point-sur' && at.s < 30 && Math.abs(at.d) < 0.3 && at.wheels === 4, at);
-check('the display has its name and its speed limit, and no postmile', /Point Sur Light Station Road/.test(at.spot) && /\b15\b/.test(at.limit) && await page.locator('.paddle').isHidden(), at);
+check('the display has its name and its speed limit, and no postmile', /Point Sur Light Station Road/.test(at.spot) && /\b15\b/.test(at.limit) && await page.locator('.display .paddle').isHidden(), at);
 await picture('light-station-road');
 
 // from the last bend before the lighthouse on, by itself
@@ -38,8 +38,10 @@ await page.keyboard.press('KeyP');
 await frames(300, 10);
 at = await where();
 check('auto-drive drives there as well, in the middle', at.autodrive && at.id === 'point-sur' && at.speed > 3 && Math.abs(at.d) < 0.6, at);
-for (let k = 0; k < 40 && at.autodrive; k++) { await frames(120, 10); at = await where(); }
-check('and stops in front of the lighthouse', !at.autodrive && at.id === 'point-sur' && at.long - at.s < 20 && Math.abs(at.speed) < 0.3, at);
+for (let k = 0; k < 40 && !/end of this road/.test(at.said); k++) { await frames(120, 10); at = await where(); }
+await frames(300, 10);
+const later = await where();
+check('and stays in front of the lighthouse', later.autodrive && later.id === 'point-sur' && later.long - later.s < 20 && Math.abs(later.speed) < 0.05 && Math.abs(later.s - at.s) < 0.2, [at, later]);
 await picture('lighthouse');
 
 // into the ditch and back

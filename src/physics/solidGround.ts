@@ -94,8 +94,8 @@ export interface Rail {
 
 /** The crash terminal at the free end of a guardrail sticks out this far past the last panel. */
 const TERMINAL = 1.6;
-/** Its solid part: width and length, and how far behind the face of the rail, so that nothing catches on it in passing. Metres. */
-const END_BLOCK = { width: 0.45, length: 1.2, behind: 0.03 };
+/** Its solid part: width and length, and how far behind the face of the rail: whoever slides along presses into that by some centimetres, and must not catch on it in passing. Metres. */
+const END_BLOCK = { width: 0.45, length: 1.2, behind: 0.06 };
 
 /** Every guardrail and bridge railing on the route. Guardrails follow the very line they are drawn on. */
 export function allRails(road: RoadPath, features: Pick<Features, 'guardrails' | 'bridges'>): Rail[] {

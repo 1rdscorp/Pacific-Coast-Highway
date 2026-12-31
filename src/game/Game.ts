@@ -156,6 +156,8 @@ export class Game {
   private arrival: StartSpec & { byway: Byway | null } = { s: 0, direction: 1, byway: null };
   /** The smaller road that the player drives on, which way along it, and whether he has been told its name. */
   private along: { byway: Byway; way: 1 | -1; told: boolean } | null = null;
+  /** Auto-drive stands at the end of one, and has said so. */
+  private atEnd = false;
   /** One driver for each road, for the vehicle that is there. */
   private readonly pilots = new Map<RoadPath, Autopilot>();
   /** The way the car was last properly driven along the road. A crash or a spin does not change it. */
@@ -898,10 +900,13 @@ export class Game {
       this.autopilot.drive(x, z, Math.atan2(f.x, -f.z), v.speed, c);
       if (alone) Object.assign(c, { throttle: 0, retarder: 0, brake: v.handling.manner.alone });
     }
-    if (this.autodrive && this.autopilot!.waits && !v.upset) this.standstill.begin(); // beside its lane it stands for a reason, and the player is told
+    // at the end of a smaller road it goes on standing on the brakes, or an automatic car would creep on
+    const ends = this.autodrive && Math.abs(v.speed) < STANDS && this.autopilot!.road instanceof Byway && this.autopilot!.arrived(x, z);
+    if (ends && !this.atEnd) this.ui.toast('Auto-drive has come to the end of this road. Steer or brake to take over.');
+    this.atEnd = ends;
+    if (this.autodrive && (ends || this.autopilot!.waits) && !v.upset) this.standstill.begin(); // beside its lane it stands for a reason, and the player is told
     else this.standstill.update(dt, v.speed, this.autodrive ? this.autopilot!.ahead : Math.abs(v.speed) < STANDS ? this.ahead : null, this.autodrive, v.upset);
     if (this.standstill.givesUp) this.setAutodrive(false, 'Auto-drive has stopped');
-    if (this.autodrive && Math.abs(v.speed) < STANDS && this.autopilot!.road instanceof Byway && this.autopilot!.arrived(x, z)) this.setAutodrive(false, 'Auto-drive off: this road ends here');
     const { traffic, near } = this;
     near?.look(dt, v);
     this.lookAround(dt);
