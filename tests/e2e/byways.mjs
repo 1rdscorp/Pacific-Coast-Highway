@@ -39,9 +39,11 @@ await frames(300, 10);
 at = await where();
 check('auto-drive drives there as well, in the middle', at.autodrive && at.id === 'point-sur' && at.speed > 3 && Math.abs(at.d) < 0.6, at);
 for (let k = 0; k < 40 && !/end of this road/.test(at.said); k++) { await frames(120, 10); at = await where(); }
+await frames(120, 10); // it says so while it still rolls the last bit
+at = await where();
 await frames(300, 10);
 const later = await where();
-check('and stays in front of the lighthouse', later.autodrive && later.id === 'point-sur' && later.long - later.s < 30 && Math.abs(later.speed) < 0.05 && Math.abs(later.s - at.s) < 0.2, [at, later]);
+check('and stays in front of the lighthouse', later.autodrive && later.id === 'point-sur' && later.long - later.s < 30 && Math.abs(later.speed) < 0.05 && Math.abs(later.s - at.s) < 0.05, [at, later]);
 await picture('lighthouse');
 
 // into the ditch and back
