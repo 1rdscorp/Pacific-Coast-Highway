@@ -79,7 +79,7 @@ describe('what every row of the road knows', () => {
 describe('the second coat of a wet road, in which the world is mirrored', () => {
   const make = async (quality: 'low' | 'high') => {
     const path = await loadRoad();
-    const section = Object.assign(await finestTerrain(), { road: path, refs: new Map(), finestTile: () => undefined });
+    const section = Object.assign(await finestTerrain(), { road: path, byways: [], refs: new Map(), finestTile: () => undefined });
     const ctx = {
       section, root: new THREE.Group(), graphics: GRAPHICS[quality], textures: { load: () => new Promise(() => {}) },
       lamps: { glints: { add: () => {} } }, atmosphere: { map: { uniforms: {} } },

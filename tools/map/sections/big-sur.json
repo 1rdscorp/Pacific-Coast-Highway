@@ -905,5 +905,118 @@
    ]
   }
  ],
- "byways_about": "Real roads that leave the highway and can be driven. `short`: the name on the small button of the start screen. `ways`: their pieces in OpenStreetMap, in the order in which one drives from the highway on. `from`: it leaves another one of these roads and not the highway. `returns`: it comes back to the highway. `stops`: it ends so many meters before its line does. `wider`: so many meters more it has on each side where it meets the highway, if there is little room. `narrower`: so many meters less on each side than others of its kind. `kind`: paved, narrow (paved for one car) or dirt."
+ "byways_about": "Real roads that leave the highway and can be driven. `short`: the name on the small button of the start screen. `ways`: their pieces in OpenStreetMap, in the order in which one drives from the highway on. `from`: it leaves another one of these roads and not the highway. `returns`: it comes back to the highway. `stops`: it ends so many meters before its line does. `wider`: so many meters more it has on each side where it meets the highway, if there is little room. `narrower`: so many meters less on each side than others of its kind. `kind`: paved, narrow (paved for one car) or dirt.",
+ "solids": [
+  {
+   "name": "oil house",
+   "x": 635.0,
+   "z": 7918.2,
+   "y": 75,
+   "foot": 72,
+   "w": 6,
+   "l": 4,
+   "h": 3.4,
+   "yaw": -0.7217
+  },
+  {
+   "name": "shop",
+   "x": 750.8,
+   "z": 7968.7,
+   "y": 103,
+   "foot": 100,
+   "w": 11.1,
+   "l": 6.3,
+   "h": 4.2,
+   "yaw": 0.8992
+  },
+  {
+   "name": "barn",
+   "x": 771.7,
+   "z": 7982.5,
+   "y": 99.8,
+   "foot": 96.8,
+   "w": 10.8,
+   "l": 8.4,
+   "h": 5.2,
+   "yaw": -0.7592
+  },
+  {
+   "name": "pump house",
+   "x": 810.9,
+   "z": 7998.6,
+   "y": 104.8,
+   "foot": 101.8,
+   "w": 5,
+   "l": 4.8,
+   "h": 3.5,
+   "yaw": -0.7925
+  },
+  {
+   "name": "hoist house",
+   "x": 831.5,
+   "z": 8007.9,
+   "y": 102.7,
+   "foot": 99.7,
+   "w": 7,
+   "l": 5.9,
+   "h": 4.3,
+   "yaw": 0.7783
+  },
+  {
+   "name": "assistant keepers' house",
+   "x": 833,
+   "z": 8022,
+   "y": 101,
+   "foot": 98,
+   "w": 17,
+   "l": 12.5,
+   "h": 10,
+   "yaw": -0.7075
+  },
+  {
+   "name": "head keeper's house",
+   "x": 846.2,
+   "z": 8037.4,
+   "y": 100.7,
+   "foot": 97.7,
+   "w": 11.8,
+   "l": 8.7,
+   "h": 7.2,
+   "yaw": 0.4009
+  },
+  {
+   "name": "mess hall",
+   "x": 863.7,
+   "z": 8048.1,
+   "y": 101,
+   "foot": 98,
+   "w": 16.4,
+   "l": 7.3,
+   "h": 3.8,
+   "yaw": -0.9634
+  },
+  {
+   "name": "water tower",
+   "x": 817.6,
+   "z": 7986.7,
+   "y": 105.2,
+   "foot": 102.2,
+   "w": 3.7,
+   "l": 3.7,
+   "h": 12,
+   "yaw": 0.6005
+  },
+  {
+   "name": "cistern",
+   "x": 803.4,
+   "z": 7989.5,
+   "y": 103,
+   "foot": 100,
+   "w": 6.2,
+   "l": 6.2,
+   "h": 4.7,
+   "yaw": 0.0
+  }
+ ],
+ "solids_about": "Boxes that nothing gets through, for things that a model draws without the map knowing of them: the keepers' buildings of the light station (tools/models/parts/lighthouse.mjs). `x` and `z` are the middle on the map, `y` the ground, `foot` the lower end, `w`, `l` and `h` the size, all in meters, and `yaw` turns it."
 }

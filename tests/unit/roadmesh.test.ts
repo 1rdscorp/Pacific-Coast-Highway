@@ -118,7 +118,7 @@ describe('road surface mesh', () => {
     const road = await loadRoad();
     const section = await finestTerrain();
     const drawn = drawnGround(section);
-    const ground = new Ground(Object.assign(section, { road, finestTile: (x: number, z: number) => section.tile(0, Math.floor(x / CELLS), Math.floor(z / CELLS)) }));
+    const ground = new Ground(Object.assign(section, { road, byways: [], finestTile: (x: number, z: number) => section.tile(0, Math.floor(x / CELLS), Math.floor(z / CELLS)) }));
     let checked = 0;
     let off = 0;
     let high = 0;
@@ -172,7 +172,7 @@ describe('road streaming', () => {
 
   it('never leaves a hole or draws a stretch twice, even on a computer that can build only one piece per frame', async () => {
     const path = await loadRoad();
-    const section = Object.assign(await finestTerrain(), { road: path, refs: new Map(), finestTile: () => undefined });
+    const section = Object.assign(await finestTerrain(), { road: path, byways: [], refs: new Map(), finestTile: () => undefined });
     const root = new THREE.Group();
     const textures = { load: () => new Promise<THREE.Texture>(() => {}) }; // still downloading
     const lamps = { glints: { add: () => {} } }; // where the reflectors on the road go

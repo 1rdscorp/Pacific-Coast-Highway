@@ -151,6 +151,8 @@ export interface Features {
   bridges: BridgeInfo[];
   signs: SignInfo[];
   buildings: BuildingInfo[];
+  /** Boxes that nothing gets through, for things that a model draws without being in that list. */
+  solids?: Omit<BuildingInfo, 'kind'>[];
   guardrails: GuardrailSpan[];
   pullouts: Pullout[];
   /** Where traffic turns off and comes from. A map can do without. */

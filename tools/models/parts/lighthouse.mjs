@@ -118,7 +118,7 @@ function lighthouse(bin) {
 // [what, x, z] on the map and the ground height there, then the direction of the long side and the size.
 const LIGHTHOUSE_AT = [589.11, 7885.79];
 const RIDGE = [
-  { what: 'oil house', at: [632.9, 7919.9], y: 75, along: [0.75, 0.66], w: 6, l: 4, eave: 2.8, ridge: 4, skin: 'stone' },
+  { what: 'oil house', at: [635.0, 7918.2], y: 75, along: [0.75, 0.66], w: 6, l: 4, eave: 2.8, ridge: 4, skin: 'stone' },
   { what: 'carpenter and blacksmith shop', at: [750.8, 7968.7], y: 103, along: [0.62, -0.78], w: 11.1, l: 6.3, eave: 3.1, ridge: 5.2, skin: WHITEWASH },
   { what: 'barn', at: [771.7, 7982.5], y: 99.8, along: [0.725, 0.688], w: 10.8, l: 8.4, eave: 3.6, ridge: 6.8, skin: WHITEWASH, rows: [1.7] },
   { what: 'pump house', at: [810.9, 7998.6], y: 104.8, along: [0.7, 0.71], w: 5, l: 4.8, eave: 2.7, ridge: 4.3, skin: WHITEWASH },

@@ -89,7 +89,13 @@ export function makeRoadMaterial(ctx: WorldContext, ground: Pick<Terrain, 'style
   return material;
   };
   const material = make({});
-  const small = (kind: 1 | 2) => make({ uByway: { value: kind }, uMirrored: { value: 0 } });
+  const small = (kind: 1 | 2) => {
+    const one = make({ uByway: { value: kind }, uMirrored: { value: 0 } });
+    // where it leaves the highway it lies on the shoulder of that like a sheet of paper
+    one.polygonOffset = true;
+    one.polygonOffsetFactor = one.polygonOffsetUnits = -1;
+    return one;
+  };
   const byways = { paved: small(1), dirt: small(2) };
   return {
     material, uniforms, mirrored, byways,

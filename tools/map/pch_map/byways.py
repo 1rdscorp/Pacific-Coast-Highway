@@ -96,7 +96,10 @@ def way_through(ways, osm, sec, parent):
 
 def build(q, line, land, parent, other, sea):
     """The channels of one road. It leaves `parent`, and comes back to `other` if that is given."""
-    line = sideroads.onto_strip(untied(line), land, REACH, STRAYS)
+    line = begun_at(untied(line), parent)
+    if other:
+        line = begun_at(line[::-1], other)[::-1]
+    line = sideroads.onto_strip(line, land, REACH, STRAYS)
     line = rounded(gaussian_filter1d(line, ROUND, axis=0, mode="nearest"))
     line = from_edge(line, parent)
     if other:
@@ -169,6 +172,12 @@ def rounded(line):
         if turn % 5 == 4:
             line = equal(line)
     return line
+
+
+def begun_at(line, road):
+    """The line from the very middle of the other road on: OpenStreetMap may have that some metres beside where it is."""
+    middle = road.p[road.tree.query(line[0])[1]]
+    return line if np.hypot(*(line[0] - middle)) < 1 else np.concatenate([[middle], line])
 
 
 def from_edge(line, road):

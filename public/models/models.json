@@ -107,7 +107,7 @@
     "point-sur-station": {
       "file": "landmarks/point-sur-station.glb",
       "about": "The keepers' buildings on top of Point Sur rock, all in one model. Placed without turning: +X is east, +Z is south, y = 0 is sea level, and the origin is below the lighthouse. Foundations reach 9 m down so nothing floats when the rock is drawn coarsely.",
-      "made": "c1fb469b0343cdbe"
+      "made": "0492371442023069"
     },
     "plant-coyote-brush": {
       "file": "plants/coyote-brush.glb",

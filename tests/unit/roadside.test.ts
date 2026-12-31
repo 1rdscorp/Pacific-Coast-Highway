@@ -9,7 +9,7 @@ import { HOUSE_MODELS, houseWings, MOST_WINGS } from '../../src/world/structures
 import { markerSpots } from '../../src/world/structures/RoadsideMarkers';
 import { besideRoad } from '../../src/map/vergeShape';
 import { RAIL, railLine, railSpans } from '../../src/world/structures/RoadsideRail';
-import { features, loadRoad, manifest, readBuffer, SECTION_DIR } from './helpers';
+import { features, loadByways, loadRoad, manifest, readBuffer, SECTION_DIR } from './helpers';
 
 let road: RoadPath;
 const f = features();
@@ -38,9 +38,13 @@ function ground(x: number, z: number): number {
 }
 
 describe('guardrails', () => {
-  it('are carried on to meet every bridge corner exactly', () => {
+  it('are carried on to meet every bridge corner exactly, but where a smaller road turns off right there', async () => {
     const spans = railSpans(f);
+    const mouths = (await loadByways()).flatMap((b) => (b.returns ? [0, b.length] : [0]).map((s) => road.nearest(b.at(s).x, b.at(s).z)));
+    const open = (at: number, side: string) => mouths.some(({ s, d }) => Math.abs(s - at) < 25 && (d < 0 ? 'l' : 'r') === side);
+    expect(f.bridges.filter((b) => ['l', 'r'].some((side) => open(b.s0, side) || open(b.s1, side))).map((b) => b.id)).toEqual(['bixby-creek']);
     for (const b of f.bridges) for (const side of ['l', 'r']) {
+      if (open(b.s0, side) || open(b.s1, side)) continue;
       const north = spans.find((s) => s.side === side && s.s1 === b.s0 - RAIL.shoe && s.ends[1] === 'bridge')!;
       const south = spans.find((s) => s.side === side && s.s0 === b.s1 + RAIL.shoe && s.ends[0] === 'bridge')!;
       expect(north, `${b.id} ${side} north`).toBeDefined();

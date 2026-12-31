@@ -6,7 +6,7 @@ import type { RoadPath } from '../../src/map/RoadPath';
 import type { Obstacle } from '../../src/physics/obstacle';
 import { LONG, type Driver } from '../../src/traffic/Driver';
 import { Traffic, type Driven, type Surroundings } from '../../src/traffic/Traffic';
-import { features, finestTerrain } from './helpers';
+import { features, loadByways, finestTerrain } from './helpers';
 import { between, boxAt, boxOf, reaches, type Box } from './onTheGround';
 import { DT, noon } from './platoon';
 
@@ -23,7 +23,7 @@ export async function landBeside(road: RoadPath): Promise<Ground> {
     const tile = land.tile(0, Math.floor(x / cells), Math.floor(z / cells));
     return tile && Object.assign(tile, { size: cells });
   };
-  return new Ground({ manifest: land.manifest, road, features: features(), finestTile } as unknown as MapSection);
+  return new Ground({ manifest: land.manifest, road, byways: await loadByways(), features: features(), finestTile } as unknown as MapSection);
 }
 
 /** Something that stands on the road for good, such as a wreck: from where to where along the route and across it. */

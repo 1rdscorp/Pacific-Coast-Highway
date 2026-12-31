@@ -512,6 +512,7 @@ def write_road(sec, r, f, feats, levels, road, packs, sea, short, small):
         "curves": [{"s0": c["i0"] * STATION, "s1": c["i1"] * STATION, "radius": round(c["radius"]), "turn": c["turn"], "mph": c["mph"]}
                    for c in feats["curves"]],
         "sideRoads": [along_byway(q, small) for q in short],
+        **({"solids": sec.raw["solids"]} if "solids" in sec.raw else {}),
     }
     (sec.out / "features.json").write_text(json.dumps(features, separators=(",", ":")))
     section = {

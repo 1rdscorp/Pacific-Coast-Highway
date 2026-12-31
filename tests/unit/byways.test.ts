@@ -83,7 +83,7 @@ describe('each of them', () => {
   });
 
   it('has no guardrail, sign or house in its way', () => {
-    const { guardrails, signs, buildings } = features();
+    const { guardrails, signs, buildings, solids = [] } = features();
     for (const b of byways) {
       const on = (x: number, z: number, room: number) => { const q = b.locate(x, z, 20); return !!q && q.distance < b.edge(q.s, q.d) + room; };
       for (const { x, z, plates } of signs) expect(on(x, z, 0.2), `${b.id}: ${plates.join()}`).toBe(false);
@@ -91,10 +91,10 @@ describe('each of them', () => {
         const p = road.offset(s, (side === 'l' ? -1 : 1) * (road.edge(s, side === 'l' ? -1 : 1) + 0.5));
         expect(on(p.x, p.z, 0.3), `${b.id}: rail at ${s}`).toBe(false);
       }
-      for (const h of buildings) for (let u = -1; u <= 1; u += 0.2) for (let v = -1; v <= 1; v += 0.2) {
+      for (const h of [...buildings, ...solids]) for (let u = -1; u <= 1; u += 0.2) for (let v = -1; v <= 1; v += 0.2) {
         const [a, c] = [(u * h.w) / 2, (v * h.l) / 2];
         const [cos, sin] = [Math.cos(h.yaw), Math.sin(h.yaw)];
-        expect(on(h.x + a * cos + c * sin, h.z - a * sin + c * cos, 0.3), `${b.id}: ${h.name ?? h.kind}`).toBe(false);
+        expect(on(h.x + a * cos + c * sin, h.z - a * sin + c * cos, 0.3), `${b.id}: ${h.name}`).toBe(false);
       }
     }
   });

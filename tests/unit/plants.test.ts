@@ -89,7 +89,7 @@ describe('plants', () => {
         tiles.set(`${t.i}/${t.j}`, { key: '', level: 0, i: t.i, j: t.j, x0: t.i * CELLS, z0: t.j * CELLS, size: CELLS, spacing: 1, min: attributes.min, max: attributes.max, heights, attributes, photo: null });
       }
     }
-    section = { manifest: m, road, shoreDistance: () => -300, finestTile: (x: number, z: number) => tiles.get(`${Math.floor(x / CELLS)}/${Math.floor(z / CELLS)}`) } as unknown as MapSection;
+    section = { manifest: m, road, byways: [], shoreDistance: () => -300, finestTile: (x: number, z: number) => tiles.get(`${Math.floor(x / CELLS)}/${Math.floor(z / CELLS)}`) } as unknown as MapSection;
     ground = new Ground(section);
     planter = new Planter(section, new GroundCover(CELLS, jungle), new Keepout(road, known), 1, 1);
     // every square the road touches, plus the ones beside it

@@ -63,7 +63,7 @@ export class StaticColliders {
     }
     for (const rail of allRails(road, features)) along(rail.s0, rail.s1, () => addRail(physics, rail));
     for (const { barrier } of roadClosures(road)) along(barrier, barrier, () => addClosure(physics, road, barrier));
-    for (const b of features.buildings) {
+    for (const b of [...features.buildings, ...(features.solids ?? [])]) {
       this.fixtures.push({ x: b.x, z: b.z, r: Math.hypot(b.w, b.l) / 2, make: () => addBuilding(physics, b), body: null });
     }
     const changed = () => { this.replan = true; };

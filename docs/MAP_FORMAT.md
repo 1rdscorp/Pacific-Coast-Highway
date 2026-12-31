@@ -50,6 +50,7 @@ entry. One list is optional:
 - `sideRoads`: small roads where traffic turns off and comes from. `points` is the middle of such a road as `[x, z]`, from the middle of the highway on. It has to lie
   where a car can drive: vehicles stand on the ground there, whatever its shape. The game rounds off the corners, works out how a car gets around the junction, and keeps plants and rocks off the way.
   Without the list everybody stays on the highway.
+- `solids`: boxes that nothing gets through, for buildings that a model draws and that are not in `buildings`.
 
 ### road.bin
 

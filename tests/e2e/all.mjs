@@ -13,6 +13,7 @@ const TESTS = [
   ['trouble'],
   ['drive', 'drive'],
   ['supercar', 'supercar'],
+  ['byways', 'byways'],
   ['truck', 'truck'],
   ['views', 'views'],
   ['cockpit', 'cockpit'],

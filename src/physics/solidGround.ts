@@ -208,7 +208,7 @@ export function addRail(physics: PhysicsWorld, rail: Rail): RAPIER.RigidBody {
   return body;
 }
 
-export function addBuilding(physics: PhysicsWorld, b: BuildingInfo): RAPIER.RigidBody {
+export function addBuilding(physics: PhysicsWorld, b: Omit<BuildingInfo, 'kind'>): RAPIER.RigidBody {
   const top = b.y + b.h;
   const shape = RAPIER.ColliderDesc.cuboid(b.w / 2, (top - b.foot) / 2, b.l / 2).setRotation({ x: 0, y: Math.sin(b.yaw / 2), z: 0, w: Math.cos(b.yaw / 2) }).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
   return addFixed(physics, b.x, (b.foot + top) / 2, b.z, shape, COLLIDES.barrier, PHYSICS.scenery.guardrailFriction);

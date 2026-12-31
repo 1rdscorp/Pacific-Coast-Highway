@@ -12,9 +12,9 @@ const NEAR = 45;
 const JOINS = 4;
 /** The same where it leaves another byway, because the two may go on right beside each other at different heights. */
 const FORKS = 0.5;
-/** On the asphalt of the other road it lies this far below that, and beside it this far above, metres: so one sees and drives on only one of them. */
-const UNDER = -0.03;
-const OVER = 0.02;
+/** On the asphalt of the other road it lies this far below that, and beside it this far above, metres: so one drives on only one of them, and feels no edge. RoadMaterial.ts sees to it that one also sees only one. */
+const UNDER = -0.04;
+const OVER = 0.006;
 
 export class Byway extends RoadPath {
   readonly id: string;
