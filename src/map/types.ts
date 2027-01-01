@@ -63,6 +63,10 @@ export interface TrailShape {
   obstacles: readonly Obstacle[];
   /** Posts for the winch where neither a tree nor a boulder stands: metres along the trail, and to the right of its middle. */
   posts?: readonly { s: number; d: number }[];
+  /** The board at the trailhead with its name, how difficult it is and what it takes: metres along the trail, and to the right of its middle. It faces whoever sets out. */
+  board?: { s: number; d: number };
+  /** Signs that show the way to it: along the highway, or along the smaller road with that id. `face` is 1 if they are read by those who drive along that road, and -1 by those who come back. `turn`: which way they point. */
+  turnoffs?: readonly { road?: string; s: number; d: number; face: 1 | -1; turn: Side }[];
 }
 
 /** A road that leaves the highway and can be driven like it: Byway.ts. */

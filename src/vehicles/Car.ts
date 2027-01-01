@@ -33,7 +33,7 @@ import type { SolidPart } from './offroad/solidParts';
 import { putTogether } from './putTogether';
 import { SmoothPose } from './SmoothPose';
 import { allDark, allOff } from './Vehicle';
-import { isOffroad, type Dash, type DrivenEngine, type EngineNote, type Handling, type MirrorView, type Noise, type Outlook, type Outside, type TyreContact, type Vehicle, type VehicleBody, type VehicleCommand, type VehicleContext, type VehicleViews } from './Vehicle';
+import { isOffroad, type Dash, type Drive, type DrivenEngine, type EngineNote, type Handling, type MirrorView, type Noise, type Outlook, type Outside, type TyreContact, type Vehicle, type VehicleBody, type VehicleCommand, type VehicleContext, type VehicleViews } from './Vehicle';
 import { WaterAdvice } from './WaterAdvice';
 
 const G = PHYSICS.world.gravity;
@@ -350,6 +350,10 @@ export class Car implements Vehicle {
     const at = body.translation();
     this.pose.jump(physics.toMapX(at.x), at.y, physics.toMapZ(at.z), turn.copy(body.rotation()));
     this.present(1);
+  }
+
+  setUp(drive: Drive): void {
+    this.offroad?.setUp(drive);
   }
 
   dispose(): void {

@@ -4,7 +4,7 @@ import type { PhysicsWorld } from '../../physics/PhysicsWorld';
 import type { CarNumbers } from '../carSpec';
 import type { Chassis } from '../parts/Chassis';
 import type { Driveline } from '../parts/Driveline';
-import type { OffroadCommand, OffroadDash, VehicleContext } from '../Vehicle';
+import type { Drive, OffroadCommand, OffroadDash, VehicleContext } from '../Vehicle';
 import { Wading } from './Wading';
 import { Winch } from './Winch';
 
@@ -35,6 +35,12 @@ export class FourByFour {
     this.wading.tick(dt);
     this.dash.drive = this.driveline.range;
     void this.chassis;
+  }
+
+  /** For a drive that begins: everything as it leaves the garage, in this drive mode. */
+  setUp(drive: Drive): void {
+    this.driveline.range = drive;
+    this.dash.drive = drive;
   }
 
   /** It has been put down somewhere. Drive mode, lockers and tire pressure stay: whoever is put back in the middle of a field of rocks still needs them. */

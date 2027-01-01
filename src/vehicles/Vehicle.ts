@@ -378,5 +378,7 @@ export interface Vehicle {
    * so many metres before that place: a trailer has to stand on it too. Without it the road is straight. With `turn` it stands exactly so as it has stood before, and `y` is the height of its middle.
    */
   place(x: number, y: number, z: number, heading: number, speed?: number, behind?: (metres: number) => { x: number; y: number; z: number }, turn?: THREE.Quaternion): void;
+  /** Only a 4x4: gets it ready for a drive that begins here, in this drive mode, with open lockers and road pressure in its tires. */
+  setUp?(drive: Drive): void;
   dispose(): void;
 }
