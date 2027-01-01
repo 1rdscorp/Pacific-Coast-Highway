@@ -4,9 +4,11 @@
  */
 import { clamp } from '../../core/math';
 import type { Chassis } from './Chassis';
+import type { FinalDrive } from './Driveline';
 import type { Wheel } from './Wheel';
 
-export class Differential {
+export class Differential implements FinalDrive {
+  readonly reduction = 1;
   /** Mean speed of the driven wheels, rad/s, and how easily they are turned: the sum of 1 / heft. */
   mean = 0;
   ease = 0;

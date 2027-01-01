@@ -592,7 +592,7 @@ describe('the table in docs/SOUNDS.md', () => {
   /** What a player would call each noise of a vehicle. */
   const words: Record<Exclude<Noise, 'switch'>, RegExp> = {
     brakeAir: /foot brake/, parkingBrakeOn: /parking brake/, parkingBrakeOff: /parking brake/, airDryer: /air dryer/, lever: /gear lever/i, gear: /every gear/, coupled: /coupled|lock/,
-    uncoupled: /uncoupled|open/, sign: /road sign/, post: /marker post/,
+    uncoupled: /uncoupled|open/, sign: /road sign/, post: /marker post/, meshes: /coupled|lock/, rimHit: /rock|rim/,
   };
   it('names everything for which a file is used, so that nobody replaces one and hears the change somewhere else', () => {
     const wrong = new Set<string>();

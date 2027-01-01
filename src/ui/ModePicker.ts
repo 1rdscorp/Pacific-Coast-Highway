@@ -2,7 +2,7 @@
 import type { ModeId } from '../modes/types';
 import { el } from './dom';
 
-export const MODE_NAMES: Record<ModeId, string> = { free: 'Free Drive', delivery: 'Delivery', school: 'Driving School' };
+export const MODE_NAMES: Record<ModeId, string> = { free: 'Free Drive', offroad: 'Off-Road', delivery: 'Delivery', school: 'Driving School' };
 
 export class ModePicker {
   readonly root: HTMLElement;

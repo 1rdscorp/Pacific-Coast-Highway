@@ -5,7 +5,7 @@ import { Emitter } from '../core/events';
 import { laidOver, type Board, type Controls } from './Controls';
 import { makeOf, nameOf, numbering, soundsLikePedals, soundsLikeWheel } from './identity';
 import { Listening } from './Listening';
-import { isHalf, type PadReadings } from './parts';
+import { isButton, isHalf, leadOf, partsOf, type PadReadings } from './parts';
 import { PRESSED, RELEASED } from './Pressed';
 import { Reader } from './Reader';
 
@@ -218,6 +218,8 @@ export class Devices {
 
   /** How far a part is pressed or moved on any device with this board, 0 to 1. */
   read(board: Board, part: string): number {
+    const [first, second] = partsOf(part);
+    if (second) return Math.min(this.read(board, first!), this.read(board, second));
     let most = 0;
     for (const { device, reader } of this.plugged) if (device.board === board) most = Math.max(most, reader.read(part, this.controls.device(device.id).ends ?? NO_ENDS));
     return most;
@@ -225,7 +227,7 @@ export class Devices {
 
   /** The part is only down or up on all of them, like a key. */
   isPlain(board: Board, part: string): boolean {
-    return this.plugged.every(({ device, reader }) => device.board !== board || reader.isPlain(part));
+    return !!partsOf(part)[1] || this.plugged.every(({ device, reader }) => device.board !== board || reader.isPlain(part));
   }
 
   /** At least one of them has told where this part is. */
@@ -246,8 +248,14 @@ export class Devices {
   /** Every part on this board that does something. */
   parts(board: Board): readonly string[] {
     let all = this.bound.get(board);
-    if (!all) this.bound.set(board, (all = [...new Set(Object.values(this.controls.of(board)).flat())]));
+    if (!all) this.bound.set(board, (all = [...new Set(Object.values(this.controls.of(board)).flat().flatMap(partsOf))]));
     return all;
+  }
+
+  /** It may be held while another one is pressed, to give that a second meaning: a button that does so already, or one that has nothing else to do. */
+  mayLead(board: Board, part: string): boolean {
+    const all = Object.values(this.controls.of(board)).flat();
+    return isButton(part) && (all.some((code) => leadOf(code) === part) || !all.includes(part));
   }
 
   private press(): void {

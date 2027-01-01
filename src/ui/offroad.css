@@ -1,0 +1,55 @@
+/* The gauges of a 4x4: a plate as large as that of the truck. On the left two small pictures of it that lean as it does, on the right what the driver has switched. */
+
+.offroad {
+  --bad: #ff5f4c;
+  --good: #6fe0ac;
+  contain: strict; grid-area: truck; width: 17.25rem; height: 7.2rem; margin-bottom: 0.45rem;
+  display: none; grid-template-columns: 5.95rem 1fr; column-gap: 0.5rem; padding: 0.45rem 0.55rem 0.45rem 0.6rem;
+  border-radius: 0.6rem; background: #20282bf0; color: var(--white); box-shadow: var(--lift);
+  font-size: 0.92rem; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+[data-vehicle='4x4'] .offroad { display: grid; }
+.tilts { display: grid; grid-template-rows: 1fr 1fr; gap: 0.3rem; }
+.tilt { position: relative; display: grid; grid-template-columns: 3.55rem 1fr; align-items: center; column-gap: 0.25rem; }
+.tilt i { display: block; height: 2.2rem; fill: currentColor; transform-origin: 50% 74%; will-change: transform; }
+.tilt svg { display: block; width: 100%; height: 100%; overflow: visible; }
+/* level ground */
+.tilt::before { content: ''; position: absolute; left: 0; bottom: 0.62rem; width: 3.55rem; height: 0.1rem; background: #ffffff38; }
+.tilt b { font-size: 1.35rem; font-weight: 800; text-align: right; }
+.tilt.close { color: var(--yellow); }
+.tilt.tips { color: var(--bad); }
+
+.switches { display: grid; grid-auto-rows: 1fr; padding-left: 0.5rem; border-left: 0.09rem solid #ffffff38; }
+.switches p { display: grid; grid-template-columns: 3.45rem 1fr; align-items: center; }
+.switches .by { display: none; }
+.switches .reading { display: flex; justify-content: flex-end; gap: 0.12rem; }
+.switches b { padding: 0.14rem 0.2rem 0.1rem; border-radius: 0.25rem; font-size: 0.9rem; font-weight: 800; }
+.switches :is(.drive, .lockers) b { color: #ffffff70; }
+.switches :is(.drive, .lockers) b.on { background: var(--white); color: var(--ink); }
+:is(.shifting .drive, .locking .lockers) b.on { background: var(--yellow); }
+:is(.filling .tires, .pulls .winch) b { color: var(--yellow); }
+.holds .descent b { color: var(--good); }
+/* While the button for them is held on a gamepad, each has the button in the place of its name. */
+.asks .name { display: none; }
+.asks .by { display: block; }
+.asks .by kbd { font-size: 0.7rem; }
+
+/* On a trail the sign at the top says more than elsewhere: in two rows if need be. */
+.next.trail { flex-wrap: wrap; gap: 0 1.1rem; }
+@media (min-width: 42.5625em) { .next.trail { max-width: calc(100% - 18.4rem); } }
+.next .difficulty { vertical-align: -0.08em; }
+
+@media (max-width: 27.5em) {
+  .next .best { display: none; }
+  /* the smaller roads have no postmile, and without that plate the name of the place would stand lower */
+  [data-vehicle]:not([data-vehicle='car']):not([data-view='fly'], [data-view='seat'], .bare) .paddle[hidden] + .spot { margin-bottom: 12.9rem; }
+}
+/* No room for the pictures: the two angles alone, the upper one for the nose */
+@media (max-width: 21.875em) {
+  .offroad { width: 14.95rem; grid-template-columns: 3.1rem 1fr; }
+  .tilt { grid-template-columns: 1fr; }
+  .tilt i, .tilt::before { display: none; }
+}
+@media (forced-colors: active) {
+  .offroad { forced-color-adjust: none; }
+}

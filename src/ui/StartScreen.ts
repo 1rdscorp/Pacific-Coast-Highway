@@ -4,22 +4,24 @@ import type { PaceName, WeatherName } from '../config/conditions';
 import { GRAPHICS, type QualityName } from '../config/graphics';
 import type { TrafficLevel } from '../config/traffic';
 import { METRES_PER_MILE } from '../core/math';
+import { clock } from '../modes/Delivery';
 import type { Byway } from '../map/Byway';
 import type { MapSection } from '../map/MapSection';
 import type { Catalog, Landmark } from '../map/types';
 import type { Modes } from '../modes/Modes';
 import type { ModeId } from '../modes/types';
-import type { VehicleId } from '../vehicles/catalog';
+import { is4x4, type VehicleId } from '../vehicles/catalog';
 import { Brief } from './Brief';
 import { creditLine } from './credit';
 import { desktopButtons } from './DesktopButtons';
+import { difficultySign } from './difficulty';
 import { el } from './dom';
 import { ControlsList, firstControls } from './keyList';
 import { ModePicker } from './ModePicker';
-import { shortcut } from './prompts';
+import { LiveLine, shortcut } from './prompts';
 import shieldUrl from './shield.svg';
 import { SoundPicker, type Loudness, type SoundActions } from './SoundPicker';
-import { TaskList } from './TaskList';
+import { scoreMark, TaskList } from './TaskList';
 import { TimePicker, type Outside } from './TimePicker';
 import { TrafficPicker } from './TrafficPicker';
 import { VehiclePicker } from './VehiclePicker';
@@ -29,7 +31,7 @@ import { approach, bound, course, vehicleWord } from './words';
 
 /** The two buttons that lead from here to the road. */
 const WAYS_OUT = { resume: 'Resume', drive: 'Drive' };
-const STARTS: Record<ModeId, string> = { free: WAYS_OUT.drive, delivery: 'Start the delivery', school: 'Start the lesson' };
+const STARTS: Record<ModeId, string> = { free: WAYS_OUT.drive, offroad: 'Start the trail', delivery: 'Start the delivery', school: 'Start the lesson' };
 export type WayOut = keyof typeof WAYS_OUT;
 
 export interface StartActions extends SoundActions {
@@ -72,6 +74,8 @@ export class StartScreen {
   private readonly modePicker: ModePicker;
   private readonly jobs: TaskList;
   private readonly lessons: TaskList;
+  private readonly trails: TaskList;
+  private readonly advice = new LiveLine();
   private readonly brief = new Brief();
   private readonly journey: HTMLElement;
   mode: ModeId = 'free';
@@ -95,15 +99,22 @@ export class StartScreen {
     const later = catalog.sections.filter((s) => s.status === 'planned').map((s) => s.name);
     const ready = catalog.sections.filter((s) => s.status === 'ready');
 
-    const { jobs, lessons } = modes;
-    this.modePicker = new ModePicker(['free', ...(jobs.length ? ['delivery'] as const : []), ...(lessons.length ? ['school'] as const : [])], (mode) => {
+    const { jobs, lessons, trails } = modes;
+    this.modePicker = new ModePicker(['free', ...(trails.length ? ['offroad'] as const : []), ...(jobs.length ? ['delivery'] as const : []), ...(lessons.length ? ['school'] as const : [])], (mode) => {
       this.turnTo(mode);
       actions.mode(mode);
+      if (mode === 'offroad' && !is4x4(this.vehicles.chosen)) this.vehicles.pick('suv');
     });
     this.jobs = new TaskList('job', jobs.map(({ id, title, route }) => ({ id, title, blurb: route })), () => {});
     this.jobs.root.classList.add('jobs');
     this.lessons = new TaskList('lesson', lessons, () => this.explain());
     this.lessons.root.classList.add('lessons');
+    this.trails = new TaskList('trail', trails.map(({ id, blurb }) => {
+      const { name, length, level } = modes.trail(id)!;
+      return { id, title: name, blurb: `${(length / METRES_PER_MILE).toFixed(1)} miles. ${blurb}`, sign: difficultySign(level ?? 'easy') };
+    }), () => this.explain());
+    this.trails.root.classList.add('trails');
+    this.trails.root.append(el('p', { class: 'advice', 'aria-live': 'polite' }, this.advice.node));
 
     const { id, name, subtitle, direction: along } = section.manifest;
     const seaward = along === 'south' || along === 'east' ? 1 : -1; // traffic keeps right, and there the ocean is on the right
@@ -118,11 +129,12 @@ export class StartScreen {
       this.modePicker.root,
       this.vehicles.root,
       this.buttons.resume,
-      this.jobs.root, this.lessons.root,
+      this.trails.root, this.jobs.root, this.lessons.root,
       el('fieldset', { class: 'places' }, this.listTitle,
         el('span', { class: 'places-miles', 'aria-hidden': 'true' }, 'Miles of road left'),
         ...this.landmarks.map((l, i) => this.stop(l, i === 0)),
-        ...this.sideRoads(section.byways),
+        ...this.sideRoads('Or on a side road', section.byways.filter(({ joins, level }) => joins && !level)),
+        ...this.sideRoads('Or on a trail', section.byways.filter(({ level }) => level)),
       ),
       el('fieldset', { class: 'headings' },
         el('legend', { class: 'visually-hidden' }, 'Direction'),
@@ -168,24 +180,33 @@ export class StartScreen {
 
   /** What there is to do in this mode. */
   turnTo(mode: ModeId, task?: string): void {
-    const { root, journey, jobs, lessons, modes } = this;
+    const { root, journey, jobs, lessons, trails, modes } = this;
     this.mode = mode;
     this.modePicker.show(mode);
     root.dataset.mode = journey.dataset.mode = mode;
     const list = this.tasks;
     if (task) list?.choose(task);
     const again = root.classList.contains('paused') ? 'Or start another one' : null;
-    jobs.show(again ?? 'Haul a load on time, and in one piece', (id) => modes.best('delivery', id));
-    lessons.show(again ?? 'On an empty road, in clear weather', (id) => modes.best('school', id));
+    jobs.show(again ?? 'Haul a load on time, and in one piece', (id) => scoreMark(modes.best('delivery', id)));
+    lessons.show(again ?? 'On an empty road, in clear weather', (id) => scoreMark(modes.best('school', id)));
+    trails.show(again ?? 'Against the clock, from sign to sign', (id) => {
+      const best = modes.bestTime(id, this.vehicles.chosen);
+      return best === null ? [el('small', {}, 'New')] : [el('b', {}, clock(best)), el('small', {}, 'Best')];
+    });
     this.explain();
     this.wait(this.pressed);
   }
 
   private get tasks(): TaskList | null {
-    return this.mode === 'delivery' ? this.jobs : this.mode === 'school' ? this.lessons : null;
+    return this.mode === 'delivery' ? this.jobs : this.mode === 'school' ? this.lessons : this.mode === 'offroad' ? this.trails : null;
   }
 
-  /** The delivery or the lesson that is chosen. */
+  /** The vehicle that is chosen. */
+  get vehicle(): VehicleId {
+    return this.vehicles.chosen;
+  }
+
+  /** The delivery, the lesson or the trail that is chosen. */
   get task(): string {
     return this.tasks?.chosen ?? '';
   }
@@ -194,6 +215,7 @@ export class StartScreen {
     const lesson = this.modes.lessons.find(({ id }) => id === this.lessons.chosen);
     this.brief.root.hidden = this.mode !== 'school' || !lesson;
     if (lesson) this.brief.show(lesson);
+    this.advice.text(this.modes.trails.find(({ id }) => id === this.trails.chosen)?.advice ?? '');
   }
 
   private stop(l: Landmark, checked: boolean): HTMLElement {
@@ -206,12 +228,11 @@ export class StartScreen {
     );
   }
 
-  /** One line with the smaller roads, on which one can begin as well. */
-  private sideRoads(byways: readonly Byway[]): HTMLElement[] {
-    const own = byways.filter(({ joins }) => joins);
-    if (!own.length) return [];
-    return [el('div', { class: 'side-roads', role: 'group', 'aria-label': 'Or on a side road' }, ...own.map(({ id, short }) => el('label', {},
-      el('input', { type: 'radio', name: 'start-at', value: id }), el('b', {}, short))))];
+  /** One line with smaller roads, on which one can begin as well. */
+  private sideRoads(what: string, byways: readonly Byway[]): HTMLElement[] {
+    if (!byways.length) return [];
+    return [el('div', { class: 'side-roads', role: 'group', 'aria-label': what }, ...byways.map(({ id, short, level }) => el('label', {},
+      el('input', { type: 'radio', name: 'start-at', value: id }), el('b', {}, ...(level ? [difficultySign(level)] : []), short))))];
   }
 
   open(paused: boolean): void {
@@ -253,6 +274,7 @@ export class StartScreen {
   arrived(vehicle: VehicleId): void {
     this.vehicles.arrived(vehicle);
     this.controls.write();
+    this.turnTo(this.mode); // the best times are those of this vehicle
     this.wait(null);
   }
 
@@ -291,7 +313,7 @@ export class StartScreen {
   /** Enter on a choice drives off. In the pause menu that goes on with the drive, unless a place to start again has been chosen. */
   private enterLeaves(e: KeyboardEvent): void {
     if (e.key !== 'Enter' || !(e.target instanceof HTMLInputElement)) return;
-    if (this.buttons.resume.hidden || ['start-at', 'heading', 'job', 'lesson'].includes(e.target.name)) this.actions.drive();
+    if (this.buttons.resume.hidden || ['start-at', 'heading', 'job', 'lesson', 'trail'].includes(e.target.name)) this.actions.drive();
     else this.actions.resume();
   }
 }

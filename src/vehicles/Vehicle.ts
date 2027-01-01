@@ -21,9 +21,14 @@ export interface VehicleContext {
   models: ModelLibrary;
   /** What rain has made of the ground. Without it everything is dry. */
   wetness?: Wetness;
+  /** What the hook of a winch can hold on to within so many metres of a place on the map, nearest first. Without it there is nothing. */
+  anchors?(x: number, z: number, reach: number): readonly WinchAnchor[];
   /** Tells the player something, for example that the trailer is on. */
   say?(message: string): void;
 }
+
+/** A tree, a boulder or a post that holds the pull of a winch. Map coordinates of the place where the strap lies. */
+export interface WinchAnchor { readonly x: number; readonly y: number; readonly z: number; readonly what: 'tree' | 'boulder' | 'post' }
 
 /** A plain box in the frame of the body it belongs to: its middle and its size, metres. */
 export interface Box { x: number; y: number; z: number; width: number; height: number; length: number }
@@ -110,6 +115,36 @@ export interface TruckDash {
   boost: number;
 }
 
+/** What turns: the rear wheels, all of them, or all of them through the low range. */
+export type Drive = '2H' | '4H' | '4L';
+/** Tires as hard as on the road, softer, or as soft as for sand. */
+export type TirePressure = 'road' | 'trail' | 'sand';
+
+/** What the dashboard of a 4x4 has on top of a car's. Angles are in radians. */
+export interface OffroadDash {
+  /** For the small picture of it. */
+  shape: 'suv' | 'open';
+  /** What has been chosen, and whether the gears are still on their way there. */
+  drive: Drive;
+  shifting: boolean;
+  /** Differentials that are locked. Null if that axle has no locker. `locking`: one of them is still on its way, in or out. */
+  rearLocked: boolean;
+  frontLocked: boolean | null;
+  locking: boolean;
+  /** Hill descent control: switched on, holding the vehicle back right now, and the speed that it keeps, mph. */
+  descent: { on: boolean; holds: boolean; mph: number };
+  /** In the tires, psi, and whether that is still changing. */
+  tires: { set: TirePressure; psi: number; changing: boolean };
+  /** The front sway bar holds both sides together. Null if it cannot be let go. */
+  swayBar: boolean | null;
+  /** The winch: the hook is on something, feet of cable that are out, and which way it turns now. */
+  winch: { hooked: boolean; feet: number; turns: 'in' | 'out' | null };
+  /** Nose up, and leaning to the right. From the first of the two marks on it is close to the limit, and from the second one on about to tip over. */
+  pitch: number;
+  roll: number;
+  marks: Readonly<Record<'pitch' | 'roll', readonly [close: number, tips: number]>>;
+}
+
 /** Which turn signals are switched on. Hazard lights are both. */
 export type Signal = 'off' | 'left' | 'right' | 'both';
 
@@ -149,7 +184,15 @@ export interface Dash {
   /** Miles that it has been driven in its life. */
   odometer: number;
   truck?: TruckDash;
+  offroad?: OffroadDash;
 }
+
+/** The three kinds of vehicles that differ in what their drivers switch and read. */
+export type VehicleKind = 'car' | '4x4' | 'truck';
+export const kindOf = ({ truck, offroad }: { readonly truck?: unknown; readonly offroad?: unknown }): VehicleKind => (truck ? 'truck' : offroad ? '4x4' : 'car');
+
+/** The engines that somebody can sit behind, by their names in config/engineSounds.ts. */
+export type DrivenEngine = 'sedan' | 'supercar' | 'suv' | 'open4x4' | 'truck';
 
 /** What the engine does, for the sound of it. */
 export interface EngineNote {
@@ -168,7 +211,9 @@ export interface EngineNote {
  * goes in; the trailer that locks onto the plate or comes off it; a switch for lamps or wipers that the driver presses (the game tells of that one); and a sign that it breaks off, or a marker post of plastic
  * that it drives over.
  */
-export type Noise = 'brakeAir' | 'parkingBrakeOff' | 'parkingBrakeOn' | 'airDryer' | 'lever' | 'gear' | 'coupled' | 'uncoupled' | 'switch' | 'sign' | 'post';
+export type Noise = 'brakeAir' | 'parkingBrakeOff' | 'parkingBrakeOn' | 'airDryer' | 'lever' | 'gear' | 'coupled' | 'uncoupled' | 'switch' | 'sign' | 'post'
+  /** Teeth that find each other: the transfer case or a locker. And a rim that hits rock through the tyre. */
+  | 'meshes' | 'rimHit';
 
 /**
  * A trailer, for auto-drive. Metres from the centre of mass of the vehicle that pulls it back to the kingpin; from there forward to its front wall, back to its end, and back to its axles; half of its width; and how
@@ -204,7 +249,12 @@ export interface Handling {
 }
 
 /** Things a driver does besides steering and pedals. */
-export type VehicleCommand = 'shiftUp' | 'shiftDown' | 'gearbox' | 'automatic' | 'stability' | 'antiLock' | 'engineBrake' | 'trailer';
+export type VehicleCommand = 'shiftUp' | 'shiftDown' | 'gearbox' | 'automatic' | 'stability' | 'antiLock' | 'engineBrake' | 'trailer'
+  | OffroadCommand;
+/** Those that only a 4x4 understands. */
+export type OffroadCommand = 'driveMode' | 'lockers' | 'hillDescent' | 'tirePressure' | 'winch';
+const OFFROAD = new Set<VehicleCommand>(['driveMode', 'lockers', 'hillDescent', 'tirePressure', 'winch'] satisfies OffroadCommand[]);
+export const isOffroad = (what: VehicleCommand): what is OffroadCommand => OFFROAD.has(what);
 
 /** What one mirror shows. */
 export interface MirrorView {
@@ -265,7 +315,9 @@ export interface VehicleViews {
 export interface Vehicle {
   readonly name: string;
   /** Which engine one hears: src/config/engineSounds.ts. */
-  readonly engineName: 'sedan' | 'supercar' | 'truck';
+  readonly engineName: DrivenEngine;
+  /** The driver sits in the open: rain, wind and daylight get in. */
+  readonly open: boolean;
   /** Visible model. Lives in the scene, LOCAL coordinates, already smoothed between physics ticks. */
   readonly object: THREE.Object3D;
   readonly views: VehicleViews;
@@ -323,8 +375,8 @@ export interface Vehicle {
   seenFrom(camera: THREE.PerspectiveCamera, from: Outlook): void;
   /**
    * Puts it down at rest (or rolling at `speed`), MAP coordinates. `heading` is clockwise from north. `behind` says where the road was
-   * so many metres before that place: a trailer has to stand on it too. Without it the road is straight.
+   * so many metres before that place: a trailer has to stand on it too. Without it the road is straight. With `turn` it stands exactly so as it has stood before, and `y` is the height of its middle.
    */
-  place(x: number, y: number, z: number, heading: number, speed?: number, behind?: (metres: number) => { x: number; y: number; z: number }): void;
+  place(x: number, y: number, z: number, heading: number, speed?: number, behind?: (metres: number) => { x: number; y: number; z: number }, turn?: THREE.Quaternion): void;
   dispose(): void;
 }

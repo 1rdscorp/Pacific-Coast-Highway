@@ -2,6 +2,7 @@
 import { DEFAULT_KEYS, type Action } from '../../config/controls';
 import type { Device } from '../../input/Devices';
 import type { Input } from '../../input/Input';
+import { partsOf } from '../../input/parts';
 import { RELEASED } from '../../input/Pressed';
 import { ACTION_NAMES } from '../actionNames';
 import { el } from '../dom';
@@ -38,7 +39,13 @@ export class Doing {
 
   /** Whether a part that does this is down. */
   does(action: Action): boolean {
-    return this.held.some(({ board, code }) => this.input.controls.of(board)[action].includes(code));
+    return this.held.some(({ board, code }) => this.input.controls.of(board)[action].some((own) => this.isDown(board, own, code)));
+  }
+
+  /** All that this needs is down, and `last` is the last of it. */
+  private isDown(board: string, own: string, last: string): boolean {
+    const parts = partsOf(own);
+    return parts.at(-1) === last && parts.every((part) => this.held.some((q) => q.board === board && q.code === part));
   }
 
   private release(): void {
@@ -55,7 +62,7 @@ export class Doing {
     if (text === this.written) return;
     this.written = text;
     node.replaceChildren(...held.map((place) => {
-      const does = ACTIONS.filter((a) => this.input.controls.of(place.board)[a].includes(place.code));
+      const does = ACTIONS.filter((a) => this.input.controls.of(place.board)[a].some((own) => this.isDown(place.board, own, place.code)));
       return el('span', {}, cap(place, does[0]), does.length ? does.map((a) => ACTION_NAMES[a]).join(', or ') : 'Does nothing yet');
     }));
   }

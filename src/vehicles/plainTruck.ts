@@ -26,11 +26,11 @@ const ORIGIN = 'on the ground, exactly under the kingpin';
 const places = (axles: Axle[]): WheelPlace[] => axles.flatMap(({ z, track }) => [1, -1].map((side) => ({ x: (side * track) / 2, z, radius: TRUCK.wheels.radius })));
 
 export const tractorPlan = (): ModelPlan => ({
-  what: 'truck', length: TRUCK.size.length, wheels: TRACTOR_WHEEL_NAMES, places: places(tractorAxles(TRUCK)), origin: ORIGIN,
+  what: 'truck', key: 'truck', length: TRUCK.size.length, wheels: TRACTOR_WHEEL_NAMES, places: places(tractorAxles(TRUCK)), origin: ORIGIN,
   settings: 'wheelbase, tandem, track and fifthWheel under truck', eyes: TRUCK.views.driver,
 });
 export const trailerPlan = (): ModelPlan => ({
-  what: 'trailer', length: VAN.size.length, wheels: WHEEL_NAMES, places: places(trailerAxles(VAN)), origin: ORIGIN,
+  what: 'trailer', key: 'trailer', length: VAN.size.length, wheels: WHEEL_NAMES, places: places(trailerAxles(VAN)), origin: ORIGIN,
   settings: 'wheelbase, tandem and track under trailer',
 });
 

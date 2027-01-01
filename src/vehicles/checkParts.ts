@@ -37,7 +37,7 @@ export function halfThere(model: THREE.Object3D, { what, length }: ModelPlan): s
 }
 
 /** The windshield is not see-through, or the dashboard is higher than the driver's eyes. */
-export function hidesRoad(model: THREE.Object3D, { what, eyes }: ModelPlan): string | null {
+export function hidesRoad(model: THREE.Object3D, { key, eyes }: ModelPlan): string | null {
   if (!eyes) return null;
   const objects = objectsIn(model);
   const solid = objects.flatMap(({ pieces }) => pieces.filter(({ material }) => !material.transparent));
@@ -49,7 +49,7 @@ export function hidesRoad(model: THREE.Object3D, { what, eyes }: ModelPlan): str
   if (seen.length < BLOCKED.looks) return null;
   const { object } = objects.find(({ pieces }) => pieces.includes(seen[0]!.object as (typeof pieces)[0]))!;
   return `From the driver's seat ${quoted(object)} hides the road. If it is glass, give its material an Alpha below 1. If not, move it, or move the driver's eyes: `
-    + `views.driver under ${what === 'car' ? 'sedan' : what} in src/config/physics.ts.`;
+    + `views.driver under ${key} in src/config/physics.ts.`;
 }
 
 /** Whatever hangs at an angle on an object that is stretched in one direction is bent, and the file cannot even say how it looked in Blender. */
@@ -68,7 +68,7 @@ export function bent(model: THREE.Object3D): string | null {
 
 /** Only its maker knows where a needle turns: the game goes by its origin. */
 export function withoutAxle(model: THREE.Object3D): string | null {
-  const needles = Object.keys({ ...GAUGES.car, ...GAUGES.truck }).flatMap((name) => model.getObjectByName(name) ?? []);
+  const needles = [...new Set(Object.values(GAUGES).flatMap((dials) => Object.keys(dials)))].flatMap((name) => model.getObjectByName(name) ?? []);
   const needle = needles.find((o) => !hasAxle(o));
   if (!needle) return null;
   return `The origin of ${quoted(needle)} is not at its axle, so it cannot turn. In Blender select the dial, Shift+S, Cursor to Selected, then the needle, Object, Set Origin, Origin to 3D Cursor.`;

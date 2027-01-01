@@ -4,7 +4,7 @@
  */
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { GAUGES } from '../config/gauges';
+import { GAUGES, type GaugeSet } from '../config/gauges';
 import { PHYSICS } from '../config/physics';
 import { WIPERS } from '../config/wipers';
 import { clamp } from '../core/math';
@@ -12,6 +12,7 @@ import type { DriveInput } from '../input/Input';
 import { COLLIDES, type PhysicsWorld } from '../physics/PhysicsWorld';
 import { Brakes } from './parts/Brakes';
 import { Chassis } from './parts/Chassis';
+import { Driveline } from './parts/Driveline';
 import { Engine } from './parts/Engine';
 import { Feet } from './parts/Feet';
 import { Gearbox } from './parts/Gearbox';
@@ -20,19 +21,24 @@ import { Steering } from './parts/Steering';
 import { SteeringFeel } from './parts/SteeringFeel';
 import { Vitals } from './parts/Vitals';
 import type { CabGlass } from './CabGlass';
+import type { CarId } from './carIds';
 import { CarModel, plainCar, WHEEL_NAMES } from './CarModel';
 import { axles, shell, slipAngle, tyresOf, understeer, wheelsOf, wheelSpecs, type CarNumbers, type Hull } from './carSpec';
 import type { ModelPlan } from './checkModel';
 import { Cockpit } from './Cockpit';
-import { FORESIGHT, moveSelector, putDown, refusal, showSwitches, standsOn, touchDown } from './common';
+import { FORESIGHT, moveSelector, moveTo, putDown, refusal, showSwitches, standsOn, touchDown } from './common';
 import { HandNoises } from './HandNoises';
+import { FourByFour } from './offroad/FourByFour';
+import type { SolidPart } from './offroad/solidParts';
 import { putTogether } from './putTogether';
 import { SmoothPose } from './SmoothPose';
 import { allDark, allOff } from './Vehicle';
-import type { Dash, EngineNote, Handling, MirrorView, Noise, Outlook, Outside, TyreContact, Vehicle, VehicleBody, VehicleCommand, VehicleContext, VehicleViews } from './Vehicle';
+import { isOffroad, type Dash, type DrivenEngine, type EngineNote, type Handling, type MirrorView, type Noise, type Outlook, type Outside, type TyreContact, type Vehicle, type VehicleBody, type VehicleCommand, type VehicleContext, type VehicleViews } from './Vehicle';
 import { WaterAdvice } from './WaterAdvice';
 
 const G = PHYSICS.world.gravity;
+/** Put back where it has stood before it comes down from so high, metres: its tires need not find the very same place. */
+const LIFTED = 0.03;
 /**
  * The brake lamps come on when the pedal is this far down, go out below the second number, and stay on for this many seconds at
  * least. Without that they would stutter when auto-drive brakes lightly.
@@ -42,17 +48,21 @@ const BRAKE_LAMPS = { on: 0.05, off: 0.01, seconds: 0.4 };
 /** What makes one car another than the next. */
 export interface CarKind {
   /** Its file in the model library, and what it is called in the scene. */
-  id: 'sedan' | 'supercar';
+  id: CarId;
   name: string;
   numbers: CarNumbers;
-  hull: Hull;
-  gauges: keyof typeof GAUGES;
-  engine: 'sedan' | 'supercar';
+  /** Its solid body: one hull, or several parts for a 4x4, which has room between its wheels. */
+  hull: Hull | readonly SolidPart[];
+  gauges: GaugeSet;
+  engine: DrivenEngine;
+  /** It has no roof and no side windows. */
+  open?: boolean;
 }
 
 export class Car implements Vehicle {
   readonly name: string;
-  readonly engineName: CarKind['engine'];
+  readonly engineName: DrivenEngine;
+  readonly open: boolean;
   readonly object = new THREE.Group();
   readonly views: VehicleViews;
   readonly handling: Handling;
@@ -75,6 +85,9 @@ export class Car implements Vehicle {
   readonly chassis: Chassis;
   readonly engine: Engine;
   readonly gearbox: Gearbox;
+  readonly driveline: Driveline | null;
+  /** What a 4x4 has beyond a car, or null. */
+  readonly offroad: FourByFour | null;
   readonly brakes: Brakes;
   readonly stability: StabilityControl;
   readonly steering: Steering;
@@ -105,6 +118,7 @@ export class Car implements Vehicle {
     };
     this.name = kind.name;
     this.engineName = kind.engine;
+    this.open = kind.open ?? false;
     this.views = {
       hood: mount(views.hood), driver: mount(views.driver), back: { ...views.back, at: mount(views.back.at) },
       chaseTarget: mount(views.chase.aim), chaseDistance: views.chase.behind, chaseHeight: views.chase.above,
@@ -127,18 +141,24 @@ export class Car implements Vehicle {
       .setAdditionalMassProperties(CAR.mass, { x: 0, y: 0, z: 0 }, { x: inertia.pitch, y: inertia.yaw, z: inertia.roll }, { x: 0, y: 0, z: 0, w: 1 }));
     const height = size.height - CAR.groundClearance;
     const middle = new THREE.Vector3(0, CAR.groundClearance + height / 2 - CAR.centerOfMassHeight, MIDDLE + CAR.bodyAhead);
-    world.createCollider(RAPIER.ColliderDesc.convexHull(shell(CAR, kind.hull))!.setTranslation(middle.x, -CAR.centerOfMassHeight, middle.z)
-      .setDensity(0).setFriction(CAR.bodyFriction).setCollisionGroups(COLLIDES.vehicle), this.body);
+    const parts: readonly SolidPart[] = 'roof' in kind.hull ? [{ points: shell(CAR, kind.hull) }] : kind.hull;
+    for (const { points, friction = CAR.bodyFriction } of parts) {
+      world.createCollider(RAPIER.ColliderDesc.convexHull(points)!.setTranslation(0, -CAR.centerOfMassHeight, 'roof' in kind.hull ? middle.z : MIDDLE)
+        .setDensity(0).setFriction(friction).setCollisionGroups(COLLIDES.vehicle), this.body);
+    }
     this.body.recomputeMassPropertiesFromColliders(); // without this Rapier thinks the car weighs nothing
 
     const tyres = tyresOf(CAR);
     this.chassis = new Chassis(physics, this.body, inertia, CAR.airDrag, wheelSpecs(CAR, tyres), CAR.downforce);
     this.advice = new WaterAdvice(this.chassis.wheels, (message) => ctx.say?.(message));
     this.engine = new Engine(CAR.engine);
-    this.gearbox = new Gearbox(CAR.gearbox, this.engine, this.chassis.wheels.filter((w) => w.spec.driven));
+    this.driveline = CAR.transfer ? new Driveline(CAR.transfer, this.chassis.wheels) : null;
+    this.gearbox = new Gearbox(CAR.gearbox, this.engine, this.chassis.wheels.filter((w) => w.spec.driven), this.driveline ?? undefined);
     this.brakes = new Brakes(CAR.brakes, this.chassis, CAR.mass * G);
     this.stability = new StabilityControl(CAR.stability, this.chassis);
     this.feet = new Feet(CAR, this.gearbox, this.chassis);
+    this.offroad = this.driveline ? new FourByFour(physics, this.body, ctx, CAR, this.chassis, this.driveline) : null;
+    if (this.offroad) this.dash.offroad = this.offroad.dash;
     this.rim = new SteeringFeel(CAR.rim, this.chassis.wheels.slice(0, 2), CAR.steering.ratio, { abs: () => this.brakes.active });
     this.steering = new Steering(CAR.steering, CAR.wheelbase, FRONT, CAR.track.front, understeer(CAR, tyres), CAR.tires);
     this.handling = {
@@ -205,6 +225,7 @@ export class Car implements Vehicle {
       return gearbox.manual ? 'Manual shifting: {shiftUp} up, {shiftDown} down' : 'Automatic shifting';
     }
     if (what === 'engineBrake' || what === 'trailer' || what === 'antiLock') return 'Only the truck has that';
+    if (isOffroad(what)) return this.offroad?.command(what, this.speed) ?? 'Only the 4x4s have that';
     const step = what === 'shiftUp' ? 1 : -1;
     const moved = moveSelector(step, gearbox, this.speed, feet);
     if (moved) return moved;
@@ -244,6 +265,7 @@ export class Car implements Vehicle {
     const pedal = braking ? 0 : feet.throttle * governed;
     engine.breathe(dt, pedal, stability.engine);
     gearbox.think(dt, chassis.forward, feet.throttle, feet.brake, chassis.slope, chassis.cornering, CAR.mass * (chassis.accelerating - G * this.pitch));
+    this.offroad?.tick(dt, this.speed, input.cable ?? 0);
     chassis.advance((h) => {
       gearbox.turn(h, chassis);
       for (const w of chassis.wheels) if (!w.spec.driven) chassis.turnWheel(w, h, 0);
@@ -308,9 +330,10 @@ export class Car implements Vehicle {
     this.looks.seenFrom(camera, from);
   }
 
-  place(x: number, y: number, z: number, heading: number, speed = 0): void {
+  place(x: number, y: number, z: number, heading: number, speed = 0, _behind?: unknown, stood?: THREE.Quaternion): void {
     const { body, physics } = this;
     const g = putDown(body, physics, this.ctx.ground, { x, y, z, heading, speed }, this.n.centerOfMassHeight);
+    if (stood) moveTo(body, { x: physics.toLocalX(x), y: y + LIFTED, z: physics.toLocalZ(z) }, stood, push.set(0, 0, 0));
     this.speed = speed;
     this.quiet = this.lampsLit = 0;
     this.upset = this.parking = false;
@@ -321,6 +344,7 @@ export class Car implements Vehicle {
     this.brakes.reset();
     this.stability.reset();
     this.steering.reset();
+    this.offroad?.putDown();
     this.rim.rest();
     this.showDash();
     const at = body.translation();
@@ -336,13 +360,16 @@ export class Car implements Vehicle {
   }
 }
 
+/** What the player calls them, for messages about a model. */
+const CALLED: Record<CarId, ModelPlan['what']> = { sedan: 'car', supercar: 'supercar', suv: 'SUV', open4x4: 'open 4x4' };
+
 /** What the model of such a car has to fit. */
 export function carPlan({ id, numbers: n }: CarKind): ModelPlan {
   const { size, track, wheelbase } = n;
   return {
-    what: id === 'sedan' ? 'car' : id, length: size.length, wheels: WHEEL_NAMES,
+    what: CALLED[id], length: size.length, wheels: WHEEL_NAMES,
     places: [1, -1].flatMap((end) => [1, -1].map((side) => ({ x: (side * (end > 0 ? track.front : track.rear)) / 2, z: (end * wheelbase) / 2, radius: wheelsOf(n, end > 0).radius }))),
-    origin: 'on the ground, half way between the axles and between left and right', settings: `wheelbase and track under ${id}`, eyes: n.views.driver,
+    origin: 'on the ground, half way between the axles and between left and right', settings: `wheelbase and track under ${id}`, key: id, eyes: n.views.driver,
   };
 }
 

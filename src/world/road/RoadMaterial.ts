@@ -96,12 +96,13 @@ export function makeRoadMaterial(ctx: WorldContext, ground: Pick<Terrain, 'style
     one.polygonOffsetFactor = one.polygonOffsetUnits = -1;
     return one;
   };
-  const byways = { paved: small(1), dirt: small(2) };
+  const dirt = small(2);
+  const byways = { paved: small(1), dirt, trail: dirt };
   return {
     material, uniforms, mirrored, byways,
     rush: (speed, dt) => { rush.value = Math.min(speed * Math.min(dt, SHUTTER.longest) * SHUTTER.share, ctx.graphics.anisotropy * SHUTTER.perLook); },
     dispose: () => {
-      for (const m of [material, byways.paved, byways.dirt]) m.dispose();
+      for (const m of [material, byways.paved, dirt]) m.dispose();
       noise.dispose();
       for (const t of spare) t.dispose();
     },

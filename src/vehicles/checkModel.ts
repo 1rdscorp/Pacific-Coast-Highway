@@ -9,7 +9,9 @@ export interface WheelPlace { x: number; z: number; radius: number }
 /** What a model has to fit. */
 export interface ModelPlan {
   /** What it is called in the messages. */
-  what: 'car' | 'supercar' | 'truck' | 'trailer';
+  what: 'car' | 'supercar' | 'SUV' | 'open 4x4' | 'truck' | 'trailer';
+  /** The name of its numbers in config/physics.ts. */
+  key: string;
   length: number;
   /** The names of the wheels without "wheel_", left and right on every axle from front to back, and the places in the same order. */
   wheels: readonly string[];

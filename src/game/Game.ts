@@ -54,7 +54,7 @@ import { VEHICLES, type VehicleChoice, type VehicleId } from '../vehicles/catalo
 import { prepareModel } from '../vehicles/prepareModel';
 import { SoftShadow } from '../vehicles/SoftShadow';
 import { TurnSignals, type SignalKey } from '../vehicles/TurnSignals';
-import type { Vehicle, VehicleCommand } from '../vehicles/Vehicle';
+import { kindOf, type Vehicle, type VehicleCommand } from '../vehicles/Vehicle';
 import { World } from '../world/World';
 import { deckAbove } from '../world/weather/shelter';
 import { Dazzled } from './Dazzled';
@@ -70,6 +70,8 @@ import { NEAR, Standstill } from './Standstill';
 import { note } from './Health';
 import { MarkerThumps } from './MarkerThumps';
 import { TooSlow } from './TooSlow';
+import type { Pose } from './LastGood';
+import { Trailside } from './Trailside';
 
 /** When the view moves further than this in one go, it has jumped to another place, metres. */
 const JUMP_METRES = 150;
@@ -80,7 +82,7 @@ const ROAD_ENDS = 45;
 /** Below this height of its centre of mass a car in the sea is out of sight. */
 const SUNK = -0.9;
 /** Keys that go to the vehicle. */
-const COMMANDS = new Set<string>(['shiftUp', 'shiftDown', 'gearbox', 'stability', 'antiLock', 'engineBrake', 'trailer'] satisfies VehicleCommand[]);
+const COMMANDS = new Set<string>(['shiftUp', 'shiftDown', 'gearbox', 'stability', 'antiLock', 'engineBrake', 'trailer', 'driveMode', 'lockers', 'hillDescent', 'tirePressure', 'winch'] satisfies VehicleCommand[]);
 /** Keys that go straight to a view. */
 const VIEW_KEYS: Partial<Record<Action, CameraMode>> = { viewSeat: 'seat', viewHood: 'hood', viewChase: 'chase', viewOrbit: 'orbit' };
 /** Space that is kept to the ends of the road, metres: behind the vehicle and ahead of it. */
@@ -153,7 +155,7 @@ export class Game {
   private spare = 0;
   /** Where it stands: `d` metres to the right of the centreline as seen along the route, or in its lane. */
   /** On the highway, or on one of the smaller roads. */
-  private arrival: StartSpec & { byway: Byway | null } = { s: 0, direction: 1, byway: null };
+  private arrival: Omit<StartSpec, 'byway'> & { byway: Byway | null; pose?: Pose } = { s: 0, direction: 1, byway: null };
   /** The smaller road that the player drives on, which way along it, and whether he has been told its name. */
   private along: { byway: Byway; way: 1 | -1; told: boolean } | null = null;
   /** Auto-drive stands at the end of one, and has said so. */
@@ -164,6 +166,7 @@ export class Game {
   private course: 1 | -1 = 1;
   private readonly standstill = new Standstill();
   private readonly dazzled = new Dazzled();
+  private readonly trailside = new Trailside();
   /** Everybody goes when the player is put down, and others are there. */
   private freshTraffic = true;
   /** The player has asked to be put back on the road. */
@@ -197,7 +200,7 @@ export class Game {
   readonly modes = new Modes({
     outside: () => this.choices,
     setOutside: (outside) => this.setOutside(outside),
-    begin: ({ s, direction, d }) => this.setOut(s, direction, d),
+    begin: ({ s, direction, d, byway }) => this.setOut(s, direction, d, this.section!.byways.find(({ id }) => id === byway) ?? null),
     showCones: (cones) => this.showCones(cones),
     keepFree: (at) => this.traffic?.keepFree(at),
     toast: (text) => this.ui.toast(text),
@@ -241,7 +244,8 @@ export class Game {
       start: (o) => this.start(o.landmark, o.direction),
       task: (mode, id) => {
         this.autodrive = false;
-        this.modes.start(mode, id, this.vehicle!.handling.manner);
+        if (mode === 'offroad') this.modes.startTrail(id, this.there);
+        else this.modes.start(mode, id, this.vehicle!.handling.manner);
       },
       resume: () => this.resume(),
       jump: (s, direction) => {
@@ -310,7 +314,7 @@ export class Game {
       PhysicsWorld.create(this.origin),
     ]);
     this.section = section;
-    this.modes.open(entry.id, section.road, section.course);
+    this.modes.open(entry.id, section.road, section.course, section.byways);
     this.conditions.moveTo(section.manifest.place);
     this.physics = physics;
     this.colliders = new StaticColliders(physics, { section });
@@ -562,16 +566,16 @@ export class Game {
 
   /** The delivery or the lesson looks at what has happened in this frame. */
   private watchDrive(dt: number): void {
-    const { modes, vehicle, world, section } = this;
+    const { modes, vehicle, world } = this;
     if (!modes.session) return;
     if (modes.session.over) {
       if (!this.ui.showsResult) modes.stop(); // the player drives on
       return;
     }
-    const { s, d, direction } = this.where();
+    const { s, d, direction } = this.where(modes.session.road);
     const f = forward.set(0, 0, 1).applyQuaternion(vehicle!.object.quaternion).setY(0).normalize();
     modes.update({
-      dt, s, d, direction, speed: vehicle!.speed, limitMph: section!.road.nearestValue('limit', s), vehicle: vehicle!, outlines: outlinesOf(vehicle!.bodies, this.origin), facing: { x: f.x, z: f.z },
+      dt, s, d, direction, speed: vehicle!.speed, limitMph: modes.session.road.nearestValue('limit', s), vehicle: vehicle!, outlines: outlinesOf(vehicle!.bodies, this.origin), facing: { x: f.x, z: f.z },
       crashes: this.crashes, cones: world?.cones.count() ?? 0, signs: vehicle!.noises.filter(({ what }) => what === 'sign').length,
     });
   }
@@ -684,7 +688,7 @@ export class Game {
 
   setAutodrive(on: boolean, message = on ? `Auto-drive on${this.input.flying ? '' : '. Steer or brake to take over.'}` : 'Auto-drive off'): void {
     if (on && this.task) {
-      this.ui.toast(this.task.mode === 'delivery' ? 'In a delivery you do the driving' : 'In a lesson you do the driving');
+      this.ui.toast({ delivery: 'In a delivery you do the driving', school: 'In a lesson you do the driving', offroad: 'Against the clock you do the driving' }[this.task.mode]);
       return;
     }
     this.autodrive = on;
@@ -700,13 +704,14 @@ export class Game {
   }
 
   /** Puts the car in its lane at `s`. It is held still until the ground there has loaded. The view goes there too, unless it is to `stay`. */
-  goTo(s: number, direction: 1 | -1, stay = false, d?: number, byway: Byway | null = null): void {
+  goTo(s: number, direction: 1 | -1, stay = false, d?: number, byway: Byway | null = null, pose?: Pose): void {
     const road = byway ?? this.section!.road;
     // the whole vehicle has to fit on the road, its trailer too
     const { room } = this.vehicle!;
     const [behind, ahead] = byway ? [BYWAY_SPACE + room / 2, BYWAY_SPACE + room / 2] : [SPACE.behind + room, SPACE.ahead];
     const [least, most] = direction > 0 ? [behind, road.length - ahead] : [ahead, road.length - behind];
-    this.arrival = { s: least < most ? clamp(s, least, most) : road.length / 2, direction, byway, ...(d === undefined ? {} : { d }) };
+    this.arrival = { s: least < most ? clamp(s, least, most) : road.length / 2, direction, byway, ...(d === undefined ? {} : { d }), ...(pose ? { pose } : {}) };
+    this.trailside.begin(!!pose);
     if (byway) this.along = { byway, way: direction, told: true };
     else this.course = direction;
     this.autopilot = this.pilotOf(road);
@@ -736,7 +741,12 @@ export class Game {
   }
 
   private settle(): void {
-    const { s, direction, byway } = this.arrival;
+    const { s, direction, byway, pose } = this.arrival;
+    if (pose) {
+      this.origin.focus(pose.x, pose.z);
+      this.vehicle!.place(pose.x, pose.y, pose.z, 0, 0, undefined, pose.turn);
+      return;
+    }
     const road = byway ?? this.section!.road;
     const lane = this.arrival.d ?? (byway ? 0 : PHYSICS.autopilot.laneCenter * direction);
     const p = road.offset(s, lane);
@@ -751,7 +761,10 @@ export class Game {
     this.clearsRoad = true;
     const again = this.modes.putBack();
     const { byway, s, way } = this.here;
-    if (again) this.goTo(again.s, again.direction, false, again.d);
+    const { x, z } = this.vehicle!.object.position;
+    const trail = again ? null : this.trailside.back(this.origin.toMapX(x), this.origin.toMapZ(z));
+    if (again) this.goTo(again.s, again.direction, false, again.d, this.section!.byways.find(({ id }) => id === again.byway) ?? null);
+    else if (trail) this.goTo(trail.pose?.s ?? trail.s, trail.pose?.way ?? 1, false, undefined, trail.trail, trail.pose ?? undefined);
     else if (byway) this.goTo(s, this.along && this.along.byway === byway ? this.along.way : way, false, undefined, byway);
     else this.goTo(this.where().s, this.course);
   }
@@ -795,9 +808,8 @@ export class Game {
   }
 
   /** Where the car is on the route. */
-  where(): { s: number; d: number; direction: 1 | -1; onRoad: boolean } {
+  where(road: RoadPath = this.section!.road): { s: number; d: number; direction: 1 | -1; onRoad: boolean } {
     const v = this.vehicle!;
-    const road = this.section!.road;
     const at = road.nearest(this.origin.toMapX(v.object.position.x), this.origin.toMapZ(v.object.position.z));
     const p = road.at(at.s);
     const fwd = forward.set(0, 0, 1).applyQuaternion(v.object.quaternion);
@@ -1071,7 +1083,7 @@ export class Game {
     if (onRoad && vehicle!.speed > 3) along.way = way;
     if (along.told || !onRoad || this.state !== 'driving' || Math.min(s, byway.length - s) < TOLD_AFTER) return;
     along.told = true;
-    this.ui.toast(introduce(byway, !!vehicle!.dash.truck));
+    this.ui.toast(introduce(byway, kindOf(vehicle!.dash)));
   }
 
   private report(dt: number): void {
@@ -1084,16 +1096,17 @@ export class Game {
       const on = this.here;
       this.follow(on);
       const v = this.vehicle;
+      if (this.state === 'driving') this.trailside.look(0.1, v, this.origin, on, this.commands.throttle, this.commands.handbrake || !!this.commands.cable);
       const list = this.landmarks;
       const ahead = w.direction > 0 ? list.find((l) => l.s > w.s + 30) : [...list].reverse().find((l) => l.s < w.s - 30);
       const nearest = list.reduce((a, b) => (Math.abs(b.s - w.s) < Math.abs(a.s - w.s) ? b : a));
       const still = Math.abs(v.speed) < 0.5;
       if (w.onRoad && v.speed > 4.5) this.course = w.direction;
       const ending = !on.byway && (w.direction > 0 ? w.s > road.length - ROAD_ENDS : w.s < ROAD_ENDS);
-      const back = placesOf('reset').length ? 'Press {reset} to get back on the road' : 'No key for getting back on the road. Give it one in the menu, under Change controls.';
+      const back = this.trailside.hint && placesOf('reset').length ? this.trailside.hint : placesOf('reset').length ? 'Press {reset} to get back on the road' : 'No key for getting back on the road. Give it one in the menu, under Change controls.';
       const elsewhere = placesOf('map').length ? 'press {map} to go somewhere else' : 'choose another place on the map';
       const { stranger } = this.input;
-      this.hint = stranger ? notSetUp(stranger) : v.upset ? `${v.hint ? `${v.hint} ` : ''}${back}` : this.autodrive && this.autopilot!.waits ? this.waiting(this.autopilot!) : this.task?.live.hint && !v.hint && !this.standstill.blocked ? this.task.live.hint
+      this.hint = stranger ? notSetUp(stranger) : v.upset ? `${v.hint ? `${v.hint} ` : ''}${back}` : this.autodrive && this.autopilot!.waits ? this.waiting(this.autopilot!) : this.trailside.hint ? back : this.task?.live.hint && !v.hint && !this.standstill.blocked ? this.task.live.hint
         : !on.onRoad && still ? back
         : ending && still ? `The road is closed here: ${v.tail > TURNS_ROUND ? '' : 'turn around, or '}${elsewhere}.`
         : this.standstill.blocked ? `The road is blocked. ${this.autodrive ? 'Steer to take over' : 'Drive around it'}${placesOf('reset').length ? ', or press {reset} to clear it' : ''}.` : v.hint;

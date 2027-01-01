@@ -16,8 +16,8 @@ import type { Input } from '../input/Input';
 import type { MapSection } from '../map/MapSection';
 import type { Catalog, Compass } from '../map/types';
 import type { Modes } from '../modes/Modes';
-import type { Live, ModeId, Result } from '../modes/types';
-import type { VehicleId } from '../vehicles/catalog';
+import type { Live, Result, TaskMode } from '../modes/types';
+import { is4x4, type VehicleId } from '../vehicles/catalog';
 import type { Dash } from '../vehicles/Vehicle';
 import { Arrangement } from './Arrangement';
 import { ControlsPanel } from './controls/ControlsPanel';
@@ -45,7 +45,7 @@ export interface UiCallbacks {
   /** Start (or restart) driving at a landmark. `direction` is +1 along the route, -1 back. */
   start(options: { landmark: string; direction: 1 | -1 }): void;
   /** Begins a delivery or a lesson. Its vehicle is there. */
-  task(mode: 'delivery' | 'school', id: string): void;
+  task(mode: TaskMode, id: string): void;
   resume(): void;
   /** Teleport to a distance along the route, metres (from the route map), facing south (+1) or north (-1). */
   jump(s: number, direction: 1 | -1): void;
@@ -230,17 +230,19 @@ export class Ui {
     this.built = { section, start, map, help, controls, result };
     this.toasts.root.before(start.root, map.root, help.root, controls.root, result.root);
     const mode = recall('mode');
-    if ((mode === 'delivery' && modes.jobs.length) || (mode === 'school' && modes.lessons.length)) start.turnTo(mode);
+    if ((mode === 'offroad' && modes.trails.length && is4x4(this.vehicle)) || (mode === 'delivery' && modes.jobs.length) || (mode === 'school' && modes.lessons.length)) start.turnTo(mode);
     this.loading.remove();
     this.show('start', null);
   }
 
   /** Sets off with a delivery or a lesson, in the vehicle that it needs. */
-  private begin(mode: Exclude<ModeId, 'free'>, id: string): void {
+  private begin(mode: TaskMode, id: string): void {
     const { start } = this.built!;
     if (this.panel) this.show('paused', null); // the menu says what we are waiting for
     start.turnTo(mode, id);
-    this.changeVehicle(this.modes!.vehicleFor(mode, id));
+    const own = mode === 'offroad' ? null : this.modes!.vehicleFor(mode, id);
+    if (own) this.changeVehicle(own);
+    else if (!is4x4(start.vehicle)) this.changeVehicle('suv');
     this.leave('drive', () => {
       this.callbacks.task(mode, id);
       this.playing();
@@ -295,7 +297,7 @@ export class Ui {
 
   /** Called at every frame, right after it has been drawn, with what moves fast: the car's speed and the rest of its dashboard. */
   gauges(dt: number, speedMph: number, dash: Dash): void {
-    if (!this.blocking) this.display.gauges(dt, speedMph, dash);
+    if (!this.blocking) this.display.gauges(dt, speedMph, dash, this.input.asks);
     this.built?.controls.paint();
   }
 

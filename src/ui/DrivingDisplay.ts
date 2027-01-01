@@ -1,5 +1,6 @@
 /** What you see while driving: the vehicle's instruments; where you are; what comes next. Each sits on its own small sign. */
 import { METRES_PER_MILE } from '../core/math';
+import type { Difficulty } from '../map/types';
 import { clock } from '../modes/Delivery';
 import type { Dash } from '../vehicles/Vehicle';
 import type { HudState } from './Ui';
@@ -7,11 +8,13 @@ import { el, Live } from './dom';
 import { HintLine } from './HintLine';
 import { Instruments } from './Instruments';
 import { landing, shortcut } from './prompts';
+import { difficultySign } from './difficulty';
+import { kindOf, type VehicleKind } from '../vehicles/Vehicle';
 import { bound, distance, feet, postmile } from './words';
 
 const flyingHint = (): string => `Flying. Move as if driving, and drag to look. Press {${landing()}} to drive again.`;
 /** So many lamps can be lit at once. */
-const LAMPS = { car: 5, truck: 7 };
+const LAMPS = { car: 5, '4x4': 5, truck: 7 };
 
 export interface DisplayActions { map(): void; help(): void; menu(): void }
 
@@ -23,8 +26,14 @@ export class DrivingDisplay {
   /** In a delivery or a lesson: the time that is left, and the points. */
   private readonly left = new Live(el('span'));
   private readonly points = new Live(el('span'));
-  private readonly live = new Live(el('span', { class: 'live', hidden: true }, this.left.node, el('span', {}, this.points.node, el('small', {}, 'points'))));
-  private readonly nextSign = new Live(el('p', { class: 'sign next' }, this.nextName.node, this.nextMiles.node, this.live.node));
+  private readonly score = new Live(el('span', {}, this.points.node, el('small', {}, 'points')));
+  /** And on a trail the time so far, and the best one. */
+  private readonly best = new Live(el('small', { class: 'best' }));
+  private readonly live = new Live(el('span', { class: 'live' }, this.left.node, this.score.node, this.best.node));
+  /** How difficult the trail is. */
+  private readonly marks = Object.fromEntries((['easy', 'medium', 'difficult'] as const).map((d) => [d, difficultySign(d)])) as Record<Difficulty, HTMLElement>;
+  private readonly checkpoint = new Live(el('span'));
+  private readonly nextSign = new Live(el('p', { class: 'sign next' }, el('span', {}, ...Object.values(this.marks), this.nextName.node), this.checkpoint.node, this.nextMiles.node, this.live.node));
   private readonly limitMph = new Live(el('b'));
   private readonly autodrive = new Live(el('p', { class: 'auto' }, 'Auto-drive'));
   private readonly postmile = new Live(el('b'));
@@ -38,13 +47,13 @@ export class DrivingDisplay {
   readonly limit = el('p', { class: 'plate limit' }, el('span', {}, 'SPEED LIMIT'), this.limitMph.node);
   readonly paddle = el('p', { class: 'plate paddle' }, el('span', {}, 'PM'), this.postmile.node);
   readonly spot = el('p', { class: 'spot' }, this.place.node, this.course.node);
-  readonly car = el('div', { class: 'car' }, this.auto, this.instruments.truck.plate, this.instruments.plate, this.limit, this.instruments.lamps);
+  readonly car = el('div', { class: 'car' }, this.auto, this.instruments.truck.plate, this.instruments.offroad.plate, this.instruments.plate, this.limit, this.instruments.lamps);
   readonly where = el('div', { class: 'where' }, this.paddle, this.spot);
   readonly signs = el('div', { class: 'signs' }, this.car, this.where);
   private view: HudState['view'] | null = null;
   /** The instruments are on the screen. Otherwise the player reads them off the dashboard. */
   private shown = true;
-  vehicle: 'car' | 'truck' | null = null;
+  vehicle: VehicleKind | null = null;
 
   constructor(actions: DisplayActions) {
     const tool = (name: string, action: () => void, key: HTMLElement) => el('button', { type: 'button', onclick: action }, name, key);
@@ -59,8 +68,8 @@ export class DrivingDisplay {
   /** The signs in one of the two corners, with a place for every lamp that can be lit. */
   signsIn(corner: HTMLElement): HTMLElement[] {
     if (corner === this.where) return [this.paddle, this.spot];
-    const { truck, plate, lamps } = this.instruments;
-    return [this.auto, truck.plate, plate, this.limit, ...([...lamps.children] as HTMLElement[]).slice(0, LAMPS[this.vehicle ?? 'car'])];
+    const { truck, offroad, plate, lamps } = this.instruments;
+    return [this.auto, truck.plate, offroad.plate, plate, this.limit, ...([...lamps.children] as HTMLElement[]).slice(0, LAMPS[this.vehicle ?? 'car'])];
   }
 
   /** Which signs there are, and everything that their sizes depend on, in short. All figures are equally wide. */
@@ -71,10 +80,10 @@ export class DrivingDisplay {
   }
 
   /** What moves fast: called at every frame. */
-  gauges(dt: number, speedMph: number, dash: Dash): void {
-    const vehicle = dash.truck ? 'truck' : 'car';
+  gauges(dt: number, speedMph: number, dash: Dash, asks = false): void {
+    const vehicle = kindOf(dash);
     if (vehicle !== this.vehicle) this.root.dataset.vehicle = this.vehicle = vehicle; // a truck's gauges need more room
-    if (this.shown) this.instruments.update(dt, speedMph, dash);
+    if (this.shown) this.instruments.update(dt, speedMph, dash, asks);
   }
 
   /** `warning` takes the place of the game's own hint. */
@@ -91,6 +100,12 @@ export class DrivingDisplay {
     const { task } = state;
     this.nextSign.hide(!state.next && !task);
     this.live.hide(!task);
+    const trail = task?.trail;
+    this.nextSign.node.classList.toggle('trail', !!trail);
+    for (const [d, mark] of Object.entries(this.marks)) mark.hidden = d !== trail?.difficulty;
+    this.checkpoint.hide(!trail);
+    this.score.hide(!!trail);
+    this.best.hide(!trail?.best);
     if (task) {
       this.nextName.text(task.next);
       this.nextMiles.hide(task.metres === null); // an empty one would leave a gap
@@ -99,6 +114,12 @@ export class DrivingDisplay {
       this.left.text(task.left === null ? '' : task.left >= 0 ? clock(task.left) : `${clock(-task.left)} late`);
       this.left.node.classList.toggle('late', task.left !== null && task.left < 0);
       this.points.text(String(task.score));
+      if (trail) {
+        this.left.hide(false);
+        this.left.text(clock(trail.seconds));
+        this.checkpoint.text(trail.at < trail.of ? `Checkpoint ${trail.at + 1} of ${trail.of}` : 'Finish');
+        if (trail.best) this.best.text(`Best ${clock(trail.best)}`);
+      }
     } else if (state.next) {
       this.nextMiles.hide(false);
       this.nextName.text(state.next.name);

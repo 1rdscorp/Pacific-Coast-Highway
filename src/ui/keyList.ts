@@ -1,6 +1,6 @@
 /** Lists of controls, built from the settings, so they can never disagree with them. They show the keys, or the buttons of what the player has in hand. */
 import type { Action } from '../config/controls';
-import { isTruck, type VehicleId } from '../vehicles/catalog';
+import { is4x4, isTruck, type VehicleId } from '../vehicles/catalog';
 import { el } from './dom';
 import { wholeStick, wholeWheel, type PartName } from './partNames';
 import { cap, dialNow, inHand, isGamepad, noKey, onlyOne, partCap, placeName, placesOf, prompts, withKeys, type Place } from './prompts';
@@ -32,15 +32,17 @@ const PARKING_BRAKE: Row = { does: 'Parking brake', actions: ['handbrake'] };
  * is there in every window of a laptop (start.css sees to that). The map and help have buttons there, and the menu has one on the driving display.
  */
 export const firstControls = (vehicle: VehicleId): Row[] => {
-  const truck = isTruck(vehicle);
+  const [truck, four] = [isTruck(vehicle), is4x4(vehicle)];
   return [
     ...pedalsAndWheel(),
     ...(truck ? [{ does: 'Engine brake', actions: ['engineBrake'] }] satisfies Row[] : []),
+    ...(four ? [{ does: 'Drive: 2H, 4H, 4L', actions: ['driveMode'] }] satisfies Row[] : []),
     { does: 'Change view', actions: ['camera'] },
     { does: 'Back on the road', actions: ['reset'] },
     { does: 'Auto-drive', actions: ['autodrive'] },
     { does: 'Turn signals', actions: ['signalLeft', 'signalRight'] },
     { does: 'Horn', actions: ['horn'] },
+    ...(four ? [{ does: 'Lockers', actions: ['lockers'] }, { does: 'Hill descent control', actions: ['hillDescent'] }, { does: 'Tire pressure', actions: ['tirePressure'] }, { does: 'Winch', actions: ['winch'] }] satisfies Row[] : []),
     PARKING_BRAKE,
     ...(truck ? [{ does: 'Mirrors', actions: ['mirrors'] }, { does: 'Uncouple the trailer', actions: ['trailer'] }] satisfies Row[] : []),
     { does: 'Shift by hand', actions: ['shiftUp', 'shiftDown'] },
@@ -62,6 +64,9 @@ export const signalControls = (): Row[] => [
   { does: 'Horn', actions: ['horn'] },
 ];
 
+/** This group has its place in the help beside what else there is to say about these vehicles. */
+export const ONLY_4X4 = 'Only in the 4x4s';
+
 /** Everything, for the help panel. The controls screen has the same groups. */
 export const allControls = (): Group[] => [
   {
@@ -82,6 +87,17 @@ export const allControls = (): Group[] => [
       { does: 'Uncouple the trailer', actions: ['trailer'] },
       { does: 'Mirrors', actions: ['mirrors'] },
       { does: 'Anti-lock and traction control', actions: ['antiLock'] },
+    ],
+  },
+  {
+    title: ONLY_4X4,
+    rows: [
+      { does: 'Drive: 2H, 4H, 4L', actions: ['driveMode'] },
+      { does: 'Lockers: off, rear, both', actions: ['lockers'] },
+      { does: 'Hill descent control', actions: ['hillDescent'] },
+      { does: 'Tire pressure', actions: ['tirePressure'] },
+      { does: 'Winch: hook on, let go', actions: ['winch'] },
+      { does: 'Cable: pull in, let out', actions: ['cableIn', 'cableOut'] },
     ],
   },
   {

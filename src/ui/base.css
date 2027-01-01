@@ -116,6 +116,8 @@ kbd svg { width: 100%; height: 100%; overflow: visible; fill: currentColor; }
 kbd:has(> svg) { vertical-align: middle; } /* beside text; a sign on a key stands on the line of the text by itself */
 kbd .line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 kbd text { font-weight: 800; text-anchor: middle; }
+/* Two that are pressed together */
+.pair { display: inline-flex; align-items: center; gap: 0.15em; }
 .does:empty { display: none; }
 /* An action without any */
 kbd.none { border-style: dashed; font-weight: 400; white-space: normal; }

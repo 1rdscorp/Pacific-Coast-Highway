@@ -3,6 +3,7 @@
  * over from whom is in InHand.ts, and who takes over from auto-drive in LetGo.ts.
  */
 import { FEEL } from '../config/controls';
+import type { VehicleKind } from '../vehicles/Vehicle';
 import type { Controls } from './Controls';
 import type { Device, Devices } from './Devices';
 import { between, brakingOf, steeringOf, wheelOf } from './feel';
@@ -25,7 +26,7 @@ export class Grips {
   /** Somebody has taken the steering or the brakes since `letGo`. */
   taken = false;
   /** What is driven, and how far its steering wheel turns from the middle to the end stop, radians. */
-  vehicle: 'car' | 'truck' = 'car';
+  vehicle: VehicleKind = 'car';
   lock = 8;
   private readonly handsOff = new LetGo();
   private readonly footOff = new LetGo();

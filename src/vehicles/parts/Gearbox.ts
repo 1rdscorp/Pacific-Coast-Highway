@@ -8,6 +8,7 @@
 import { clamp, damp, lerp, smoothstep } from '../../core/math';
 import type { Chassis } from './Chassis';
 import { Differential } from './Differential';
+import type { FinalDrive } from './Driveline';
 import { RPM, table, type Engine } from './Engine';
 import type { Selector } from './Feet';
 import type { Wheel } from './Wheel';
@@ -92,10 +93,10 @@ export class Gearbox {
   private restUntil = 0;
   private clock = 0;
 
-  private readonly axle: Differential;
+  private readonly axle: FinalDrive;
 
-  constructor(readonly n: GearboxNumbers, private readonly engine: Engine, private readonly wheels: Wheel[]) {
-    this.axle = new Differential(wheels);
+  constructor(readonly n: GearboxNumbers, private readonly engine: Engine, private readonly wheels: Wheel[], behind?: FinalDrive) {
+    this.axle = behind ?? new Differential(wheels);
   }
 
   get shifting(): boolean {
@@ -118,15 +119,21 @@ export class Gearbox {
     return lerp(this.before, this.target, smoothstep(0, 1, this.progress));
   }
 
+  /** Of the axles, and of the transfer case if there is one. */
+  private get finalDrive(): number {
+    return this.n.finalDrive * this.axle.reduction;
+  }
+
   private get target(): number {
-    const { ratios, reverse, finalDrive } = this.n;
+    const { ratios, reverse } = this.n;
+    const { finalDrive } = this;
     return this.selector === 'D' ? ratios[this.gear - 1]! * finalDrive : this.selector === 'R' ? -reverse * finalDrive : 0;
   }
 
   /** Engine speed in a gear at a road speed, once everything has settled, rpm. */
   rpmIn(gear: number, speed: number): number {
     const { spec } = this.wheels[0]!;
-    return (Math.abs(speed) / (spec.radius * 0.98)) * this.n.ratios[gear - 1]! * this.n.finalDrive * RPM;
+    return (Math.abs(speed) / (spec.radius * 0.98)) * this.n.ratios[gear - 1]! * this.finalDrive * RPM;
   }
 
   /** Engine speed at which it changes up with the foot this far down, rpm. Never so high that the limiter would get in the way. */

@@ -1,5 +1,5 @@
 /** The first choice of a drive: the vehicle. One card for each, and the chosen one shows while its vehicle is still on the way. */
-import { VEHICLES, type VehicleId } from '../vehicles/catalog';
+import { is4x4, VEHICLES, type VehicleId } from '../vehicles/catalog';
 import { el, Live } from './dom';
 import { sideView } from './silhouettes';
 import { vehicleWord } from './words';
@@ -10,7 +10,7 @@ export class VehiclePicker {
   private readonly cards = VEHICLES.map(({ id, name, note }) => {
     const input = el('input', { type: 'radio', name: 'vehicle', value: id, onchange: () => this.pick(id) });
     const line = new Live(el('span', {}, note));
-    return { id, note, input, line, label: el('label', {}, input, sideView(id), el('b', {}, name), line.node, el('i', { class: 'road' })) };
+    return { id, note, input, line, label: el('label', { class: is4x4(id) ? 'four' : null }, input, sideView(id), el('b', {}, name), line.node, el('i', { class: 'road' })) };
   });
   /** Tells people who cannot see the cards what is happening. */
   private readonly status = new Live(el('p', { class: 'visually-hidden', role: 'status' }));
@@ -21,7 +21,7 @@ export class VehiclePicker {
     this.mark(null);
   }
 
-  private pick(vehicle: VehicleId): void {
+  pick(vehicle: VehicleId): void {
     this.chosen = vehicle;
     this.onPick(vehicle);
   }

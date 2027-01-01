@@ -182,10 +182,17 @@ export const WHEELS: Readonly<Record<string, KnownWheel>> = {
 /**
  * What the direction pad of a wheel does at first: it looks around, and up does the first of these things that no button does. In the view from all
  * around up and down go closer and further away, unless up is needed to get out of that view.
+ *
+ * In the 4x4s the button for the trailer of the truck, if there is one, gives the pad, the button of the parking brake and the paddles a second meaning while it is held.
  */
 export function padActions([up, right, down, left]: NonNullable<Axes['pad']>, buttons: KnownWheel['does'] = {}): Partial<Record<Action, string[]>> {
   const free = (['camera', 'autodrive', 'trailer', 'instruments'] as const).find((a) => !buttons[a])!;
-  return { [free]: [up], lookRight: [right], lookBack: [down], lookLeft: [left], ...(free === 'camera' ? {} : { zoomIn: [up], zoomOut: [down] }) };
+  const [lead] = buttons.trailer ?? [];
+  const pair = (part: string | undefined): string[] => (lead && part ? [`${lead}&${part}`] : []);
+  return {
+    [free]: [up], lookRight: [right], lookBack: [down], lookLeft: [left], ...(free === 'camera' ? {} : { zoomIn: [up], zoomOut: [down] }),
+    driveMode: pair(up), lockers: pair(right), hillDescent: pair(down), tirePressure: pair(left), winch: pair(buttons.handbrake?.[0]), cableIn: pair(buttons.shiftUp?.[0]), cableOut: pair(buttons.shiftDown?.[0]),
+  };
 }
 
 /**

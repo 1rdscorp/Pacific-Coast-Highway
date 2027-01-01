@@ -2,10 +2,11 @@
 import { PHYSICS } from '../config/physics';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { carPlan, createCar, type Car, type CarKind } from './Car';
+import type { Hull } from './carSpec';
 import type { ModelPlan } from './checkModel';
 import type { VehicleContext } from './Vehicle';
 
-export const SUPERCAR: CarKind = {
+export const SUPERCAR: CarKind & { hull: Hull } = {
   id: 'supercar', name: 'Lindenmoor Pratincole', numbers: PHYSICS.supercar, gauges: 'supercar', engine: 'supercar',
   hull: {
     nose: { outline: [[1, 0.6], [0.95, 0.78], [0.84, 0.89], [0.62, 0.965], [0.28, 1]], waist: 0.44, lift: 0.04, edges: [[0.92, 0.66, 0.6], [0.7, 0.55, 0.9]] },

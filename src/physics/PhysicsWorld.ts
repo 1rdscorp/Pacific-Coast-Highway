@@ -19,6 +19,8 @@ const VEHICLE = 4;
 const LOOSE = 8;
 const TRAFFIC = 16;
 const BOXES = 32;
+/** Rays of the wheels: what only they may meet touches nothing else. */
+const FEELERS = 64;
 const EVERYTHING = 0xffff;
 const groups = (member: number, touches: number): number => ((member << 16) | touches) >>> 0;
 
@@ -27,7 +29,9 @@ export const COLLIDES = {
   ground: groups(GROUND, EVERYTHING),
   barrier: groups(BARRIER, EVERYTHING),
   vehicle: groups(VEHICLE, EVERYTHING),
-  wheels: groups(VEHICLE, GROUND),
+  wheels: groups(VEHICLE | FEELERS, GROUND),
+  /** The shape of a rock as the wheels feel it, to the last triangle. Bodywork meets a hull in the same place. */
+  felt: groups(GROUND, FEELERS),
   /** Signs that have been knocked off fall on the ground, but cannot jam under a car: LoosePiece.ts pushes them out of its way. */
   loose: groups(LOOSE, GROUND | BARRIER),
   /** Traffic on its path only meets the player and wrecks. It drives above ground and past guardrails without touching them, and never blocks itself. */

@@ -5,7 +5,8 @@
  */
 import { lerp, smoothstep } from '../core/math';
 import { RoadPath } from './RoadPath';
-import type { BywayInfo, RoadChannel } from './types';
+import type { TrailGrid } from './trail/TrailGrid';
+import type { BywayInfo, Difficulty, RoadChannel } from './types';
 
 /** So far along itself it looks whether the other road is still near, metres; and so far beyond the edge of that one it goes over into its own shape. */
 const NEAR = 45;
@@ -20,13 +21,17 @@ export class Byway extends RoadPath {
   readonly id: string;
   readonly name: string;
   /** What it is made of. */
-  readonly kind: 'paved' | 'dirt';
+  readonly kind: BywayInfo['kind'];
+  /** How difficult it is, if it is a trail. */
+  readonly level: Difficulty | null;
   /** It comes back to the highway at its end. Others stop there. */
   readonly returns: boolean;
   /** It leaves the highway, and not another one of these roads. */
   readonly joins: boolean;
   /** Its name where there is little room. */
   readonly short: string;
+  /** The net of its ground, if it is a trail. */
+  net: TrailGrid | null = null;
   /** A square around it, and a little more, map metres. */
   private readonly box = { x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity };
 
@@ -34,6 +39,7 @@ export class Byway extends RoadPath {
     super(channels, info.road.spacing, info.road.verge);
     ({ id: this.id, name: this.name, kind: this.kind, returns: this.returns } = info);
     this.joins = !info.from;
+    this.level = info.level ?? null;
     this.short = info.short ?? info.name;
     const { box } = this;
     for (let k = 0; k < this.count; k++) {

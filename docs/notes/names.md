@@ -15,6 +15,7 @@ stands only in `src/config/trafficModels.ts`, `public/models/models.json` and [M
 - The [list of vehicle makes](https://vpic.nhtsa.dot.gov/api/) that the US road safety agency NHTSA keeps: 12,496 makes, with builders of trailers, motorhomes and motorcycles among them.
 - The names of 6,027 models of 94 well-known makes in the same place, from cars to motorhomes.
 - The page on which Wikipedia lists everything of that name, for those birds that have one.
+- For the two 4x4s, on January 1, 2027: the same list, 7,122 models of 724 makes, and searches for off-road parts, tires, winches and vehicles in games as well.
 
 ## The names in the game
 
@@ -24,6 +25,8 @@ stands only in `src/config/trafficModels.ts`, `public/models/models.json` and [M
 | Merrowby, Tarnwick, Stavelock, Lindenmoor | Makers of all other vehicles, Lindenmoor also of the supercar | Nothing, neither real nor in other games |
 | Whimbrel | The car that you drive | Nothing |
 | Pratincole | The supercar that you drive | Nothing (looked up on December 29, 2026). A family of birds that fly like swallows |
+| Crossbill | The SUV that you drive, built by Stavelock | No vehicle for the road (looked up on January 1, 2027). Ships |
+| Surfbird | The open 4x4 that you drive, built by Tarnwick | No vehicle for the road (looked up on January 1, 2027). A minesweeper and a yacht |
 | Homeward | The truck that you drive | No vehicle. A plain English word |
 | Dunlin | Compact hatchback | No vehicle. A plan for a motorboat, the Devlin Dunlin 22 |
 | Godwit | Fastback sedan | Nothing |
@@ -41,12 +44,27 @@ stands only in `src/config/trafficModels.ts`, `public/models/models.json` and [M
 | Curlew | Tour bus | No vehicle for the road. An airplane |
 | Dowitcher | Travel trailer | Nothing |
 
+## The names of the trails
+
+Looked up on January 1, 2027, with at least two web searches each and in OpenStreetMap. The trails are invented, and so are their names.
+
+| Name | Found |
+|---|---|
+| Fog Meadow | No trail. A street in Pennsylvania, Fog Meadow Lane |
+| Steelhead Crossing | Nothing of that name. The Steelhead Adventure Trail is a long route on forest roads in the north of California |
+| Condor Ladder | Nothing of that name. There is a Condor Trail for 4x4s in California, and a hiking route called the Condor Trail through the Los Padres National Forest |
+
 ## Names that were given up
 
 These belong to real vehicles, so do not take them again.
 
 | Name | Whose it is |
 |---|---|
+| Longspur | [Speeders in a Star Wars game](https://swtor.fandom.com/wiki/Longspur_Sportster) and [their maker](https://starwars.fandom.com/wiki/Longspur_and_Alloi), and a 45-foot model of Cross Creek Ranch |
+| Dipper | [Condoms that a maker of trucks has sold to truck drivers in India](https://en.wikipedia.org/wiki/Dipper_(brand)) |
+| Caracara | [A truck in Grand Theft Auto](https://gta.wiki/w/Caracara) |
+| Nighthawk | Motorcycles by Honda |
+| Flicker, Pintail | Two makes in the list of NHTSA, Flicker Group and Pintail Duck Boats |
 | Swift | [Caravans and motorhomes](https://www.swiftgroup.co.uk/about) of the Swift Group; a small car by Suzuki |
 | Sandpiper | [Trailers by Forest River](https://forestriverinc.com/rvs/brand/Sandpiper/sandpiper-fifth-wheels) |
 | Osprey | [Off-roaders by Osprey Custom 4x4](https://www.classic.com/m/osprey/oc90/); caravans by Avondale |

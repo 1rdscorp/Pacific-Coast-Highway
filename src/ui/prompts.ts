@@ -6,6 +6,7 @@
 import type { Action, DialName } from '../config/controls';
 import { Emitter } from '../core/events';
 import { Controls, MENU_KEY, type Board } from '../input/Controls';
+import { partsOf } from '../input/parts';
 import type { Device } from '../input/Devices';
 import type { Input, Using } from '../input/Input';
 import { ACTION_NAMES } from './actionNames';
@@ -133,7 +134,8 @@ function partOf({ board, code }: Place, action?: Action): PartName {
 export const isGamepad = (board: Board): boolean => board === 'pad' || !!input?.devices.isPad(board);
 
 /** In words, for labels that are only read aloud. */
-export const placeName = (place: Place, action?: Action, exact = true): string => (place.board === 'keys' ? keyNames.aloud(place.code, exact) : partOf(place, action).says);
+export const placeName = (place: Place, action?: Action, exact = true): string => (place.board === 'keys' ? keyNames.aloud(place.code, exact)
+  : partsOf(place.code).map((code) => partOf({ ...place, code }, action).says).join(' and '));
 
 const OTHER_SHIFT: Record<string, string> = { ShiftLeft: 'ShiftRight', ShiftRight: 'ShiftLeft' };
 /** One of the two Shift keys does this, and the other does not. */
@@ -141,7 +143,9 @@ export const onlyOne = ({ board, code }: Place, action?: Action): boolean => !!a
 
 /** A drawing of a key, or of a button. With `exact`, the left Shift key is told apart from the right one. */
 export function cap(place: Place, action?: Action, exact = onlyOne(place, action)): HTMLElement {
-  return place.board === 'keys' ? keycap(place.code, exact) : partCap(partOf(place, action));
+  if (place.board === 'keys') return keycap(place.code, exact);
+  const caps = partsOf(place.code).map((code) => partCap(partOf({ ...place, code }, action)));
+  return caps.length < 2 ? caps[0]! : el('span', { class: 'pair' }, caps[0]!, caps[1]!);
 }
 
 /** Arrow keys are drawn, because the road-sign font has no sideways arrows. Screen readers get words for those and for all other signs. */
@@ -162,6 +166,8 @@ export function partCap({ says, print, icon, look }: PartName): HTMLElement {
 
 /** The button for an action, for buttons on the page, or its key if there is none on what the player has in hand. */
 export const shortcut = (action: Action): HTMLElement => follow(action, 'shortcut');
+/** Of two that are pressed together only the second one, for whoever holds the first already. */
+export const second = (action: Action): HTMLElement => follow(action, 'second');
 /** The same for whatever closes a panel. On a gamepad that is the button that goes back in every menu. */
 export const wayBack = (action: Action): HTMLElement => follow(action, 'back');
 
@@ -169,7 +175,7 @@ export const wayBack = (action: Action): HTMLElement => follow(action, 'back');
  * In a sentence, or at its `beginning`, an action without any key is called by its name, so that the sentence still says something. Elsewhere there is nothing to
  * see. And while the player has a gamepad or a wheel in hand, a sentence says of a key that it is one: B and X are on both.
  */
-type Kind = 'shortcut' | 'back' | 'mention' | 'beginning';
+type Kind = 'shortcut' | 'second' | 'back' | 'mention' | 'beginning';
 
 function follow(what: Named, kind: Kind): HTMLElement {
   const node = el('span', { class: 'does', 'data-does': what, 'data-kind': kind });
@@ -201,6 +207,7 @@ function capsFor(what: Named, kind: Kind): (HTMLElement | string)[] {
   const place = (kind === 'back' && menuPlace('back')) || placesOf(action)[0];
   const told = kind === 'mention' || kind === 'beginning';
   if (!place) return told ? [noKey(`${ACTION_NAMES[action]} (no key)`)] : [];
+  if (kind === 'second') return [cap({ ...place, code: partsOf(place.code).at(-1)! }, action)];
   const apart = told && place.board === 'keys' && inHand() !== 'keys';
   return [...(apart ? [kind === 'beginning' ? 'Key\u00a0' : 'key\u00a0'] : []), cap(place, action)];
 }

@@ -2,6 +2,7 @@
 import { Vector3 } from 'three';
 import { clamp } from '../../core/math';
 import type { Surface } from '../../map/types';
+import { Envelope, type EnvelopeNumbers } from './Envelope';
 import { dry, type Tyre, type Wetted } from './Tyre';
 
 export interface WheelSpec {
@@ -55,6 +56,13 @@ export interface WheelSpec {
   antiDive: number;
   /** Radians the wheel turns to the left for every metre it moves up. */
   toe: number;
+  /** For tyres that climb over rocks: they feel the ground all round instead of straight below the hub. Without this a wheel is meant for roads. */
+  envelope?: EnvelopeNumbers;
+  /**
+   * Both wheels of the axle are tied together by a beam. They lean with it, and the bump stops sit closer together than the wheels: this share of the way. So one wheel gets higher, and the
+   * other one lower, than both could go together.
+   */
+  beam?: { stops: number };
 }
 
 /** Slip, as Tyre.ts counts it, at which the rubber starts to slide and at which all of it does. */
@@ -92,6 +100,15 @@ export class Wheel {
   /** From the centre of mass, world directions: the hub's place at rest, and the contact patch. */
   readonly place = new Vector3();
   readonly contact = new Vector3();
+
+  /** What a tyre feels that wraps itself round the ground, or null. */
+  readonly envelope: Envelope | null;
+  /** For that one: the hub's place at rest, moving on within the tick, the way its axle points, to the left, and what the ground pushes it up with in all, N. */
+  readonly base = new Vector3();
+  readonly axle = new Vector3(1, 0, 0);
+  raised = 0;
+  /** Small bumps under it, metres. */
+  bump = 0;
 
   /** Metres the hub is above its place at rest, and how fast it moves up into the body. */
   lift = 0;
@@ -132,6 +149,7 @@ export class Wheel {
   constructor(readonly spec: WheelSpec) {
     this.set = spec.weight;
     this.spring = spec.spring;
+    this.envelope = spec.envelope ? new Envelope(spec.envelope, spec.radius, spec.width) : null;
   }
 
   /** Lets air in or out of its spring until it carries so much, newtons on the road. */

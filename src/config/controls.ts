@@ -3,6 +3,8 @@
  * from them (src/input/Controls.ts).
  */
 
+import type { VehicleKind } from '../vehicles/Vehicle';
+
 /** Everything that a key or a button can do. */
 export type Action =
   | 'throttle' | 'brake' | 'left' | 'right' | 'handbrake' | 'shiftUp' | 'shiftDown' | 'gearbox' | 'stability'
@@ -11,6 +13,7 @@ export type Action =
   | 'camera' | 'viewSeat' | 'viewHood' | 'viewChase' | 'viewOrbit' | 'instruments'
   | 'lookLeft' | 'lookRight' | 'lookUp' | 'lookDown' | 'lookBack' | 'zoomIn' | 'zoomOut'
   | 'fly' | 'flyUp' | 'flyDown' | 'flyFast'
+  | 'driveMode' | 'lockers' | 'hillDescent' | 'tirePressure' | 'winch' | 'cableIn' | 'cableOut'
   | 'map' | 'help' | 'pause' | 'nextLandmark' | 'previousLandmark' | 'sound' | 'stats';
 
 /** What each action is worked with: keys, or the parts of a gamepad or wheel. The first one is shown on buttons and in messages. */
@@ -31,6 +34,13 @@ export const DEFAULT_KEYS: Bindings = {
   trailer: ['KeyG'],
   mirrors: ['KeyZ'],
   antiLock: ['KeyX'], // the truck has no stability control, so there X is for its anti-lock brakes
+  driveMode: ['KeyV'], // the first three are on keys that only the truck needs otherwise
+  lockers: ['KeyG'],
+  hillDescent: ['KeyZ'],
+  tirePressure: ['Quote'],
+  winch: ['Backslash'], // these three lie side by side
+  cableIn: ['BracketRight'],
+  cableOut: ['BracketLeft'],
   autodrive: ['KeyP'],
   reset: ['KeyR'],
   headlights: ['Digit5'],
@@ -68,7 +78,8 @@ export const DEFAULT_KEYS: Bindings = {
 
 /**
  * An Xbox-style gamepad. Browsers give the buttons and sticks of all such gamepads the same numbers. "b7" is button 7, "a0-" and "a0+" are
- * the two ways of axis 0; src/input/parts.ts knows them all.
+ * the two ways of axis 0; src/input/parts.ts knows them all. "b4&b12" is button 12 while button 4 is held: in the 4x4s the left bumper, which only the truck needs otherwise, gives a second meaning to
+ * the direction pad, A, B and X.
  */
 export const DEFAULT_PAD: Bindings = {
   throttle: ['b7'], // right trigger
@@ -84,6 +95,13 @@ export const DEFAULT_PAD: Bindings = {
   trailer: [],
   mirrors: ['b13'], // down on the direction pad, in the truck
   antiLock: [],
+  driveMode: ['b4&b12'], // left bumper, and up on the direction pad
+  lockers: ['b4&b15'],
+  hillDescent: ['b4&b13'],
+  tirePressure: ['b4&b14'],
+  winch: ['b4&b0'],
+  cableIn: ['b4&b1'],
+  cableOut: ['b4&b2'],
   autodrive: ['b12'], // up on the direction pad
   reset: ['b3'], // Y
   headlights: [], // these three look after themselves, and there is no button left for them
@@ -124,25 +142,28 @@ export const DEFAULT_PAD: Bindings = {
  * only matters in the view from all around. There it goes before anything on the same button that can wait until the player looks from somewhere else:
  * parking brake, gears and horn cannot, but what is 'aside' can, and so can the switches of one vehicle.
  */
-type Group = 'driving' | 'aside' | 'car' | 'truck' | 'flying' | 'around';
+type Group = 'driving' | 'aside' | 'car' | '4x4' | 'truck' | 'flying' | 'around';
 const ONLY: Partial<Record<Action, Group>> = {
   handbrake: 'driving', shiftUp: 'driving', shiftDown: 'driving', gearbox: 'driving', stability: 'car', engineBrake: 'truck', trailer: 'truck', mirrors: 'truck',
   antiLock: 'truck', autodrive: 'aside', headlights: 'aside', highBeams: 'aside', wipers: 'aside', signalLeft: 'aside', signalRight: 'aside', hazards: 'aside', horn: 'driving',
+  driveMode: '4x4', lockers: '4x4', hillDescent: '4x4', tirePressure: '4x4', winch: '4x4', cableIn: '4x4', cableOut: '4x4',
   instruments: 'aside', lookBack: 'aside', flyUp: 'flying', flyDown: 'flying', flyFast: 'flying', zoomIn: 'around', zoomOut: 'around',
 };
 const APART: Record<Group, readonly Group[]> = {
-  driving: ['flying'], aside: ['flying', 'around'], car: ['truck', 'flying', 'around'], truck: ['car', 'flying', 'around'],
-  flying: ['driving', 'aside', 'car', 'truck', 'around'], around: ['aside', 'car', 'truck', 'flying'],
+  driving: ['flying'], aside: ['flying', 'around'], car: ['truck', 'flying', 'around'], '4x4': ['truck', 'flying', 'around'], truck: ['car', '4x4', 'flying', 'around'],
+  flying: ['driving', 'aside', 'car', '4x4', 'truck', 'around'], around: ['aside', 'car', '4x4', 'truck', 'flying'],
 };
 export const canShare = (a: Action, b: Action): boolean => {
   const [one, other] = [ONLY[a], ONLY[b]];
   return !!one && !!other && APART[one].includes(other);
 };
+/** Which vehicles those are that only some have. A 4x4 has all that a car has. */
+const FOR: Partial<Record<Group, readonly VehicleKind[]>> = { car: ['car', '4x4'], '4x4': ['4x4'], truck: ['truck'] };
 /** Whether an action is for this vehicle. */
-export const suits = (a: Action, vehicle: 'car' | 'truck'): boolean => ONLY[a] !== (vehicle === 'car' ? 'truck' : 'car');
+export const suits = (a: Action, vehicle: VehicleKind): boolean => FOR[ONLY[a]!]?.includes(vehicle) ?? true;
 
 /** Of several actions on one key: those that are meant in this vehicle, and in the view from all around or in another one. */
-export function meant(all: readonly Action[], vehicle: 'car' | 'truck', around: boolean): readonly Action[] {
+export function meant(all: readonly Action[], vehicle: VehicleKind, around: boolean): readonly Action[] {
   const [zooms, others] = [all.filter((a) => ONLY[a] === 'around'), all.filter((a) => ONLY[a] !== 'around')];
   if (around ? zooms.length : !others.length) return zooms;
   const suited = others.filter((a) => suits(a, vehicle));
@@ -209,7 +230,7 @@ export const FEEL = {
    * Braking with a trigger or a pedal: the brakes get its way to this power. In the car nearly all braking happens in the first third of the
    * pedal's way, so it needs a finer beginning. The valve under the pedal of the truck has that already.
    */
-  brake: { car: 1.6, truck: 1.1 },
+  brake: { car: 1.6, '4x4': 1.6, truck: 1.1 },
   /**
    * What counts as a movement, and not as trembling: of a stick or a trigger, of a pedal, and of a steering wheel, there in degrees, but at least
    * `wheelLeast` of its way from the middle to the end.

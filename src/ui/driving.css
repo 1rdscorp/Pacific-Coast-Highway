@@ -85,7 +85,7 @@
 }
 
 /* The dashboard itself can be read, or the player has put the instruments away: the speed limit stands alone. */
-.display.bare :is(.dials, .truck, .lamps) { display: none; }
+.display.bare :is(.dials, .truck, .offroad, .lamps) { display: none; }
 .display.bare .car { grid-template: 'tag' 'limit'; justify-items: start; }
 
 /*

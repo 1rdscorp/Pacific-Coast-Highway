@@ -65,7 +65,7 @@ export class TestTrack<V extends Car | Truck = Car> {
     const height = (x: number, z: number): number => bank * x + grade * z;
     const sample = (x: number, z: number): GroundSample => ({
       height: height(x, z), nx: normal.x, ny: normal.y, nz: normal.z, surface: typeof surface === 'function' ? surface(x, z) : surface,
-      onRoad: true, bridge: false, s: line === undefined ? null : z, d: line === undefined ? null : x - line,
+      onRoad: true, bridge: false, s: line === undefined ? null : z, d: line === undefined ? null : x - line, water: 0,
     });
     const said: string[] = [];
     /** `options` may be changed while the test runs: it can begin to rain. */

@@ -1,13 +1,15 @@
 /** The vehicles that a player can choose. */
 import { PHYSICS } from '../config/physics';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
+import { createOpen4x4 } from './Open4x4';
 import { createSedan } from './Sedan';
 import { createSupercar } from './Supercar';
+import { createSuv } from './Suv';
 import { createTruck } from './Truck';
 import type { LoadName } from './truckSpec';
 import type { Vehicle, VehicleContext } from './Vehicle';
 
-export type VehicleId = 'car' | 'supercar' | 'truck-empty' | 'truck-full';
+export type VehicleId = 'car' | 'supercar' | 'suv' | 'open4x4' | 'truck-empty' | 'truck-full';
 
 export interface VehicleChoice {
   id: VehicleId;
@@ -27,10 +29,13 @@ function truck(load: LoadName): VehicleChoice {
 }
 
 export const isTruck = (vehicle: VehicleId): boolean => vehicle.startsWith('truck');
+export const is4x4 = (vehicle: VehicleId): boolean => vehicle === 'suv' || vehicle === 'open4x4';
 
 export const VEHICLES: readonly VehicleChoice[] = [
   { id: 'car', name: 'Car', note: 'Sedan', models: ['sedan'], create: createSedan },
   { id: 'supercar', name: 'Supercar', note: 'V12', models: ['supercar'], create: createSupercar },
+  { id: 'suv', name: 'SUV', note: '4x4 with a V6', models: ['suv'], create: createSuv },
+  { id: 'open4x4', name: 'Open 4x4', note: 'Short, no roof', models: ['open4x4'], create: createOpen4x4 },
   truck('empty'),
   truck('full'),
 ];

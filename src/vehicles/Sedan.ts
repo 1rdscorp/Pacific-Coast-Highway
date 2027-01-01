@@ -2,10 +2,11 @@
 import { PHYSICS } from '../config/physics';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { carPlan, createCar, type Car, type CarKind } from './Car';
+import type { Hull } from './carSpec';
 import type { ModelPlan } from './checkModel';
 import type { VehicleContext } from './Vehicle';
 
-export const SEDAN: CarKind = {
+export const SEDAN: CarKind & { hull: Hull } = {
   id: 'sedan', name: 'Dovemont Whimbrel', numbers: PHYSICS.sedan, gauges: 'car', engine: 'sedan',
   hull: {
     nose: { outline: [[1, 0.62], [0.97, 0.79], [0.86, 0.9], [0.68, 0.962], [0.3, 1]], waist: 0.45, lift: 0.04, edges: [[0.93, 0.64, 0.6], [0.76, 0.55, 0.93]] },

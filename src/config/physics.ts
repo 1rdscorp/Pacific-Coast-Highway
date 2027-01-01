@@ -709,6 +709,295 @@ export const PHYSICS = {
     },
   },
 
+  /** The SUV, a 4x4 on a frame. */
+  suv: {
+    mass: 2235, // 4,750 lb curb (Toyota) + 80 kg driver = 4,927 lb. C/D weighed 4,767, Motor Trend 4,631
+    weightOnFront: 0.52, // Motor Trend 53/47, NHTSA 51.6/48.4 as delivered
+    centerOfMassHeight: 0.72, // SSF 1.12 from NHTSA's 24.6% and 1.605 m of track: 0.716 m
+    drive: 'all' as 'front' | 'rear' | 'all', // the transfer case decides which axles pull
+    /** Low range of the transfer case, and how closely two sides have to turn alike before teeth find each other, rad/s. */
+    transfer: { low: 2.566, meshes: 1.5 },
+    /** Tires that feel the ground all round: rays in each of three fans, radius of the rim, meters, and the springs of the rim and of the side wall, N/m. */
+    rocks: { spokes: 11, rim: 0.235, rimSpring: 1.5e6, sideSpring: 180000 },
+    offroad: {
+      shape: 'suv' as 'suv' | 'open',
+      lockers: 1, // 1: rear axle, 2: both
+      psi: { road: 32, trail: 22, sand: 15 },
+      swayBar: false, // the one in front can be let go
+      skidPlates: 0.4, // friction of steel on rock and dirt
+      /** Radians at which the display turns yellow and red. */
+      marks: { pitch: [0.44, 0.61] as [number, number], roll: [0.44, 0.56] as [number, number] },
+    },
+    inertia: { pitch: 4050, yaw: 4200, roll: 920 }, // scaled from the 1998 4Runner and 1991 Land Cruiser that NHTSA measured
+    airDrag: 0.7, // EPA coast-down C = 0.70 to 0.78 N/(m/s)^2; Cd 0.36 x 2.9 m^2 alone would be 0.63
+    downforce: { front: 0, rear: 0 },
+    pulls: 2.4,
+    size: { width: 1.925, height: 1.816, length: 4.859 }, // 75.8, 71.5, 191.3 in
+    wheelbase: 2.789, // 109.8 in
+    track: { front: 1.605, rear: 1.605 }, // 63.2 in
+    bodyAhead: -0.1, // estimate: 0.93 m of overhang in front, 1.14 behind. Fit it to the model
+    groundClearance: 0.285, // the belly half way between the axles, for 24 degrees of breakover. The axle hangs lower: 0.244 (9.6 in)
+    // All of `views` is a first guess from the height of the real cabin. It has to fit the model
+    views: {
+      hood: [0, 1.42, 1.25],
+      driver: [0.38, 1.49, 0.05],
+      back: { at: [0.08, 1.5, 0.1], turn: -3.1, down: 0.07 },
+      chase: { aim: [0, 1.35, 0.1], behind: 7.2, above: 1.9 },
+      mirrors: {
+        inside: { at: [0, 1.56, 0.42], shape: 3.5, out: 0, down: 0.03, across: 0.43, curve: Infinity, detail: 2 },
+        left: { at: [1.02, 1.33, 0.62], shape: 1.2, out: 0.09, down: 0.05, across: 0.25, curve: Infinity },
+        right: { at: [-1.02, 1.33, 0.58], shape: 1.2, out: 0.13, down: 0.06, across: 0.34, curve: 1.4 },
+      },
+    },
+    bodyFriction: 0.5, // painted body and plastic. Skid plates are 0.4, see the further settings
+    wheels: {
+      radius: 0.401, // P265/70R17, 31.6 in
+      width: 0.265,
+      mass: { front: 62, rear: 90 }, // estimate: tire and wheel 31, brake 14, rest links or half of the solid axle
+      inertia: 3.0, // estimate; the Army's lab used 2.15 for a 29 in tire
+      spring: 241000, // at 32 psi: Rhyne's formula set to what CRREL measured
+      damping: 140,
+    },
+    tires: {
+      grip: { across: 1.0, along: 1.0 }, // all-terrain. Tuned to 0.71 to 0.76 g and 127 to 134 ft from 60
+      nominalLoad: 5500,
+      loadSensitivity: { across: 0.16, along: 0.08 },
+      stiffness: { across: 13.5, along: 15 }, // estimate: tall sidewall and soft blocks, three quarters of the sedan's
+      stiffnessLimit: 1.7,
+      peakAngle: 0.155, // estimate, 9 degrees
+      carcass: { along: 380000, across: 120000 },
+      trail: 0.036,
+      tread: 10, // 12 to 13/32 in when new
+      floats: 27, // 32 psi
+    },
+    suspension: {
+      front: {
+        rideFrequency: 1.14, // about 170 lb/in at the wheel: a 560 to 590 lb/in coil at a lever of 0.55
+        bump: 0.26, rebound: 0.5,
+        antiRollBar: 21000, // tuned to 7.6 degrees of lean per g: these lean a lot
+        rollCenter: 0.11, antiDive: 0.06, rollSteer: 0.07,
+        up: 0.09, down: 0.11, // 7.9 in together (FJ Cruiser, same front end: 7.87 in)
+      },
+      rear: {
+        rideFrequency: 1.12, // 150 lb/in
+        bump: 0.28, rebound: 0.55,
+        antiRollBar: -4500, // less than nothing: the springs of a solid axle stand closer together than its wheels (the truck does the same)
+        rollCenter: 0.42, // the height of the side rod
+        antiDive: 0.15, rollSteer: 0.04,
+        up: 0.1, down: 0.14, // 9.4 in together at the wheel (FJ Cruiser: 9.1 in)
+      },
+      knee: 0.25, aboveKnee: 0.55,
+      stop: 110000, rubber: 0.045, metal: 9,
+    },
+    rim: { caster: 0.03, scrub: 0.012, lifts: 0.01, hands: 0.19, friction: 0.3, parking: 0.35, damper: [0.7, 5], returns: 1.9, road: 0.15 }, // gives about as many N m as the sedan
+    steering: {
+      maxAngle: 0.63, // turning circle 37.6 ft, real 37.4
+      ratio: 17.5, // Toyota says 18.4 with a variable rack
+      ackermann: 0.6, compliance: 3e-6, wheelRate: 1.5,
+      corneringLimit: 0.8, reversingLimit: 0.3, slipLimit: 1.05, slipLimitBetween: [3, 8] as [number, number],
+      turnTime: { slow: 0.6, fast: 0.95 }, returnTime: { slow: 0.4, fast: 0.5 },
+      stick: { turnTime: { slow: 0.5, fast: 0.4 }, returnTime: { slow: 0.35, fast: 0.25 } },
+      hurries: 1,
+    },
+    brakes: {
+      strength: 1.45, front: 0.7, lag: 0.14, // discs of 13.3 and 12.3 in; a long soft pedal
+      parking: 2600, hold: 0.45,
+      abs: { release: 0.18, apply: 0.1, releaseRate: 14, applyRate: 5, offBelow: 1.8 },
+    },
+    /** 4.0 liters, six cylinders in a V, 270 hp at 5,600 rpm, 377 N m at 4,400. */
+    engine: {
+      torque: [ // the two published points are exact, the rest is the usual shape of such an engine
+        [600, 190], [1000, 262], [1500, 300], [2000, 322], [2500, 338], [3000, 350], [3500, 362], [4000, 373], [4400, 377], [5000, 365], [5600, 343], [6000, 315], [6400, 270],
+      ] as [number, number][],
+      drag: [[600, 30], [1000, 34], [2000, 40], [3000, 47], [4000, 57], [5000, 70], [6200, 88]] as [number, number][], // the sedan's, by displacement
+      inertia: 0.28, idleRpm: 680, redline: 5900, limitRpm: 6100, limiterBand: 150, response: 0.1,
+      pedal: [[0, 0], [0.04, 0.05], [0.1, 0.1], [0.15, 0.16], [0.2, 0.25], [0.3, 0.38], [0.4, 0.6], [0.5, 0.82], [0.6, 0.92], [1, 1]] as [number, number][],
+    },
+    gearbox: {
+      ratios: [3.52, 2.042, 1.4, 1.0, 0.716], reverse: 3.224, finalDrive: 3.727, // Toyota
+      efficiency: 0.88, inertia: 0.07,
+      converter: {
+        capacity: 0.0058, // stalls near 2,250 rpm; the same gearbox behind a 4.7 liter: 2,150 +-150
+        grip: [[0, 1], [0.5, 0.91], [0.6, 0.87], [0.7, 0.81], [0.8, 0.71], [0.87, 0.57], [0.92, 0.4], [0.94, 0.31], [0.96, 0.17], [0.97, 0.06], [1, 0]] as [number, number][],
+        gain: [[0, 1.86], [0.5, 1.38], [0.6, 1.28], [0.7, 1.19], [0.8, 1.11], [0.87, 1.05], [0.93, 1], [1, 1]] as [number, number][],
+      },
+      lockUp: { fromGear: 3, aboveRpm: 1150, torque: 480, perRadian: 32, seconds: 0.5 },
+      shiftUp: [[0.12, 1500], [0.25, 1750], [0.35, 2100], [0.45, 2700], [0.55, 3400], [0.65, 4100], [1, 5600]] as [number, number][],
+      skips: 3, shiftDown: 0.62, // wider steps between its five gears
+      shiftTime: { gentle: 0.55, quick: 0.42 }, takesUp: 700, // "shifts sluggishly" (C/D)
+      memory: { hold: [[2000, 2.2], [3000, 1.2], [4500, 0.4]] as [number, number][], fade: 0.4 },
+      descent: 0.35,
+      keep: { beforeDown: 0.3, pressing: 0.4, afterDown: 3, afterUp: 0.5, further: 0.15, higher: 1.3 },
+      bend: 2.2, spare: 0.72, lowestRpm: 950, handBack: 8,
+    },
+    stability: {
+      tolerance: 0.08, tolerancePull: 1.6, toleranceShare: 0.06, drift: 0.09,
+      tail: { gain: 14000, most: 4200 }, nose: { gain: 5200, most: 2000 }, letGo: { gain: 5, least: 0.15 },
+      above: 5, possible: 0.9, answer: 0.13,
+      traction: { slip: 0.08, speed: 0.4, brake: 1400, cut: 3, most: 4, giveBack: 2 },
+    },
+    pedals: {
+      pullAway: [[0, 0], [0.25, 0.35], [1, 1]] as [number, number][],
+      cruise: [[0, 0], [0.3, 0.4], [0.8, 0.5], [3, 0.55], [3.8, 1]] as [number, number][],
+      cruising: 13, reverse: 0.3,
+      brake: [[0, 0], [0.15, 0.15], [0.45, 0.3], [0.8, 1]] as [number, number][],
+      release: { throttle: 0.12, brake: 0.25 },
+    },
+    reversePedal: 0.3, reverseKey: 0.33,
+    topSpeed: 51, // 114 mph, governor (C/D)
+    reverseTopSpeed: 9,
+    vitals: {
+      tank: 23, // gallons, Toyota
+      fuel: 0.8, reserve: 0.05, heat: 118e6, efficiency: 0.3, accessories: 1500, odometer: 11204,
+      cooling: {
+        start: 192, air: 64, share: 0.27, mass: 85000, thermostat: [188, 212] as [number, number],
+        radiator: { still: 20, moving: 38, fan: 150 }, fan: { on: 208, off: 198 }, most: 230,
+      },
+    },
+  },
+
+  /** The open 4x4: short, two beam axles. */
+  open4x4: {
+    mass: 1965, // 4,145 lb curb (Jeep, two-door Rubicon, V6, automatic) + 85 kg driver = 4,332 lb
+    weightOnFront: 0.51, // owners' scales: "nearly 50/50"; the four-door's sheet says 53/47
+    centerOfMassHeight: 0.745, // SSF 1.09 from NHTSA's 27.9% gives 0.733 m; +12 mm for the larger tires
+    drive: 'all' as 'front' | 'rear' | 'all', // the transfer case decides which axles pull
+    /** Low range of the transfer case, and how closely two sides have to turn alike before teeth find each other, rad/s. */
+    transfer: { low: 4.0, meshes: 1.5 },
+    /** Tires that feel the ground all round: rays in each of three fans, radius of the rim, meters, and the springs of the rim and of the side wall, N/m. */
+    rocks: { spokes: 11, rim: 0.235, rimSpring: 1.5e6, sideSpring: 180000 },
+    offroad: {
+      shape: 'open' as 'suv' | 'open',
+      lockers: 2, // 1: rear axle, 2: both
+      psi: { road: 37, trail: 22, sand: 15 },
+      swayBar: true, // the one in front can be let go
+      skidPlates: 0.4, // friction of steel on rock and dirt
+      /** Radians at which the display turns yellow and red. */
+      marks: { pitch: [0.44, 0.61] as [number, number], roll: [0.44, 0.56] as [number, number] },
+    },
+    inertia: { pitch: 2950, yaw: 3150, roll: 820 }, // scaled from the 1987/88 Wrangler, CJ-7 and Bronco II that NHTSA measured
+    airDrag: 0.86, // EPA coast-down of the two-door: 0.68 on road tires and low; +25% for larger tires, height and no top
+    downforce: { front: 0, rear: 0 },
+    pulls: 2.5,
+    size: { width: 1.875, height: 1.868, length: 4.237 }, // 73.8, 73.6, 166.8 in with the spare wheel
+    wheelbase: 2.46, // 96.8 in
+    track: { front: 1.598, rear: 1.598 }, // 62.9 in (64.4 in since 2024)
+    bodyAhead: -0.147, // overhang 0.742 m in front, 1.036 behind, spare wheel included
+    groundClearance: 0.29, // the belly, for 27.8 degrees of breakover. The axles hang lower: 0.274 (10.8 in)
+    views: { // a first guess. It has to fit the model
+      hood: [0, 1.5, 0.75],
+      driver: [0.36, 1.58, -0.12],
+      back: { at: [0.08, 1.6, -0.06], turn: -3.1, down: 0.08 },
+      chase: { aim: [0, 1.35, -0.05], behind: 6.4, above: 1.9 },
+      mirrors: {
+        inside: { at: [0, 1.66, 0.27], shape: 3.5, out: 0, down: 0.03, across: 0.43, curve: Infinity, detail: 2 },
+        left: { at: [0.98, 1.42, 0.42], shape: 1.1, out: 0.09, down: 0.05, across: 0.24, curve: Infinity },
+        right: { at: [-0.98, 1.42, 0.38], shape: 1.1, out: 0.13, down: 0.06, across: 0.34, curve: 1.4 },
+      },
+    },
+    bodyFriction: 0.5,
+    wheels: {
+      radius: 0.416, // LT285/70R17, 32.8 in
+      width: 0.285,
+      mass: { front: 125, rear: 112 }, // estimate: tire 23 kg (50.3 lb), wheel 10 to 12, brake 15 to 19, rest half of a solid axle
+      inertia: 3.9, // estimate
+      spring: 288000, // at 37 psi, as above
+      damping: 160,
+    },
+    tires: {
+      grip: { across: 0.89, along: 0.88 }, // tuned to 0.68 g and 203 to 212 ft from 70: these tires are poor on asphalt
+      nominalLoad: 5000,
+      loadSensitivity: { across: 0.15, along: 0.08 },
+      stiffness: { across: 11.5, along: 13 }, // estimate
+      stiffnessLimit: 1.8,
+      peakAngle: 0.175, // estimate, 10 degrees
+      carcass: { along: 360000, across: 110000 },
+      trail: 0.04,
+      tread: 12, // 15/32 in
+      floats: 28, // 37 psi
+    },
+    suspension: {
+      front: {
+        rideFrequency: 1.05, // 123 to 125 lb/in (dyno of a spring maker)
+        bump: 0.3, rebound: 0.55,
+        antiRollBar: 9000, // connected. Disconnected: -6000
+        rollCenter: 0.45, // the height of the track bar
+        antiDive: 0.1, rollSteer: 0.03,
+        up: 0.125, down: 0.19, // what it takes for a ramp travel index of 890
+      },
+      rear: {
+        rideFrequency: 1.24, // 172 to 174 lb/in
+        bump: 0.3, rebound: 0.58, antiRollBar: -6500, rollCenter: 0.5, antiDive: 0.15, rollSteer: 0.03, up: 0.125, down: 0.19,
+      },
+      knee: 0.25, aboveKnee: 0.55,
+      stop: 110000, rubber: 0.05, metal: 9,
+    },
+    rim: { caster: 0.04, scrub: 0.016, lifts: 0.01, hands: 0.17, friction: 0.35, parking: 0.35, damper: [0.9, 6], returns: 2.0, road: 0.17 },
+    steering: {
+      maxAngle: 0.62, // turning circle 34.4 ft, real 34.5 (2018) and 32.7 (2026)
+      ratio: 17.4, // Jeep; 3.6 turns from lock to lock
+      ackermann: 0.6, compliance: 4e-6, wheelRate: 1.5,
+      corneringLimit: 0.78, reversingLimit: 0.3, slipLimit: 1.05, slipLimitBetween: [3, 8] as [number, number],
+      turnTime: { slow: 0.6, fast: 0.95 }, returnTime: { slow: 0.4, fast: 0.5 },
+      stick: { turnTime: { slow: 0.5, fast: 0.4 }, returnTime: { slow: 0.35, fast: 0.25 } },
+      hurries: 1,
+    },
+    brakes: {
+      strength: 1.3, front: 0.68, lag: 0.14, // discs of 330 x 28 and 342 x 14 mm
+      parking: 2400, hold: 0.45,
+      abs: { release: 0.18, apply: 0.1, releaseRate: 14, applyRate: 5, offBelow: 1.8 },
+    },
+    /** 3.6 liters, six cylinders in a V, 285 hp at 6,400 rpm, 353 N m at 4,800; 90% of that from 1,800 to 6,400. */
+    engine: {
+      torque: [
+        [700, 200], [1000, 262], [1500, 302], [1800, 318], [2500, 327], [3000, 333], [3500, 340], [4000, 347], [4400, 352], [4800, 353], [5200, 350], [5800, 337], [6400, 317], [6700, 300],
+      ] as [number, number][],
+      drag: [[700, 25], [1000, 28], [2000, 34], [3000, 41], [4000, 50], [5000, 62], [6700, 86]] as [number, number][],
+      inertia: 0.24, idleRpm: 700, redline: 6500, limitRpm: 6600, limiterBand: 150, response: 0.09,
+      pedal: [[0, 0], [0.04, 0.05], [0.1, 0.1], [0.15, 0.17], [0.2, 0.27], [0.3, 0.42], [0.4, 0.66], [0.5, 0.86], [0.6, 0.94], [1, 1]] as [number, number][],
+    },
+    gearbox: {
+      ratios: [4.71, 3.13, 2.1, 1.67, 1.28, 1.0, 0.84, 0.67], reverse: 3.3, finalDrive: 4.1, // Jeep (its sheet of 2018 says 3.53 for reverse, later ones 3.30)
+      efficiency: 0.82, inertia: 0.05,
+      converter: {
+        capacity: 0.0049, // stalls near 2,450 rpm: estimate, nothing published
+        grip: [[0, 1], [0.5, 0.91], [0.6, 0.87], [0.7, 0.81], [0.8, 0.71], [0.87, 0.57], [0.92, 0.4], [0.94, 0.31], [0.96, 0.17], [0.97, 0.06], [1, 0]] as [number, number][],
+        gain: [[0, 1.86], [0.5, 1.38], [0.6, 1.28], [0.7, 1.19], [0.8, 1.11], [0.87, 1.05], [0.93, 1], [1, 1]] as [number, number][],
+      },
+      lockUp: { fromGear: 2, aboveRpm: 1100, torque: 450, perRadian: 32, seconds: 0.35 },
+      shiftUp: [[0.12, 1450], [0.25, 1650], [0.35, 2000], [0.45, 2600], [0.55, 3400], [0.65, 4200], [1, 6350]] as [number, number][],
+      skips: 4, shiftDown: 0.75, shiftTime: { gentle: 0.35, quick: 0.25 }, takesUp: 800,
+      memory: { hold: [[2000, 2.2], [3000, 1.2], [4500, 0.4]] as [number, number][], fade: 0.4 },
+      descent: 0.35,
+      keep: { beforeDown: 0.3, pressing: 0.4, afterDown: 3, afterUp: 0.5, further: 0.15, higher: 1.3 },
+      bend: 2.2, spare: 0.72, lowestRpm: 950, handBack: 8,
+    },
+    stability: {
+      tolerance: 0.08, tolerancePull: 1.6, toleranceShare: 0.06, drift: 0.09,
+      tail: { gain: 11000, most: 3600 }, nose: { gain: 4200, most: 1800 }, letGo: { gain: 5, least: 0.15 },
+      above: 5, possible: 0.9, answer: 0.13,
+      traction: { slip: 0.08, speed: 0.4, brake: 1400, cut: 3, most: 4, giveBack: 2 },
+    },
+    pedals: {
+      pullAway: [[0, 0], [0.25, 0.35], [1, 1]] as [number, number][],
+      cruise: [[0, 0], [0.3, 0.4], [0.8, 0.5], [3, 0.55], [3.8, 1]] as [number, number][],
+      cruising: 13, reverse: 0.3,
+      brake: [[0, 0], [0.15, 0.15], [0.45, 0.3], [0.8, 1]] as [number, number][],
+      release: { throttle: 0.12, brake: 0.25 },
+    },
+    reversePedal: 0.3, reverseKey: 0.33,
+    topSpeed: 44.5, // 99 mph: limited for the sake of its tires (Parkers)
+    reverseTopSpeed: 9,
+    vitals: {
+      tank: 18.5, // gallons, Jeep
+      fuel: 0.8, reserve: 0.05, heat: 118e6, efficiency: 0.3, accessories: 1500, odometer: 11204,
+      cooling: {
+        start: 192, air: 64, share: 0.27, mass: 85000, thermostat: [188, 212] as [number, number],
+        radiator: { still: 20, moving: 38, fan: 150 }, fan: { on: 208, off: 198 }, most: 230,
+      },
+    },
+  },
+
   /**
    * The semi truck: a tractor with a sleeper and three axles. After changing something, `npm run measure -- truck` puts it through
    * its tests and compares it with real trucks. docs/TRUCK.md says which number to turn for which effect. What has no comment here

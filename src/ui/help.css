@@ -18,9 +18,9 @@
 .legend .lamp { flex: none; width: 1.9rem; height: 1.9rem; border-radius: 0.35rem; }
 
 /* Samples of what the display shows, and what it means */
-.help :is(.dials, .truck) { box-shadow: none; }
-.help .truck { display: grid; }
-.help :is(.dials, .truck) + * { margin-top: 0.6rem; }
+.help :is(.dials, .truck, .offroad) { box-shadow: none; }
+.help :is(.truck, .offroad) { display: grid; }
+.help :is(.dials, .truck, .offroad) + * { margin-top: 0.6rem; }
 .letters { display: grid; gap: 0.1rem; margin-top: 0.5rem; }
 .letters div { display: flex; gap: 0.6rem; }
 .letters dt { flex: none; width: 1.1em; font-weight: 800; text-align: center; }

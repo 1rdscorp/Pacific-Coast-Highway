@@ -1,4 +1,5 @@
 /** Shapes of the files written by tools/map. docs/MAP_FORMAT.md explains them in words. */
+import type { Obstacle } from './trail/relief';
 
 export type Side = 'l' | 'r'; // left or right of the road when heading along the route (increasing s)
 
@@ -13,6 +14,8 @@ export interface CatalogEntry {
   path?: string;
   /** Likewise the deliveries and lessons there. A section without them has only Free Drive. */
   course?: string;
+  /** And the ruts, rocks and ledges of its trails. */
+  trails?: string;
 }
 export interface Catalog {
   format: number;
@@ -50,13 +53,27 @@ export interface RockStop {
   kind: readonly [blocks: number, slabs: number, crumble: number];
 }
 
+/** As on the signs: a green circle, a blue square, a black diamond. */
+export type Difficulty = 'easy' | 'medium' | 'difficult';
+
+/** What makes a trail out of a smooth path: trails.json has one for each, written by hand. trail/relief.ts makes the ground from it, and docs/MAP_FORMAT.md explains it. */
+export interface TrailShape {
+  /** Metres between the lowest and the highest spots of the plain trail. */
+  rough: number;
+  obstacles: readonly Obstacle[];
+  /** Posts for the winch where neither a tree nor a boulder stands: metres along the trail, and to the right of its middle. */
+  posts?: readonly { s: number; d: number }[];
+}
+
 /** A road that leaves the highway and can be driven like it: Byway.ts. */
 export interface BywayInfo {
   id: string;
   name: string;
   /** The same with fewer words, for a small button. */
   short?: string;
-  kind: 'paved' | 'dirt';
+  kind: 'paved' | 'dirt' | 'trail';
+  /** Of a trail: only a 4x4 gets through, more or less easily. */
+  level?: Difficulty;
   /** It leaves another one of them, which stands before it in the list, and not the highway. */
   from?: string;
   returns: boolean;
@@ -134,6 +151,9 @@ export interface SignInfo {
   road_y: number;
 }
 
+/** A small creek. Its points lie a metre apart, downstream: x and z on the map, height of the water, its width and its depth in the middle, metres. */
+export interface CreekInfo { id: string; points: [x: number, z: number, level: number, width: number, depth: number][] }
+
 /** An oriented box from an OSM building footprint. */
 export interface BuildingInfo {
   x: number; z: number; y: number; foot: number;
@@ -158,6 +178,7 @@ export interface Features {
   /** Where traffic turns off and comes from. A map can do without. */
   sideRoads?: SideRoadInfo[];
   curves: CurveInfo[];
+  creeks?: CreekInfo[];
 }
 
 /** `packed` is the smooth, hard track of a dirt road. */

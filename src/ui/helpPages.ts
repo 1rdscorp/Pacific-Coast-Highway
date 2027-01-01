@@ -1,9 +1,9 @@
 /** What the help panel says, page by page: every key, what the dashboard shows, how to handle the truck, how to drive in rain, in fog and at night, and how to get along with the others. */
 import { STARS } from '../config/modes';
-import { allDark, type Dash } from '../vehicles/Vehicle';
+import { allDark, type Dash, type OffroadDash } from '../vehicles/Vehicle';
 import { drawing, el } from './dom';
 import { Instruments } from './Instruments';
-import { allControls, automaticControls, ControlsList, signalControls } from './keyList';
+import { allControls, automaticControls, ControlsList, ONLY_4X4, signalControls } from './keyList';
 import { ARROWS, COMING_AND_GOING, LAMPS, lampPlate } from './lamps';
 import { withKeys } from './prompts';
 import { CAR, LEGS, TRACTOR, van } from './silhouettes';
@@ -20,6 +20,18 @@ const EXAMPLE: Dash = {
   },
   fuel: 0.7, coolant: 195, odometer: 0,
 };
+/** A 4x4 that crawls down a steep place, leaning to one side. */
+const FOUR: OffroadDash = {
+  shape: 'suv', drive: '4L', shifting: false, rearLocked: true, frontLocked: false, locking: false, descent: { on: true, holds: true, mph: 3 }, tires: { set: 'trail', psi: 18, changing: false },
+  swayBar: null, winch: { hooked: false, feet: 0, turns: null }, pitch: -0.3, roll: 0.17, marks: { pitch: [0.44, 0.61], roll: [0.44, 0.56] },
+};
+/** The rows of its gauges. */
+const SWITCHES: [name: string, says: string][] = [
+  ['Drive', '2H for the highway, 4H for dirt, 4L to crawl.'],
+  ['Lockers', 'Both wheels of an axle turn together, also when one is in the air.'],
+  ['Descent', 'Keeps this speed downhill by itself.'],
+  ['Tires', 'Softer is better on rock and sand, and worse on the road.'],
+];
 const SELECTOR: [letter: string, means: string][] = [
   ['P', 'Parked'], ['R', 'Reverse'], ['D', 'Drive, with the gear it is in'], ['M', 'You shift by hand'],
 ];
@@ -93,19 +105,23 @@ const stops = (): HTMLElement => {
 const terms = (list: [string, string][], kind: string): HTMLElement =>
   el('dl', { class: kind }, ...list.map(([term, says]) => el('div', {}, el('dt', {}, term), el('dd', {}, says))));
 
+/** The keys of one group, as they are now. */
+const keysIn = (title: string): HTMLElement => new ControlsList(() => allControls().find((group) => group.title === title)!.rows).node;
+
 /** `change` opens the controls screen. */
 export function helpPages(attribution: string[], change: () => void): Page[] {
   const sample = new Instruments();
   sample.update(9, 34, EXAMPLE); // so long that every needle has settled
   const byHand = new ControlsList(automaticControls);
   byHand.node.classList.add('in-a-row');
-  for (const { plate } of [sample, sample.truck]) plate.setAttribute('aria-hidden', 'true');
+  sample.offroad.update(FOUR);
+  for (const { plate } of [sample, sample.truck, sample.offroad]) plate.setAttribute('aria-hidden', 'true');
   return [
     {
       name: 'Controls',
       content: [
-        ...allControls().map(({ title }, i, all) => section(title, new ControlsList(() => allControls()[i]!.rows).node,
-          ...(i === all.length - 1 ? [el('button', { class: 'button outline small', type: 'button', onclick: change }, 'Change controls')] : []))),
+        ...allControls().flatMap(({ title }, i, all) => (title === ONLY_4X4 ? [] : [section(title, keysIn(title),
+          ...(i === all.length - 1 ? [el('button', { class: 'button outline small', type: 'button', onclick: change }, 'Change controls')] : []))])),
         el('section', { class: 'sources' }, el('h3', {}, 'Sources'), el('p', {}, `${[...attribution, MOON].join('. ').replace('(c)', '©')}.`)),
       ],
     },
@@ -149,6 +165,26 @@ export function helpPages(attribution: string[], change: () => void): Page[] {
             'Back up slowly. The yellow box on the screen says where the kingpin is, the steel pin under the front of the trailer.',
             'Within 12 inches of the middle it locks by itself. Wait until the legs are up.',
             'Missed it? Pull ahead and try again, or press {reset} to get the whole truck back.')),
+      ],
+    },
+    {
+      name: 'Off-Road',
+      content: [
+        section('Keys', keysIn(ONLY_4X4)),
+        section('Before you turn off',
+          steps('Shift to 4H. Where it gets steep, stop and go on to 4L.', 'Let some air out of the tires. Fill them again for the highway.')),
+        section('Rocks and ledges',
+          steps('4L, and the lockers.', 'Put a tire on the rock, not the middle of the vehicle.', 'Keep a steady foot, slower than a walk.')),
+        section('Steep hills',
+          el('p', {}, 'Go straight up and straight down. If you do not make it, do not turn around: back down in reverse.')),
+        section('How it stands', sample.offroad.plate, terms(SWITCHES, 'gauges'),
+          el('p', {}, 'The pictures lean as you do. Yellow: no further. Red: about to tip over.')),
+        section('Water',
+          el('p', {}, 'Go through at a walk, without stopping. Up to the middle of the wheels is fine.')),
+        section('The winch',
+          steps('{winch} hooks it onto the nearest tree or rock ahead.', 'Hold {cableIn} to pull, and give a little gas.')),
+        section('Stuck',
+          el('p', {}, ...withKeys('{reset} puts you back to the last place where you stood well. Against the clock that costs 20 seconds.'))),
       ],
     },
     {

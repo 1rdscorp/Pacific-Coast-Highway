@@ -5,6 +5,7 @@ import type { MapSection, TileData } from './MapSection';
 import { besideAsphalt } from './roadEdge';
 import type { RoadLocation, RoadPath } from './RoadPath';
 import { sampleTile } from './tileMesh';
+import type { WaterHere } from './trail/Creeks';
 import type { Surface } from './types';
 import { besideRoad, GRAVEL } from './vergeShape';
 
@@ -18,6 +19,8 @@ export interface GroundSample {
   /** Position along the highway, when near that. */
   s: number | null;
   d: number | null;
+  /** Metres of water over it, in a creek. */
+  water: number;
 }
 
 /** A place on the map, or above it. */
@@ -33,6 +36,8 @@ const CLOSE = 3;
 /** A byway counts for points up to this far from its centreline, and no further than this beyond its ends, metres. */
 const BESIDE = 12;
 const PAST_END = 0.05;
+
+const stream = {} as WaterHere;
 
 export class Ground {
   /** The tile that was looked at last: the next place is mostly on it as well. */
@@ -59,13 +64,13 @@ export class Ground {
       const { byway } = side;
       const { height, nx, ny, nz } = byway.surface(side.at.s, side.at.d)!;
       const paved = Math.abs(side.at.d) <= byway.value(side.at.d < 0 ? 'paved_l' : 'paved_r', side.at.s);
-      return { height, nx, ny, nz, surface: byway.kind === 'dirt' ? 'packed' : paved ? 'asphalt' : 'gravel', onRoad: true, bridge: false, s: at?.s ?? null, d: at?.d ?? null };
+      return { height, nx, ny, nz, surface: byway.kind === 'dirt' ? 'packed' : paved ? 'asphalt' : 'gravel', onRoad: true, bridge: false, s: at?.s ?? null, d: at?.d ?? null, water: this.water(x, z, height) };
     }
     if (at) {
       const top = road.surface(at.s, at.d);
       if (top && (!top.bridge || y > top.height - UNDER_DECK)) {
         const surface = top.kind ?? besideAsphalt(road, at.s, at.d);
-        return { height: top.height, nx: top.nx, ny: top.ny, nz: top.nz, surface, onRoad: true, bridge: top.bridge, s: at.s, d: at.d };
+        return { height: top.height, nx: top.nx, ny: top.ny, nz: top.nz, surface, onRoad: true, bridge: top.bridge, s: at.s, d: at.d, water: 0 };
       }
     }
     const land = this.terrain(x, z);
@@ -81,7 +86,16 @@ export class Ground {
       if (over < lerp(GRAVEL.edge, GRAVEL.atBank, smoothstep(GRAVEL.bank[0], GRAVEL.bank[1], rise))) surface = besideAsphalt(road, at.s, at.d);
     }
     surface ??= this.surfaceAt(x, z, Math.hypot(land.gx, land.gz), height);
-    return { height, nx: -land.gx / len, ny: 1 / len, nz: -land.gz / len, surface, onRoad: false, bridge: false, s: at?.s ?? null, d: at?.d ?? null };
+    return { height, nx: -land.gx / len, ny: 1 / len, nz: -land.gz / len, surface, onRoad: false, bridge: false, s: at?.s ?? null, d: at?.d ?? null, water: this.water(x, z, height) };
+  }
+
+  /** The water of a creek at this place, or null: its level, and how fast it runs and which way. Whether it covers the ground there is another question. */
+  creek(x: number, z: number, out: WaterHere): WaterHere | null {
+    for (const creek of this.section.creeks) if (creek.at(x, z, out)) return out;
+    return null;
+  }
+  private water(x: number, z: number, height: number): number {
+    return Math.max(0, (this.creek(x, z, stream)?.level ?? -Infinity) - height);
   }
 
   /** Only the height of that, for a third of the work. 0 where nothing is loaded. */

@@ -141,5 +141,5 @@ export const INLINE_FOUR: EngineSpec = {
   outside: { exhaust: 0.75, intake: 0, block: 0.25, whine: 0.5, echoes: [[1.4, 0.35]] },
 };
 
-export const ENGINES = { sedan: SEDAN, supercar: SUPERCAR, truck: TRUCK, trafficCar: TRAFFIC_CAR, v8: V8, mediumDiesel: MEDIUM_DIESEL, vTwin: V_TWIN, inlineFour: INLINE_FOUR } as const;
+export const ENGINES = { sedan: SEDAN, supercar: SUPERCAR, suv: SEDAN, open4x4: SEDAN, truck: TRUCK, trafficCar: TRAFFIC_CAR, v8: V8, mediumDiesel: MEDIUM_DIESEL, vTwin: V_TWIN, inlineFour: INLINE_FOUR } as const;
 export type EngineName = keyof typeof ENGINES;

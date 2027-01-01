@@ -2,6 +2,7 @@
  * From what a stick, a trigger, a pedal or a steering wheel reads to what it means. The numbers are in config/controls.ts under FEEL, and the
  * dials that the player turns come in as arguments.
  */
+import type { VehicleKind } from '../vehicles/Vehicle';
 import { DIALS, FEEL } from '../config/controls';
 import { PHYSICS } from '../config/physics';
 import { clamp } from '../core/math';
@@ -48,4 +49,4 @@ export function wheelOf(at: number, half: number, lock: number, strength: number
 export const stopOf = (half: number, lock: number, strength: number): number => Math.min(PHYSICS.rim.stop.ends, lock / (strength * half));
 
 /** How hard a brake pedal or trigger brakes. `pressure` is the player's dial: the higher, the harder it has to be pressed. */
-export const brakingOf = (way: number, vehicle: 'car' | 'truck', pressure: number): number => way ** (FEEL.brake[vehicle] * pressure);
+export const brakingOf = (way: number, vehicle: VehicleKind, pressure: number): number => way ** (FEEL.brake[vehicle] * pressure);

@@ -41,6 +41,8 @@ export class Question {
   private readonly count = new Live(el('span', { class: 'figure', 'aria-live': 'off' }));
   private heard: { device: Device; part: string } | null = null;
   private deaf: (() => void) | null = null;
+  /** A button that is held. Let go by itself it is the answer, and otherwise the next one together with it. */
+  private lead: { device: Device; part: string } | null = null;
   /** The answer, or the button for going back, while it is still down. */
   private settling: Place | null = null;
   /** A Shift key that is down. It may only be there for the sign on the next key, such as + or ~. */
@@ -94,7 +96,7 @@ export class Question {
   end(): void {
     this.deaf?.();
     this.spot?.page.list.wait(null);
-    this.spot = this.deaf = this.heard = this.shift = null;
+    this.spot = this.deaf = this.heard = this.shift = this.lead = null;
     this.clear.hidden = true;
   }
 
@@ -145,6 +147,9 @@ export class Question {
     const { spot, settling, heard } = this;
     if (settling && settling.board !== 'keys' && this.devices.read(settling.board, settling.code) <= RELEASED) this.settling = null;
     if (heard) this.hear(heard.device, heard.part);
+    else if (spot && this.lead) {
+      if (this.devices.read(this.lead.device.board, this.lead.part) <= RELEASED) this.take(this.lead.device, this.lead.part);
+    }
     else if (spot && spot.page.kind !== 'keys') {
       this.seconds -= dt;
       if (this.seconds <= 0) this.answer(null);
@@ -153,9 +158,18 @@ export class Question {
   }
 
   private hear(device: Device, part: string): void {
+    const { lead, spot } = this;
+    this.heard = null;
+    if (!lead && this.devices.mayLead(device.board, part)) {
+      this.lead = { device, part };
+      this.deaf = this.devices.listen(spot!.page.kind as Device['kind'], (next, other) => { this.heard = { device: next, part: other }; });
+    } else this.take(device, lead && lead.device.board === device.board && lead.part !== part ? `${lead.part}&${part}` : part);
+  }
+
+  private take(device: Device, part: string): void {
     const spot = this.spot!;
     const place = { board: device.board, code: part };
-    this.settling = place;
+    if (this.devices.read(place.board, part) > RELEASED) this.settling = place;
     const why = whyNotPart(spot.action, commandOf(this.devices, device, part));
     if (!why) return this.answer(place);
     this.ask(spot);

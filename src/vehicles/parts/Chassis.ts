@@ -40,6 +40,12 @@ const TURNS_FROM = 1.5;
 const TURNS_FULLY = 5;
 /** Two axles closer together than this belong to one tandem, metres. */
 const TANDEM = 2;
+/** The rim of a wheel on rocks can carry so many times its share at rest. */
+const RIM_LOAD = 25;
+/** It does not spring back: for every m/s that it still moves into the rock it pushes so much harder, and on the way out less. Share per m/s, least and most. */
+const RIM = { gives: 1.5, least: 0.2, most: 1.6 };
+/** Closer to the hub than this share of the radius there is ground where the spokes may see nothing: then one ray from above decides. */
+const BURIED = 0.45;
 /** What a trailer or tractor can do to this body at most, m/s^2 and rad/s^2. Anything beyond that is a crash and over at once. */
 const MOST_PULL = 40;
 /**
@@ -185,6 +191,10 @@ export class Chassis {
     ray.dir = down.copy(up).negate();
     for (const w of this.wheels) {
       const { radius, travel } = w.spec;
+      if (w.envelope) {
+        this.feelAround(w, ground, wetness);
+        continue;
+      }
       ray.origin = from.copy(at).add(w.place).addScaledVector(up, RAY_ABOVE);
       const hit = physics.world.castRayAndGetNormal(ray, RAY_ABOVE + radius + travel.down + HANGS, true, undefined, COLLIDES.wheels, undefined, this.body);
       const found = !!hit && up.dot(hit.normal) > 0.2;
@@ -205,6 +215,87 @@ export class Chassis {
       w.depth = under ? wetness.depth(under, x, z) : 0;
       if (found) w.gap -= PHYSICS.surfaces[w.surface].bumps * bumps(x, z);
     }
+  }
+
+  /** Finds the ground all round a tyre that is made for rocks. */
+  private feelAround(w: Wheel, ground: Ground, wetness: Wetness): void {
+    const { at, up, ray, physics, left } = this;
+    const { spec, envelope } = w;
+    const { radius, travel } = spec;
+    w.aside = (spec.jack * (w.twin.lift - w.lift)) / 2;
+    const angle = w.steer + spec.toe * w.lift;
+    w.axle.copy(left).multiplyScalar(Math.cos(angle)).addScaledVector(this.ahead, -Math.sin(angle));
+    if (spec.beam) w.axle.addScaledVector(up, (w.lift - w.twin.lift) / (spec.x - w.twin.spec.x)).normalize();
+    w.base.copy(w.place).addScaledVector(left, w.aside);
+    hub.copy(w.base).addScaledVector(up, w.lift);
+    // on a road one ray from above does, and tells the same
+    const road = w.fromMiddle !== null && isSealed(w.surface);
+    let found = !road && envelope!.look(physics, this.body, at, hub, w.axle, up);
+    if (!found || envelope!.nearest < BURIED) {
+      ray.origin = from.copy(at).add(w.place).addScaledVector(up, RAY_ABOVE);
+      const hit = physics.world.castRayAndGetNormal(ray, RAY_ABOVE + radius + travel.down + HANGS, true, undefined, COLLIDES.wheels, undefined, this.body);
+      const gap = hit ? hit.timeOfImpact - RAY_ABOVE + w.lift : Infinity;
+      // elsewhere only if the wheel is so deep in the ground that its spokes may begin inside it
+      if (hit && up.dot(hit.normal) > 0.2 && (road || gap < BURIED * radius)) {
+        envelope!.plain(hub, w.axle, up, normal.copy(hit.normal as Vector3), from.copy(hub).addScaledVector(up, -gap));
+        found = true;
+      } else if (road) found = envelope!.look(physics, this.body, at, hub, w.axle, up);
+    }
+    w.missed = found ? 0 : w.missed + 1;
+    w.touching = found;
+    w.bump = 0;
+    if (!found) return;
+    envelope!.press(hub);
+    w.squash = envelope!.squash;
+    if (envelope!.squash > 0) w.normal.copy(envelope!.normal);
+    this.touch(w, hub);
+    const [x, z] = [physics.toMapX(at.x + w.contact.x), physics.toMapZ(at.z + w.contact.z)];
+    const under = ground.sample(x, z, at.y + w.contact.y + 0.5);
+    w.surface = under?.surface ?? w.surface;
+    w.fromMiddle = under?.onRoad ? under.d : null;
+    w.depth = under ? wetness.depth(under, x, z) : 0;
+    w.bump = PHYSICS.surfaces[w.surface].bumps * bumps(x, z);
+  }
+
+  /** Where such a tyre rests on the ground: in the plane of the wheel, which leans with the body or the beam, and to the side where more of it is pressed. */
+  private touch(w: Wheel, middle: Vector3): void {
+    f.copy(w.normal).addScaledVector(w.axle, -w.normal.dot(w.axle)).normalize();
+    w.contact.copy(middle).addScaledVector(f, w.squash - w.spec.radius).addScaledVector(w.axle, w.envelope!.shift);
+  }
+
+  /** How hard the ground pushes against such a tyre, and which way. */
+  private wrap(w: Wheel, h: number): void {
+    const { spec, envelope, normal: n } = w;
+    const { up } = this;
+    w.load = w.squash = 0;
+    w.base.addScaledVector(this.speedAt(w.place), h);
+    if (!w.touching || !envelope) return;
+    hub.copy(w.base).addScaledVector(up, w.lift - w.bump);
+    envelope.press(hub);
+    const over = this.speedAt(hub).addScaledVector(up, w.climb);
+    w.squash = envelope.squash;
+    f.set(0, 0, 0);
+    if (w.squash > 0) {
+      const closing = -over.dot(envelope.normal);
+      f.addScaledVector(envelope.normal, clamp(w.squash * spec.tyreSpring * (1 + (closing * spec.tyreDamping) / spec.weight), 0, MOST_LOAD * spec.weight));
+    }
+    const { rimSpring, sideSpring } = spec.envelope!;
+    if (envelope.bang > 0) {
+      const closing = -over.dot(envelope.blow);
+      f.addScaledVector(envelope.blow, Math.min(envelope.bang * rimSpring * clamp(1 + RIM.gives * closing, RIM.least, RIM.most), RIM_LOAD * spec.weight));
+    }
+    if (envelope.aside > 0) {
+      const closing = -over.dot(envelope.nudge);
+      envelope.aside += closing * h;
+      f.addScaledVector(envelope.nudge, clamp(envelope.aside * sideSpring + closing * spec.tyreDamping, 0, MOST_LOAD * spec.weight));
+    }
+    w.load = f.length();
+    if (w.load < 1e-6) {
+      w.load = 0;
+      return;
+    }
+    n.copy(f).divideScalar(w.load);
+    this.touch(w, from.copy(w.place).addScaledVector(this.left, w.aside).addScaledVector(up, w.lift));
   }
 
   /**
@@ -269,8 +360,31 @@ export class Chassis {
   /** Tyre as a spring, and suspension. */
   private press(w: Wheel, h: number): void {
     const { spec } = w;
-    const { up } = this;
     const { gravity } = PHYSICS.world;
+    const rate = w.climb;
+    if (w.envelope) this.wrap(w, h);
+    else this.stand(w, h);
+    const { bump, rebound, knee, above } = spec.damping;
+    const pace = Math.abs(rate);
+    const damping = Math.sign(rate) * (Math.min(pace, knee) + Math.max(0, pace - knee) * above) * (rate > 0 ? bump : rebound);
+    let stops = stopped(spec, w.lift);
+    if (spec.beam) {
+      // the stops of a beam axle sit between the wheels, and each holds both of them
+      const [middle, half] = [(w.lift + w.twin.lift) / 2, ((w.lift - w.twin.lift) / 2) * spec.beam.stops];
+      const [own, other] = [stopped(spec, middle + half), stopped(spec, middle - half)];
+      stops = (own + other + (own - other) * spec.beam.stops) / 2;
+    }
+    // the links carry a part of the sideways and braking force straight into the body, past the springs
+    const links = spec.jack * w.fy - spec.antiDive * w.fx * Math.min(1, w.brake / FIRM_BRAKE);
+    let bar = spec.antiRollBar * w.tilt + (spec.rollDamping ?? 0) * (w.climb - w.twin.climb);
+    if (spec.stiffens) bar += Math.sign(w.tilt) * spec.stiffens.more * Math.max(0, Math.abs(w.tilt) - spec.stiffens.from);
+    w.strut = w.set - spec.mass * gravity + w.spring * w.lift + damping + bar + stops + links;
+  }
+
+  /** The tyre of a wheel for roads, as a spring against the plane below it. */
+  private stand(w: Wheel, h: number): void {
+    const { spec } = w;
+    const { up } = this;
     const rate = w.climb;
     const facing = w.normal.dot(up);
     w.load = 0;
@@ -286,17 +400,6 @@ export class Chassis {
       const uneven = w.load > 0 ? clamp((spec.tyreSpring / 2) * spec.dual * tipped / w.load, -1, 1) : 0;
       w.shift = (uneven * spec.dual) / 2;
     }
-    const { bump, rebound, knee, above } = spec.damping;
-    const { up: high, down: low, stop, rubber, metal } = spec.travel;
-    const pace = Math.abs(rate);
-    const damping = Math.sign(rate) * (Math.min(pace, knee) + Math.max(0, pace - knee) * above) * (rate > 0 ? bump : rebound);
-    const pressed = Math.max(0, w.lift - high);
-    const stops = stop * (pressed + (metal - 1) * Math.max(0, pressed - rubber) + Math.min(0, w.lift + low));
-    // the links carry a part of the sideways and braking force straight into the body, past the springs
-    const links = spec.jack * w.fy - spec.antiDive * w.fx * Math.min(1, w.brake / FIRM_BRAKE);
-    let bar = spec.antiRollBar * w.tilt + (spec.rollDamping ?? 0) * (w.climb - w.twin.climb);
-    if (spec.stiffens) bar += Math.sign(w.tilt) * spec.stiffens.more * Math.max(0, Math.abs(w.tilt) - spec.stiffens.from);
-    w.strut = w.set - spec.mass * gravity + w.spring * w.lift + damping + bar + stops + links;
   }
 
   /**
@@ -316,7 +419,7 @@ export class Chassis {
     for (const w of this.wheels) {
       const { mass, x, z } = w.spec;
       const body = rise - pitch * z + roll * x; // how fast the body gains speed upwards at this wheel
-      w.climb += ((w.load * w.normal.dot(up) - w.strut) / mass - gravity * up.y - body) * h;
+      w.climb += (((w.envelope ? w.raised : w.load * w.normal.dot(up)) - w.strut) / mass - gravity * up.y - body) * h;
       w.lift += w.climb * h;
       f.copy(up).multiplyScalar(mass * body);
       force.add(f);
@@ -332,11 +435,15 @@ export class Chassis {
       w.heft = spec.inertia;
       return;
     }
-    const angle = w.steer + spec.toe * w.lift;
-    w.ahead.copy(this.ahead).multiplyScalar(Math.cos(angle)).addScaledVector(this.left, Math.sin(angle));
-    w.ahead.addScaledVector(w.normal, -w.ahead.dot(w.normal)).normalize();
+    if (w.envelope) w.ahead.crossVectors(w.axle, w.normal).normalize(); // up the face of a ledge that it stands against
+    else {
+      const angle = w.steer + spec.toe * w.lift;
+      w.ahead.copy(this.ahead).multiplyScalar(Math.cos(angle)).addScaledVector(this.left, Math.sin(angle));
+      w.ahead.addScaledVector(w.normal, -w.ahead.dot(w.normal)).normalize();
+    }
     w.left.crossVectors(w.normal, w.ahead);
     const over = this.speedAt(w.contact);
+    if (w.envelope) over.addScaledVector(this.up, w.climb); // on a steep face the wheel rolls up along it
     w.vx = over.dot(w.ahead);
     w.vy = over.dot(w.left) + (spec.jack * (w.twin.climb - w.climb)) / 2;
 
@@ -426,14 +533,31 @@ export class Chassis {
     f.copy(up).multiplyScalar(w.strut + spec.mass * PHYSICS.world.gravity * up.y);
     force.add(f);
     torque.add(cross.crossVectors(from.copy(w.place).addScaledVector(this.left, w.aside), f));
+    w.raised = 0;
     if (w.load <= 0) return;
+    if (w.envelope) {
+      // Whatever the ground does lengthways and sideways goes through the links into the body. What it does upwards lifts the wheel, and only the spring tells the body. Its lever goes through the links again.
+      f.copy(w.normal).multiplyScalar(w.load).addScaledVector(w.ahead, w.fx - this.plough(w)).addScaledVector(w.left, w.fy);
+      w.raised = f.dot(up);
+      f.addScaledVector(up, -w.raised);
+      force.add(f);
+      torque.add(cross.crossVectors(w.contact, f));
+      f.copy(up).multiplyScalar(w.raised);
+      torque.add(cross.crossVectors(from.subVectors(w.contact, from), f));
+      torque.addScaledVector(w.normal, -this.twists(w));
+      return;
+    }
     // everything else goes through the links at road level
     f.copy(w.normal).addScaledVector(up, -w.normal.dot(up)).multiplyScalar(w.load);
     f.addScaledVector(w.ahead, w.fx - this.plough(w)).addScaledVector(w.left, w.fy);
     force.add(f);
     torque.add(cross.crossVectors(spec.dual ? from.copy(w.contact).addScaledVector(this.left, w.shift) : w.contact, f));
-    const trail = spec.trail * Math.max(0, 1 - w.slip / 3) * clamp(w.vx, -1, 1);
-    torque.addScaledVector(w.normal, -trail * w.fy);
+    torque.addScaledVector(w.normal, -this.twists(w));
+  }
+
+  /** Torque with which the side force turns the tread about the normal: it acts a little behind the middle, N m. */
+  private twists({ spec, slip, vx, fy }: Wheel): number {
+    return spec.trail * Math.max(0, 1 - slip / 3) * clamp(vx, -1, 1) * fy;
   }
 }
 
@@ -445,6 +569,12 @@ function inverse(m: number[][]): number[][] {
   return [0, 1, 2].map((i) => [0, 1, 2].map((k) => c(k, i) / size));
 }
 
+/** With how much the bump stops push a wheel down that has been lifted so far from its place at rest, N. */
+function stopped({ travel: { up, down, stop, rubber, metal } }: WheelSpec, lift: number): number {
+  const pressed = Math.max(0, lift - up);
+  return stop * (pressed + (metal - 1) * Math.max(0, pressed - rubber) + Math.min(0, lift + down));
+}
+
 /** Small bumps of the ground at a place on the map, about -1 to 1. Three crossing waves, 1.1 to 2.6 m long, look random enough. */
 const bumps = (x: number, z: number): number => (Math.sin(2.2 * x + 0.9 * z) + Math.sin(3.9 * z - 1.3 * x) + Math.sin(4.7 * x + 3.1 * z)) / 2.2;
 
@@ -454,4 +584,6 @@ const from = new Vector3();
 const down = new Vector3();
 const f = new Vector3();
 const cross = new Vector3();
+const hub = new Vector3();
+const normal = new Vector3();
 const curve = { force: 0, slope: 0 };

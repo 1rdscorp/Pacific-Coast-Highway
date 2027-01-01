@@ -4,6 +4,7 @@
  *   "a0-", "a0+"  the two halves of an axis that rests in the middle, such as a stick or a steering wheel
  *   "A2-", "A2+"  a whole axis that rests at one end: "A2-" rests at +1 and goes to -1 when it is pressed, as many pedals do
  *   "h9u"         up on a direction pad that calls itself axis 9; r, d and l are the other ways
+ *   "b4&b12"      the second of them while the first is held
  */
 import { clamp } from '../core/math';
 
@@ -20,6 +21,16 @@ export type Ends = Readonly<Record<string, readonly [rest: number, full: number]
 const WAYS = { u: 0, r: 2, d: 4, l: 6 } as const;
 /** Its readings are never further than this from one of those steps, or from -1 and 1. */
 const NEAR = 0.05;
+
+const pieces = new Map<string, readonly string[]>();
+/** What has to be down for this: one part, or two of which the first is held. */
+export function partsOf(code: string): readonly string[] {
+  let all = pieces.get(code);
+  if (!all) pieces.set(code, (all = code.split('&')));
+  return all;
+}
+/** The one that is held, or null if there is only one. */
+export const leadOf = (code: string): string | null => (code.includes('&') ? partsOf(code)[0]! : null);
 
 export const isButton = (part: string): boolean => part[0] === 'b';
 /** Half of an axis that rests in the middle: of a stick, or of a steering wheel. */

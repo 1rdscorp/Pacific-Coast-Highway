@@ -3,6 +3,8 @@ import { M_TO_FT } from '../core/math';
 import type { Compass, Landmark } from '../map/types';
 import { isTruck, type VehicleId } from '../vehicles/catalog';
 
+const WORDS: Partial<Record<VehicleId, string>> = { suv: 'SUV', open4x4: 'open 4x4' };
+
 const FEET_PER_MILE = 5280;
 
 /** "12 mi", "1.2 mi", and in feet when close, as on real signs. */
@@ -31,4 +33,4 @@ export function nearestLandmark(landmarks: Landmark[], s: number): Landmark {
 export const approach = (l: Landmark, direction: 1 | -1): number => (direction > 0 ? l.start : 2 * l.s - l.start);
 
 /** "car", "supercar" or "truck", for sentences. */
-export const vehicleWord = (vehicle: VehicleId): string => (isTruck(vehicle) ? 'truck' : vehicle);
+export const vehicleWord = (vehicle: VehicleId): string => (isTruck(vehicle) ? 'truck' : WORDS[vehicle] ?? vehicle);

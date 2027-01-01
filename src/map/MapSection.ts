@@ -10,10 +10,11 @@ import type { Course } from '../modes/types';
 import { Byway } from './Byway';
 import { decodeRoad, decodeShore, shoreMetres } from './decode';
 import { RoadPath } from './RoadPath';
+import { Creek } from './trail/Creeks';
 import { decodeSurf, guessSurf, type SurfMap } from './surf';
 import type { TileAttributes } from './tileMesh';
 import type { WorkerReply, WorkerRequest, WorkerTile } from './terrain.worker';
-import type { BywayInfo, Catalog, CatalogEntry, Features, PackInfo, RoadChannel, SectionManifest, TileRef } from './types';
+import type { BywayInfo, Catalog, CatalogEntry, Features, PackInfo, RoadChannel, SectionManifest, TileRef, TrailShape } from './types';
 
 export interface TileData {
   key: string;
@@ -70,6 +71,7 @@ export interface OnARoad { road: RoadPath; byway: Byway | null; s: number; d: nu
 
 export class MapSection {
   readonly events = new Emitter<{ add: TileData; remove: TileData }>();
+  readonly creeks: readonly Creek[];
   /** Every tile that exists, loaded or not. */
   readonly refs = new Map<string, TileRef>();
   private readonly tiles = new Map<string, TileData>();
@@ -86,6 +88,8 @@ export class MapSection {
     readonly manifest: SectionManifest,
     readonly features: Features,
     readonly course: Course,
+    /** The ruts, rocks and ledges of its trails, by the id of each. */
+    readonly trails: Readonly<Record<string, TrailShape>>,
     readonly road: RoadPath,
     /** The smaller roads that leave it. */
     readonly byways: readonly Byway[],
@@ -93,6 +97,7 @@ export class MapSection {
     private readonly surfFile: Uint8Array | null,
   ) {
     this.packs = manifest.terrain.packs.map((info) => ({ info, state: 'idle', share: 0, most: 0, tiles: [], retryAt: 0 }));
+    this.creeks = (features.creeks ?? []).map(({ points }) => new Creek(points));
     for (const p of manifest.terrain.packs) for (const t of p.tiles) this.refs.set(tileKey(t[0], t[1], t[2]), t);
   }
 
@@ -103,14 +108,15 @@ export class MapSection {
     progress?.(0.05, 'Reading the map');
     const manifest = await loadJson<SectionManifest>(manifestUrl);
     if (manifest.format !== 1) throw new Error(`Map format ${manifest.format} is newer than this build understands`);
-    const [roadFile, shoreFile, features, surfFile, course] = await Promise.all([
+    const [roadFile, shoreFile, features, surfFile, course, trails] = await Promise.all([
       loadBytes(dir + manifest.road.file), loadBytes(dir + manifest.shore.file), loadJson<Features>(dir + manifest.features),
       manifest.surf ? loadBytes(dir + manifest.surf.file) : null, entry.course ? loadJson<Course>(base + entry.course) : { jobs: [], lessons: [] },
+      entry.trails ? loadJson<Record<string, TrailShape>>(base + entry.trails) : {},
     ]);
     progress?.(0.25, 'Laying the road');
     const [channels, shore] = await Promise.all([decodeRoad(roadFile, manifest.road), decodeShore(shoreFile, manifest.shore)]);
     const road = new RoadPath(channels, manifest.road.spacing, manifest.road.verge);
-    const section = new MapSection(dir, manifest, features, course, road, await loadByways(dir, manifest, road), shore, surfFile);
+    const section = new MapSection(dir, manifest, features, course, trails, road, await loadByways(dir, manifest, road), shore, surfFile);
     progress?.(0.35, 'Raising the hills');
     await Promise.all(section.packs.filter((p) => p.info.ring === 'base').map((p) => section.loadPack(p)));
     progress?.(0.5, 'Raising the hills');

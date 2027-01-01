@@ -12,6 +12,7 @@ import { el, Live } from './dom';
 import { ARROWS, COMING_AND_GOING, LAMPS, lampPlate, LEAST_LIT, symbolOf } from './lamps';
 import { timeToShift } from './shiftLight';
 import { Afterglow, steady } from './steady';
+import { OffroadGauges } from './OffroadGauges';
 import { TruckGauges } from './TruckGauges';
 
 /** Half-life of the rev counter's movement, seconds. Takes out any trembling and is too short to notice. */
@@ -21,6 +22,7 @@ export class Instruments {
   readonly plate: HTMLElement;
   readonly lamps: HTMLElement;
   readonly truck = new TruckGauges();
+  readonly offroad = new OffroadGauges();
   private readonly speed = new Live(el('b', { class: 'mph' }));
   private readonly selector = new Live(el('span', { class: 'selector' }));
   private readonly gear = new Live(el('span', { class: 'number' }));
@@ -49,7 +51,8 @@ export class Instruments {
     this.lamps = el('ul', { class: 'lamps', 'aria-label': 'Lamps' }, ...this.places);
   }
 
-  update(dt: number, speedMph: number, dash: Dash): void {
+  /** `asks`: see OffroadGauges. */
+  update(dt: number, speedMph: number, dash: Dash, asks = false): void {
     this.mph = steady(speedMph, this.mph);
     this.speed.text(String(this.mph));
     this.selector.text(dash.selector);
@@ -63,6 +66,7 @@ export class Instruments {
     this.showLamps(dt, dash);
     this.showRevs(dt, dash);
     if (dash.truck) this.truck.update(dt, dash.truck);
+    if (dash.offroad) this.offroad.update(dash.offroad, asks);
   }
 
   /** A lamp takes the first free place and keeps it until it goes out, so none ever moves while it is lit. */

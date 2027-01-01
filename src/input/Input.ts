@@ -1,7 +1,7 @@
 /** Keyboard, mouse, gamepads and steering wheels, turned into what the driver and the cameras want. */
-import type { Vehicle } from '../vehicles/Vehicle';
+import { kindOf, type Vehicle, type VehicleKind } from '../vehicles/Vehicle';
 import { WheelForce } from './WheelForce';
-import { meant, type Action } from '../config/controls';
+import { meant, suits, type Action } from '../config/controls';
 import { Emitter } from '../core/events';
 import { Controls } from './Controls';
 import { Devices, type Device } from './Devices';
@@ -9,6 +9,7 @@ import { stopOf } from './feel';
 import { Grips, PUT_DOWN } from './Grips';
 import type { Using } from './InHand';
 import { Notches } from './Notches';
+import { leadOf, partsOf } from './parts';
 import { PRESSED, Pressed, RELEASED, UP } from './Pressed';
 import { Strangers } from './Strangers';
 
@@ -34,6 +35,8 @@ export interface DriveInput {
   reverse?: 'brake' | 'selector';
   /** For auto-drive: how hard the engine brake shall pull, 0 to 1. Otherwise the truck's own switch decides. */
   retarder?: number;
+  /** The winch of a 4x4: pulls the cable in, 1, or lets it out, -1, for as long as that lasts. */
+  cable?: number;
 }
 
 /** Where the player wants to look. */
@@ -51,7 +54,7 @@ export interface Look {
 }
 
 /** What has to be known about the vehicle: which one it is, and how far its steering wheel turns from the middle to the end stop, radians. */
-export interface Driven { readonly steeringLock: number; readonly dash: { readonly truck?: unknown } }
+export interface Driven { readonly steeringLock: number; readonly dash: { readonly truck?: unknown; readonly offroad?: unknown } }
 
 /**
  * While the player flies the camera around, the vehicle is held with a light foot on the brake; Game sees to it that it stops. This is
@@ -100,6 +103,10 @@ export class Input {
   private readonly codes = new Map<string, Action[]>();
   /** Actions that were pressed on a device in the last frame, as "board action". */
   private down = new Set<string>();
+  /** Parts, as "board part", that mean something else at the moment, because another one is held. */
+  private readonly second = new Set<string>();
+  /** Parts that do nothing by themselves in this vehicle, but give others that meaning. */
+  private readonly leads = new Set<string>();
   /** Devices that were found in this frame, or while nobody was there. */
   private fresh: Device[] = [];
   /** The window has lost the keyboard, or was out of sight, since the last frame. */
@@ -111,7 +118,7 @@ export class Input {
   constructor(target: HTMLElement, readonly controls = new Controls(), devices?: Devices) {
     this.devices = devices ?? new Devices(controls);
     this.force = new WheelForce(controls, () => this.events.emit('motor', null));
-    this.pressed = new Pressed(controls, this.devices);
+    this.pressed = new Pressed(controls, this.devices, (board, part) => this.second.has(`${board} ${part}`));
     this.held = this.pressed.held;
     this.grips = new Grips(controls, this.devices, this.pressed);
     this.strangers = new Strangers(this.devices);
@@ -171,11 +178,11 @@ export class Input {
   /** From now on this vehicle is driven. */
   fit(vehicle: Driven): void {
     this.grips.lock = vehicle.steeringLock;
-    this.grips.vehicle = vehicle.dash.truck ? 'truck' : 'car';
+    this.grips.vehicle = kindOf(vehicle.dash);
   }
 
   /** Which one that is. */
-  get vehicle(): 'car' | 'truck' {
+  get vehicle(): VehicleKind {
     return this.grips.vehicle;
   }
 
@@ -278,13 +285,21 @@ export class Input {
     this.down = new Set();
     const pressed: Action[] = [];
     let back = false;
+    this.second.clear();
+    this.leads.clear();
     for (const { board, kind } of this.pressed.boards()) {
-      const all = Object.entries(this.controls.of(board)) as [Action, string[]][];
+      const all = (Object.entries(this.controls.of(board)) as [Action, string[]][]).map(([a, parts]): [Action, string[]] => [a, suits(a, this.vehicle) ? parts : parts.filter((part) => !leadOf(part))]);
+      this.holdLeads(board, all);
       for (const [a, parts] of all) {
         const name = `${board} ${a}`;
         const on = parts.filter((part) => this.devices.read(board, part) > (before.has(name) ? RELEASED : PRESSED));
         if (!on.length) continue;
         this.down.add(name);
+        if (on.every((part) => this.second.has(`${board} ${part}`))) {
+          for (const part of on) this.pressed.spend(board, part);
+          continue;
+        }
+        if (!suits(a, this.vehicle) && on.every((part) => this.leads.has(`${board} ${part}`))) continue;
         if (before.has(name)) continue;
         back ||= this.away;
         if (this.away) continue;
@@ -296,6 +311,23 @@ export class Input {
     }
     for (const a of pressed) this.events.emit('press', a);
     if (back) this.events.emit('back', null);
+  }
+
+  /** While the first part of a pair is held, the second one means nothing by itself. */
+  private holdLeads(board: string, all: readonly [Action, string[]][]): void {
+    for (const [, parts] of all) {
+      for (const part of parts) {
+        const lead = leadOf(part);
+        if (!lead) continue;
+        this.leads.add(`${board} ${lead}`);
+        if (this.devices.read(board, lead) > PRESSED) this.second.add(`${board} ${partsOf(part)[1]!}`);
+      }
+    }
+  }
+
+  /** The player holds the button that gives others their second meaning, and wants to know which is which. */
+  get asks(): boolean {
+    return this.driving && !this.flying && this.second.size > 0;
   }
 
   private lookAround(on: boolean): void {
@@ -310,6 +342,7 @@ export class Input {
     const { drive } = this;
     const on = this.driving && !this.flying;
     drive.handbrake = on && this.isHeld('handbrake');
+    if (this.vehicle === '4x4') drive.cable = on ? this.amount('cableIn') - this.amount('cableOut') : 0;
     this.grips.drive(drive, on);
     if (this.flying) drive.brake = HANDS_OFF_BRAKE;
   }

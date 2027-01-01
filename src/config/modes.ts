@@ -69,3 +69,16 @@ export const SCHOOL = {
   /** Whoever leaves the course by more than this, metres, is told so. */
   astray: 60,
 } as const;
+
+export const TRAIL = {
+  /** Being put back on the trail costs so many seconds. */
+  putBack: 20,
+  /** A checkpoint counts for whoever passes it on the trail, or no further beside its edge than this, metres. */
+  beside: 3,
+  /** Further than this between two frames nobody has driven, metres: he has been put there. */
+  jump: 20,
+  /** Whoever is so many metres beyond a checkpoint without having passed it is told so. */
+  missed: 12,
+  /** And whoever has been beside the trail for so many seconds. */
+  astray: 4,
+} as const;

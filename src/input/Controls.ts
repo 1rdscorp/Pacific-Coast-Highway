@@ -5,6 +5,7 @@
 import { canShare, DEFAULT_KEYS, DEFAULT_PAD, DIALS, type Action, type Bindings, type DialName } from '../config/controls';
 import { Emitter } from '../core/events';
 import { clamp } from '../core/math';
+import { leadOf } from './parts';
 
 /** 'keys', 'pad' for every gamepad whose buttons the browser knows, or the name of one steering wheel or other device. */
 export type Board = string;
@@ -42,6 +43,9 @@ export const SLOTS = 2;
 const ACTIONS = Object.keys(DEFAULT_KEYS) as Action[];
 const NONE = Object.fromEntries(ACTIONS.map((a) => [a, []])) as unknown as Bindings;
 
+/** Pressing the one is pressing the other, or begins it. */
+const meets = (code: string, other: string): boolean => code === other || leadOf(code) === other || leadOf(other) === code;
+
 /**
  * Lays what somebody has chosen, `own`, over what is there at first. A key that two actions would have, and that could be meant for both at the same
  * moment, stays with the chosen one. This matters when a later version of the game gives to something new what the player has given away long ago.
@@ -51,7 +55,7 @@ export function laidOver(first: Readonly<Partial<Bindings>>, own: Readonly<Parti
   for (const chosen of [true, false]) {
     for (const a of ACTIONS) {
       if (a in own !== chosen) continue;
-      all[a] = (own[a] ?? first[a] ?? []).filter((code) => !ACTIONS.some((b) => all[b].includes(code) && !canShare(a, b)));
+      all[a] = (own[a] ?? first[a] ?? []).filter((code) => !ACTIONS.some((b) => all[b].some((c) => meets(c, code)) && !canShare(a, b) && a !== b));
     }
   }
   return all;
@@ -107,8 +111,8 @@ export class Controls {
       own[Math.min(slot, own.length)] = code;
     } else own.splice(slot, 1);
     next[action] = own.slice(0, SLOTS);
-    const robbed = code === null ? [] : ACTIONS.filter((a) => a !== action && all[a].includes(code) && !canShare(a, action));
-    for (const a of robbed) next[a] = all[a].filter((c) => c !== code);
+    const robbed = code === null ? [] : ACTIONS.filter((a) => a !== action && all[a].some((c) => meets(c, code)) && !canShare(a, action));
+    for (const a of robbed) next[a] = all[a].filter((c) => !meets(c, code!));
     this.write(board, { ...all, ...next });
     return robbed;
   }
@@ -122,7 +126,7 @@ export class Controls {
     }
     const start = (this.defaults.get(board) ?? NONE)[action];
     const all = { ...this.of(board) };
-    for (const a of ACTIONS) if (a !== action && !canShare(a, action)) all[a] = all[a].filter((c) => !start.includes(c));
+    for (const a of ACTIONS) if (a !== action && !canShare(a, action)) all[a] = all[a].filter((c) => !start.some((own) => meets(own, c)));
     this.write(board, { ...all, [action]: start });
   }
 

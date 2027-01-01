@@ -24,7 +24,10 @@ export type Needle =
   | 'needle_air_rear' // and of the rear brakes
   | 'needle_braking'; // air that the pedal sends to the brakes, psi
 
-export const GAUGES: Record<'car' | 'supercar' | 'truck', Partial<Record<Needle, Gauge>>> = {
+/** One set for each dashboard. */
+export type GaugeSet = 'car' | 'supercar' | 'suv' | 'open4x4' | 'truck';
+
+export const GAUGES: Record<GaugeSet, Partial<Record<Needle, Gauge>>> = {
   car: {
     needle_speed: { from: 0, to: 140, turns: 252, lag: 0.08 },
     needle_revs: { from: 0, to: 8000, turns: 252, lag: 0.05 },
@@ -37,6 +40,18 @@ export const GAUGES: Record<'car' | 'supercar' | 'truck', Partial<Record<Needle,
     needle_fuel: { from: 0, to: 1, turns: 90, lag: 0.6 },
     needle_coolant: { from: 120, to: 270, turns: 90, lag: 0.6 },
     needle_oil: { from: 0, to: 120, turns: 90, lag: 0.3 },
+  },
+  suv: {
+    needle_speed: { from: 0, to: 120, turns: 252, lag: 0.08 },
+    needle_revs: { from: 0, to: 7000, turns: 252, lag: 0.05 },
+    needle_fuel: { from: 0, to: 1, turns: 90, lag: 0.6 },
+    needle_coolant: { from: 120, to: 270, turns: 90, lag: 0.6 },
+  },
+  open4x4: {
+    needle_speed: { from: 0, to: 120, turns: 252, lag: 0.08 },
+    needle_revs: { from: 0, to: 8000, turns: 252, lag: 0.05 },
+    needle_fuel: { from: 0, to: 1, turns: 90, lag: 0.6 },
+    needle_coolant: { from: 120, to: 270, turns: 90, lag: 0.6 },
   },
   truck: {
     needle_speed: { from: 0, to: 85, turns: 250, lag: 0.1 },

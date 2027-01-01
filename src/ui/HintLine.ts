@@ -19,7 +19,7 @@ export class HintLine {
   show(text: string): void {
     this.updates++;
     if (text === this.text) return;
-    const parts = text.split(/(\d+)/); // words and figures in turn
+    const parts = text.split(/\b(\d+)\b/); // words and figures in turn
     const words = parts.filter((_, i) => i % 2 === 0).join('0');
     if (words !== this.words) this.write(parts);
     else if (this.updates < READABLE) return; // one of the next updates brings the latest figures

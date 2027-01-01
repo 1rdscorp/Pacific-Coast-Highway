@@ -169,7 +169,7 @@ export class Lesson implements Session {
   /** Where the step at hand has begun. */
   private from: number;
 
-  constructor(private readonly spec: LessonSpec, private readonly road: RoadPath) {
+  constructor(private readonly spec: LessonSpec, readonly road: RoadPath) {
     ({ id: this.id, title: this.title, vehicle: this.vehicle, start: this.start } = spec);
     this.from = spec.start.s;
     this.card = new ScoreCard(this.rules());

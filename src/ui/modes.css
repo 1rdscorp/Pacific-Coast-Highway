@@ -1,6 +1,6 @@
 /* Free Drive, Delivery and Driving School: the choice, the lists, the briefing, the live score and the result. */
 
-.modes { display: grid; grid-template-columns: 1fr 0.9fr 1.35fr; margin-bottom: 0.9rem; padding: 0.16rem; border-radius: 0.55rem; background: #0000003d; }
+.modes { display: grid; grid-auto-flow: column; grid-template-columns: 1.05fr 0.95fr 0.92fr 1.4fr; margin-bottom: 0.9rem; padding: 0.16rem; border-radius: 0.55rem; background: #0000003d; }
 .modes label { position: relative; display: grid; place-content: center; min-height: 2.05rem; border-radius: 0.42rem; cursor: pointer; }
 .modes b { font-size: 1rem; font-weight: 800; }
 .modes input { appearance: none; position: absolute; inset: 0; margin: 0; border-radius: inherit; cursor: pointer; }
@@ -8,7 +8,7 @@
 .modes label:has(:checked) { background: var(--yellow); color: var(--ink); }
 
 /* The lists stand where vehicles, landmarks and directions are otherwise. */
-.journey:not([data-mode='free']) :is(.vehicles, .places, .headings), .journey:not([data-mode='delivery']) .jobs, .journey:not([data-mode='school']) .lessons { display: none; }
+.journey:is([data-mode='delivery'], [data-mode='school']) .vehicles, .journey:not([data-mode='free']) :is(.places, .headings), .journey:not([data-mode='offroad']) .trails, .journey:not([data-mode='delivery']) .jobs, .journey:not([data-mode='school']) .lessons { display: none; }
 .start[data-mode='school'] .conditions, .start:not([data-mode='school']) .brief { display: none; }
 .tasks { display: grid; gap: 0.35rem; padding-top: 0.6rem; border-top: 0.13rem solid color-mix(in srgb, var(--white) 50%, transparent); }
 .tasks legend { float: left; margin-bottom: 0.35rem; font-weight: 800; }
@@ -36,6 +36,12 @@
 .brief .with { margin-top: 0; font-size: 0.92rem; }
 .brief li { position: relative; padding-left: 0.9rem; font-size: 0.95rem; }
 .brief li::before { content: ''; position: absolute; left: 0; top: 0.5em; width: 0.4rem; height: 0.4rem; border-radius: 50%; background: var(--green); }
+
+/* Only a 4x4 gets along a trail. */
+.journey[data-mode='offroad'] .vehicles { grid-template-columns: 1fr 1fr; }
+.journey[data-mode='offroad'] .vehicles label:not(.four) { display: none; }
+.trails .mark b { font-variant-numeric: tabular-nums; }
+.advice { clear: both; padding: 0.25rem 0.2rem 0; font-size: 0.95rem; line-height: 1.3; min-height: 2.75rem; }
 
 /* On the road: the time that is left and the points, on the green sign at the top. */
 .next .live { display: flex; gap: 0.9rem; padding-left: 0.9rem; border-left: 0.13rem solid color-mix(in srgb, var(--white) 60%, transparent); font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -65,14 +71,16 @@
 @media (max-height: 53.5em) and (min-width: 42.5625em) {
   .journey header > p { display: none; }
   .journey h1 { align-self: center; grid-row: span 2; }
-  .shield { width: 3rem; }
+  .shield { width: 2.5rem; }
   .modes { margin-bottom: 0.65rem; }
   .brief { font-size: 0.95rem; line-height: 1.25; }
 }
 @media (max-height: 41.25em) and (min-width: 42.5625em) {
   .modes { margin-bottom: 0.5rem; }
   .modes label { min-height: 1.8rem; }
-  .shield { width: 2.5rem; }
+  .paused .journey header { padding-bottom: 0.35rem; }
+  .paused .journey h1 { font-size: 1.4rem; }
+  .paused .shield { width: 1.9rem; }
   .task { min-height: 2.9rem; padding-block: 0.25rem 0.2rem; }
   .result { gap: 0.5rem; padding-block: 1rem; }
   .result :is(th, td) { padding-block: 0.12rem; }

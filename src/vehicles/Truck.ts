@@ -37,7 +37,7 @@ import { EXTRA_ROUNDS, Trailer } from './Trailer';
 import { TruckAdvice } from './TruckAdvice';
 import { tractorParts, wheelBoxes } from './truckShape';
 import { driveWeight, FRONT, onPlate, PLATE, REAR, tractorShells, tractorWheels, turning, type LoadName } from './truckSpec';
-import { allDark, allOff } from './Vehicle';
+import { allDark, allOff, isOffroad } from './Vehicle';
 import type { Dash, EngineNote, Handling, MirrorView, Noise, Outlook, Outside, Towed, TruckDash, TyreContact, Vehicle, VehicleBody, VehicleCommand, VehicleContext, VehicleViews } from './Vehicle';
 import { WaterAdvice } from './WaterAdvice';
 
@@ -78,6 +78,7 @@ type Coupling = 'on' | 'lowering' | 'off' | 'raising';
 export class Truck implements Vehicle {
   readonly name = 'Harraven Homeward';
   readonly engineName = 'truck';
+  readonly open = false;
   readonly object = new THREE.Group();
   readonly views: VehicleViews = {
     hood: mount(TRUCK.views.hood), hoodDown: TRUCK.views.hoodDown, driver: mount(TRUCK.views.driver), back: { ...TRUCK.views.back, at: mount(TRUCK.views.back.at) },
@@ -298,6 +299,7 @@ export class Truck implements Vehicle {
     }
     if (what === 'trailer') return this.coupleOrNot();
     if (what === 'stability') return 'Only the car has that';
+    if (isOffroad(what)) return 'Only the 4x4s have that';
     if (what === 'automatic') {
       gearbox.manual = false;
       feet.handsOff();

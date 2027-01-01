@@ -5,7 +5,7 @@
 import { Vector3 } from 'three';
 import { ENGINE_LOUDNESS } from '../../config/engineLoudness';
 import { ENGINES } from '../../config/engineSounds';
-import { OVER_ROAD, OWN, SMOOTH } from '../../config/sound';
+import { INSIDE, OVER_ROAD, OWN, SMOOTH } from '../../config/sound';
 import type { Vehicle } from '../../vehicles/Vehicle';
 import { coarse, glide } from '../Desk';
 import type { EngineState } from '../engine/EngineSpec';
@@ -44,7 +44,7 @@ export class OwnEngine implements Voice {
   private engines: Engines | null = null;
   private engine: EngineSound | null = null;
   private vehicle: Vehicle | null = null;
-  private kind: 'car' | 'supercar' | 'truck' = 'car';
+  private kind: keyof typeof INSIDE = 'car';
   private readonly state: EngineState = { rpm: 0, load: 0, brake: 0, inside: 1, boost: -1, cut: 0 };
   private readonly front: Mouth;
   private readonly rear: Mouth;

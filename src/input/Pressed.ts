@@ -42,6 +42,11 @@ export class Pressed {
     return kind ? this.devices.boards.filter((d) => d.kind === kind) : this.devices.boards;
   }
 
+  /** It has done something else together with another part, and counts for nothing until it has been let go. */
+  spend(board: Board, part: string): void {
+    this.spent.add(`${board} ${part}`);
+  }
+
   press(code: string, menu: boolean): void {
     this.held.add(code);
     if (menu) this.spent.add(code);

@@ -1,7 +1,10 @@
 /** Works out what the parts of a car need from its numbers in config/physics.ts. */
 import { PHYSICS } from '../config/physics';
 import { Tyre } from './parts/Tyre';
+import type { DrivelineNumbers } from './parts/Driveline';
+import type { EnvelopeNumbers } from './parts/Envelope';
 import type { WheelSpec } from './parts/Wheel';
+import type { TirePressure } from './Vehicle';
 
 type Sedan = typeof PHYSICS.sedan;
 type Tires = Sedan['tires'];
@@ -10,7 +13,22 @@ type Wheels = Sedan['wheels'];
 export type CarNumbers = Omit<Sedan, 'tires' | 'wheels'> & {
   tires: Tires & { rear?: Partial<Pick<Tires, 'nominalLoad' | 'grip' | 'stiffness' | 'carcass' | 'floats'>> };
   wheels: Wheels & { rear?: Pick<Wheels, 'radius' | 'width' | 'inertia' | 'spring' | 'damping'> };
+  /** What makes a 4x4 of it: tires that feel rocks, a transfer case, and beam axles whose springs and stops sit at these shares of the track. */
+  rocks?: EnvelopeNumbers;
+  transfer?: DrivelineNumbers;
+  beams?: { front?: Beam; rear?: Beam };
+  offroad?: OffroadNumbers;
 };
+/** What the driver of a 4x4 can switch, and how far it may lean. */
+export interface OffroadNumbers {
+  shape: 'suv' | 'open';
+  lockers: number;
+  psi: Record<TirePressure, number>;
+  swayBar: boolean;
+  skidPlates: number;
+  marks: Record<'pitch' | 'roll', [close: number, tips: number]>;
+}
+export interface Beam { springs: number; stops: number }
 const G = PHYSICS.world.gravity;
 
 /** Metres from the centre of mass forward to the front axle and back to the rear one, and forward to the point half way between. */
@@ -42,6 +60,7 @@ function wheelSpec(CAR: CarNumbers, front: boolean, side: 1 | -1, tyre: Tyre): W
   const w = 2 * Math.PI * axle.rideFrequency;
   const critical = 2 * share * w;
   const weight = share * G;
+  const beam = front ? CAR.beams?.front : CAR.beams?.rear;
   return {
     x: (side * track) / 2, y: wheels.radius - weight / wheels.spring - CAR.centerOfMassHeight, z: front ? FRONT : -REAR,
     steered: front, driven: CAR.drive === 'all' || CAR.drive === (front ? 'front' : 'rear'),
@@ -50,9 +69,12 @@ function wheelSpec(CAR: CarNumbers, front: boolean, side: 1 | -1, tyre: Tyre): W
     mass: front ? mass.front : mass.rear, inertia: wheels.inertia, tyreSpring: wheels.spring, tyreDamping: wheels.damping,
     carcass: tires.carcass, trail: tires.trail, weight, spring: share * w * w,
     damping: { bump: critical * axle.bump, rebound: critical * axle.rebound, knee: suspension.knee, above: suspension.aboveKnee },
-    travel: { up: axle.up, down: axle.down, stop: suspension.stop, rubber: suspension.rubber, metal: suspension.metal }, antiRollBar: axle.antiRollBar,
+    travel: { up: axle.up, down: axle.down, stop: suspension.stop, rubber: suspension.rubber, metal: suspension.metal },
+    // springs that sit closer together than the wheels hold a leaning body less: the difference is a bar that may be less than nothing
+    antiRollBar: beam ? axle.antiRollBar - (share * w * w * (1 - beam.springs ** 2)) / 2 : axle.antiRollBar,
     jack: (-side * axle.rollCenter) / (track / 2), antiDive: front ? axle.antiDive : -axle.antiDive,
     toe: ((front ? side : -side) * axle.rollSteer) / (track / 2),
+    ...(CAR.rocks ? { envelope: CAR.rocks } : {}), ...(beam ? { beam: { stops: beam.stops } } : {}),
   };
 }
 

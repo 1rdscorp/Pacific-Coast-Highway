@@ -5,6 +5,7 @@
 import { SCHOOL, STARS } from '../config/modes';
 import type { WeatherName } from '../config/conditions';
 import type { TrafficLevel } from '../config/traffic';
+import type { Byway } from '../map/Byway';
 import type { RoadPath } from '../map/RoadPath';
 import type { Manner } from '../vehicles/Autopilot';
 import type { VehicleId } from '../vehicles/catalog';
@@ -12,7 +13,9 @@ import { Delivery, timeFor } from './Delivery';
 import { Lesson } from './Lesson';
 import { Records } from './Records';
 import { starsFor } from './ScoreCard';
-import type { Course, JobSpec, LessonSpec, Moment, Result, Session, Spot, StartSpec } from './types';
+import { Times } from './Times';
+import { TrailRun } from './TrailRun';
+import type { Course, JobSpec, LessonSpec, Moment, Result, Session, Spot, StartSpec, TrailSpec } from './types';
 
 /** What the player has chosen of all this, and gets back after a lesson. */
 export interface Outside { clock: number; weather: WeatherName; pace: number; traffic: TrafficLevel }
@@ -34,23 +37,30 @@ export interface Host {
 export class Modes {
   session: Session | null = null;
   readonly records = new Records();
+  readonly times = new Times();
   private course: Course = { jobs: [], lessons: [] };
   private map = '';
   private road!: RoadPath;
+  private byways: readonly Byway[] = [];
   /** What it was like outside before the lesson. */
   private before: Outside | null = null;
 
   constructor(private readonly host: Host) {}
 
   /** The map has been loaded, and this is what it offers. */
-  open(map: string, road: RoadPath, course: Course): void {
+  open(map: string, road: RoadPath, course: Course, byways: readonly Byway[] = []): void {
     this.map = map;
     this.road = road;
     this.course = course;
+    this.byways = byways;
   }
 
   get jobs(): readonly JobSpec[] { return this.course.jobs; }
   get lessons(): readonly LessonSpec[] { return this.course.lessons; }
+  /** Those of which the map has the road as well. */
+  get trails(): readonly TrailSpec[] { return (this.course.trails ?? []).filter(({ id }) => this.trail(id)); }
+  /** The road of a trail. */
+  trail(id: string): Byway | undefined { return this.byways.find((byway) => byway.id === id); }
 
   /** Which vehicle a job or a lesson needs. */
   vehicleFor(mode: 'delivery' | 'school', id: string): VehicleId {
@@ -59,6 +69,11 @@ export class Modes {
 
   best(mode: 'delivery' | 'school', id: string): number | null {
     return this.records.of(this.name(mode, id));
+  }
+
+  /** The best time on a trail with this vehicle, seconds. */
+  bestTime(id: string, vehicle: VehicleId): number | null {
+    return this.times.of(`${this.name('offroad', id)}/${vehicle}`);
   }
 
   private name(mode: string, id: string): string {
@@ -87,6 +102,15 @@ export class Modes {
     }
     host.showCones(this.session.cones);
     host.begin(this.session.start);
+  }
+
+  /** A trail against the clock. With `begin` the vehicle is put down at its beginning; otherwise it has come there by itself. */
+  startTrail(id: string, vehicle: VehicleId, begin = true): void {
+    const spec = this.trails.find((one) => one.id === id);
+    if (!spec) return;
+    this.stop();
+    this.session = new TrailRun(spec, this.trail(id)!, vehicle, this.bestTime(id, vehicle));
+    if (begin) this.host.begin(this.session.start);
   }
 
   /** It is over, or the player wants to do something else. Afterward everything is as it was before. */
@@ -124,10 +148,14 @@ export class Modes {
     const { mode, id, title } = session;
     const { passed: through, score, headline, lines, seconds, tip } = session.over!;
     const passed = through && score >= STARS.pass;
+    const timed = mode === 'offroad';
     const what = this.name(mode, id);
-    const before = this.records.of(what);
-    const list: readonly { id: string; title: string }[] = mode === 'delivery' ? this.jobs : this.lessons;
+    const before = timed ? this.bestTime(id, session.vehicle) : this.records.of(what);
+    const list: readonly { id: string; title: string }[] = timed ? this.trails.map((one) => ({ id: one.id, title: this.trail(one.id)!.name })) : mode === 'delivery' ? this.jobs : this.lessons;
     const next = list[list.findIndex((one) => one.id === id) + 1];
+    if (timed) return {
+      mode, id, title, passed: true, score: 0, seconds, tip, before, best: this.times.add(`${what}/${session.vehicle}`, seconds), headline, stars: null, lines, next: next ?? null,
+    };
     return {
       mode, id, title, passed, score, seconds, tip, before, best: passed && this.records.add(what, score),
       headline: headline || (passed ? 'Passed' : 'Not passed yet'), stars: starsFor(score, passed), lines,

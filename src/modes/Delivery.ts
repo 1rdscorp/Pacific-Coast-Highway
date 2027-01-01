@@ -48,7 +48,7 @@ export class Delivery implements Session {
   /** Where he was in the last frame. */
   private last: number | null = null;
 
-  constructor(private readonly job: JobSpec, road: RoadPath, private readonly allowed: number) {
+  constructor(private readonly job: JobSpec, readonly road: RoadPath, private readonly allowed: number) {
     ({ id: this.id, title: this.title, vehicle: this.vehicle, start: this.start } = job);
     this.bay = new Bay(job.bay, road);
     this.goal = job.bay.s;
