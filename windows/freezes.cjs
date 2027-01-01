@@ -47,7 +47,7 @@ exports.freezes = async (window, file, home) => {
     report.state = await Promise.race([see('() => ({ state: window.pch?.state, page: document.body.dataset.state, waiting: window.pch?.renderer.waiting, not: window.pch?.renderer.gl.info.programs.filter((p) => !p.isReady()).map((p) => p.name) })'), wait(5)]).catch(String);
     finish();
     app.exit(2);
-  }, 13 * 60_000);
+  }, 17 * 60_000);
   const see = (code) => page.executeJavaScript(`(${code})()`, true);
   const wait = (s) => new Promise((r) => setTimeout(r, s * 1000));
   const until = async (code) => { while (!(await see(code).catch(() => false))) await wait(0.25); };
@@ -62,6 +62,14 @@ exports.freezes = async (window, file, home) => {
     await wait(seconds);
     report.steps.push(name);
   };
+  /** The same with something that has to come true, which takes longer where there are few pictures a second. */
+  const reach = async (name, code, seconds, there) => {
+    await step(name, code, seconds);
+    for (let k = 0; k < 45 && !(await see(there)); k++) await wait(2);
+  };
+  const key = (code, type) => `window.dispatchEvent(new KeyboardEvent("${type}", { code: "${code}", bubbles: true }));`;
+  const trail = (id, s) => `() => window.pch.goTo(${s}, 1, false, 0, window.pch.section.byways.find((b) => b.id === "${id}"))`;
+  const arrived = '() => window.pch.state === "driving" && window.pch.world.built && !window.pch.renderer.waiting';
   try {
     await window.loadURL('about:blank'); // there has to be a page to talk to
     page.debugger.attach();
@@ -91,9 +99,28 @@ exports.freezes = async (window, file, home) => {
     await step('day', '() => window.pch.conditions.setTime(13)', 10);
     await step('bridge', '() => window.pch.goTo(8793, 1)', 25);
     await step('supercar', '() => { void window.pch.setVehicle("supercar"); }', 25);
+    // the 4x4s, the trails, a river and the winch
+    await step('SUV', '() => window.pch.setVehicle("suv")', 12);
+    await reach('easy trail', trail('fog-meadow', 150), 2, arrived);
+    await step('auto-drive on the trail', '() => window.pch.setAutodrive(true)', 20);
+    await reach('medium trail', trail('steelhead-crossing', 462), 2, arrived);
+    await reach('river', `() => {
+      window.water = 0; // millimeters
+      const look = setInterval(() => { window.water = Math.max(window.water, ...window.pch.vehicle.tyres.map((t) => t.water ?? 0)); }, 50);
+      setTimeout(() => clearInterval(look), 120000);
+      ${key('KeyW', 'keydown')}
+    }`, 15, '() => window.water > 300');
+    await step('out of the river', `() => { ${key('KeyW', 'keyup')} }`, 1);
+    await step('open 4x4', '() => window.pch.setVehicle("open4x4")', 12);
+    await reach('difficult trail', trail('condor-ladder', 686), 2, arrived);
+    await reach('winch', `() => { ${key('Backslash', 'keydown')} }`, 4, '() => window.pch.vehicle.dash.offroad.winch.hooked');
+    report.hooked = await see('() => window.pch.vehicle.dash.offroad.winch.hooked && !!window.pch.scene.getObjectByName("winch rope")?.visible');
+    await step('pull', `() => { ${key('Backslash', 'keyup')} ${key('BracketRight', 'keydown')} }`, 10);
+    await step('rain on the trail', `() => { ${key('BracketRight', 'keyup')} window.pch.conditions.setWeather("rain", true); }`, 12);
+    await step('night on the trail', '() => { window.pch.conditions.setWeather("clear", true); window.pch.conditions.setTime(22.75); window.pch.cameras.mode = "seat"; }', 15);
     await step('end', null, 0);
     report.seen = await see('() => window.seen');
-    report.stats = await see('() => ({ dust: window.dust, programs: window.pch.renderer.gl.info.programs.length })');
+    report.stats = await see('() => ({ dust: window.dust, water: window.water, programs: window.pch.renderer.gl.info.programs.length })');
     writeFileSync(file.replace(/\.json$/, '.png'), (await page.capturePage()).toPNG());
   } catch (e) { report.error = String(e?.stack ?? e); }
   copyFileSync(await contentTracing.stopRecording(), file.replace(/\.json$/, '-trace.json')); // it may lie on another disk

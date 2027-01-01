@@ -4,8 +4,8 @@ import { readTrace } from './trace.mjs';
 
 const file = process.argv[2];
 const report = JSON.parse(readFileSync(file, 'utf8'));
-const { seen, said, card, error, steps, stats, late, state } = report;
-console.log(JSON.stringify({ card, error, late, state, steps, stats, said: [...new Set(said)].slice(0, 12) }, null, 1));
+const { seen, said, card, error, steps, stats, hooked, late, state } = report;
+console.log(JSON.stringify({ card, error, late, state, steps, stats, hooked, said: [...new Set(said)].slice(0, 12) }, null, 1));
 if (!seen) process.exit(1);
 const { marks, frames, calls, links } = seen;
 const during = (t) => marks.findLast(([at]) => at <= t)?.[1] ?? 'loading';
@@ -38,6 +38,7 @@ const longest = Math.max(...frames.map(([, ms]) => ms));
 const bad = [
   error && 'the drive did not end', said.some((m) => /gone:|CONTEXT_LOST|stopped drawing/.test(m)) && 'the graphics process has stopped', said.some((m) => /error X\d+/.test(m)) && 'Direct3D cannot make one of the shaders',
   longest > 40_000 && `the picture stood still for ${Math.round(longest / 1000)} s`, !(stats?.dust > 20) && 'there was no dust',
+  !(stats?.water > 300) && 'nobody has been in the river', !hooked && 'the winch has not been hooked on',
 ].filter(Boolean);
 console.log(bad.length ? `\nFAIL ${bad.join('; ')}` : `\nAll is well. The longest wait was ${(longest / 1000).toFixed(1)} s`);
 process.exit(bad.length ? 1 : 0);
