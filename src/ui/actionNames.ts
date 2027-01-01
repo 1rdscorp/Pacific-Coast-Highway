@@ -13,7 +13,7 @@ export const ACTION_NAMES: Record<Action, string> = {
   shiftUp: 'Shift up',
   shiftDown: 'Shift down',
   gearbox: 'Automatic or manual',
-  stability: 'Stability control (car)',
+  stability: 'Stability control',
   engineBrake: 'Engine brake',
   trailer: 'Uncouple the trailer',
   mirrors: 'Mirrors',

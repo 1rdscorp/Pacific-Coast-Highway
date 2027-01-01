@@ -13,6 +13,10 @@ const FINER = 2.3;
 const FOOT = { open: 0.6, upTo: 0.3 };
 /** Steepest ground that a shader can be told of, rise per metre. */
 export const LEAN = 2;
+/** A small stone is no piece of a cliff made small: one that is narrower than a stretch of a cliff with this much half width, metres, wears the pattern of that, but at most so many times finer. */
+const PEBBLE = { like: 0.3, most: 24 };
+/** What the shader is told of that, 0 to 255. */
+export const finer = (size: number): number => Math.round(255 * Math.min(Math.max(PEBBLE.like / size - 1, 0) / PEBBLE.most, 1));
 /** Up to so far away each level of detail is drawn, for each metre of half a rock's width. The last one throws no shadow. */
 export const LEVELS = [26, 85, Infinity] as const;
 /** The lists of what is drawn are written anew after the camera has moved so far, metres. */
@@ -45,7 +49,7 @@ attribute vec4 aPlace;  // middle, and half the width
 attribute vec4 aTurn;   // how it lies
 attribute vec4 aColour; // of the rock on the photo, and the height of the ground: half is the middle of the rock, 1 its half width above that
 attribute vec4 aSoil;   // rock, sand and earth on the ground there, and how much of the sky is open
-attribute vec4 aLean;   // how much the ground rises to the east and to the south: from -LEAN to LEAN metres per metre
+attribute vec4 aLean;   // how much the ground rises to the east and to the south: from -LEAN to LEAN metres per metre. And how much finer its pattern is than that of a rock: see finer()
 ${ROCK_KINDS_GLSL}
 ${ROCK_CHANGES_GLSL}
 vec3 rockCorner; // of the shape as it is at this distance
@@ -73,7 +77,7 @@ vTile = vec2(0.0);
 vRoadside = 0.0;
 vRocks = rockKinds(groundAt.z);
 vOwnColour = pow(aColour.rgb, vec3(2.2));
-vRockAt = (turned(rockCorner) * aPlace.w) * ${num(FINER)} + aTurn.xyz * 60.0;
+vRockAt = (turned(rockCorner) * aPlace.w) * (${num(FINER)} * (1.0 + ${num(PEBBLE.most)} * aLean.z)) + aTurn.xyz * 60.0;
 vOpen = vec3(aSoil.w * mix(${num(FOOT.open)}, 1.0, smoothstep(-0.05, ${num(FOOT.upTo)}, overGround)), 0.5 * groundUp.y, 1.0);`;
 
 export const ROCK_SHAPE: GroundShape = {

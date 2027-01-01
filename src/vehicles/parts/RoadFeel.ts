@@ -9,8 +9,8 @@ import { PHYSICS } from '../../config/physics';
 import { smoothstep } from '../../core/math';
 import type { Wheel } from './Wheel';
 
-/** N m at the rim: how much of it this vehicle lets through. */
-export interface RoadNumbers { road: number }
+/** N m at the rim: how much of it this vehicle lets through. `loose`: of what loose ground does, as a share. Tyres that feel every stone by themselves need less of it. */
+export interface RoadNumbers { road: number; loose?: number }
 /** What there is to feel of the rest of the vehicle. */
 export interface Machine { abs(): boolean }
 
@@ -64,7 +64,7 @@ export class RoadFeel {
       if (w.fromMiddle !== null && Math.abs(w.fromMiddle) < line.aside + w.spec.width / 2) onLine = Math.max(onLine, v);
       slide = Math.max(slide, smoothstep(...slides.from, w.slip) * smoothstep(...slides.between, v));
     }
-    if (load > 0) sum += (rough / load) * loose.most * (random() * 2 - 1);
+    if (load > 0) sum += (rough / load) * loose.most * (n.loose ?? 1) * (random() * 2 - 1);
     // rubber that slides hangs on and lets go, again and again
     this.turned += DT * slides.times * (1 + 0.3 * random());
     sum += slides.most * slide * Math.sin(2 * Math.PI * this.turned);

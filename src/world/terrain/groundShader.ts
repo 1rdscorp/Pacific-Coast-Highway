@@ -12,7 +12,7 @@ import { NOISE_SLOPE } from './noise';
 import { ROCK_GLSL } from './rockShader';
 import { SCRUB_SLOPE } from './scrubTexture';
 
-const { photo, photoRelief, fade, lumps, tufts, rockVariety, ownColour, scrub, rain } = LOOK;
+const { photo, photoRelief, fade, lumps, tufts, rockVariety, ownColour, scrub, rain, trail } = LOOK;
 const scans = SCAN_NAMES.map((n) => SCANS[n]);
 /** Scans whose normal map carries the height of the surface instead of its roughness. */
 const HAS_HEIGHT: Partial<Record<(typeof SCAN_NAMES)[number], true>> = { rock: true, blocks: true, crumble: true, cobbles: true };
@@ -188,15 +188,15 @@ void shadeGround() {
   bump += lean;
 
   float splash = (lump.a - 0.5) * 1.6;
-  land = mix(land, paint, unlikePhoto(strip, splash, cover.rock, strange));
+  land = mix(land, paint, unlikePhoto(max(strip, trodden), splash, cover.rock, strange));
   groundColor = perches(land * tint * weathering(cover.rock), 0.5 * lump.a + 0.5 * face.high);
   groundShine = shineOf(cover.rock);
   float crack = 1.0 - smoothstep(0.1, 0.5, mix(loose.high, face.high, cover.rock));
   wetGround(wavesWet(cover.rock, up, splash), mix(1.0, 0.75, cover.rock), max(crack, waterRuns * cover.rock), groundColor, groundRough);
   #ifndef LOOSE
-    // rain stands in the hollows of bare level ground
-    float hollow = ${ramp(rain.puddle, 'lump.r + 0.08 * loose.high')};
-    float puddle = wetNow.y * hollow * smoothstep(0.985, 0.998, up.y) * (cover.earth + cover.gravel);
+    // rain stands in the hollows of bare level ground, and on a trail in its ruts and holes
+    float hollow = mix(${ramp(rain.puddle, 'lump.r + 0.08 * loose.high')}, ${ramp(trail.puddle, '-vOpen.y - 0.25 * (loose.high - 0.5)')}, trodden);
+    float puddle = wetNow.y * hollow * smoothstep(mix(0.985, 0.97, trodden), mix(0.998, 0.995, trodden), up.y) * (cover.earth + cover.gravel);
     groundColor *= 1.0 - 0.35 * puddle;
     groundRough = mix(groundRough, 0.07, puddle);
     bump *= 1.0 - puddle;

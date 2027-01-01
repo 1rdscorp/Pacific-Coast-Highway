@@ -1,7 +1,8 @@
-/** Where plants must not stand: on the road and on the small roads that traffic uses, through rails, under bridges, in houses or in front of signs. */
+/** Where plants must not stand: on the road and on the small roads that traffic uses, in creeks, through rails, under bridges, in houses or in front of signs. */
 import type { Byway } from '../../map/Byway';
 import { growsFrom } from '../../map/roadEdge';
 import type { RoadPath, RoadPoint } from '../../map/RoadPath';
+import type { Creek } from '../../map/trail/Creeks';
 import type { BuildingInfo, Features, SignInfo } from '../../map/types';
 import { GROWING } from './species';
 
@@ -13,11 +14,14 @@ const ROAD_REACH = 34; // further than the widest pullout plus the largest tree
 const SIDE_ROAD = 2.4; // half the width of a small road that leaves the highway
 const BYWAY_REACH = 14; // a smaller road counts for spots up to this far from its middle
 const BYWAY_CLEAR = 0.5; // so much free ground there is beside it
+const TUFT = 0.25; // grass between the wheel tracks of a trail is as low as that on a shoulder so far beyond the bare strip
+const BANK = 0.3; // and beside the water of a creek
 const TRUNK = 0.8; // more than this of a tree may not reach over such a road: only its leaves do
 
 /** A straight piece of a side road: where it begins, which way it goes, and how far. */
 interface Piece { x: number; z: number; ux: number; uz: number; length: number }
-interface Sight { x: number; z: number; foot: number; eyes: { x: number; y: number; z: number }[] }
+/** Something that shall be seen: where it stands, the height of the ground there, and the eyes that look at it from the road. */
+export interface Sight { x: number; z: number; foot: number; eyes: readonly { x: number; y: number; z: number }[] }
 interface House { x: number; z: number; cos: number; sin: number; halfW: number; halfL: number }
 
 /** How a spot relates to the road. */
@@ -48,14 +52,16 @@ export class Keepout {
 
   /** The finished smaller roads, and those of them that come near the current square. */
   private nearByways: Byway[] = [];
+  private nearCreeks: Creek[] = [];
 
-  constructor(private readonly road: RoadPath, features: Features, private readonly byways: readonly Byway[] = []) {
+  /** `sights` are signs that are not in the list of the map: those of the trails. */
+  constructor(private readonly road: RoadPath, features: Features, private readonly byways: readonly Byway[] = [], private readonly creeks: readonly Creek[] = [], sights: readonly Sight[] = []) {
     // one byte per road station: 1 = guardrail on the left, 2 = on the right
     this.railed = new Uint8Array(road.count);
     for (const g of features.guardrails) {
       for (let i = Math.floor(g.s0 / road.spacing); i <= Math.ceil(g.s1 / road.spacing); i++) if (i >= 0 && i < road.count) this.railed[i]! |= g.side === 'l' ? 1 : 2;
     }
-    this.sights = features.signs.map((q) => sightLine(road, q));
+    this.sights = [...features.signs.map((q) => sightLine(road, q)), ...sights];
     this.houses = features.buildings.map(house);
     this.pieces = (features.sideRoads ?? []).flatMap(({ points }) => points.slice(1).map(([bx, bz], k) => {
       const [x, z] = points[k]!;
@@ -74,9 +80,10 @@ export class Keepout {
       const { x, z } = this.road.ch;
       for (let i = 0; i < this.road.count; i++) if (Math.abs(x[i]! - cx) < size / 2 + ROAD_REACH && Math.abs(z[i]! - cz) < size / 2 + ROAD_REACH) this.stations.push(i);
     }
-    this.nearSights = this.stations.length ? this.sights.filter((q) => Math.hypot(q.x - cx, q.z - cz) < r + GROWING.signSight + 5) : [];
+    this.nearSights = this.sights.filter((q) => Math.hypot(q.x - cx, q.z - cz) < r + GROWING.signSight + 5);
     this.nearHouses = this.houses.filter((q) => Math.hypot(q.x - cx, q.z - cz) < r + Math.hypot(q.halfW, q.halfL) + 4);
     this.nearByways = this.byways.filter((b) => b.mayReach(cx, cz) && b.locate(cx, cz, r + BYWAY_REACH));
+    this.nearCreeks = this.creeks.filter((creek) => creek.near(cx, cz, r + TRUNK));
     this.nearPieces = this.pieces.filter((q) => far(q, cx, cz) < r + SIDE_ROAD + TRUNK);
   }
 
@@ -99,6 +106,21 @@ export class Keepout {
       if (at) least = Math.min(least, at.distance - byway.edge(at.s, at.d));
     }
     return least;
+  }
+
+  /** For weeds: where they are left standing on a trail, or null. */
+  private onTrail(x: number, z: number, out: RoadSide): RoadSide | null {
+    for (const { net } of this.nearByways) {
+      const at = net?.path.locate(x, z, BYWAY_REACH);
+      if (!at || Math.abs(at.d) > net!.path.edge(at.s, at.d)) continue;
+      const height = net!.grass(at.s, at.d);
+      if (height === null) return null;
+      out.gap = -TUFT;
+      out.grown = TUFT;
+      out.inner = height;
+      return out;
+    }
+    return null;
   }
 
   private readonly place = { s: 0, d: 0, station: 0 };
@@ -135,7 +157,8 @@ export class Keepout {
     out.across = out.gap = out.past = Infinity;
     out.grown = 0;
     for (const piece of this.nearPieces) if (far(piece, x, z) < SIDE_ROAD + Math.min(radius, TRUNK)) return null;
-    if (this.nearByways.length && this.besideByway(x, z) < (creeps ? 0.15 : BYWAY_CLEAR) + Math.min(radius, TRUNK)) return null;
+    if (this.nearByways.length && this.besideByway(x, z) < (creeps ? 0.15 : BYWAY_CLEAR) + Math.min(radius, TRUNK)) return creeps ? this.onTrail(x, z, out) : null;
+    for (const creek of this.nearCreeks) if (creek.beside(x, z) < BANK + Math.min(radius, TRUNK) / 2) return null;
     const { road } = this;
     const at = this.locate(x, z);
     if (!at) return out;

@@ -1,6 +1,7 @@
 /** What the help panel says, page by page: every key, what the dashboard shows, how to handle the truck, how to drive in rain, in fog and at night, and how to get along with the others. */
-import { STARS } from '../config/modes';
+import { STARS, TRAIL } from '../config/modes';
 import { allDark, type Dash, type OffroadDash } from '../vehicles/Vehicle';
+import { DIFFICULTY, difficultySign } from './difficulty';
 import { drawing, el } from './dom';
 import { Instruments } from './Instruments';
 import { allControls, automaticControls, ControlsList, ONLY_4X4, signalControls } from './keyList';
@@ -16,14 +17,14 @@ const EXAMPLE: Dash = {
   lamps: allDark(),
   truck: {
     air: { front: 112, rear: 104, applied: 22 }, lowAir: 60, mostAir: 150, drum: 460, fades: 374, half: 558,
-    engineBrake: 2, engineBrakeSteps: 3, retarding: true, trailer: 'on', oil: 60, boost: 0,
+    engineBrake: 2, engineBrakeSteps: 3, retarding: true, trailer: 'on', boost: 0,
   },
   fuel: 0.7, coolant: 195, odometer: 0,
 };
 /** A 4x4 that crawls down a steep place, leaning to one side. */
 const FOUR: OffroadDash = {
   shape: 'suv', drive: '4L', shifting: false, rearLocked: true, frontLocked: false, locking: false, descent: { on: true, holds: true, mph: 3 }, tires: { set: 'trail', psi: 18, changing: false },
-  swayBar: null, winch: { hooked: false, feet: 0, turns: null }, pitch: -0.3, roll: 0.17, marks: { pitch: [0.44, 0.61], roll: [0.44, 0.56] },
+  swayBar: null, winch: { hooked: false, feet: 0, turns: null, load: 0 }, pitch: -0.3, roll: 0.17, marks: { pitch: [0.44, 0.61], roll: [0.44, 0.56] },
 };
 /** The rows of its gauges. */
 const SWITCHES: [name: string, says: string][] = [
@@ -171,20 +172,24 @@ export function helpPages(attribution: string[], change: () => void): Page[] {
       name: 'Off-Road',
       content: [
         section('Keys', keysIn(ONLY_4X4)),
+        section('The trails',
+          el('p', {}, 'Brown signs at the road show the way. ', ...(['easy', 'medium', 'difficult'] as const).flatMap((level) => [difficultySign(level), `${DIFFICULTY[level]}${level === 'difficult' ? '. ' : ', '}`]),
+            'The clock runs from START to FINISH, and your best times are kept for each vehicle.'),
+          el('p', {}, 'The trails are invented. In life this land is private, or closed to cars.')),
         section('Before you turn off',
           steps('Shift to 4H. Where it gets steep, stop and go on to 4L.', 'Let some air out of the tires. Fill them again for the highway.')),
         section('Rocks and ledges',
-          steps('4L, and the lockers.', 'Put a tire on the rock, not the middle of the vehicle.', 'Keep a steady foot, slower than a walk.')),
+          steps('Use 4L, and the lockers.', 'Put a tire on the rock, not the middle of the vehicle.', 'Hold the gas steadily, slower than a walk. In 4L a light foot holds the speed by itself.')),
         section('Steep hills',
           el('p', {}, 'Go straight up and straight down. If you do not make it, do not turn around: back down in reverse.')),
-        section('How it stands', sample.offroad.plate, terms(SWITCHES, 'gauges'),
-          el('p', {}, 'The pictures lean as you do. Yellow: no further. Red: about to tip over.')),
         section('Water',
           el('p', {}, 'Go through at a walk, without stopping. Up to the middle of the wheels is fine.')),
         section('The winch',
-          steps('{winch} hooks it onto the nearest tree or rock ahead.', 'Hold {cableIn} to pull, and give a little gas.')),
+          steps('{winch} hooks it onto a tree, a rock or a winch post ahead, or lets go.', 'Hold {cableIn} to pull, and give a little gas.', 'It also turns you back onto your wheels.')),
+        section('How it stands', sample.offroad.plate,
+          el('p', {}, 'The pictures lean as you do. Yellow: no further. Red: about to tip over.'), terms(SWITCHES, 'gauges')),
         section('Stuck',
-          el('p', {}, ...withKeys('{reset} puts you back to the last place where you stood well. Against the clock that costs 20 seconds.'))),
+          el('p', {}, ...withKeys(`{reset} puts you back to the last place where you stood well. Against the clock that costs ${TRAIL.putBack} seconds.`))),
       ],
     },
     {

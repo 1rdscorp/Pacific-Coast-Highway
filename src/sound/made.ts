@@ -1,8 +1,9 @@
 /**
  * Short sounds that the browser works out by itself, because nothing free sounds like them or a formula does it as well: the rumble strip, the buzzer of the truck, a steel rail that rings, a
- * cricket. What they are made of stands in config/voices.ts. No Web Audio here, so tests can look at them.
+ * cricket, and gears and valves of the 4x4s. What they are made of stands in config/voices.ts and config/trailSounds.ts. No Web Audio here, so tests can look at them.
  */
 import { STORED } from '../config/sound';
+import { DESCENT, LOW_RANGE } from '../config/trailSounds';
 import { BUZZER, CRICKET, JOINTS, RAIL, STRIP } from '../config/voices';
 import { random } from '../core/math';
 import { loudnessAt } from './noise';
@@ -112,4 +113,36 @@ export function cricket(rate: number): Samples {
   return even(out, rate, hertz);
 }
 
-export const MADE: Record<string, (rate: number) => Samples> = { 'tire-knock': tyreKnock, 'rumble-strip': rumbleStrip, buzzer, rail, cricket };
+/** Gears that mesh: one note with its overtones, a little stronger and weaker in every turn of the shaft. Whoever drives faster plays it faster. */
+export function gearWhine(rate: number): Samples {
+  const { made, tones, beats, depth } = LOW_RANGE;
+  const out = empty(2, rate); // whole waves and whole turns fit into it, so it closes
+  for (let k = 0; k < out.length; k++) {
+    const t = k / rate;
+    let wave = 0;
+    for (let n = 0; n < tones.length; n++) wave += tones[n]! * Math.sin(2 * Math.PI * made * (n + 1) * t + n * n);
+    out[k] = wave * (1 + depth * Math.sin(2 * Math.PI * beats * t) + (depth / 2) * Math.sin(2 * Math.PI * 2 * beats * t + 1));
+  }
+  return even(out, rate, made);
+}
+
+/** The valves of the brakes, which open and close one after the other while hill descent control holds the vehicle back, and the pump that runs with them. */
+export function descentValves(rate: number): Samples {
+  const { ticks, seconds, tones, hum: [hertz, strong] } = DESCENT;
+  const out = empty(seconds, rate);
+  const any = random(43);
+  const count = Math.min(Math.round(ticks * seconds), MOST);
+  for (let n = 0; n < count; n++) {
+    const from = Math.round(((n + 0.35 * any()) / count) * out.length);
+    const hard = 0.55 + 0.45 * any();
+    for (const [tone, strength, fades] of tones) {
+      for (let k = 0; k < fades * 7 * rate; k++) out[(from + k) % out.length]! += hard * strength * Math.exp(-k / (fades * rate)) * Math.sin((2 * Math.PI * tone * k) / rate);
+    }
+  }
+  for (let k = 0; k < out.length; k++) out[k]! += strong * (Math.sin((2 * Math.PI * hertz * k) / rate) + 0.6 * Math.sin((4 * Math.PI * hertz * k) / rate + 1));
+  return even(out, rate, tones[1]![0]);
+}
+
+export const MADE: Record<string, (rate: number) => Samples> = {
+  'tire-knock': tyreKnock, 'rumble-strip': rumbleStrip, buzzer, rail, cricket, 'gear-whine': gearWhine, 'descent-valves': descentValves,
+};

@@ -1,6 +1,7 @@
 # The cars, and how to tune them
 
-This page is about the sedan first. [The supercar](#the-supercar) has a part of its own below, and all the same numbers.
+This page is about the sedan first. [The supercar](#the-supercar) has a part of its own below, and all the same numbers. The SUV and the open 4x4 are cars of the same kind too (`suv` and `open4x4`), on the road: what
+they have beyond that, from low gears to softer tires, stands in [OFFROAD.md](OFFROAD.md).
 
 A front-wheel-drive mid-size sedan of 3,500 lb with a 2.5 liter four-cylinder, an 8-speed automatic and all-season tires.
 Every number you may want to tune is in [`src/config/physics.ts`](../src/config/physics.ts) under `sedan`, each with a comment. What the
@@ -47,7 +48,7 @@ that are left in the code only keep the calculation stable, or tell how the shap
 | An auto-drive that swings out into its lane more gently, or more sharply | `autopilot.joins`. How big a gap it waits for depends on `sedan.pulls`, which says how quickly the car gets going: change it when the car gets much faster or slower |
 | Rocks beside the road that do not stop the car | raise `scenery.smallestRock`: it drives over smaller ones |
 
-Everything in this table is there twice, under `sedan` and under `supercar`. The supercar has larger tires behind, so it can have a `rear` under `wheels` and `tires` with whatever differs there.
+Everything in this table is there four times: under `sedan`, `supercar`, `suv` and `open4x4`. The supercar has larger tires behind, so it can have a `rear` under `wheels` and `tires` with whatever differs there.
 
 If you replace the model with your own car, set `size`, `wheelbase`, `track`, `wheels.radius`, `bodyAhead`, `groundClearance` and
 `views` to match: see [MODELS.md](MODELS.md#cars).
@@ -165,6 +166,26 @@ steering wheel; with the keys the game helps you a little.
 [s2]: https://www.dragtimes.com/McLaren-F1-Timeslip-3985.html
 [s3]: https://www.evo.co.uk/lamborghini/murcielago/14159/lamborghini-murcielago-lp640-v-jaguar-xj220
 [s4]: https://www.hotcars.com/this-was-worlds-fastest-car-over-quarter-mile-in-90s/
+
+## The two 4x4s on the road
+
+A mid-size SUV on a frame (4,927 lb with its driver, a 4.0 liter V6 with 270 hp, five gears) and a short open 4x4 on two beam axles (4,332 lb, 3.6 liters, 285 hp, eight gears). Both lean and dive a lot, steer slowly and
+stop late, as real ones do: their springs are soft, they are high, and their tires are made for dirt. `npm run measure -- suv` and `npm run measure -- open4x4` put them through the tests, in 2H:
+
+| Test | SUV | Real ones | Open 4x4 | Real ones |
+|---|---|---|---|---|
+| 0 to 60 mph | 7.9 s | 7.3 to 8.2 s | 7.2 s | 6.7 to 7.6 s |
+| Quarter mile | 16.2 s at 87 mph | 15.7 to 16.4 s at 84 to 90 mph | 15.5 s at 89 mph | 15.1 to 16.0 s at 86 to 91 mph |
+| 50 to 70 mph in Drive | 5.4 s | 4.8 to 6.2 s | 4.8 s | 4.5 to 5.8 s |
+| Top speed | 113 mph | 108 to 116 mph | 98 mph | 96 to 101 mph |
+| 60 to 0 mph | 132 ft | 124 to 138 ft | 148 ft | 140 to 160 ft |
+| 70 to 0 mph | 177 ft | 170 to 190 ft | 197 ft | 190 to 215 ft |
+| Most sideways pull on a circle of 300 ft | 0.76 g | 0.70 to 0.77 g | 0.68 g | 0.66 to 0.72 g |
+| Turning circle | 37.5 ft | 36 to 39 ft | 34.4 ft | 32 to 36 ft |
+| Engine at 70 mph | 2,060 rpm | 1,950 to 2,150 rpm | 2,040 rpm | 1,950 to 2,150 rpm |
+| Swerve test of US rule FMVSS 126 | passes | must pass | passes | must pass |
+
+Where these numbers come from stands in [OFFROAD.md](OFFROAD.md#where-the-numbers-come-from), with those for off the road.
 
 ## Where the numbers come from
 

@@ -16,6 +16,7 @@
 import { PHYSICS } from '../../config/physics';
 import { lerp } from '../../core/math';
 import type { Surface } from '../../map/types';
+import { table } from './Engine';
 
 export interface TyreNumbers {
   /** Friction coefficient at the peak of the curve, sideways and lengthways, at `nominalLoad` on clean dry asphalt. */
@@ -34,6 +35,22 @@ export interface TyreNumbers {
   /** Depth of its tread, millimetres, and the speed at which it floats in water as deep as that while it carries `nominalLoad`, m/s. */
   tread: number;
   floats: number;
+  /** How much better or worse it holds than a car's tyre, by the kind of ground. What is not named is 1. */
+  suits?: Partial<Record<Surface, number>>;
+  /** For tyres that are let down for loose ground: what the air in them changes. */
+  air?: AirNumbers;
+}
+
+export interface AirNumbers {
+  /** They roll so much harder than a car's on firm ground: a share of the load. */
+  harder: number;
+  /** With half the air the footprint is longer, and the tyre rolls harder on firm ground: to the power of this. And it answers the steering less directly, to the power of the other. */
+  longer: number;
+  stiffness: number;
+  /** It holds on better by this share of the air that has been let out. What is not named is 0. */
+  grip: Partial<Record<Surface, number>>;
+  /** Share of the load with which ground that gives way holds it back: [psi, share]. What is not named does not. */
+  sinks: Partial<Record<Surface, [number, number][]>>;
 }
 
 /** What water does to a tyre at the moment, compared with dry ground. */
@@ -57,6 +74,9 @@ export const dry = (): Wetted => ({ wet: 0, damp: 1, grip: 1, stiffness: 1, best
 interface Curve { c: number; e: number; grip: number; stiffness: number }
 
 const WATER = PHYSICS.water;
+const SURFACES = Object.keys(PHYSICS.surfaces) as Surface[];
+/** Where a tyre does not sink in, it is only kneaded: the harder the less air there is in it. */
+const FIRM = new Set<Surface>(['asphalt', 'concrete', 'packed', 'rock']);
 /** Ground on which water stays and gets under a tyre. Between loose stones it runs away. */
 export const isSealed = (on: Surface): boolean => on === 'asphalt' || on === 'concrete';
 
@@ -64,18 +84,54 @@ export class Tyre {
   private readonly curves: Record<Surface, Curve>;
   private readonly wetCurves: Record<Surface, Curve>;
   private readonly atNominal: number;
+  /** With the air that is in it, on each kind of ground: how well it holds and how directly it answers, compared with a car's tyre on dry asphalt, and how hard it rolls. */
+  private readonly grips: Record<Surface, number>;
+  private readonly answers: Record<Surface, number>;
+  private readonly rolls: Record<Surface, number>;
+  private readonly sinking: Record<Surface, number>;
+  private floats: number;
+  /** How much longer its footprint is than with the air for the road. */
+  longer = 1;
 
   constructor(private readonly n: TyreNumbers) {
     const peak = (n.stiffness.across * Math.tan(n.peakAngle)) / n.grip.across;
     this.atNominal = saturation(1 / n.stiffnessLimit);
     const curves = (wet: boolean) => Object.fromEntries(Object.entries(PHYSICS.surfaces).map(([name, s]) => {
-      const [grip, stiffness] = [Math.max(s.grip * (wet ? s.wet.grip : 1), 0.01), Math.max(s.stiffness * (wet ? WATER.stiffness : 1), 0.01)]; // nothing is without friction
+      const [grip, stiffness] = [Math.max(s.grip * (n.suits?.[name as Surface] ?? 1) * (wet ? s.wet.grip : 1), 0.01), Math.max(s.stiffness * (wet ? WATER.stiffness : 1), 0.01)]; // nothing is without friction
       const slide = s.slide * (wet ? s.wet.slide : 1);
       return [name, { ...shape(slide > 0.995 ? 1 : slide * (n.sliding ?? 1), peak, (n.stiffness.along * stiffness) / (n.grip.along * grip)), grip, stiffness }];
     })) as Record<Surface, Curve>;
     this.curves = curves(false);
     this.wetCurves = curves(true);
+    const each = (of: (on: Surface) => number) => Object.fromEntries(SURFACES.map((on) => [on, of(on)])) as Record<Surface, number>;
+    this.grips = each((on) => this.curves[on].grip);
+    this.answers = each((on) => this.curves[on].stiffness);
+    this.rolls = each((on) => PHYSICS.surfaces[on].rolling);
+    this.sinking = each(() => 0);
+    this.floats = n.floats;
   }
+
+  /** Lets air out or in: pounds per square inch, and what belongs in it on the road. */
+  fill(psi: number, road: number): void {
+    const { air, floats } = this.n;
+    if (!air) return;
+    const share = psi / road;
+    this.longer = share ** -air.longer;
+    this.floats = floats * Math.sqrt(share);
+    for (const on of SURFACES) {
+      const sinks = air.sinks[on];
+      this.grips[on] = this.curves[on].grip * (1 + (air.grip[on] ?? 0) * (1 - share));
+      this.answers[on] = this.curves[on].stiffness * share ** air.stiffness;
+      this.sinking[on] = sinks ? table(sinks, psi) : 0;
+      this.rolls[on] = sinks || FIRM.has(on) ? (PHYSICS.surfaces[sinks ? 'packed' : on].rolling + air.harder) * this.longer : PHYSICS.surfaces[on].rolling;
+    }
+  }
+
+  /** How well it holds on this ground, compared with a car's tyre on dry asphalt. */
+  on(surface: Surface): number { return this.grips[surface]; }
+  /** What holds it back: as a torque, like any tyre that is kneaded as it rolls, and as a push against it, where it has sunk in. Shares of the load. */
+  rolling(surface: Surface): number { return this.rolls[surface]; }
+  sinks(surface: Surface): number { return this.sinking[surface]; }
 
   /** What water does to a tyre that carries `load` newtons and rolls at `speed`, on ground that is `wet` (0 to 1) and has `depth` mm of water standing on it. */
   wetted(load: number, on: Surface, speed: number, wet: number, depth: number, out: Wetted): void {
@@ -86,8 +142,8 @@ export class Tyre {
     out.damp = 1 - share * (1 - PHYSICS.surfaces[on].wet.grip + (sealed ? WATER.perSpeed * v : 0));
     out.lifted = 0;
     if (sealed && depth > 0) {
-      const { nominalLoad, tread, floats } = this.n;
-      const all = floats * Math.max(load / nominalLoad, 0.05) ** WATER.load * Math.max(1, (tread + WATER.texture) / depth) ** WATER.tread;
+      const { nominalLoad, tread } = this.n;
+      const all = this.floats * Math.max(load / nominalLoad, 0.05) ** WATER.load * Math.max(1, (tread + WATER.texture) / depth) ** WATER.tread;
       out.lifted = Math.min(1, (WATER.film * depth) / (depth + WATER.from) + (v / all) ** 2);
     }
     const stiff = 1 - share * (1 - WATER.stiffness);
@@ -102,13 +158,13 @@ export class Tyre {
 
   private most(way: 'across' | 'along', load: number, on: Surface): number {
     const { grip, loadSensitivity, nominalLoad } = this.n;
-    return grip[way] * Math.max(0.4, 1 - loadSensitivity[way] * (load / nominalLoad - 1)) * this.curves[on].grip * load;
+    return grip[way] * Math.max(0.4, 1 - loadSensitivity[way] * (load / nominalLoad - 1)) * this.grips[on] * load;
   }
 
   /** Sideways force per radian of slip angle. */
   stiffAcross(load: number, on: Surface): number {
     const { nominalLoad, stiffnessLimit, stiffness } = this.n;
-    return (stiffness.across * nominalLoad * saturation(load / (nominalLoad * stiffnessLimit)) * this.curves[on].stiffness) / this.atNominal;
+    return (stiffness.across * nominalLoad * saturation(load / (nominalLoad * stiffnessLimit)) * this.answers[on]) / this.atNominal;
   }
 
   /** Lengthways force per unit of slip. */

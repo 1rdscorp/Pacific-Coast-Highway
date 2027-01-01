@@ -1,6 +1,6 @@
 # Putting in your own sounds
 
-The game has two kinds of sounds. Engines, the hiss of tires and wind, horns, crickets and the buzzer for low air are worked out while you play. Everything else is a recording: an MP3 file in
+The game has two kinds of sounds. Engines, the hiss of tires and wind, horns, crickets, the buzzer for low air and the gears of a 4x4 in the low range are worked out while you play. Everything else is a recording: an MP3 file in
 `public/sounds`. You can replace any of those by saving your own file over it. Reload the page, press a key, and it is in the game.
 
 If a file is missing or broken, that sound is silent, the browser console says so (press F12, then Console), and the game goes on. If only your connection was gone for a while, the sound comes later by itself.
@@ -35,6 +35,9 @@ them alone. You do not have to change that number. To get a sound of the game ba
 - What you hear in the cab of the truck besides its engine: `truck` in `lifted`, under `SEA` in `src/config/voices.ts`, for the ocean, and `truck` in `inside`, under `TRAFFIC` in `src/config/sound.ts`, for
   vehicles that pass. The hum of the dents under the yellow lines is `rumble`, under `TIRES` in `src/config/voices.ts`.
 - For the engine, which one hears all the time, there is a table that says which number does what: [Is the engine too loud, or too soft?](notes/sound.md#is-the-engine-too-loud-or-too-soft)
+- **On the trails**: `src/config/trailSounds.ts`. Stones under the tires, loose rock and rubber on rock, water, creeks, the winch, the compressor, gears, creaks, and steel on rock each have a line there. Most of
+  them have three numbers: for the driver of the closed 4x4, for the driver of the open one, and for somebody outside. Raise all three by 3, and that sound is clearly louder.
+- The wind in the open 4x4 is `wind` under `open4x4` in `INSIDE`, in `src/config/sound.ts`, and how much the game turns itself down for whoever sits there is `open` in `EAR`.
 - `src/config/voices.ts` says when things are heard and what they are made of: when tires begin to squeal, how strong gusts of wind are, how often a gull calls, the notes of the horns.
 
 ## The recordings
@@ -44,10 +47,10 @@ them alone. You do not have to change that number. To get a sound of the game ba
 | Name | What it is | Kind |
 |---|---|---|
 | `tire-squeal` | Tires that squeal in a bend | loop |
-| `tire-skid` | Tires that slide, locked or sideways | loop |
+| `tire-skid` | Tires that slide, locked or sideways. Also bits of it for tread that grabs on rock | loop |
 | `road-inside` | Tires and body from the driver's seat | loop |
 | `gravel` | Tires on gravel, heard close by. Duller also on dirt, grass, sand, rock and in water | loop |
-| `bump-1` | An axle that goes over a joint of a bridge or over rough ground. Also the thud in every crash | short |
+| `bump-1` | An axle that goes over a joint of a bridge or over rough ground. Also the thud in every crash, and when a skid plate hits rock | short |
 | `bump-2` | Another one, for joints and rough ground. Also a marker post that is run over | short |
 | `wind-howl` | Wind that howls around the vehicle | loop |
 | `signal-on` | Turn signal: the lamps come on | short |
@@ -64,11 +67,11 @@ them alone. You do not have to change that number. To get a sound of the game ba
 | `air-burst-1` | Truck: air that the foot brake lets go after a firm stop, and that of the parking brake | short |
 | `air-burst-2` | The same, another one. Also the air dryer | short |
 | `air-hiss` | Truck: air that the foot brake lets go after a light touch. Also the hoses of a trailer that is uncoupled | short |
-| `coupling-latch` | The jaws of the fifth wheel, when they lock and when they open. Also a road sign that breaks | short |
+| `coupling-latch` | The jaws of the fifth wheel, when they lock and when they open. Also a road sign that breaks, and the transfer case and the lockers of a 4x4 | short |
 | `coupling-air` | Truck: air that runs into the trailer when it is coupled, and into the brakes when the parking brake is released | short |
-| `lever-car-1` | Gear lever of the car, away from Park. Also its parking brake, and the legs of the trailer as they move | short |
+| `lever-car-1` | Gear lever of the car, away from Park. Also its parking brake, the legs of the trailer as they move, and the relay of the winch | short |
 | `lever-car-2` | Gear lever of the car, into Park | short |
-| `lever-truck` | Gear lever of the truck, and every gear that goes in or out. Also a marker post that is run over | short |
+| `lever-truck` | Gear lever of the truck, and every gear that goes in or out. Also a marker post that is run over, and gears of a 4x4 that lock together | short |
 | `crash-light-1` | A light blow on sheet metal | short |
 | `crash-light-2` | The same, another one. Also a road sign that breaks | short |
 | `crash-middle-1` | A harder blow | short |
@@ -80,3 +83,21 @@ them alone. You do not have to change that number. To get a sound of the game ba
 | `gull-2` | The same, another one | short |
 | `sparrow` | White-crowned sparrow in the brush | short |
 | `sea-lions` | Sea lions on a rock, far away | short |
+| `gravel-crunch` | Single stones that crack under a tire at walking pace | loop |
+| `stones-roll` | Loose rock that rolls away under wheels that spin or slide on a trail | loop |
+| `stone-1` | A stone that a tire throws against the floor of the vehicle | short |
+| `stone-2` | The same, another one | short |
+| `stone-3` | The same, one more | short |
+| `rock-hit-1` | Steel that comes down on rock: a skid plate, an axle, or a rim through the tire | short |
+| `rock-hit-2` | The same, another one | short |
+| `scrape-rock` | Skid plates that slide over rock | loop |
+| `creak-1` | Springs and body of a 4x4 that creak when its wheels move far up and down | short |
+| `creak-2` | The same, another one | short |
+| `winch-motor` | Motor and gears of the winch | loop |
+| `winch-hook` | The hook of the winch, put on or taken off | short |
+| `air-compressor` | The compressor in a 4x4 that pumps up its tires | loop |
+| `tires-wading` | Wheels that wade through a creek | loop |
+| `splash-1` | Wheels that drive into water | short |
+| `splash-2` | The same, faster or deeper | short |
+| `creek-calm` | A creek that runs quietly between stones, heard from near by | loop |
+| `creek-fast` | A creek where it is steep | loop |

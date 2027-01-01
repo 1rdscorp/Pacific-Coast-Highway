@@ -1,9 +1,11 @@
 /** What the player can set on the controls screen, and how it is kept. */
 import { describe, expect, it } from 'vitest';
 import { canShare, DEFAULT_KEYS, DEFAULT_PAD, DIALS, meant, suits, type Action, type Bindings, type DialName } from '../../src/config/controls';
+import type { VehicleKind } from '../../src/vehicles/Vehicle';
 import { Controls, MENU_KEY, SLOTS, type Storage } from '../../src/input/Controls';
 
 const ACTIONS = Object.keys(DEFAULT_KEYS) as Action[];
+const KINDS: VehicleKind[] = ['car', '4x4', 'truck'];
 /** All pairs that have a key in common and must not. One question about the whole list takes a hundredth of the time that one for each pair would take. */
 const clashes = (keys: Bindings): string[] => ACTIONS.flatMap((a) => ACTIONS
   .filter((b) => a < b && keys[a].some((code) => keys[b].includes(code)) && !canShare(a, b)).map((b) => `${a} and ${b}`));
@@ -24,6 +26,7 @@ describe('default keys and buttons', () => {
     for (const a of [
       'throttle', 'brake', 'left', 'right', 'handbrake', 'shiftUp', 'shiftDown', 'stability', 'engineBrake', 'mirrors', 'autodrive', 'camera', 'reset', 'pause', 'map',
       'signalLeft', 'signalRight', 'horn', 'lookLeft', 'lookRight', 'lookUp', 'lookDown', 'lookBack', 'zoomIn', 'zoomOut',
+      'driveMode', 'lockers', 'hillDescent', 'tirePressure', 'winch', 'cableIn', 'cableOut',
     ] as const) expect(DEFAULT_PAD[a], a).toHaveLength(1);
     const pressed = ACTIONS.filter((a) => DEFAULT_PAD[a].includes('b10'));
     expect(pressed, 'the left stick is pressed by accident: that may honk, and do nothing else').toEqual(['horn']);
@@ -31,15 +34,15 @@ describe('default keys and buttons', () => {
   });
 
   it('two actions share a button only if they never meet: driving and flying, one for the car and one for the truck, or zooming and what can wait', () => {
-    expect([canShare('shiftUp', 'flyUp'), canShare('stability', 'mirrors'), canShare('stability', 'antiLock'), canShare('trailer', 'flyDown'), canShare('autodrive', 'zoomIn'), canShare('zoomOut', 'mirrors')]).toEqual(Array(6).fill(true));
+    expect([canShare('shiftUp', 'flyUp'), canShare('stability', 'mirrors'), canShare('stability', 'antiLock'), canShare('trailer', 'flyDown'), canShare('autodrive', 'zoomIn'), canShare('zoomOut', 'mirrors'), canShare('driveMode', 'engineBrake'), canShare('lockers', 'trailer')]).toEqual(Array(8).fill(true));
     for (const needed of ['camera', 'viewChase', 'reset', 'pause', 'map', 'lookLeft', 'throttle', 'left', 'handbrake', 'shiftUp', 'gearbox', 'zoomOut'] as const) expect(canShare('zoomIn', needed), needed).toBe(false);
-    expect([canShare('shiftUp', 'shiftDown'), canShare('engineBrake', 'mirrors'), canShare('gearbox', 'trailer'), canShare('camera', 'flyUp'), canShare('reset', 'pause')]).toEqual([false, false, false, false, false]);
+    expect([canShare('shiftUp', 'shiftDown'), canShare('engineBrake', 'mirrors'), canShare('gearbox', 'trailer'), canShare('camera', 'flyUp'), canShare('reset', 'pause'), canShare('driveMode', 'stability'), canShare('winch', 'lockers'), canShare('cableIn', 'horn')]).toEqual(Array(8).fill(false));
     for (const a of ACTIONS) {
-      expect(suits(a, 'car') || suits(a, 'truck'), a).toBe(true);
+      expect(KINDS.some((v) => suits(a, v)), a).toBe(true);
       for (const b of ACTIONS) {
         expect(canShare(a, b), `${a} and ${b}`).toBe(canShare(b, a));
         if (!canShare(a, b) || /^(fly|zoom)/.test(a) || /^(fly|zoom)/.test(b)) continue;
-        expect((['car', 'truck'] as const).filter((v) => suits(a, v) && suits(b, v)), `${a} and ${b}`).toEqual([]);
+        expect(KINDS.filter((v) => suits(a, v) && suits(b, v)), `${a} and ${b}`).toEqual([]);
       }
     }
   });
@@ -50,6 +53,12 @@ describe('default keys and buttons', () => {
     expect([meant(up, 'car', false), meant(up, 'car', true), meant(down, 'car', false), meant(down, 'truck', false), meant(down, 'truck', true)])
       .toEqual([['autodrive'], ['zoomIn'], ['stability'], ['mirrors'], ['zoomOut']]);
     expect([meant(['shiftUp', 'flyUp'], 'car', true), meant(['zoomIn'], 'car', false), meant(['engineBrake'], 'car', true)], 'alone it always does what it does').toEqual([['shiftUp', 'flyUp'], ['zoomIn'], ['engineBrake']]);
+  });
+
+  it('V, G and Z are for the truck and for the 4x4s, and in the car one of the two answers, not both', () => {
+    const on = (code: string) => ACTIONS.filter((a) => DEFAULT_KEYS[a].includes(code));
+    const all = ['KeyV', 'KeyG', 'KeyZ'].map((code) => KINDS.map((vehicle) => meant(on(code), vehicle, false).join()).join(' '));
+    expect(all).toEqual(['engineBrake driveMode engineBrake', 'trailer lockers trailer', 'mirrors hillDescent mirrors']);
   });
 
   it('every dial starts inside its range and on one of its steps', () => {

@@ -1,5 +1,5 @@
 /**
- * Draws the highway and the smaller roads in pieces: short, detailed ones near the camera and long, simple ones far away.
+ * Draws the highway and the smaller roads in pieces: short, detailed ones near the camera and long, simple ones far away. Trails are drawn by world/trails.
  * New pieces are built a few milliseconds per frame, nearest first, so driving never stutters.
  */
 import * as THREE from 'three';
@@ -63,7 +63,7 @@ export class Road implements WorldPart {
     this.mirror = ctx.graphics.wetRoad && new WetMirror(ctx, this.look.uniforms, ctx.graphics.wetRoad);
     this.reach = ctx.graphics.roadDistance;
     const ground = drawnGround(ctx.section);
-    for (const road of [ctx.section.road, ...ctx.section.byways]) {
+    for (const road of [ctx.section.road, ...ctx.section.byways.filter(({ kind }) => kind !== 'trail')]) {
     const piece = (s0: number, length: number, step: number, fit: VergeFit): Piece => ({ road, s0, s1: Math.min(s0 + length, road.length), step, fit, mesh: null, mirror: null });
     for (let a = 0; a < road.length - 1; a += PIECE * PIECES_PER_SPAN) {
       const far = piece(a, PIECE * PIECES_PER_SPAN, FAR.step, { dive: FAR.dive });
@@ -164,7 +164,7 @@ export class Road implements WorldPart {
     g.setIndex(new THREE.BufferAttribute(strip.index, 1));
     g.computeBoundingSphere();
     g.computeBoundingBox();
-    const m = new THREE.Mesh(g, road instanceof Byway ? this.look.byways[road.kind] : this.look.material);
+    const m = new THREE.Mesh(g, road instanceof Byway ? this.look.byways[road.kind as 'paved' | 'dirt'] : this.look.material);
     cullByBox(m, g.boundingBox!);
     m.position.set(strip.origin.x, strip.origin.y, strip.origin.z);
     m.updateMatrix();

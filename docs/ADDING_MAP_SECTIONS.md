@@ -62,6 +62,31 @@ Edit `tools/map/sections/<id>.json`, then run `features` and `terrain` again. If
 Curve warnings, advisory speeds, speed limit reminders, bridge signs, pullouts, guardrails and postmiles are worked out
 from the data. Chevrons and rockfall signs are not: add those under `signs`.
 
+### Trails for 4x4s
+
+Trails are not in OpenStreetMap, so they have a file of their own, `tools/map/sections/<id>.trails.json`. A section without that file has none. After a change of that file alone there is a quick step, which makes only the land
+around the trails anew: `python tools/map/build.py san-simeon trails`. After anything else run `terrain`. For each trail the file has:
+
+| Setting | What it does |
+|---|---|
+| `id`, `name`, `short` | `short` is for a small button |
+| `level` | `easy`, `medium` or `difficult`: how wide, steep and crooked the trail may be. The numbers are at the top of `tools/map/pch_map/trails.py` |
+| `line` | `[x, z]` on the map about every 10 m, from the middle of the road that it leaves. The tool draws a smooth line through the points. It does not look for a better way, but it draws bends wider that are tighter than 7.8 m in radius |
+| `from` | The byway that it leaves, if that is not the highway |
+| `returns` | It comes back to the highway at its end |
+| `turn` | The space to turn around at a dead end, as for a byway |
+| `places` | Wider spots, so many meters along the trail and so many meters `long`: `l` and `r` say how far they reach to both sides of the middle. With `level` they are hardly steeper than a parking lot. The first one is the trailhead |
+| `fords` | Where a creek crosses: its id, the height of the `bed` above the sea, how `deep` the water is, how `long` the level part is, and how `steep` the ways in and out are |
+
+The heights come from the lidar survey. The tool smooths them, keeps the trail below the steepest grade of its level, lets it lean with the slope as far as the level allows, and prints how much it had to cut into the land. Much more than
+2.5 m looks like a road cut, not like a trail: then another line is better.
+
+`creeks` in the same file are small rivers and rills, as lines downstream. The survey shows the surface of a river but not what is under it, and a rill is only a fold in the land. So each has a `width` and a `depth`, and `above`
+says how far its water lies above the lowest ground of the survey. With `measured` the width is what the survey shows. Where a creek runs beside a trail, points of its line can have a third number, the height of the water above the sea: then the survey is not asked. The water never rises on its way down. Carry a creek on until nobody on the trail sees where it ends, and let it begin at the foot of a rock rather than at the top: a rill that comes down a cliff looks like a chute.
+
+Ruts, rocks, ledges and signs are not made by the tool. They are in `public/maps/<id>/trails.json`, and what you change there shows when you reload the page: [MAP_FORMAT.md](MAP_FORMAT.md#trailsjson). Name that file in `index.json`:
+`"trails": "san-simeon/trails.json"`. Checkpoints, start and finish are in `course.json`: [MODES.md](MODES.md).
+
 ### Rocks in the sea
 
 The terrain of the USGS is flattened wherever its makers saw water, and most rocks off the shore were flattened with it. The tool

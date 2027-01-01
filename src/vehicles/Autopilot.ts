@@ -13,7 +13,7 @@ import { Caution } from './Caution';
 import { Following } from './Following';
 import { Joining, type Lookout } from './Joining';
 import { firmness, gently, returnsAt, steersBack } from './Rehearsal';
-import { planSpeeds } from './speedPlan';
+import { planSpeeds, type Walk } from './speedPlan';
 import type { Handling, Outside, Signal } from './Vehicle';
 
 /** How a vehicle is driven: the settings under `autopilot` in config/physics.ts, and for the truck its own. */
@@ -46,11 +46,11 @@ export class Autopilot {
   private readonly following: Following;
   private readonly joining: Joining;
 
-  constructor(readonly road: RoadPath, private readonly handling: Handling, rails: readonly GuardrailSpan[] = []) {
+  constructor(readonly road: RoadPath, private readonly handling: Handling, rails: readonly GuardrailSpan[] = [], walks: readonly Walk[] = []) {
     this.caution = new Caution(handling.manner);
     this.following = new Following(handling.manner);
     this.joining = new Joining(road, handling, rails);
-    this.speeds = { [1]: planSpeeds(road, 1, handling.manner), [-1]: planSpeeds(road, -1, handling.manner) };
+    this.speeds = { [1]: planSpeeds(road, 1, handling.manner, walks), [-1]: planSpeeds(road, -1, handling.manner, walks) };
   }
 
   /** Call it whenever it takes the wheel from somebody else, with the way to go: +1 along the route, -1 back. It slows down from the speed that it finds. */

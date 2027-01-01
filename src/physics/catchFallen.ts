@@ -1,5 +1,5 @@
 /**
- * Catches the player's vehicle when it has got through the ground beside the road. That happens to one car in 90 that falls down a cliff: the ground is solid from above only, and a car that comes down fast on
+ * Catches the player's vehicle when it has got through the ground, on a trail or beside the road. That happens to one car in 90 that falls down a cliff: the ground is solid from above only, and a car that comes down fast on
  * an edge can be so deep inside after one tick that nothing pushes it out any more. It would fall on inside the hill.
  */
 import { Vector3 } from 'three';
@@ -22,7 +22,7 @@ export function catchFallen(bodies: readonly VehicleBody[], physics: PhysicsWorl
     const [mapX, mapZ] = [physics.toMapX(x), physics.toMapZ(z)];
     if (y > ground.height(mapX, mapZ, y) - DEEP) continue;
     const under = ground.sample(mapX, mapZ, y);
-    if (!under || under.onRoad) continue;
+    if (!under || under.bridge) continue;
     const up = under.height - y + ABOVE / Math.max(under.ny, STEEPEST);
     if (up < lift) continue;
     lift = up;

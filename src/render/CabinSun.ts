@@ -54,10 +54,10 @@ const SECOND = 0.15;
 const TURNED = { sun: 0.0005, part: 0.01 };
 /** A surface is moved this many pixels of the picture off itself, and this many metres towards the sun, or it would lie in its own shadow. */
 const LIFT = { pixels: 2.5, metres: 0.002 };
-/** Parts that turn or move, and are looked at anew each time. */
-const TURNS = /^steering_wheel$/;
-/** What never matters: the wheels, which are under the floor, and the plain cabin that is shown from further away. */
-const NEVER = /^((wheel|caliper)_|wipers$|cabin_far$)/;
+/** Parts that turn, and the driver, who is there for everybody but himself. They are looked at anew each time. */
+const TURNS = /^(steering_wheel|driver)$/;
+/** What never matters: the wheels and what moves with them, which are under the floor, and the plain cabin that is shown from further away. */
+const NEVER = /^((wheel|caliper)_|(wipers|underpinnings|cabin_far)$)/;
 
 export class CabinSun {
   private readonly stage = new THREE.Scene();
@@ -72,7 +72,7 @@ export class CabinSun {
   private fine: THREE.Object3D | null = null;
   private plain: THREE.Object3D | null = null;
   /** The parts that turn, and how they stood in the last picture. */
-  private turning: { part: THREE.Object3D; copy: THREE.Mesh; was: THREE.Quaternion }[] = [];
+  private turning: { part: THREE.Object3D; whole: THREE.Object3D; copy: THREE.Mesh; was: THREE.Quaternion }[] = [];
   /** Around everything inside, in the frame of the vehicle: a box, and the ball around that. Its radius is 0 if the model has no cabin. */
   private readonly inside = new THREE.Box3();
   private readonly cabin = new THREE.Sphere(new THREE.Vector3(), 0);
@@ -95,6 +95,7 @@ export class CabinSun {
   carry(vehicle: Vehicle): void {
     this.empty();
     this.vehicle = vehicle;
+    cabinUniforms.cabinOpen.value = Number(vehicle.open);
     const { object } = vehicle;
     this.fine = object.getObjectByName('cabin') ?? null;
     this.plain = null;
@@ -123,7 +124,7 @@ export class CabinSun {
       if (!part) still.push(mesh);
       else {
         const copy = this.add(mesh.geometry);
-        this.turning.push({ part: mesh, copy, was: new THREE.Quaternion(9, 9, 9, 9) });
+        this.turning.push({ part: mesh, whole: part, copy, was: new THREE.Quaternion(9, 9, 9, 9) });
       }
     }
     this.add(joined(still, inverse, this.cabin));
@@ -189,7 +190,8 @@ export class CabinSun {
 
   private partsMoved(object: THREE.Object3D): boolean {
     inverse.copy(object.matrixWorld).invert();
-    return this.turning.some(({ part, was }) => was.angleTo(howTurned(place.multiplyMatrices(inverse, part.matrixWorld), turn)) > TURNED.part);
+    return this.turning.some(({ part, whole, copy, was }) => (
+      copy.visible !== whole.visible || was.angleTo(howTurned(place.multiplyMatrices(inverse, part.matrixWorld), turn)) > TURNED.part));
   }
 
   private paint(gl: THREE.WebGLRenderer, object: THREE.Object3D): void {
@@ -199,7 +201,8 @@ export class CabinSun {
     this.target ??= picture(reversed ? THREE.GreaterEqualCompare : THREE.LessEqualCompare);
     this.painted.copy(this.sun);
     inverse.copy(object.matrixWorld).invert();
-    for (const { part, copy, was } of this.turning) {
+    for (const { part, whole, copy, was } of this.turning) {
+      copy.visible = whole.visible;
       copy.matrixWorld.multiplyMatrices(inverse, part.matrixWorld);
       howTurned(copy.matrixWorld, was);
     }

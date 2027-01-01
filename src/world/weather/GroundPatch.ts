@@ -37,7 +37,9 @@ export class GroundPatch {
         const at = ground.sample(i * APART, j * APART, y);
         known[2 * k] = i;
         known[2 * k + 1] = at ? j : 0x7fffffff; // the land there has not arrived yet
-        data.set([at?.height ?? 0, at && !this.sheltered(at) ? (HARD[at.surface] ?? 0) * at.ny : 0, 0, 0], 4 * k);
+        // where a creek runs, drops burst on its water
+        const on = at && at.water > 0 ? 'water' : at?.surface;
+        data.set([at ? at.height + at.water : 0, at && !this.sheltered(at) ? (HARD[on!] ?? 0) * (on === 'water' ? 1 : at.ny) : 0, 0, 0], 4 * k);
         left--;
       }
     }

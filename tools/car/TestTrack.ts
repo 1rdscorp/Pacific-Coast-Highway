@@ -6,13 +6,14 @@ import { PHYSICS } from '../../src/config/physics';
 import { FloatingOrigin } from '../../src/core/origin';
 import type { DriveInput } from '../../src/input/Input';
 import type { Ground, GroundSample } from '../../src/map/Ground';
+import type { WaterHere } from '../../src/map/trail/Creeks';
 import type { Surface } from '../../src/map/types';
 import { COLLIDES, PhysicsWorld } from '../../src/physics/PhysicsWorld';
 import { Car, type CarKind } from '../../src/vehicles/Car';
 import { SEDAN } from '../../src/vehicles/Sedan';
 import { Truck } from '../../src/vehicles/Truck';
 import type { LoadName } from '../../src/vehicles/truckSpec';
-import type { VehicleContext } from '../../src/vehicles/Vehicle';
+import type { VehicleContext, WinchAnchor } from '../../src/vehicles/Vehicle';
 
 /** What a driver has under hands and feet: a real steering wheel and pedals, which most measurements need, or keys. */
 export const REAL = { steering: 'wheel', pedals: 'real' } as const;
@@ -30,6 +31,10 @@ export interface TrackOptions {
   water?: number | ((x: number, z: number) => number);
   /** Where the middle of the road is with its yellow line, metres to the left of where the car starts. Without it there is none. */
   line?: number;
+  /** What a winch can hook on to. */
+  anchors?: readonly WinchAnchor[];
+  /** A creek that covers all of it. */
+  creek?: WaterHere;
 }
 
 /** Metres. Only for driving on: when bodywork touches a slab as large as this, Rapier now and then pushes it the wrong way. */
@@ -65,12 +70,15 @@ export class TestTrack<V extends Car | Truck = Car> {
     const height = (x: number, z: number): number => bank * x + grade * z;
     const sample = (x: number, z: number): GroundSample => ({
       height: height(x, z), nx: normal.x, ny: normal.y, nz: normal.z, surface: typeof surface === 'function' ? surface(x, z) : surface,
-      onRoad: true, bridge: false, s: line === undefined ? null : z, d: line === undefined ? null : x - line, water: 0,
+      onRoad: true, bridge: false, s: line === undefined ? null : z, d: line === undefined ? null : x - line, water: Math.max(0, (options.creek?.level ?? -Infinity) - height(x, z)),
     });
+    const creek = (_x: number, _z: number, out: WaterHere): WaterHere | null => (options.creek ? Object.assign(out, options.creek) : null);
     const said: string[] = [];
     /** `options` may be changed while the test runs: it can begin to rain. */
-    const wetness: Wetness = { get wet() { return options.wet ?? 0; }, depth: (_, x, z) => (typeof water === 'function' ? water(x, z) : water) };
-    const car = make(physics, { scene: new THREE.Scene(), origin, ground: { sample, height } as unknown as Ground, models: null as never, wetness, say: (text) => said.push(text) });
+    const wetness: Wetness = { get wet() { return options.wet ?? 0; }, depth: (at, x, z) => (at.water > 0 ? 1000 * at.water : typeof water === 'function' ? water(x, z) : water) };
+    const car = make(physics, {
+      scene: new THREE.Scene(), origin, ground: { sample, height, creek } as unknown as Ground, models: null as never, wetness, anchors: () => options.anchors ?? [], say: (text) => said.push(text),
+    });
     physics.step();
     const track = new TestTrack(physics, car, origin, slab, options);
     track.said = said;

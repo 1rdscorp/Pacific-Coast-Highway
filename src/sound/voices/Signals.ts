@@ -16,7 +16,7 @@ export class Signals implements Voice {
   /** How everything was switched a frame ago. */
   private flash = false;
   private signal: Outside['signal'] = 'off';
-  private enclosed = 0;
+  private aboard = 0;
   private near = true;
   private warns = false;
   /** What has just been heard. */
@@ -29,7 +29,7 @@ export class Signals implements Voice {
     this.buzzer = new Layer(desk.context, desk.buses.signals, () => recordings.get('buzzer'));
   }
 
-  listen({ vehicle, enclosed, away, view }: Heard): number {
+  listen({ vehicle, aboard, away, view }: Heard): number {
     const { outside: { flash, signal }, dash: { lamps }, noises } = vehicle;
     const same = vehicle === this.vehicle;
     this.vehicle = vehicle;
@@ -39,27 +39,27 @@ export class Signals implements Voice {
     for (const { what } of noises) this.pressed ||= what === 'switch';
     this.flash = flash;
     this.signal = signal;
-    this.enclosed = enclosed;
+    this.aboard = aboard;
     this.near = view !== 'fly' || away < SIGNALS.near;
     this.warns = lamps.lowAir;
     return -Infinity; // all of it is short, or a warning
   }
 
   sound(ear: Ear, total: number): void {
-    const { enclosed, near } = this;
+    const { aboard, near } = this;
     if (near && this.click) {
-      const less = SIGNALS.outside * (1 - enclosed);
+      const less = SIGNALS.outside * (1 - aboard);
       this.play(this.click === 'signalOn' ? 'signal-on' : 'signal-off', ear.loop(shot(SHOTS[this.click], total) + less));
     }
     // the hand on the lever is only there for whoever sits beside it
-    if (this.lever && enclosed > 0) this.play('signal-lever', ear.loop(Math.max(LEVERS.switches[0] + 2, total - 8)) * enclosed);
-    if (this.pressed && enclosed > 0) this.play('signal-lever', ear.loop(Math.max(LEVERS.switches[0], total - 11)) * enclosed, 1.35);
-    this.buzzer.set(this.warns ? ear.loop(shot(SHOTS.lowAir, total)) * enclosed : 0);
+    if (this.lever && aboard > 0) this.play('signal-lever', ear.loop(Math.max(LEVERS.switches[0] + 2, total - 8)) * aboard);
+    if (this.pressed && aboard > 0) this.play('signal-lever', ear.loop(Math.max(LEVERS.switches[0], total - 11)) * aboard, 1.35);
+    this.buzzer.set(this.warns ? ear.loop(shot(SHOTS.lowAir, total)) * aboard : 0);
   }
 
   private play(name: string, gain: number, rate = 1): void {
     const { desk, recordings } = this.context;
-    shoot(desk.context, desk.buses.signals, recordings.get(name), { gain, rate, pan: SIDE * this.enclosed });
+    shoot(desk.context, desk.buses.signals, recordings.get(name), { gain, rate, pan: SIDE * this.aboard });
   }
 
   dispose(): void {

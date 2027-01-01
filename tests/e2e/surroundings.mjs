@@ -1,7 +1,7 @@
 // Everything that sounds apart from engines and traffic, in a real browser: whether the recordings arrive, and not too early; whether loops close; a file that is missing, and one of somebody's own; and on
 // drives with everything in them whether each thing is heard when it happens, in the driver's seat and outside. Nobody listens here: listen.mjs writes files for that.
 //   node tests/e2e/surroundings.mjs            all of it
-//   node tests/e2e/surroundings.mjs files      only a part: files, car, truck or rain
+//   node tests/e2e/surroundings.mjs files      only a part: files, car, truck, rain or trail
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { check, checkConsole, finish, open, serve } from './harness.mjs';
@@ -65,7 +65,7 @@ if (wanted('files')) { // --------------------------------------------------- th
   check('every loop closes as smoothly as it goes on', Object.values(ours).every((l) => l.seam < 1 && Math.abs(l.seconds - l.listed) < 0.001), ours);
   check('tires that slide do not stutter', Object.entries(result.gaps).every(([name, dB]) => own.includes(name) || dB < 12), result.gaps);
   check('and so does one of somebody\'s own that is not as long as the list says', gravel.seam < 1 && Math.abs(gravel.seconds - 16.6) < 0.5, gravel);
-  check('unpacked they take no more than 55 MB', result.megabytes < 55, result.megabytes);
+  check('unpacked they take no more than 62 MB', result.megabytes < 62, result.megabytes);
   console.log(`     ${asked.length} files, ${result.megabytes.toFixed(0)} MB unpacked`);
   checkConsole(problems, /scrape|404/);
   await browser.close();
@@ -106,6 +106,26 @@ if (wanted('rain')) { // ---------------------------------------------------- ra
   check('rain drums on the roof', at('rain', 1, 6) > most(whole.course, 1, 6) - 6, [at('rain', 1, 6), most(whole.course, 1, 6)]);
   check('and is heard outside', at('rain', 8, 12) > most(whole.course, 8, 12) - 10, [at('rain', 8, 12), most(whole.course, 8, 12)]);
   check('the wipers knock', at('wipers', 28, 33) > -45, at('wipers', 28, 33));
+  checkConsole(problems);
+  await browser.close();
+}
+
+if (wanted('trail')) { // --------------------------------------------------- a 4x4 on the trails
+  const { browser, page, problems } = await open(server.url, { ...START, query: 'manual&quality=low&vehicle=suv&weather=clear' });
+  const ford = await hear(page, { drive: 'ford', view: 'seat', seconds: 28 });
+  const at = (voice, from, to) => most(ford.voices[voice].course, from, to);
+  const wades = ford.log.findIndex(({ water }) => water > 100) / 10;
+  check('the vehicle drives through the creek', wades > 6 && wades < 26, wades);
+  check('the creek is heard before one is in it, and louder there', at('creeks', 1, 3) > -60 && at('creeks', wades, wades + 2) > at('creeks', 1, 3) + 5, [at('creeks', 1, 3), at('creeks', wades, wades + 2)]);
+  check('the front wheels splash as they drive in', at('trail', wades - 0.3, wades + 0.8) > at('trail', wades - 2, wades - 0.5) + 6, [at('trail', wades - 0.3, wades + 0.8), at('trail', wades - 2, wades - 0.5)]);
+  check('the transfer case is heard when it changes over', at('levers', 2, 5) > most(ford.whole.course, 2, 5) - 14, [at('levers', 2, 5), most(ford.whole.course, 2, 5)]);
+  check('nothing is louder than loudspeakers can play', ford.whole.peak < -0.5, ford.whole.peak);
+  const switches = await hear(page, { drive: 'switches', view: 'seat' });
+  const machines = (from, to) => most(switches.voices.machines.course, from, to);
+  const engine = most(switches.voices.engine.course, 1, 9);
+  check('nothing hums while all of it rests', machines(1, 9) < -80, machines(1, 9));
+  check('air hisses out of the tires, and a compressor pumps it back', machines(15, 18) > engine - 16 && machines(31, 36) > engine - 8, [machines(15, 18), machines(31, 36), engine]);
+  check('the winch is heard while it turns, and then no more', machines(47, 53) > engine - 6 && machines(55, 59) < -70, [machines(47, 53), machines(55, 59), engine]);
   checkConsole(problems);
   await browser.close();
 }

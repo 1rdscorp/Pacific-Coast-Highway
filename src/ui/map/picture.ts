@@ -40,9 +40,12 @@ export function prepare(canvas: HTMLCanvasElement, width: number, height: number
   return g;
 }
 
+/** A smaller road. A trail is drawn as a row of dashes. */
+export interface Smaller { line: RouteOutline; trail: boolean }
+
 /** `unit` is the size of 1rem in pixels: line weights grow with the text. */
 export function drawPicture(
-  canvas: HTMLCanvasElement, view: MapView, route: RouteOutline, labels: PlacedLabel[], relief: Relief | null, unit: number, smaller: readonly RouteOutline[] = [],
+  canvas: HTMLCanvasElement, view: MapView, route: RouteOutline, labels: PlacedLabel[], relief: Relief | null, unit: number, smaller: readonly Smaller[] = [],
 ): void {
   const g = prepare(canvas, view.width, view.height);
   g.fillStyle = css(DEEP);
@@ -61,13 +64,15 @@ export function drawPicture(
     g.stroke();
   }
 
-  for (const one of smaller) {
+  for (const { line: one, trail } of smaller) {
     const line = new Path2D();
     for (let k = 0; k < one.count; k++) line.lineTo(screenX(view, one.x[k]!), screenY(view, one.z[k]!));
     for (const [colour, width] of [[PAPER, 0.36], [ASPHALT, 0.18]] as const) {
       g.strokeStyle = colour;
       g.lineWidth = unit * width;
+      if (trail && colour === ASPHALT) g.setLineDash([unit * 0.16, unit * 0.3]);
       g.stroke(line);
+      g.setLineDash([]);
     }
   }
   const road = new Path2D();

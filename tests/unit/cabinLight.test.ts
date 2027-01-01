@@ -10,7 +10,8 @@ import type { Vehicle } from '../../src/vehicles/Vehicle';
 
 let shadeCabin: (doc: Document, options?: Record<string, number | Record<string, number>>) => number;
 let hasCabin: (doc: Document) => boolean;
-beforeAll(async () => { ({ shadeCabin, hasCabin } = await import(new URL('../../tools/models/shared/bake.mjs', import.meta.url).href)); });
+let shadedByHand: (shapes: THREE.BufferGeometry[], walls: THREE.BufferGeometry[], options?: Record<string, number>) => THREE.BufferGeometry[];
+beforeAll(async () => { ({ shadeCabin, hasCabin, shadedByHand } = await import(new URL('../../tools/models/shared/bake.mjs', import.meta.url).href)); });
 
 /** A flat piece from `at` along two edges, with four corners, facing where their cross product points. */
 interface Piece { material: string; at: number[]; u: number[]; v: number[]; node?: string }
@@ -531,7 +532,57 @@ describe('the sun in a cabin', () => {
     const { fragmentShader } = shader;
     expect(fragmentShader).toMatch(/getSunLightInfo\( sunLight, directLight \);\s*if \(indoors\) directLight\.color \*= cabinSun\(share\);/);
     expect(fragmentShader.indexOf('bool indoors'), 'known before the first light').toBeLessThan(fragmentShader.indexOf('getSunLightInfo( sunLight, directLight )'));
-    expect(fragmentShader.indexOf('irradiance = mixed(irradiance)')).toBeGreaterThan(fragmentShader.indexOf('#include <lights_fragment_maps>'));
-    expect(fragmentShader.indexOf('irradiance = mixed(irradiance)')).toBeLessThan(fragmentShader.indexOf('#include <lights_fragment_end>'));
+    expect(fragmentShader.indexOf('irradiance = litBy(irradiance')).toBeGreaterThan(fragmentShader.indexOf('#include <lights_fragment_maps>'));
+    expect(fragmentShader.indexOf('irradiance = litBy(irradiance')).toBeLessThan(fragmentShader.indexOf('#include <lights_fragment_end>'));
+  });
+});
+
+describe('shade that is painted onto what lies deep in the open', () => {
+  /** A gray floor, and two boards that stand on it a hand's breadth apart. */
+  const floor = (size = 2): THREE.BufferGeometry => {
+    const g = new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2);
+    return g.setAttribute('color', new THREE.Float32BufferAttribute(new Array(12).fill(0.5), 3));
+  };
+  const boards = [-0.06, 0.06].map((x) => new THREE.PlaneGeometry(2, 0.5).rotateY(Math.PI / 2).translate(x, 0.25, 0));
+  const corners = (g: THREE.BufferGeometry) => Array.from({ length: g.getAttribute('position').count }, (_, k) => ({
+    at: new THREE.Vector3().fromBufferAttribute(g.getAttribute('position'), k), gray: g.getAttribute('color').getX(k),
+  }));
+
+  it('leaves the color as it is where nothing stands in the way, and adds no triangles there', () => {
+    const [plain] = shadedByHand([floor(0.3)], [floor(0.3)]);
+    expect(corners(plain!)).toHaveLength(6);
+    for (const { gray } of corners(plain!)) expect(gray).toBeGreaterThan(0.49);
+  });
+
+  it('is darkest in the slot between two boards and fades away from them', () => {
+    const [dark] = shadedByHand([floor()], [floor(), ...boards], { strength: 0.8 });
+    const mean = (near: number, far: number): number => {
+      const list = corners(dark!).filter(({ at }) => Math.abs(at.x) >= near && Math.abs(at.x) <= far && Math.abs(at.z) < 0.6);
+      expect(list.length, `corners from ${near} to ${far} m`).toBeGreaterThan(0);
+      return list.reduce((sum, { gray }) => sum + gray, 0) / list.length;
+    };
+    expect(mean(0, 0.04)).toBeLessThan(0.25);
+    expect(mean(0.1, 0.3)).toBeGreaterThan(mean(0, 0.04) + 0.05);
+    expect(mean(0.8, 1)).toBeGreaterThan(mean(0.1, 0.3));
+  });
+
+  it('divides triangles without opening a crack: what was covered before is covered exactly once', () => {
+    const [cut] = shadedByHand([floor()], [floor(), ...boards]);
+    const list = corners(cut!).map(({ at }) => at);
+    expect(list.length).toBeGreaterThan(60);
+    let area = 0;
+    const edges = new Map<string, number>();
+    const name = (p: THREE.Vector3) => p.toArray().map((v) => Math.round(v * 1e5)).join();
+    for (let k = 0; k < list.length; k += 3) {
+      const [a, b, c] = [list[k]!, list[k + 1]!, list[k + 2]!];
+      area += b.clone().sub(a).cross(c.clone().sub(a)).y / 2;
+      for (const [p, q] of [[a, b], [b, c], [c, a]] as const) {
+        const edge = [name(p), name(q)].sort().join(' ');
+        edges.set(edge, (edges.get(edge) ?? 0) + 1);
+      }
+    }
+    expect(area).toBeCloseTo(4, 4);
+    // an edge with one triangle only lies on the rim: nowhere does a long edge meet two short ones
+    for (const [edge, count] of edges) if (count === 1) expect(edge.split(' ').map((p) => p.split(',').map(Number)).every(([x, , z]) => Math.abs(x!) === 1e5 || Math.abs(z!) === 1e5), edge).toBe(true);
   });
 });

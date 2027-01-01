@@ -7,7 +7,7 @@ explanation, so you can change them.
 ## What you see
 
 All three settings have the same route, the same cars, the same hours of the day, the same weather, working headlights and mirrors, and the
-car drives the same on all of them. They differ in how much is drawn, and how finely.
+car drives the same on all of them. On the trails, too: every rock, rut and ledge that a wheel can feel is there on all three. They differ in how much is drawn, and how finely.
 
 | | Low | Medium | High |
 |---|---|---|---|
@@ -19,6 +19,8 @@ car drives the same on all of them. They differ in how much is drawn, and how fi
 | Road surface | Plain asphalt; amber reflectors only in your headlights | Cracks, repairs, rumble strips and amber reflectors | The same |
 | Rock faces beside the road | The aerial photo with grain | Ledges and cracks up to 110 yards | Ledges and cracks up to 200 yards |
 | Loose rocks | A few large ones | Most | All |
+| Ruts, ledges and holes of a trail | Up to 65 yards | Up to 110 yards | Up to 150 yards |
+| Small stones on a trail | A few | Most | All |
 | Ground close by | One pattern for all | Nine kinds of ground | The same, twice as fine |
 | Plants | A third, up to 130 yards | Two thirds, up to 240 yards | All, up to 415 yards |
 | Plants in the wind | Stand still | Move | Move |

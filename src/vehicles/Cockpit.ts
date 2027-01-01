@@ -14,8 +14,9 @@ import { dashNight, glowing, IN_FRONT } from './cockpit/glow';
 import { MapScreen, type Here } from './cockpit/MapScreen';
 import { Needles } from './cockpit/Needles';
 import { Sheet, type Fineness } from './cockpit/Sheet';
+import { TrailDisplay } from './cockpit/TrailDisplay';
 import { TruckDisplay } from './cockpit/TruckDisplay';
-import type { Dash } from './Vehicle';
+import type { Dash, VehicleKind } from './Vehicle';
 
 /** Nobody can read a dashboard from further away than this, metres. Its moving parts and pictures are left out then. */
 const LEGIBLE = 6;
@@ -23,7 +24,7 @@ const LEGIBLE = 6;
 const EVERY = 0.09;
 /** More time than any needle needs to reach its reading, seconds. */
 const AT_ONCE = 1000;
-/** What these needles show is among the instruments on the screen as well (ui/Instruments.ts, ui/TruckGauges.ts). */
+/** What these needles show is among the instruments on the screen as well (ui/Instruments.ts, ui/OffroadGauges.ts, ui/TruckGauges.ts). */
 const ON_SCREEN: readonly Needle[] = ['needle_speed', 'needle_revs', 'needle_air_front', 'needle_air_rear', 'needle_braking'];
 /** Light of the dials and of the map at one metre, in the units of the game: many times what they give, because whoever sits there is used to the dark. */
 const INSTRUMENTS = [0.025, 0.03] as const;
@@ -39,7 +40,7 @@ export class Cockpit {
    * this dashboard: without a display there are no gear and no warning lamps, and the one of the truck leaves the speed to a needle.
    */
   readonly says: readonly string[];
-  private readonly display: { piece: FlatPiece; picture: CarDisplay | TruckDisplay; sheet: Sheet } | null;
+  private readonly display: { piece: FlatPiece; picture: CarDisplay | TrailDisplay | TruckDisplay; sheet: Sheet } | null;
   private readonly map: MapScreen | null;
   private readonly faces: THREE.MeshBasicMaterial[];
   /** The camera is close enough to make anything out. */
@@ -47,20 +48,20 @@ export class Cockpit {
   /** Where the vehicle was when that was last told. */
   private last: { section: MapSection; here: Here } | null = null;
 
-  /** Null if the model has nothing of the kind. */
-  static find(model: THREE.Object3D, gauges: Partial<Record<Needle, Gauge>>): Cockpit | null {
-    const found = new Cockpit(model, gauges);
+  /** Null if the model has nothing of the kind. `kind` decides what is on the driver's display. */
+  static find(model: THREE.Object3D, gauges: Partial<Record<Needle, Gauge>>, kind: VehicleKind): Cockpit | null {
+    const found = new Cockpit(model, gauges, kind);
     return found.needles.count || found.display || found.map ? found : null;
   }
 
-  private constructor(private readonly model: THREE.Object3D, gauges: Partial<Record<Needle, Gauge>>) {
+  private constructor(private readonly model: THREE.Object3D, gauges: Partial<Record<Needle, Gauge>>, kind: VehicleKind) {
     this.faces = light(model);
     this.needles = new Needles(model, gauges);
     const has = (name: Needle) => this.needles.find(name) !== null;
     const piece = FlatPiece.find(model, 'display');
     if (piece) {
-      const truck = 'needle_braking' in gauges; // a car has no air brakes
-      const picture = truck ? new TruckDisplay({ air: has('needle_air_front') || has('needle_air_rear'), braking: has('needle_braking') }) : new CarDisplay();
+      const picture = kind === 'truck' ? new TruckDisplay({ air: has('needle_air_front') || has('needle_air_rear'), braking: has('needle_braking') })
+        : kind === '4x4' ? new TrailDisplay() : new CarDisplay();
       const sheet = new Sheet(picture, piece.width, piece.height, EVERY);
       piece.wear(glowing({ name: 'display', map: sheet.texture, ...IN_FRONT }), () => sheet.refresh());
       this.display = { piece, picture, sheet };
@@ -69,7 +70,7 @@ export class Cockpit {
     this.map = screen && new MapScreen(screen);
 
     const speed = this.needles.find('needle_speed');
-    this.says = this.display && (speed || this.display.picture instanceof CarDisplay) ? ['display', ...ON_SCREEN.filter(has)] : [];
+    this.says = this.display && (speed || !(this.display.picture instanceof TruckDisplay)) ? ['display', ...ON_SCREEN.filter(has)] : [];
     this.middle = model.worldToLocal((speed ?? model).getWorldPosition(new THREE.Vector3()));
     this.visible = false;
   }
@@ -97,7 +98,7 @@ export class Cockpit {
     const { truck } = dash;
     this.needles.turn(seen ? dt : AT_ONCE, {
       needle_speed: speedMph, needle_revs: dash.rpm, needle_fuel: dash.fuel, needle_coolant: dash.coolant,
-      needle_oil: truck?.oil ?? 0, needle_boost: truck?.boost ?? 0,
+      needle_oil: dash.oil ?? 0, needle_boost: truck?.boost ?? 0,
       needle_air_front: truck?.air.front ?? 0, needle_air_rear: truck?.air.rear ?? 0, needle_braking: truck?.air.applied ?? 0,
     });
     if (this.display) {
@@ -123,7 +124,7 @@ export class Cockpit {
 
   /** The vehicle is over the speed limit. In the truck only the speedometer shows its speed, so there it is up to the sign on the screen. */
   set tooFast(on: boolean) {
-    if (this.display?.picture instanceof CarDisplay) this.display.picture.tooFast = on;
+    if (this.display && !(this.display.picture instanceof TruckDisplay)) this.display.picture.tooFast = on;
   }
 
   /** Tells the navigation where the vehicle is. A few times a second will do, also while nobody looks. */

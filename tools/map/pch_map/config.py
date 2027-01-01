@@ -3,6 +3,8 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import numpy as np
+
 REPO = Path(__file__).resolve().parents[3]
 TOOLS = REPO / "tools" / "map"
 
@@ -22,6 +24,11 @@ STATION = 2.0                   # metres between road stations
 
 def tile_size(level: int) -> int:
     return TILE_CELLS << level
+
+
+def smoothstep(t):
+    t = np.clip(t, 0, 1)
+    return t * t * (3 - 2 * t)
 
 
 @dataclass

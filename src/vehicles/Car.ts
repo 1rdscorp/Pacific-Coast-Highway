@@ -20,6 +20,7 @@ import { StabilityControl } from './parts/StabilityControl';
 import { Steering } from './parts/Steering';
 import { SteeringFeel } from './parts/SteeringFeel';
 import { Vitals } from './parts/Vitals';
+import { into, wheelBoxes } from './boxes';
 import type { CabGlass } from './CabGlass';
 import type { CarId } from './carIds';
 import { CarModel, plainCar, WHEEL_NAMES } from './CarModel';
@@ -29,11 +30,12 @@ import { Cockpit } from './Cockpit';
 import { FORESIGHT, moveSelector, moveTo, putDown, refusal, showSwitches, standsOn, touchDown } from './common';
 import { HandNoises } from './HandNoises';
 import { FourByFour } from './offroad/FourByFour';
+import type { SkidPlates } from './offroad/SkidPlates';
 import type { SolidPart } from './offroad/solidParts';
 import { putTogether } from './putTogether';
 import { SmoothPose } from './SmoothPose';
-import { allDark, allOff } from './Vehicle';
-import { isOffroad, type Dash, type Drive, type DrivenEngine, type EngineNote, type Handling, type MirrorView, type Noise, type Outlook, type Outside, type TyreContact, type Vehicle, type VehicleBody, type VehicleCommand, type VehicleContext, type VehicleViews } from './Vehicle';
+import { allDark, allOff, kindOf } from './Vehicle';
+import { isOffroad, type Box, type Dash, type Drive, type DrivenEngine, type EngineNote, type Handling, type MirrorView, type Noise, type Outlook, type Outside, type TyreContact, type Vehicle, type VehicleBody, type VehicleCommand, type VehicleContext, type VehicleViews } from './Vehicle';
 import { WaterAdvice } from './WaterAdvice';
 
 const G = PHYSICS.world.gravity;
@@ -53,6 +55,8 @@ export interface CarKind {
   numbers: CarNumbers;
   /** Its solid body: one hull, or several parts for a 4x4, which has room between its wheels. */
   hull: Hull | readonly SolidPart[];
+  /** What it really looks like, as boxes that stand on y = 0 half way between the axles: for signs that it hits, and for the shade and the dust around it. Without them it is taken for a low car. */
+  boxes?: readonly Box[];
   gauges: GaugeSet;
   engine: DrivenEngine;
   /** It has no roof and no side windows. */
@@ -142,10 +146,15 @@ export class Car implements Vehicle {
     const height = size.height - CAR.groundClearance;
     const middle = new THREE.Vector3(0, CAR.groundClearance + height / 2 - CAR.centerOfMassHeight, MIDDLE + CAR.bodyAhead);
     const parts: readonly SolidPart[] = 'roof' in kind.hull ? [{ points: shell(CAR, kind.hull) }] : kind.hull;
-    for (const { points, friction = CAR.bodyFriction } of parts) {
-      world.createCollider(RAPIER.ColliderDesc.convexHull(points)!.setTranslation(0, -CAR.centerOfMassHeight, 'roof' in kind.hull ? middle.z : MIDDLE)
-        .setDensity(0).setFriction(friction).setCollisionGroups(COLLIDES.vehicle), this.body);
-    }
+    const solid = ({ points }: SolidPart, groups: number): RAPIER.Collider => world.createCollider(RAPIER.ColliderDesc.convexHull(points)!
+      .setTranslation(0, -CAR.centerOfMassHeight, 'roof' in kind.hull ? middle.z : MIDDLE).setDensity(0).setFriction(CAR.bodyFriction).setCollisionGroups(groups), this.body);
+    for (const part of parts) if (!part.axle) solid(part, part.steel ? COLLIDES.steelAbove : COLLIDES.vehicle);
+    /** What is made to touch the ground is there once more: the engine tells where, and SkidPlates.ts pushes. */
+    const steel = parts.filter((part) => part.steel).map((part) => {
+      const collider = solid(part, COLLIDES.steel);
+      collider.setSolverGroups(0);
+      return { ...part, collider };
+    });
     this.body.recomputeMassPropertiesFromColliders(); // without this Rapier thinks the car weighs nothing
 
     const tyres = tyresOf(CAR);
@@ -157,7 +166,7 @@ export class Car implements Vehicle {
     this.brakes = new Brakes(CAR.brakes, this.chassis, CAR.mass * G);
     this.stability = new StabilityControl(CAR.stability, this.chassis);
     this.feet = new Feet(CAR, this.gearbox, this.chassis);
-    this.offroad = this.driveline ? new FourByFour(physics, this.body, ctx, CAR, this.chassis, this.driveline) : null;
+    this.offroad = this.driveline ? new FourByFour(physics, this.body, ctx, CAR, { chassis: this.chassis, driveline: this.driveline, brakes: this.brakes, stability: this.stability, feet: this.feet, engine: this.engine, gearbox: this.gearbox }, steel, this.noises) : null;
     if (this.offroad) this.dash.offroad = this.offroad.dash;
     this.rim = new SteeringFeel(CAR.rim, this.chassis.wheels.slice(0, 2), CAR.steering.ratio, { abs: () => this.brakes.active });
     this.steering = new Steering(CAR.steering, CAR.wheelbase, FRONT, CAR.track.front, understeer(CAR, tyres), CAR.tires);
@@ -166,14 +175,17 @@ export class Car implements Vehicle {
       sharpest: Math.tan(CAR.steering.maxAngle) / CAR.wheelbase, steers: CAR.steering.wheelRate / CAR.wheelbase, pulls: CAR.pulls, towed: () => null,
       rearSlip: slipAngle(CAR, tyres.rear, 1 - CAR.weightOnFront), wide: () => 0, manner: PHYSICS.autopilot,
     };
-    this.bodies = [{ object: this.object, rigid: this.body, width: size.width, height, length: size.length, middle, restHeight: CAR.centerOfMassHeight }];
+    this.bodies = [{
+      object: this.object, rigid: this.body, width: size.width, height, length: size.length, middle, restHeight: CAR.centerOfMassHeight,
+      ...(kind.boxes && { parts: into(kind.boxes, CAR.centerOfMassHeight, MIDDLE), wheels: wheelBoxes(this.chassis.wheels) }),
+    }];
     // the model stands on y = 0, half way between its axles; the body turns about its centre of mass
     const sag = this.chassis.wheels.reduce((sum, { spec }) => sum + spec.weight / spec.tyreSpring / 4, 0);
     model.position.set(0, -CAR.centerOfMassHeight - sag, MIDDLE);
     this.object.add(model);
-    this.looks = new CarModel(model, this.chassis.wheels, sag, WHEEL_NAMES, { eyes: CAR.views.driver, wipers: WIPERS.car });
+    this.looks = new CarModel(model, this.chassis.wheels, sag, WHEEL_NAMES, { eyes: CAR.views.driver, wipers: WIPERS.car, open: this.open });
     this.bodies[0]!.lamps = this.looks.lamps;
-    this.cockpit = Cockpit.find(model, GAUGES[kind.gauges]);
+    this.cockpit = Cockpit.find(model, GAUGES[kind.gauges], kindOf(this.dash));
     this.tyres = this.chassis.wheels.map((_, k) => ({
       touching: false, x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, surface: 'asphalt', width: wheelsOf(CAR, k < 2).width, load: 0, speed: 0, slide: 0,
     }));
@@ -185,6 +197,10 @@ export class Car implements Vehicle {
 
   get rolling(): readonly TyreContact[] {
     return this.tyres;
+  }
+
+  get steel(): SkidPlates['scrapes'] | undefined {
+    return this.offroad?.plates.scrapes;
   }
 
   get steeringWheel(): number {
@@ -211,6 +227,7 @@ export class Car implements Vehicle {
   command(what: VehicleCommand): string | null {
     const { gearbox, stability, feet } = this;
     if (what === 'stability') {
+      if (stability.rests) return 'Stability control is always off in 4L';
       stability.off = !stability.off;
       return stability.off ? 'Stability and traction control off' : 'Stability and traction control on';
     }
@@ -240,7 +257,7 @@ export class Car implements Vehicle {
     const { body, chassis, gearbox, engine, brakes, stability, steering, feet, n: CAR } = this;
     this.vitals.tick(dt, engine, this.speed);
     this.hands.tick(gearbox.selector, false, input.handbrake);
-    const asked = input.throttle > 0.02 || input.brake > 0.02 || input.steer !== 0 || (input.handbrake && gearbox.selector !== 'P');
+    const asked = input.throttle > 0.02 || input.brake > 0.02 || input.steer !== 0 || (input.handbrake && gearbox.selector !== 'P') || !!input.cable || !!this.offroad?.busy;
     if (body.isSleeping()) {
       if (!asked) return; // parked: leave it alone
       body.wakeUp();
@@ -249,26 +266,31 @@ export class Car implements Vehicle {
     chassis.feel(this.ctx.ground, this.ctx.wetness);
     feet.move(dt, input);
     const reverse = gearbox.selector === 'R';
-    const lit = feet.holding || feet.brake > (this.lampsLit > 0 ? BRAKE_LAMPS.off : BRAKE_LAMPS.on);
-    this.lampsLit = lit ? BRAKE_LAMPS.seconds : Math.max(0, this.lampsLit - dt);
     steering.move(dt, input, chassis);
 
     const braking = feet.brake > 0.02 || input.handbrake;
     const speed = Math.abs(chassis.forward);
     const governed = clamp(((reverse ? CAR.reverseTopSpeed : CAR.topSpeed) - speed) / 1.5, 0, 1);
     let grip = 0;
-    for (const w of chassis.wheels) grip += (PHYSICS.surfaces[w.surface].grip * w.water.grip * CAR.tires.grip.across) / chassis.wheels.length;
+    for (const w of chassis.wheels) grip += (w.spec.tyre.on(w.surface) * w.water.grip * CAR.tires.grip.across) / chassis.wheels.length;
     stability.watch(dt, chassis.forward * steering.curvature(steering.angle, speed), grip, braking, feet.throttle > 0.02);
-    const parked = gearbox.selector === 'P' || feet.holding;
+    const pressed = Math.max(feet.brake, this.offroad?.brake(dt, feet.throttle > 0.02 && !braking, gearbox.selector === 'D' ? 1 : reverse ? -1 : 0) ?? 0);
+    const lit = feet.holding || pressed > (this.lampsLit > 0 ? BRAKE_LAMPS.off : BRAKE_LAMPS.on);
+    this.lampsLit = lit ? BRAKE_LAMPS.seconds : Math.max(0, this.lampsLit - dt);
+    const pulled = this.offroad?.winch.moves ?? false; // in P too: nobody has to think of neutral
+    const parked = !pulled && (gearbox.selector === 'P' || feet.holding);
     this.parking = input.handbrake;
-    brakes.apply(dt, parked ? Math.max(feet.brake, CAR.brakes.hold) : feet.brake, input.handbrake || gearbox.selector === 'P', stability.help);
+    brakes.apply(dt, parked ? Math.max(pressed, CAR.brakes.hold) : pressed, input.handbrake || (gearbox.selector === 'P' && !pulled), stability.help);
+    this.offroad?.throttle(feet.throttle, braking);
     const pedal = braking ? 0 : feet.throttle * governed;
+    engine.drowned = this.offroad?.wading.drowned ?? false;
     engine.breathe(dt, pedal, stability.engine);
     gearbox.think(dt, chassis.forward, feet.throttle, feet.brake, chassis.slope, chassis.cornering, CAR.mass * (chassis.accelerating - G * this.pitch));
-    this.offroad?.tick(dt, this.speed, input.cable ?? 0);
+    this.offroad?.tick(dt, input.cable ?? 0, input.steering !== 'auto');
     chassis.advance((h) => {
       gearbox.turn(h, chassis);
       for (const w of chassis.wheels) if (!w.spec.driven) chassis.turnWheel(w, h, 0);
+      this.offroad?.haul(h);
     });
     this.rim.tick();
     this.advice.tick(dt, input.steering !== 'auto');
@@ -311,12 +333,13 @@ export class Car implements Vehicle {
     this.engineNote.cut = this.engine.limited;
     dash.fuel = vitals.fuel;
     dash.coolant = vitals.coolant;
+    dash.oil = vitals.oil(dash.rpm);
     dash.odometer = vitals.odometer;
     showSwitches(this);
     dash.lamps.parkingBrake = this.parking || gearbox.selector === 'P';
     dash.lamps.abs = this.brakes.active;
     dash.lamps.stability = stability.active;
-    dash.lamps.stabilityOff = stability.off;
+    dash.lamps.stabilityOff = stability.off || stability.rests;
   }
 
   present(alpha: number): void {
@@ -324,21 +347,25 @@ export class Car implements Vehicle {
     const tick = this.physics.dt;
     this.looks.pose((1 - alpha) * tick, tick, this.steeringWheel);
     Object.assign(this.looks.lamps, { brake: this.lampsLit > 0, reverse: this.gearbox.selector === 'R' });
+    this.offroad?.present(this.object);
   }
 
   seenFrom(camera: THREE.PerspectiveCamera, from: Outlook): void {
     this.looks.seenFrom(camera, from);
+    this.offroad?.seenFrom(camera);
   }
 
   place(x: number, y: number, z: number, heading: number, speed = 0, _behind?: unknown, stood?: THREE.Quaternion): void {
     const { body, physics } = this;
     const g = putDown(body, physics, this.ctx.ground, { x, y, z, heading, speed }, this.n.centerOfMassHeight);
     if (stood) moveTo(body, { x: physics.toLocalX(x), y: y + LIFTED, z: physics.toLocalZ(z) }, stood, push.set(0, 0, 0));
+    const feet = this.offroad?.standUp(!stood) ?? null;
     this.speed = speed;
     this.quiet = this.lampsLit = 0;
     this.upset = this.parking = false;
     this.feet.reset();
     this.chassis.reset(speed, g?.surface ?? 'asphalt');
+    if (feet) this.chassis.wheels.forEach((w, i) => { w.lift = feet[i]!; });
     this.gearbox.reset(speed > 0 ? 'D' : 'P', speed);
     this.hands.put(this.gearbox.selector);
     this.brakes.reset();
@@ -356,8 +383,13 @@ export class Car implements Vehicle {
     this.offroad?.setUp(drive);
   }
 
+  winchReaches(): boolean {
+    return this.offroad?.winch.reaches ?? false;
+  }
+
   dispose(): void {
     this.cockpit?.dispose();
+    this.offroad?.dispose();
     this.looks.dispose();
     this.ctx.scene.remove(this.object);
     this.physics.world.removeRigidBody(this.body);

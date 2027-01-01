@@ -12,11 +12,13 @@ export interface Step {
   view?: CameraMode;
   /** A key that is pressed once. */
   press?: Action;
+  /** The winch of a 4x4 pulls in, 1, or lets out, -1. */
+  cable?: number;
   horn?: boolean;
   /** The free camera stands still at this place beside the road: metres ahead of the vehicle and to its right. */
   watch?: readonly [ahead: number, right: number];
 }
-export interface Drive { about: string; seconds: number; /** Name of a landmark, or metres along the road. */ from: string | number; /** Speed when the recording begins, mph. It starts from a stop some way before that. */ rolls?: number; steps: readonly Step[] }
+export interface Drive { about: string; seconds: number; /** The smaller road or trail that it is on, by its id. The highway without it. */ on?: string; /** Name of a landmark, or metres along the road. */ from: string | number; /** Speed when the recording begins, mph. It starts from a stop some way before that. */ rolls?: number; steps: readonly Step[] }
 
 export const DRIVES: Record<string, Drive> = {
   launch: {
@@ -52,5 +54,24 @@ export const DRIVES: Record<string, Drive> = {
   air: {
     about: 'For the truck: the parking brake, gears, the foot brake let go on the move and standing, and that from behind', seconds: 40, from: 4600,
     steps: [{ at: 0, throttle: 0, brake: 0 }, { at: 3, throttle: 0.8 }, { at: 22, throttle: 0, brake: 0.6 }, { at: 26, brake: 0 }, { at: 28, brake: 0.9 }, { at: 34, view: 'chase' }, { at: 36, brake: 0 }],
+  },
+  trail: {
+    about: 'For a 4x4: along the easy trail at 8 mph, through a shallow creek, from inside and from behind', seconds: 40, on: 'fog-meadow', from: 440,
+    steps: [{ at: 0, throttle: 0, brake: 0.4, press: 'driveMode' }, { at: 4, mph: 8 }, { at: 26, view: 'chase' }],
+  },
+  ford: {
+    about: 'For a 4x4: the deep ford of the trail of medium difficulty, in the low range', seconds: 40, on: 'steelhead-crossing', from: 445,
+    steps: [{ at: 0, throttle: 0, brake: 0.4, press: 'driveMode' }, { at: 2, press: 'driveMode' }, { at: 6, mph: 4, brake: 0 }, { at: 32, view: 'chase' }],
+  },
+  rocks: {
+    about: 'For a 4x4: up the rocks of the difficult trail at walking pace, in the low range with the rear axle locked', seconds: 45, on: 'condor-ladder', from: 500,
+    steps: [{ at: 0, throttle: 0, brake: 0.4, press: 'driveMode' }, { at: 2, press: 'driveMode' }, { at: 5, press: 'lockers' }, { at: 9, mph: 3, brake: 0 }, { at: 36, view: 'chase' }],
+  },
+  switches: {
+    about: 'For a 4x4 that stands: four-wheel drive, the low range, a locker, air out of the tires and back into them, and the winch', seconds: 60, on: 'condor-ladder', from: 296,
+    steps: [
+      { at: 0, throttle: 0, brake: 0.4 }, { at: 2, press: 'driveMode' }, { at: 5, press: 'driveMode' }, { at: 9, press: 'lockers' }, { at: 14, press: 'tirePressure' }, { at: 24, press: 'tirePressure' }, { at: 30, press: 'tirePressure' },
+      { at: 44, press: 'winch' }, { at: 46, cable: 1 }, { at: 54, cable: 0 }, { at: 56, press: 'winch' },
+    ],
   },
 };

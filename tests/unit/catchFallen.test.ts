@@ -46,6 +46,24 @@ describe('through the ground', () => {
     if (rig.car instanceof Truck) expect(rig.car.hitch.apart(new THREE.Vector3()).length()).toBeLessThan(0.05);
   }, LONG_MS);
 
+  it('on a trail as well, whose net is solid from above only: it is on top again, in a rut and on a side slope', async () => {
+    const rig = await Rig.create(section);
+    const count = withNet(rig);
+    for (const byway of section.byways.filter(({ kind }) => kind === 'trail')) for (const share of [0.13, 0.48]) {
+      const s = byway.length * share;
+      const p = byway.at(s);
+      rig.putAt(p.x, byway.height(s, 0), p.z, p.heading);
+      count.caught = 0;
+      const at = rig.body.translation();
+      rig.body.setTranslation({ ...at, y: at.y - 2.5 }, true);
+      rig.physics.step();
+      expect(count.caught, `${byway.id} at ${s.toFixed(0)}`).toBe(1);
+      expect(over(rig, rig.body)).toBeGreaterThan(0.3);
+      rig.run(1.5, { ...idle(), brake: 1 });
+      expect(over(rig, rig.body), `${byway.id} at ${s.toFixed(0)}`).toBeGreaterThan(0.15);
+    }
+  }, LONG_MS);
+
   it('nothing happens on the road, on a bridge, and under one', async () => {
     const rig = await Rig.create(section);
     const { road } = rig;

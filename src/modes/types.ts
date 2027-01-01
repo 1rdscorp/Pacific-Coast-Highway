@@ -83,7 +83,7 @@ export interface Moment {
   /** m/s, negative in reverse. */
   speed: number;
   limitMph: number;
-  vehicle: Pick<Vehicle, 'upset' | 'dash'>;
+  vehicle: Pick<Vehicle, 'upset' | 'dash' | 'steel'>;
   /** The outlines of all its bodies, a trailer too. */
   outlines: readonly (readonly Spot[])[];
   /** The way it faces on the map, one metre long. */
@@ -110,8 +110,8 @@ export interface Live {
   trail?: TrailLive;
 }
 
-/** On a trail: how difficult it is, which checkpoint comes next and how many there are, the time so far, and the best one with this vehicle, seconds. */
-export interface TrailLive { difficulty: Difficulty; at: number; of: number; seconds: number; best: number | null }
+/** On a trail: how difficult it is, whether the clock runs, which checkpoint comes next and how many there are, the time so far, and the best one with this vehicle, seconds. */
+export interface TrailLive { difficulty: Difficulty; runs: boolean; at: number; of: number; seconds: number; best: number | null }
 
 export interface Line { what: string; says: string; lost: number }
 
@@ -133,6 +133,8 @@ export interface Result {
   tip: string | null;
   /** The one that comes after it in the list. */
   next: { id: string; title: string } | null;
+  /** He was on his way somewhere, and wants to drive on. */
+  joined?: boolean;
 }
 
 /** What a session needs to know about the world. */
@@ -149,8 +151,11 @@ export interface Session {
   readonly road: RoadPath;
   /** All cones of it, on the map. */
   readonly cones: readonly Spot[];
-  /** Where to go, metres along that road, for the map. */
+  /** Where to go now, metres along that road, for the map. */
   readonly goal: number;
+  /** The player has come to it by himself in Free Drive, and has not chosen it in the menu. It never stands in his way then, and when `left` is set he has gone somewhere else. */
+  readonly joined?: boolean;
+  readonly left?: boolean;
   /** Once per frame. */
   update(moment: Moment): void;
   /** The player has asked to be put back on the road. Tells where to, or null for the nearest place in the lane. */

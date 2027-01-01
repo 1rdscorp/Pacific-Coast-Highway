@@ -51,8 +51,8 @@ const AGAIN = { times: 2, fades: 0.35 };
 export class Crashes {
   /** All blows since the last frame. A blow is here 8 to 25 ms after the first touch. */
   readonly blows: Crash[] = [];
-  /** How hard the bodywork is pressed against something, N, averaged since the last frame, and how fast it slides along that, m/s. */
-  readonly scraping = { force: 0, speed: 0 };
+  /** How hard the bodywork is pressed against something, N, averaged since the last frame, how fast it slides along that, m/s, and what it is. */
+  readonly scraping: { force: number; speed: number; what: Struck } = { force: 0, speed: 0, what: 'other' };
 
   /** How the player's bodies moved and turned before the physics step. */
   private readonly before = [new Vector3(), new Vector3()];
@@ -91,7 +91,7 @@ export class Crashes {
   }
 
   /** After the physics step and after `afterStep` of the traffic. */
-  afterStep({ joined: bodies }: Vehicle, dt: number): void {
+  afterStep({ joined: bodies, steel }: Vehicle, dt: number): void {
     impulse.set(0, 0, 0);
     let mass = 0;
     let own = 0;
@@ -112,7 +112,7 @@ export class Crashes {
     this.steady += (hard - this.steady) * Math.min(1, dt / STEADY.seconds);
     if (touches && (!this.touched || (strikes && this.ticks === 0))) this.meet(bodies, impulse);
     this.touched = touches;
-    this.scrape(bodies, touches ? hard / dt : 0);
+    this.scrape(bodies, touches ? hard / dt : 0, steel);
     if (strikes) {
       this.blow.add(impulse);
       this.felt += own;
@@ -160,11 +160,16 @@ export class Crashes {
   }
 
   /** What is heard of leaning on something and sliding along it. */
-  private scrape(bodies: readonly VehicleBody[], force: number): void {
+  private scrape(bodies: readonly VehicleBody[], force: number, steel: Vehicle['steel']): void {
     const { scraping, line } = this;
-    this.pushed += force;
+    this.pushed += force || steel?.force || 0;
     scraping.force = this.pushed / ++this.counted;
+    if (!force && steel?.force) { // the engine knows nothing of that: SkidPlates.ts
+      scraping.what = 'ground';
+      scraping.speed = steel.speed;
+    }
     if (!force) return;
+    scraping.what = this.what;
     change.copy(bodies[this.with]!.rigid.linvel() as Vector3);
     if (this.other) change.sub(this.other.velocity);
     scraping.speed = change.addScaledVector(line, -change.dot(line)).length();

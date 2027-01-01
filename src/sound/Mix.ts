@@ -80,7 +80,8 @@ export class Mix {
     }
     this.total = together(levels);
     // nobody has to get used to another view or another place, or the first two seconds of it would be far too loud or too quiet
-    const usual = used(heard.view, !!heard.vehicle.dash.truck);
+    const { vehicle } = heard;
+    const usual = used(heard.view, vehicle.dash.truck ? 'truck' : vehicle.open ? 'open' : 'car');
     if (this.jumps || heard.view !== this.view) ear.jump(this.total, usual);
     else ear.follow(this.total, usual, dt);
     this.view = heard.view;

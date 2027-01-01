@@ -334,14 +334,14 @@ steps.push((await now()).focus, await page.evaluate(() => document.querySelector
 await tap('b0');
 steps.push(await page.evaluate(() => document.querySelector('[name=start-at]:checked').value));
 is('up from Drive: the direction, which left and right change, then the landmarks, which A chooses', steps,
-  ['heading south', 'heading north', 'start-at point-sur', 'start-at little-sur', 'garrapata', 'little-sur']);
+  ['heading south', 'heading north', 'start-at condor-ladder', 'start-at palo-colorado', 'garrapata', 'palo-colorado']);
 check('a ring shows where the focus is', await ring());
 await picture('start-by-pad');
 await move(page, 0, { b13: 1 });
 await frames(16); // three quarters of a second
 await move(page, 0, { b13: 0 });
 await frames(1);
-check('held down, the direction pad goes on by itself', !(await now()).focus.startsWith('start-at little-sur') && !(await now()).focus.startsWith('start-at point-sur'), await now());
+check('held down, the direction pad goes on by itself', !(await now()).focus.startsWith('start-at palo-colorado') && !(await now()).focus.startsWith('start-at condor-ladder'), await now());
 
 /** What time and weather it is, and how fast the clock runs. */
 const outside = () => page.evaluate(() => { const { clock, weather, pace } = window.pch.conditions; return [Math.round(clock * 60), weather, pace]; });

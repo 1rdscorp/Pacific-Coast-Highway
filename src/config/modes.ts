@@ -81,4 +81,6 @@ export const TRAIL = {
   missed: 12,
   /** And whoever has been beside the trail for so many seconds. */
   astray: 4,
+  /** In Free Drive the clock runs for whoever drives past the first sign. He has given up when he is so many metres beside the trail, or behind or beyond where he should be. */
+  gone: 60,
 } as const;

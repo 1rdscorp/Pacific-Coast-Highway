@@ -31,6 +31,10 @@ export interface Rock {
   lean: [x: number, z: number];
   /** Where it has broken off: its colour is taken from the photo there. */
   from: { x: number; z: number };
+  /** It lies on a trail, and wheels climb over it, however small it is. */
+  climb?: true;
+  /** Its own colour, red, green and blue from 0 to 255, whatever the photo shows here. */
+  colour?: readonly [red: number, green: number, blue: number];
 }
 
 /** Sizes: half the width of the smallest and of the largest rock of a grid, metres; how much commoner small ones are; and the distance between spots. */

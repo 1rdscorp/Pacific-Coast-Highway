@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { WiperSettings } from '../config/wipers';
 import type { Pane } from './panes';
+import { plainShape } from './plainShape';
 import type { Outside } from './Vehicle';
 import { WiperMotion } from './WiperMotion';
 
@@ -188,21 +189,6 @@ export class Wipers {
   dispose(): void {
     this.mesh.geometry.dispose();
   }
-}
-
-/** A shape in the frame of the model, with plain numbers, however the file has stored them. */
-function plainShape(geometry: THREE.BufferGeometry, into: THREE.Matrix4): THREE.BufferGeometry {
-  const shape = new THREE.BufferGeometry();
-  const { count } = geometry.getAttribute('position');
-  for (const [name, list] of Object.entries(geometry.attributes) as [string, THREE.BufferAttribute][]) {
-    const all = new Float32Array(count * list.itemSize);
-    for (let k = 0; k < count; k++) for (let i = 0; i < list.itemSize; i++) all[k * list.itemSize + i] = list.getComponent(k, i);
-    shape.setAttribute(name, new THREE.BufferAttribute(all, list.itemSize));
-  }
-  const index = geometry.getIndex();
-  shape.setIndex(Array.from({ length: (index ?? geometry.getAttribute('position')).count }, (_, k) => (index ? index.getX(k) : k)));
-  if (!shape.getAttribute('normal')) shape.computeVertexNormals();
-  return shape.applyMatrix4(into);
 }
 
 const place = new THREE.Vector3();

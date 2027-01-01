@@ -30,8 +30,13 @@ export const COLLIDES = {
   barrier: groups(BARRIER, EVERYTHING),
   vehicle: groups(VEHICLE, EVERYTHING),
   wheels: groups(VEHICLE | FEELERS, GROUND),
+  /** The steel under a 4x4 is there twice: on the ground its own springs push (offroad/SkidPlates.ts), everything else it meets like the rest of the bodywork. */
+  steel: groups(VEHICLE, GROUND),
+  steelAbove: groups(VEHICLE, EVERYTHING & ~GROUND),
   /** The shape of a rock as the wheels feel it, to the last triangle. Bodywork meets a hull in the same place. */
   felt: groups(GROUND, FEELERS),
+  /** A look along the ground: whatever stands up from it is in the way. */
+  sight: groups(VEHICLE, BARRIER),
   /** Signs that have been knocked off fall on the ground, but cannot jam under a car: LoosePiece.ts pushes them out of its way. */
   loose: groups(LOOSE, GROUND | BARRIER),
   /** Traffic on its path only meets the player and wrecks. It drives above ground and past guardrails without touching them, and never blocks itself. */
@@ -44,6 +49,9 @@ export const COLLIDES = {
   /** A wreck that has come to rest is held where it lies, so the ground has nothing to say. Traffic runs into it like the player. */
   resting: groups(VEHICLE, VEHICLE | TRAFFIC),
 };
+
+/** A rock that lies on the ground is a hull of its own, and the ground itself is a net: so one can tell what a wheel stands on. */
+export const isStone = (collider: RAPIER.Collider): boolean => collider.shapeType() === RAPIER.ShapeType.ConvexPolyhedron;
 
 export class PhysicsWorld {
   readonly world: RAPIER.World;

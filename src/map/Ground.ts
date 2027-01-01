@@ -3,9 +3,10 @@ import { lerp, smoothstep } from '../core/math';
 import type { Byway } from './Byway';
 import type { MapSection, TileData } from './MapSection';
 import { besideAsphalt } from './roadEdge';
-import type { RoadLocation, RoadPath } from './RoadPath';
+import type { RoadLocation, RoadPath, RoadPoint } from './RoadPath';
 import { sampleTile } from './tileMesh';
 import type { WaterHere } from './trail/Creeks';
+import type { TrailSpot } from './trail/TrailGrid';
 import type { Surface } from './types';
 import { besideRoad, GRAVEL } from './vergeShape';
 
@@ -37,7 +38,19 @@ const CLOSE = 3;
 const BESIDE = 12;
 const PAST_END = 0.05;
 
+/** The net of a trail reaches so many times further beyond its edge than the strip beside a road, whose last part it hides under the land. */
+const NET = 1.3;
+/** So far beyond the edge of a trail, metres, the ground is that of the land. */
+const TRODDEN = 0.35;
+/** On a smaller road one is always further inside of that than of a trail, by so many metres. */
+const ON_TOP = 100;
+
+/** A smaller road near a place, where on it that is, and metres from its outer edge. */
+interface Beside { byway: Byway; at: RoadLocation; over: number }
+
 const stream = {} as WaterHere;
+const spot = {} as TrailSpot;
+const point = {} as RoadPoint;
 
 export class Ground {
   /** The tile that was looked at last: the next place is mostly on it as well. */
@@ -60,6 +73,15 @@ export class Ground {
     const road = this.section.road;
     const at = road.locate(x, z, REACH);
     const side = this.byway(x, z);
+    const trail = side && this.onNet(side, at);
+    if (trail) {
+      const { byway, at: { s }, over } = side;
+      const { tx, tz } = byway.at(s, point);
+      const gx = trail.along * tx - trail.across * tz, gz = trail.along * tz + trail.across * tx;
+      const len = Math.hypot(gx, 1, gz);
+      const height = this.orLand(trail, x, z);
+      return { height, nx: -gx / len, ny: 1 / len, nz: -gz / len, surface: this.trodden(byway, trail, x, z), onRoad: over <= 0, bridge: false, s: at?.s ?? null, d: at?.d ?? null, water: this.water(x, z, height) };
+    }
     if (side && side.over <= 0 && !(at && Math.abs(at.d) <= road.value(at.d < 0 ? 'paved_l' : 'paved_r', at.s))) {
       const { byway } = side;
       const { height, nx, ny, nz } = byway.surface(side.at.s, side.at.d)!;
@@ -103,6 +125,8 @@ export class Ground {
     const road = this.section.road;
     const at = road.locate(x, z, REACH);
     const side = this.byway(x, z);
+    const trail = side && this.onNet(side, at);
+    if (trail) return this.orLand(trail, x, z);
     if (side && side.over <= 0 && !(at && Math.abs(at.d) <= road.value(at.d < 0 ? 'paved_l' : 'paved_r', at.s))) return side.byway.height(side.at.s, side.at.d);
     if (at && Math.abs(at.d) <= road.edge(at.s, at.d)) {
       const height = road.height(at.s, at.d);
@@ -148,15 +172,44 @@ export class Ground {
     return lerp(lerp(heights[k]!, heights[k + 1]!, u - c), lerp(heights[k + w]!, heights[k + w + 1]!, u - c), v - r);
   }
 
-  /** The smaller road at this place, or right beside it, with the metres from its outer edge. */
-  private byway(x: number, z: number): { byway: Byway; at: RoadLocation; over: number } | null {
-    let best: { byway: Byway; at: RoadLocation; over: number } | null = null;
+  /** What the net of a trail says about this place, or null where there is none. The asphalt of the highway lies on top of it, and the shoulder on top of the strip beside it. */
+  private onNet({ byway, at, over }: Beside, highway: RoadLocation | null): TrailSpot | null {
+    if (!byway.net) return null;
+    if (highway) {
+      const { road } = this.section;
+      const { s, d } = highway;
+      if (Math.abs(d) <= (over > 0 ? road.edge(s, d) : road.value(d < 0 ? 'paved_l' : 'paved_r', s))) return null;
+    }
+    return byway.net.sample(at.s, at.d, spot);
+  }
+
+  /** Height of the net, or of the land where that comes through its outer edge. */
+  private orLand({ height, past }: TrailSpot, x: number, z: number): number {
+    return past > 0 ? Math.max(height, this.terrain(x, z)?.height ?? -Infinity) : height;
+  }
+
+  private trodden({ level }: Byway, { height, rock, loose, grown, past }: TrailSpot, x: number, z: number): Surface {
+    if (rock > 0.5) return 'rock';
+    if (past > TRODDEN) {
+      const land = this.terrain(x, z);
+      if (land) return this.surfaceAt(x, z, Math.hypot(land.gx, land.gz), height);
+    }
+    return loose > 0.5 ? 'gravel' : grown > 0.6 ? 'grass' : level === 'easy' ? 'packed' : 'dirt';
+  }
+
+  /** The smaller road at this place, or right beside it. Where a trail leaves one of dirt, that lies on top. */
+  private byway(x: number, z: number): Beside | null {
+    let best: Beside | null = null;
+    let least = Infinity;
     for (const byway of this.section.byways) {
       if (!byway.mayReach(x, z)) continue;
       const at = byway.locate(x, z, BESIDE);
       if (!at || at.distance > Math.abs(at.d) + PAST_END) continue; // it ends before that
       const over = Math.abs(at.d) - byway.edge(at.s, at.d);
-      if (over < byway.verge && over < (best?.over ?? Infinity)) best = { byway, at, over };
+      const rank = byway.net || over > 0 ? over : over - ON_TOP;
+      if (over >= byway.verge * (byway.net ? NET : 1) || rank >= least) continue;
+      least = rank;
+      best = { byway, at, over };
     }
     return best;
   }

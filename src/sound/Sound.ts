@@ -9,13 +9,17 @@ import { AirBrakeSounds } from './voices/AirBrakeSounds';
 import { Animals } from './voices/Animals';
 import { Bumps } from './voices/Bumps';
 import { CrashSounds } from './voices/CrashSounds';
+import { Creaks } from './voices/Creaks';
+import { CreekSounds } from './voices/CreekSounds';
 import { Horns } from './voices/Horns';
 import { Levers } from './voices/Levers';
+import { Machines } from './voices/Machines';
 import { OwnEngine } from './voices/OwnEngine';
 import { PassingTraffic } from './voices/PassingTraffic';
 import { Rain } from './voices/Rain';
 import { Sea } from './voices/Sea';
 import { Signals } from './voices/Signals';
+import { TrailTyres } from './voices/TrailTyres';
 import { Tyres } from './voices/Tyres';
 import { Wind } from './voices/Wind';
 import { WiperBlades } from './voices/WiperBlades';
@@ -36,6 +40,10 @@ const VOICES: Makers = {
   levers: (context) => new Levers(context),
   crashes: (context) => new CrashSounds(context),
   animals: (context) => new Animals(context),
+  trail: (context) => new TrailTyres(context),
+  creeks: (context) => new CreekSounds(context),
+  machines: (context) => new Machines(context),
+  creaks: (context) => new Creaks(context),
 };
 
 /** While the volume is being changed in a menu, the game is heard for so long, seconds: or nobody would know what they set. */
@@ -58,9 +66,9 @@ export class Sound {
     this.wake = new Wake((context) => this.begin(context), (on) => this.mix?.show(on));
   }
 
-  /** How many there are. */
-  get voices(): number {
-    return Object.keys(VOICES).length;
+  /** Their names. */
+  get voices(): string[] {
+    return Object.keys(VOICES);
   }
 
   /** The slider, 0 to 1. */

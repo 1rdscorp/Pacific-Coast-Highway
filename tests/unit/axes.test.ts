@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { axisOfNeedle, axisOfWheel, hasAxle, type Axis } from '../../src/vehicles/axes';
+import { CAR_IDS } from '../../src/vehicles/carIds';
 import { Turning } from '../../src/vehicles/Turning';
 import { readBytes } from './helpers';
 import { isPlaceholder } from './ownModel';
@@ -168,7 +169,7 @@ describe('a needle', () => {
   });
 });
 
-const placeholders = ['sedan', 'tractor'].filter(isPlaceholder);
+const placeholders = [...CAR_IDS, 'tractor'].filter(isPlaceholder);
 describe.runIf(placeholders.length)('the vehicles that come with the game', () => {
   const models: Record<string, THREE.Object3D> = {};
   beforeAll(async () => {

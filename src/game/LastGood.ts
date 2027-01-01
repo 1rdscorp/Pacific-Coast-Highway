@@ -8,7 +8,7 @@ import { Quaternion, Vector3 } from 'three';
 const PLACES = 24;
 const EVERY = 2.5;
 /** Nobody is put back right in front of what has stopped him, metres; and whoever asks again soon goes further back by so much every time. */
-const BEFORE = 6;
+export const BEFORE = 6;
 const FURTHER = 10;
 /** He asks again, and has not got further in between than this, metres. */
 const SAME = 12;
@@ -28,7 +28,7 @@ export class LastGood {
     this.asked = null;
   }
 
-  /** Call it a few times a second while the vehicle stands well: on all its wheels, not steep, on the trail, and facing along it. Map coordinates of its middle. */
+  /** Call it a few times a second while the vehicle stands well: on all its wheels, not too steep, on the trail, and facing along it. Map coordinates of its middle. */
   note(x: number, y: number, z: number, turn: Quaternion, s: number, way: 1 | -1): void {
     const last = this.count ? this.ring[(this.next + PLACES - 1) % PLACES]! : null;
     if (last && Math.hypot(x - last.x, z - last.z) < EVERY) return;
@@ -55,7 +55,7 @@ export class LastGood {
   }
 }
 
-/** Level enough to be put down there, as the cosine of the angle between the vehicle's own up and up: 20 degrees. */
-const LEVEL = 0.94;
+/** Level enough to be put down there, as the cosine of the angle between the vehicle's own up and up: 30 degrees. The difficult trail climbs at 24 for long stretches, and its brakes hold a 4x4 there. */
+const LEVEL = 0.866;
 const up = new Vector3();
 export const standsWell = (turn: Quaternion, wheelsDown: number, wheels: number): boolean => wheelsDown === wheels && up.set(0, 1, 0).applyQuaternion(turn).y > LEVEL;

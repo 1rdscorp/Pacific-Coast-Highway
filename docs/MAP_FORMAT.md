@@ -18,8 +18,9 @@ end. In Big Sur that is the ocean side.
 | `section.json` | Name, direction of travel from start to end, origin, place on earth, kinds of rock, list of terrain packs and the tiles in each |
 | `road.bin` | The road, one record every 2 m |
 | `course.json` | Deliveries and lessons, written by hand: [MODES.md](MODES.md#change-them-or-add-your-own). `index.json` names it, not `section.json`, which the map tool writes anew |
-| `byways/*.bin` | Smaller roads that can be driven like the highway, each in the format of `road.bin`. Optional |
-| `features.json` | Landmarks, bridges, signs, guardrails, pullouts, bends, buildings, side roads |
+| `trails.json` | The ruts, rocks, ledges and signs of the trails for 4x4s, written by hand: [below](#trailsjson). `index.json` names it, too. Optional |
+| `byways/*.bin` | Smaller roads and trails that can be driven like the highway, each in the format of `road.bin`. Optional |
+| `features.json` | Landmarks, bridges, signs, guardrails, pullouts, bends, buildings, side roads, creeks |
 | `shore.bin` | Distance to the shoreline of the mainland on an 8 m grid, for the whole section |
 | `surf.bin` | More about the water near the shore on a 4 m grid: the water line, where waves break, milky water, shelter. Optional |
 | `packs/*.bin` | Terrain, in three rings: `base` (far hills, loaded first), `mid`, `near` |
@@ -42,6 +43,15 @@ Two entries are about the coast and not about files. You can change them by hand
 `road`, which says the same about its file as `road` does about that of the highway. `from` is there if it leaves another byway, which has to stand before it in the list. Each has an `s` and a `d` of its own.
 Where it leaves another road the game gives it the height of that one: `src/map/Byway.ts`. A dirt road has no asphalt: `paved_l` and `paved_r` are 0, and all of it lies between `gravel_l` and `gravel_r`.
 
+A trail for 4x4s is a byway as well, of the kind `trail`. It has a `level`: `easy`, `medium` or `difficult`. Its file holds only the smooth path, which the land is fitted to; everything rough comes from `trails.json`. Nowhere is it
+narrower than 1.7 m to either side of its middle, because the net of corners that the game lays over it needs that much.
+
+| | Easy | Medium | Difficult |
+|---|---|---|---|
+| Half width | 2.2 m | 1.9 m | 1.8 m |
+| Steepest | 17% | 32% | 44% |
+| Leans with the land up to | 3 degrees | 8 degrees | 20 degrees |
+
 ### features.json
 
 Most lists in it are places along the road: `s` (or `s0` to `s1`) in meters from its start, and `side`, `l` or `r`, as seen when you drive away from there. `src/map/types.ts` lists every
@@ -51,6 +61,44 @@ entry. One list is optional:
   where a car can drive: vehicles stand on the ground there, whatever its shape. The game rounds off the corners, works out how a car gets around the junction, and keeps plants and rocks off the way.
   Without the list everybody stays on the highway.
 - `solids`: boxes that nothing gets through, for buildings that a model draws and that are not in `buildings`.
+- `creeks`: small creeks and rivers, one where each trail has a ford. `points` has one every meter, downstream: `[x, z, level, width, depth]`, where `level` is the height of the water above the sea, `width` how wide it is there, and `depth` how
+  deep it is in the middle, all in meters. The water never rises on its way, and it is level where a trail goes through. Its bed is cut into the land, so the ground tells how deep the water is at any place: `Ground.creek()`.
+
+### trails.json
+
+One entry for each trail, by its id. You can change it with any text editor and reload the page; nothing has to be built. All `s`, `from`, `to` and `at` are meters along the trail, `d` is meters to the right of its middle.
+
+- `rough`: meters between the highest and the lowest spots where nothing else is. 0.03 is a graded road, 0.1 a bad trail.
+- `grass`: how much of the ground beside the two wheel tracks is covered with grass, 0 to 1. 0.35 if it is not there.
+- `obstacles`: see below.
+- `posts`: posts for the winch, where neither a tree nor a boulder stands.
+- `board`: the board at the trailhead. It faces whoever sets out.
+- `turnoffs`: signs that show the way to the trail, beside the highway, or beside the byway whose id is in `road`. With `face` 1 they are read by those who drive away from the start of that road, with -1 by those who come back. `turn` says
+  which way they point, `l` or `r`, as whoever reads them sees it.
+
+Every obstacle has a `kind`. All but one cover the trail `from` one place `to` another, and are `high` meters high or deep:
+
+| `kind` | What it is | `high` on an easy, medium, difficult trail |
+|---|---|---|
+| `ruts` | Two grooves where the wheels go. They wander a little, and their depth varies | 0.05-0.10, 0.10-0.20, 0.20-0.25 |
+| `wash` | A channel that the rain has cut: it winds down the trail from one side to the other | 0.08, 0.15-0.25, 0.25-0.30 |
+| `gully` | A washout across, with loose stones in it | 0.08, 0.20, 0.30 |
+| `holes` | Left and right in turns, 2.6 m apart: they lift one wheel after another off the ground. With 0.58 on a grade of 30% nobody gets over them without lockers | -, 0.15-0.20, 0.30-0.58 |
+| `ledge` | A step up in bare rock, half way between `from` and `to`. It is 1.3 times as high on one side of the trail and 0.7 times on the other, so there is a better line; the `seed` says which. On the low side its foot has broken off and lies in front as a step of its own | -, 0.20-0.25, 0.30-0.45 |
+| `slab` | Bedrock with low steps | -, 0.10, 0.15-0.20 |
+| `rocks` | A field of rocks, half buried. `high` is how far the largest stands out. Two lanes for the wheels wind through it, in which the rocks are about half as high | -, 0.16-0.20, 0.30-0.40 |
+| `stones` | Loose stones | 0.04, 0.08, 0.10 |
+| `bar` | A low wall of earth across that leads the rain off the trail | 0.08-0.10, 0.15-0.18, 0.20 |
+| `lean` | The trail leans to one side. Here `high` is the rise per meter to the right | 0.05, 0.10, 0.10 |
+| `ford` | The stony bed of a creek. How deep the water is follows from the path, not from this | 0.05, 0.10, - |
+| `boulder` | One rock `at` a place, `d` to the side, `high` meters out of the ground. `size` is half its width, and more if it would be too flat for that, `shape` is the number of the model (1 to 6), `turn` how far it is turned, in degrees | -, 0.30, 0.45 |
+| `grass` | Nothing in the way: here `high` is the share of the ground beside the tracks that is covered with grass | 0 to 1 |
+| `leaves` | Nothing either: fallen leaves under trees, and `high` is the share of the ground that they cover | 0 to 1 |
+
+A ledge needs 8 m or more from `from` to `to`, because the ground comes down by its height over that length: a step adds nothing to the climb of the whole trail. Gullies and bars need 4 m. Optional are `seed` (another number gives another shape
+of the same kind), `skew` (meters that a gully, bar or ledge runs along the trail for every meter across it: then the wheels of an axle meet it one after the other) and `size` (meters: half the width of the largest rock, or of a
+rut, gully, wash or bar; of a ledge how far its face leans back, 0.3 if it is not there). Nothing goes deeper than 0.6 m, or the land would show
+through the bottom. `src/map/trail/obstacles.ts` has the formulas, and `tests/unit/trailShapes.test.ts` checks the list.
 
 ### road.bin
 
@@ -73,7 +121,8 @@ A pack is the text `PCHT`, a version number, the header length, a JSON header an
 
 Where a neighbor is missing at the same level, that edge already has the coarser level's heights, so nothing cracks.
 Rocks in the sea stand alone and are small, so they have finer tiles than the land at the same distance from the road.
-Under the road the ground is pushed down 40 cm; the road mesh covers it and drapes 2 m onto the natural ground beside it.
+Under the road the ground is pushed down 40 cm; the road mesh covers it and drapes 2 m onto the natural ground beside it. Under a trail it is 75 cm in the finest level, because ruts and holes go deep.
+Around a trail the finest level reaches 60 m out instead of 30.
 
 ### shore.bin
 

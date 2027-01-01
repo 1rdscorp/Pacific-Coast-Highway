@@ -8,8 +8,8 @@ import { THREE } from '../lib.mjs';
 const INSIDE = /^interior(_|$)/;
 /** What has a light of its own although it hangs in the cabin. The game knows the same names (src/vehicles/prepareModel.ts). */
 export const SPECIAL = /^(gauge(_.*)?|display|screen|plate|reflector|(tail|brake|head|reverse|marker)light|indicator_(left|right)|mirror(_inside|(_left|_right)?(_wide|_hood)?))$/;
-/** Parts that the game moves. They stop no light, because they do not stay where they are; those that turn get the average over a whole turn. */
-const MOVES = /^(wheel_|caliper_|steering_wheel|needle_)/;
+/** Parts that the game moves, and the driver, who is not there for himself. They stop no light, because they do not stay where they are; those that turn get the average over a whole turn. */
+const MOVES = /^((wheel|caliper|needle|axle|spring|shock|arm|link)_|steering_wheel|driver$)/;
 const TURNS = /^(steering_wheel|needle_)/;
 /** If a model has two cabins, the game shows `cabin` from close by and `cabin_far`, a plain one, from further away. Neither is in the way of the other's light. */
 const NEAR = 'cabin';
@@ -518,4 +518,51 @@ function solid(node, primitive) {
   g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from({ length: at.getCount() * 3 }, (_, k) => at.getElement(Math.floor(k / 3), p)[k % 3]), 3));
   if (primitive.getIndices()) g.setIndex([...primitive.getIndices().getArray()]);
   return g.applyMatrix4(new THREE.Matrix4().fromArray(node.getWorldMatrix()));
+}
+
+/**
+ * What lies deep in the open, such as the floor of a tub without a roof, belongs to the outside of a model and has no fourth number. So the shade that `walls`, geometries, throw on it goes into
+ * the colors of the `shapes` themselves. The sun lights such places as well, so only the share `strength` of the darkness is painted. An edge longer than `shortest` gets a corner in its middle
+ * where the light there differs by more than `step` from what its ends would make of it, and one longer than `longest` in any case: a spot of shade may lie between its ends.
+ */
+export function shadedByHand(shapes, walls, { rays = 96, reach = 2, strength = 0.75, shortest = 0.09, longest = 0.5, step = 0.05, rounds = 6 } = {}) {
+  const light = daylight(new Blockers(walls), { rays, reach, bounce: 0.35, darkest: 0.05, off: 0.006 });
+  const [p, n] = [new THREE.Vector3(), new THREE.Vector3()];
+  const at = ({ position, normal }) => light(p.set(...position), n.set(...normal).normalize());
+  return shapes.map((shape) => {
+    const loose = shape.index ? shape.toNonIndexed() : shape;
+    const names = Object.keys(loose.attributes);
+    const corner = (k) => Object.fromEntries(names.map((name) => [name, Array.from({ length: loose.attributes[name].itemSize }, (_, c) => loose.attributes[name].getComponent(k, c))]));
+    const middle = (a, b) => Object.fromEntries(names.map((name) => [name, a[name].map((v, k) => (v + b[name][k]) / 2)]));
+    const known = new Map(); // what was found out about an edge holds for the triangle on its other side too, or a crack would open
+    const divided = (a, b) => {
+      const key = [a, b].map(({ position }) => position.map((v) => v.toFixed(6)).join()).sort().join(' ');
+      if (!known.has(key)) {
+        const long = Math.hypot(...a.position.map((v, k) => v - b.position[k]));
+        known.set(key, long > longest || (long > shortest && Math.abs(at(middle(a, b)) - (at(a) + at(b)) / 2) > step));
+      }
+      return known.get(key) ? middle(a, b) : null;
+    };
+    let triangles = Array.from({ length: loose.attributes.position.count / 3 }, (_, k) => [0, 1, 2].map((i) => corner(3 * k + i)));
+    for (let round = 0, before = 0; round < rounds && triangles.length > before; round++) {
+      before = triangles.length;
+      triangles = triangles.flatMap(([a, b, c]) => {
+        const [ab, bc, ca] = [divided(a, b), divided(b, c), divided(c, a)];
+        const count = [ab, bc, ca].filter((m) => m).length;
+        if (!count) return [[a, b, c]];
+        if (count === 3) return [[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]];
+        // turned until its first edge is divided and, if two are, the third one as well
+        const [q, r, s, qr, sq] = count === 1 ? (ab ? [a, b, c, ab] : bc ? [b, c, a, bc] : [c, a, b, ca]) : (!bc ? [a, b, c, ab, ca] : !ca ? [b, c, a, bc, ab] : [c, a, b, ca, bc]);
+        return sq ? [[q, qr, sq], [qr, r, s], [qr, s, sq]] : [[q, qr, s], [qr, r, s]];
+      });
+    }
+    const g = new THREE.BufferGeometry();
+    const lists = Object.fromEntries(names.map((name) => [name, []]));
+    for (const q of triangles.flat()) {
+      const share = 1 - strength * (1 - at(q));
+      for (const name of names) lists[name].push(...(name === 'color' ? q.color.map((v) => v * share) : q[name]));
+    }
+    for (const name of names) g.setAttribute(name, new THREE.Float32BufferAttribute(lists[name], loose.attributes[name].itemSize));
+    return g;
+  });
 }

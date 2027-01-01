@@ -1,33 +1,51 @@
 /** Works out what the parts of a car need from its numbers in config/physics.ts. */
 import { PHYSICS } from '../config/physics';
-import { Tyre } from './parts/Tyre';
+import type { DriveModeNumbers } from './offroad/DriveModes';
+import type { DescentNumbers } from './offroad/HillDescent';
+import type { LockerNumbers } from './offroad/Lockers';
+import type { PressureNumbers } from './offroad/TirePressure';
+import { Tyre, type TyreNumbers } from './parts/Tyre';
 import type { DrivelineNumbers } from './parts/Driveline';
 import type { EnvelopeNumbers } from './parts/Envelope';
+import type { FeetNumbers } from './parts/Feet';
 import type { WheelSpec } from './parts/Wheel';
-import type { TirePressure } from './Vehicle';
 
 type Sedan = typeof PHYSICS.sedan;
 type Tires = Sedan['tires'];
 type Wheels = Sedan['wheels'];
 /** The numbers of a car. What stands under `rear` is different on the rear wheels: a sports car has wider ones there. */
-export type CarNumbers = Omit<Sedan, 'tires' | 'wheels'> & {
-  tires: Tires & { rear?: Partial<Pick<Tires, 'nominalLoad' | 'grip' | 'stiffness' | 'carcass' | 'floats'>> };
+export type CarNumbers = Omit<Sedan, 'tires' | 'wheels' | 'pedals'> & {
+  pedals: FeetNumbers['pedals'];
+  tires: Tires & Pick<TyreNumbers, 'suits' | 'air'> & { rear?: Partial<Pick<Tires, 'nominalLoad' | 'grip' | 'stiffness' | 'carcass' | 'floats'>> };
   wheels: Wheels & { rear?: Pick<Wheels, 'radius' | 'width' | 'inertia' | 'spring' | 'damping'> };
-  /** What makes a 4x4 of it: tires that feel rocks, a transfer case, and beam axles whose springs and stops sit at these shares of the track. */
+  /** What makes a 4x4 of it: tires that feel rocks, a transfer case, beam axles, and all that its driver can switch. */
   rocks?: EnvelopeNumbers;
   transfer?: DrivelineNumbers;
   beams?: { front?: Beam; rear?: Beam };
   offroad?: OffroadNumbers;
 };
-/** What the driver of a 4x4 can switch, and how far it may lean. */
+/** What the driver of a 4x4 can switch, and how far it may lean: see src/vehicles/offroad. */
 export interface OffroadNumbers {
   shape: 'suv' | 'open';
-  lockers: number;
-  psi: Record<TirePressure, number>;
+  modes: DriveModeNumbers;
+  lockers: LockerNumbers;
+  descent: DescentNumbers;
+  pressure: PressureNumbers;
+  /** The sway bar in front can be let go. */
   swayBar: boolean;
+  /** In low range: [how far the throttle is down, the pace that it asks for, m/s beyond creeping]. */
+  pedal: readonly (readonly [number, number])[];
+  /** Friction of the skid plates. */
   skidPlates: number;
-  marks: Record<'pitch' | 'roll', [close: number, tips: number]>;
+  /** Where the cable of the winch leaves the bumper: above the ground, and ahead of the middle between the axles, metres. */
+  fairlead: { up: number; ahead: number };
+  /** Metres of water through which it gets without harm, and how much of its cabin the water has to lift: 1 if it is closed, less if the water gets in. */
+  wades: number;
+  floats: number;
+  /** Pitch and roll, radians, from which on it is close to the limit, and about to tip over. */
+  marks: Record<'pitch' | 'roll', readonly [close: number, tips: number]>;
 }
+/** An axle whose two wheels are tied together by a beam: its springs and its bump stops sit at these shares of the track. */
 export interface Beam { springs: number; stops: number }
 const G = PHYSICS.world.gravity;
 
@@ -48,6 +66,17 @@ type Tyres = ReturnType<typeof tyresOf>;
 
 /** Left and right front wheel, left and right rear wheel. */
 export const wheelSpecs = (n: CarNumbers, tyres: Tyres): WheelSpec[] => [true, false].flatMap((front) => [1, -1].map((side) => wheelSpec(n, front, side as 1 | -1, front ? tyres.front : tyres.rear)));
+
+/**
+ * What holds both wheels of an axle at the same height, N/m. Springs that sit closer together than the wheels hold a leaning body less than springs at the wheels would: the difference counts as a bar
+ * that is less than nothing.
+ */
+function barOf(CAR: CarNumbers, front: boolean): number {
+  const [axle, beam] = front ? [CAR.suspension.front, CAR.beams?.front] : [CAR.suspension.rear, CAR.beams?.rear];
+  if (!beam) return axle.antiRollBar;
+  const spring = ((CAR.mass * (front ? CAR.weightOnFront : 1 - CAR.weightOnFront)) / 2) * (2 * Math.PI * axle.rideFrequency) ** 2;
+  return axle.antiRollBar - (spring * (1 - beam.springs ** 2)) / 2;
+}
 
 function wheelSpec(CAR: CarNumbers, front: boolean, side: 1 | -1, tyre: Tyre): WheelSpec {
   const { wheels: { mass }, suspension } = CAR;
@@ -70,11 +99,11 @@ function wheelSpec(CAR: CarNumbers, front: boolean, side: 1 | -1, tyre: Tyre): W
     carcass: tires.carcass, trail: tires.trail, weight, spring: share * w * w,
     damping: { bump: critical * axle.bump, rebound: critical * axle.rebound, knee: suspension.knee, above: suspension.aboveKnee },
     travel: { up: axle.up, down: axle.down, stop: suspension.stop, rubber: suspension.rubber, metal: suspension.metal },
-    // springs that sit closer together than the wheels hold a leaning body less: the difference is a bar that may be less than nothing
-    antiRollBar: beam ? axle.antiRollBar - (share * w * w * (1 - beam.springs ** 2)) / 2 : axle.antiRollBar,
+    antiRollBar: barOf(CAR, front),
     jack: (-side * axle.rollCenter) / (track / 2), antiDive: front ? axle.antiDive : -axle.antiDive,
     toe: ((front ? side : -side) * axle.rollSteer) / (track / 2),
-    ...(CAR.rocks ? { envelope: CAR.rocks } : {}), ...(beam ? { beam: { stops: beam.stops } } : {}),
+    ...(CAR.rocks ? { envelope: CAR.rocks } : {}),
+    ...(beam ? { beam: { stops: beam.stops, aside: 1 - (wheels.radius - weight / wheels.spring) / axle.rollCenter } } : {}),
   };
 }
 
@@ -90,9 +119,9 @@ export function understeer(CAR: CarNumbers, tyres: Tyres): number {
 /** How far the body leans on its springs, radians per m/s^2 of sideways pull. */
 function lean(CAR: CarNumbers): number {
   const { suspension, track, weightOnFront } = CAR;
-  const axle = (part: typeof suspension.front, share: number, width: number) =>
-    ((CAR.mass * share * (2 * Math.PI * part.rideFrequency) ** 2) / 4 + part.antiRollBar) * width * width;
-  const stiffness = axle(suspension.front, weightOnFront, track.front) + axle(suspension.rear, 1 - weightOnFront, track.rear);
+  const axle = (front: boolean, share: number, width: number) =>
+    ((CAR.mass * share * (2 * Math.PI * (front ? suspension.front : suspension.rear).rideFrequency) ** 2) / 4 + barOf(CAR, front)) * width * width;
+  const stiffness = axle(true, weightOnFront, track.front) + axle(false, 1 - weightOnFront, track.rear);
   const arm = CAR.centerOfMassHeight - suspension.front.rollCenter * weightOnFront - suspension.rear.rollCenter * (1 - weightOnFront);
   return (CAR.mass * arm) / (stiffness - CAR.mass * G * arm);
 }

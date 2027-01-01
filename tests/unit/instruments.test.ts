@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_KEYS, suits, type Action } from '../../src/config/controls';
 import { Departure } from '../../src/ui/Departure';
-import { allControls, firstControls, groupsOfActions } from '../../src/ui/keyList';
+import { allControls, firstControls, groupsOfActions, ONLY_4X4 } from '../../src/ui/keyList';
 import { tooFast } from '../../src/ui/speeding';
 import { Afterglow, latch, steady } from '../../src/ui/steady';
 import { repeat } from './helpers';
@@ -65,9 +65,10 @@ describe('lists of controls', () => {
     expect(groupsOfActions()).toEqual(allControls().map(({ title, rows }) => ({ title, actions: actions(rows) })));
   });
 
-  it('says under "Only in the truck" what is only for the truck', () => {
+  it('says under "Only in the truck" what is only for the truck, and what is only for the 4x4s in a list of its own', () => {
     for (const { title, rows } of allControls()) {
-      for (const action of actions(rows)) expect(suits(action, 'car'), `${title}: ${action}`).toBe(title !== 'Only in the truck');
+      for (const action of actions(rows)) expect((['car', '4x4', 'truck'] as const).filter((v) => suits(action, v)), `${title}: ${action}`).toEqual(
+        title === 'Only in the truck' ? ['truck'] : title === ONLY_4X4 ? ['4x4'] : action === 'stability' ? ['car', '4x4'] : ['car', '4x4', 'truck']);
     }
   });
 
@@ -79,6 +80,13 @@ describe('lists of controls', () => {
     expect(full).toEqual(expect.arrayContaining(onlyTruck));
     expect(full).not.toContain('stability');
     expect(empty).toEqual(full);
+    const switches: Action[] = ['driveMode', 'lockers', 'hillDescent', 'tirePressure', 'winch'];
+    for (const vehicle of ['suv', 'open4x4'] as const) {
+      const four = actions(firstControls(vehicle));
+      expect(four).toEqual(expect.arrayContaining([...car!, ...switches]));
+      expect(four.filter((a) => onlyTruck.includes(a))).toEqual([]);
+    }
+    expect([...car!, ...full!].filter((a) => switches.includes(a))).toEqual([]);
     for (const both of ['throttle', 'brake', 'left', 'right', 'handbrake', 'shiftUp', 'camera', 'reset'] as const) {
       expect(car, both).toContain(both);
       expect(full, both).toContain(both);
@@ -86,7 +94,10 @@ describe('lists of controls', () => {
   });
 
   it('begins on the start screen with what a beginner needs, because a low window shows only the first rows', () => {
-    const order = (vehicle: 'car' | 'truck-full') => actions(firstControls(vehicle)).join(' ');
+    const order = (vehicle: 'car' | 'suv' | 'truck-full', onTrail = false) => actions(firstControls(vehicle, onTrail)).join(' ');
+    expect(order('suv')).toMatch(/^throttle brake left right driveMode camera reset autodrive signalLeft signalRight horn /);
+    expect(order('suv', true), 'on a trail').toMatch(/^throttle brake left right driveMode lockers hillDescent tirePressure winch reset camera signalLeft /);
+    expect(order('suv', true).split(' ').sort()).toEqual(order('suv').replace('autodrive ', '').split(' ').sort());
     expect(order('car')).toMatch(/^throttle brake left right camera reset autodrive signalLeft signalRight horn /);
     expect(order('truck-full')).toMatch(/^throttle brake left right engineBrake camera reset autodrive signalLeft signalRight horn /);
     for (const vehicle of ['car', 'truck-full'] as const) expect(firstControls(vehicle).findIndex(({ does }) => does === 'Reverse')).toBe(3);

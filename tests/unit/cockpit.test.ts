@@ -40,11 +40,11 @@ describe('needles', () => {
     const { from, to, turns } = GAUGES.car.needle_speed!;
     for (const share of [0, 0.1, 0.25, 0.5, 0.65]) {
       const model = dashboard(car);
-      Cockpit.find(model, GAUGES.car)!.update(100, from + (to - from) * share, DASH);
+      Cockpit.find(model, GAUGES.car, 'car')!.update(100, from + (to - from) * share, DASH);
       expect(((points(model, 'needle_speed') + 360) % 360), `${share}`).toBeCloseTo(turns * share, 3);
     }
     const model = dashboard(car);
-    const cockpit = Cockpit.find(model, GAUGES.car)!;
+    const cockpit = Cockpit.find(model, GAUGES.car, 'car')!;
     cockpit.update(100, 1000, DASH);
     expect((points(model, 'needle_speed') + 360) % 360).toBeCloseTo((turns * 1.02) % 360, 3);
   });
@@ -52,7 +52,7 @@ describe('needles', () => {
   it('follow without a jump, equally fast at every frame rate', () => {
     const after = (fps: number) => {
       const model = dashboard(car);
-      const cockpit = Cockpit.find(model, GAUGES.car)!;
+      const cockpit = Cockpit.find(model, GAUGES.car, 'car')!;
       cockpit.update(1 / fps, 0, DASH);
       for (let k = 0; k < fps / 5; k++) cockpit.update(1 / fps, 60, DASH);
       return points(model, 'needle_speed');
@@ -64,8 +64,8 @@ describe('needles', () => {
   });
 
   it('may be missing, all or some of them', () => {
-    expect(Cockpit.find(new THREE.Group(), GAUGES.car)).toBeNull();
-    const cockpit = Cockpit.find(dashboard(['needle_fuel']), GAUGES.car)!;
+    expect(Cockpit.find(new THREE.Group(), GAUGES.car, 'car')).toBeNull();
+    const cockpit = Cockpit.find(dashboard(['needle_fuel']), GAUGES.car, 'car')!;
     expect(() => cockpit.update(1 / 60, 50, DASH)).not.toThrow();
     expect(cockpit.says, 'nothing of what the instruments on the screen say').toEqual([]);
   });
@@ -75,7 +75,7 @@ describe('needles', () => {
     const lost = model.getObjectByName('needle_revs') as THREE.Mesh;
     lost.geometry.translate(0.4, 0.9, 0.6);
     lost.position.sub(new THREE.Vector3(0.4, 0.9, 0.6).applyQuaternion(lost.quaternion)); // it looks as before
-    const cockpit = Cockpit.find(model, GAUGES.car)!;
+    const cockpit = Cockpit.find(model, GAUGES.car, 'car')!;
     cockpit.update(100, 70, DASH);
     expect(points(model, 'needle_speed')).toBeCloseTo(GAUGES.car.needle_speed!.turns / 2, 3);
     expect(points(model, 'needle_revs')).toBeCloseTo(0, 5);
@@ -85,14 +85,14 @@ describe('needles', () => {
     const model = dashboard(['needle_speed']);
     const faces = ['gauge', 'gauge_red', 'gauges', 'interior'].map((name) => new THREE.Mesh(new THREE.CircleGeometry(0.05), new THREE.MeshStandardMaterial({ name, color: 0x803010 })));
     model.add(...faces);
-    Cockpit.find(model, GAUGES.car);
+    Cockpit.find(model, GAUGES.car, 'car');
     expect(faces.map(({ material }) => (material as THREE.Material) instanceof THREE.MeshBasicMaterial)).toEqual([true, true, false, false]);
     expect(faces[1]!.material.color.getHex()).toBe(0x803010);
   });
 
   it('are painted together, each where its own object is', () => {
     const model = dashboard(car);
-    const cockpit = Cockpit.find(model, GAUGES.car)!;
+    const cockpit = Cockpit.find(model, GAUGES.car, 'car')!;
     const batch = model.getObjectByName('needles') as THREE.BatchedMesh;
     expect(batch.instanceCount).toBe(car.length);
     cockpit.update(100, 70, DASH);
@@ -109,7 +109,7 @@ describe('needles', () => {
 
   it('rest while nobody can read them, and are in their places when somebody looks', () => {
     const model = dashboard(car);
-    const cockpit = Cockpit.find(model, GAUGES.car)!;
+    const cockpit = Cockpit.find(model, GAUGES.car, 'car')!;
     const [behind, seat] = [new THREE.Vector3(0, 2, -9), new THREE.Vector3(0.1, 0.3, -0.7)];
     for (let k = 0; k < 100; k++) cockpit.update(1 / 60, 70, DASH, behind);
     expect(points(model, 'needle_speed')).toBeCloseTo(0, 5);

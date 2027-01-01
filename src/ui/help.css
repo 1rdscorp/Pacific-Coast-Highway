@@ -13,7 +13,7 @@
 .help .sources { column-span: all; margin: 0; }
 .sources :is(h3, p) { display: inline; margin-right: 0.5em; font-size: 0.8rem; line-height: 1.25; }
 .legend + p, .help .keys + p { margin-top: 0.6rem; }
-.help section > p + p { margin-top: 0.5rem; } /* and not the rows of the sample plates, which are paragraphs, too */
+.help section > p + :is(p, .gauges) { margin-top: 0.5rem; } /* and not the rows of the sample plates, which are paragraphs, too */
 .legend li { display: flex; align-items: center; gap: 0.6rem; }
 .legend .lamp { flex: none; width: 1.9rem; height: 1.9rem; border-radius: 0.35rem; }
 

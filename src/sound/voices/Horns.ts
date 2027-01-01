@@ -8,7 +8,7 @@ import type { TrafficVehicle } from '../../traffic/types';
 import { audible, airLets, gainOf, locate, overGround, pan, type Ear, type Place } from '../hearing';
 import type { Heard, Voice, VoiceContext } from '../types';
 import { Horn, type HornKind } from './horn';
-import { briefly, own, suddenly } from './own';
+import { briefly, lineOf, own, suddenly } from './own';
 
 type Blower = keyof typeof HORNS.loud;
 
@@ -63,7 +63,7 @@ export class Horns implements Voice {
     const { level, out } = SHOTS[truck ? 'airHorn' : 'carHorn'];
     this.level = own(heard, level, out);
     this.wish.kind = truck ? 'air' : 'electric';
-    this.wish.notes = HORNS.own[truck ? 'truck' : 'car'];
+    this.wish.notes = HORNS.own[lineOf(heard)];
 
     for (const other of this.others) other.held = false;
     for (const v of traffic) {

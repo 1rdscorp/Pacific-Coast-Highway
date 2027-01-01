@@ -2,9 +2,12 @@
 import { resolve } from 'node:path';
 import { decodeHeights, decodeMaterials, openPack, type PackFile, type TileBlock } from '../../src/map/decode';
 import { tileKey, type MapSection, type TileData } from '../../src/map/MapSection';
+import { Emitter } from '../../src/core/events';
 import type { Storey } from '../../src/map/openness';
-import { buildTileAttributes } from '../../src/map/tileMesh';
-import { features, loadByways, loadRoad, manifest, readBuffer, SECTION_DIR } from './helpers';
+import { buildTileAttributes, sampleTile } from '../../src/map/tileMesh';
+import { Creek } from '../../src/map/trail/Creeks';
+import { layNets } from '../../src/map/trail/layNets';
+import { features, loadByways, loadRoad, manifest, readBuffer, SECTION_DIR, trailShapes } from './helpers';
 
 export const CELLS = 128;
 
@@ -57,6 +60,15 @@ export class Land {
     return made;
   }
 
+  /** Height of the bare ground on the finest tile that has been asked for. */
+  heightAt(x: number, z: number): number {
+    for (let l = 0; l < 7; l++) {
+      const t = this.tiles.get(tileKey(l, Math.floor(x / (CELLS << l)), Math.floor(z / (CELLS << l))));
+      if (t) return sampleTile(CELLS, t.spacing, t.heights, (x - t.x0) / t.spacing, (z - t.z0) / t.spacing).height;
+    }
+    throw new Error(`No land has been asked for at ${x}, ${z}`);
+  }
+
   /** Stands in for the loaded map: it knows the tiles that have been asked for so far. */
   async section(): Promise<MapSection> {
     const [road, byways] = [await loadRoad(), await loadByways()];
@@ -67,6 +79,12 @@ export class Land {
       }
       return undefined;
     };
-    return { manifest: manifest(), features: features(), road, byways, finestTile, tile: (l: number, i: number, j: number) => this.tiles.get(tileKey(l, i, j)) } as unknown as MapSection;
+    const known = features();
+    const section = {
+      manifest: manifest(), features: known, road, byways, finestTile, tile: (l: number, i: number, j: number) => this.tiles.get(tileKey(l, i, j)),
+      trails: trailShapes(), creeks: (known.creeks ?? []).map((info) => new Creek(info)), events: new Emitter(),
+    } as unknown as MapSection;
+    layNets(section);
+    return section;
   }
 }

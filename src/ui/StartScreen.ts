@@ -91,7 +91,7 @@ export class StartScreen {
     this.weather = new WeatherPicker((name) => actions.weather(name));
     this.traffic = new TrafficPicker((level) => actions.traffic(level), (text) => actions.say(text));
     this.sound = new SoundPicker(actions, loudness);
-    this.controls = new ControlsList(() => firstControls(this.vehicles.chosen));
+    this.controls = new ControlsList(() => firstControls(this.vehicles.chosen, this.mode === 'offroad'));
     const button = (way: WayOut, go: () => void) =>
       el('button', { class: 'button primary', type: 'button', onclick: go }, el('span', {}, WAYS_OUT[way]), el('i', { class: 'road' }));
     this.buttons = { resume: button('resume', () => actions.resume()), drive: button('drive', () => actions.drive()) };
@@ -194,6 +194,7 @@ export class StartScreen {
       return best === null ? [el('small', {}, 'New')] : [el('b', {}, clock(best)), el('small', {}, 'Best')];
     });
     this.explain();
+    this.controls.write();
     this.wait(this.pressed);
   }
 
@@ -273,7 +274,6 @@ export class StartScreen {
   /** `vehicle` is what stands on the road now: the old one if the new one could not be loaded. */
   arrived(vehicle: VehicleId): void {
     this.vehicles.arrived(vehicle);
-    this.controls.write();
     this.turnTo(this.mode); // the best times are those of this vehicle
     this.wait(null);
   }

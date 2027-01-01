@@ -182,7 +182,7 @@ export async function print(dry: Sheet[], wet: Sheet[], what: 'car' | 'truck'): 
   return [await page(dry, what), '', '', `${'='.repeat(20)} In the rain ${'='.repeat(20)}`, '', await page(wet, what)].join('\n');
 }
 
-async function page(sheets: Sheet[], what: 'car' | 'supercar' | 'truck'): Promise<string> {
+export async function page(sheets: Sheet[], what: 'car' | 'supercar' | 'truck' | 'SUV' | '4x4'): Promise<string> {
   const lines = [`${`This ${what}`.padStart(46)}           ${`Real ${what}s`.padStart(13)}`];
   for (const sheet of sheets) {
     lines.push('', sheet.title);

@@ -19,6 +19,8 @@ export interface FeetNumbers {
   pedals: {
     /** The throttle when pulling away, and from `cruising` m/s on. In reverse it goes down no further than `reverse`. */
     pullAway: Way; cruise: Way; cruising: number; reverse: number;
+    /** The throttle in the low range of a 4x4, forwards and in reverse: there it asks for a pace, so the foot goes down much more slowly. `release`: seconds from the floor. */
+    crawl?: { way: Way; release: number };
     brake: Way;
     /** Seconds from the floor back up. `change`: of the brake when the throttle is pressed instead, if that is another time. */
     release: { throttle: number; brake: number; change?: number };
@@ -30,6 +32,8 @@ export interface FeetNumbers {
 
 /** The vehicle has stopped when its wheels turn slower than this, m/s. */
 const STILL = 0.12;
+/** In the low range the brakes catch it when it rolls back this fast, m/s, against the gear that it is in. */
+const ROLLS_BACK = 0.12;
 /** After that its body may rock on its springs this fast, m/s. */
 const ROCKING = 0.5;
 
@@ -39,6 +43,8 @@ export class Feet {
   brake = 0;
   /** Stopped with the brake: it holds the vehicle until the throttle is touched, so nobody has to keep the key down. */
   holding = false;
+  /** In the low range of a 4x4 it does not: as soon as the brake is let go the vehicle creeps off, which is how one climbs over rocks. Only where it would roll back instead, the brakes catch it. */
+  creeps = false;
   private standing = true;
   /** The brake has been let go since the vehicle stopped. Pressing it again then means: go backwards. For how long it has been, seconds. */
   private released = true;
@@ -101,10 +107,13 @@ export class Feet {
       this.brake = stop;
       return;
     }
-    const { pullAway, cruise, cruising, brake, release, reverse: most } = this.n.pedals;
+    const { pullAway, cruise, cruising, brake, release, reverse: most, crawl } = this.n.pedals;
     const time = dt * (input.quick?.feet ?? 1); // quicker feet get further in the same time
-    const goes = lerp(further(pullAway, this.throttle, time), further(cruise, this.throttle, time), clamp(Math.abs(this.chassis.forward) / Math.max(cruising, 0.1), 0, 1));
-    this.throttle = press(this.throttle, stop > 0 ? 0 : reverse ? Math.min(go, most) : go, goes, release.throttle, time);
+    if (this.creeps && crawl) this.throttle = press(this.throttle, stop > 0 ? 0 : go, further(crawl.way, this.throttle, time), stop > 0 ? release.throttle : crawl.release, time);
+    else {
+      const goes = lerp(further(pullAway, this.throttle, time), further(cruise, this.throttle, time), clamp(Math.abs(this.chassis.forward) / Math.max(cruising, 0.1), 0, 1));
+      this.throttle = press(this.throttle, stop > 0 ? 0 : reverse ? Math.min(go, most) : go, goes, release.throttle, time);
+    }
     this.brake = press(this.brake, stop, further(brake, this.brake, time), go > 0 ? release.change ?? release.brake : release.brake, time);
   }
 
@@ -120,6 +129,8 @@ export class Feet {
     const go = input.throttle > 0.02 && !this.backedUp;
     if (go) this.holding = false;
     const pace = Math.hypot(chassis.forward, chassis.leftward);
+    const back = box.selector === 'D' ? -chassis.forward : box.selector === 'R' ? chassis.forward : 0;
+    if (this.creeps && back > ROLLS_BACK && back < ROCKING && Math.max(input.throttle, input.brake) < 0.02) this.holding = true;
     // it stands once its wheels do, and goes on standing while the brakes hold it and only the body still rocks on its springs
     const held = this.holding || box.selector === 'P';
     if (pace < ROCKING && chassis.wheels.every((w) => Math.abs(w.spin) * w.spec.radius < STILL)) this.standing = true;
@@ -132,7 +143,7 @@ export class Feet {
       if (box.selector !== 'R' || !straight) box.select('D');
     } else if (input.handbrake) box.select('P');
     else if (!straight && this.pressed > (input.pedals === 'real' || box.selector === 'R' ? 0 : this.n.reverseKey)) box.select('R');
-    else if (this.brake > 0.05) this.holding = true;
+    else if (this.brake > 0.05) this.holding = !this.creeps;
     if (box.selector !== 'R') this.byHand = false;
     if (box.selector === 'P' || (box.selector === 'R' && !straight)) this.holding = false; // parked, it needs no brake
   }

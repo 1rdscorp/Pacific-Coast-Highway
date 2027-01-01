@@ -1,14 +1,18 @@
 /**
  * What the front tyres do to the driver's hands, for steering wheels that can push back (src/input/WheelForce.ts).
  *
- * The side force of a tyre acts a little behind the point around which the wheel is turned, because of the way it is hung (`caster`) and because the tread is dragged further aside the
- * longer it is on the road (the tyre's own trail). So a wheel in a bend wants to come back straight, the harder the harder it is worked. When a tyre begins to slide its own trail goes to nothing,
- * though its force does not: the steering goes light just before the car stops following it. That is what a driver feels first.
+ * The side force of a tyre acts a little behind the point around which the wheel is turned, because of the way it is hung (`caster`) and because the tread is dragged further aside the longer it is on
+ * the road (the tyre's own trail). So a wheel in a bend wants to come back straight, the harder the harder it is worked. When a tyre begins to slide its own trail goes to nothing, though its force
+ * does not: the steering goes light just before the car stops following it. That is what a driver feels first.
+ *
+ * A wheel that climbs over a rock or a ledge is pushed back by it, and that push seldom goes through the middle of the tyre: so the rim is kicked round, and a rut that the wheel wants to climb out of
+ * pulls at it.
  *
  * On top come what the ground does, and the weight that turned wheels lift. The power steering does its share, and what is left goes through the column to the rim.
  */
+import { Vector3 } from 'three';
 import { PHYSICS } from '../../config/physics';
-import { clamp, lerp, smoothstep } from '../../core/math';
+import { clamp, damp, lerp, smoothstep } from '../../core/math';
 import { type Machine, RoadFeel, type RoadNumbers } from './RoadFeel';
 import type { Wheel } from './Wheel';
 
@@ -48,6 +52,7 @@ const KEEPS = 12;
 /** The tyre's own trail is gone at this slip: a little beyond the one at which it holds best, which is 1. */
 const LIGHT = 1.7;
 const { rim: RIM } = PHYSICS;
+const DT = 1 / PHYSICS.world.ticksPerSecond;
 
 export class SteeringFeel implements Rim {
   readonly torques: number[] = [];
@@ -56,6 +61,8 @@ export class SteeringFeel implements Rim {
   friction = 0;
   damper = 0;
   stiffness = 0;
+  /** What rocks do to both wheels, smoothed, N m to the left. */
+  private kicks = 0;
 
   /** `ratio`: turns of the rim for one of the wheels. */
   constructor(private readonly n: RimNumbers, private readonly wheels: readonly Wheel[], private readonly ratio: number, machine: Machine, random = Math.random) {
@@ -64,7 +71,7 @@ export class SteeringFeel implements Rim {
 
   tick(): void {
     const { n, wheels, ratio, torques, shakes } = this;
-    let [torque, load] = [0, 0]; // to the left, at the wheels
+    let [torque, load, kick] = [0, 0, 0]; // to the left, at the wheels
     let [slowest, stiff, turned] = [Infinity, 0, 0];
     for (const w of wheels) {
       const v = Math.abs(w.vx);
@@ -72,17 +79,20 @@ export class SteeringFeel implements Rim {
       turned += (w.steer * ratio) / wheels.length; // of the rim, to the left
       if (!w.touching || w.load <= 0) continue;
       const rolls = smoothstep(...RIM.rolls, v); // standing still the tread is only wound up, and the friction below stands for that
-      const own = w.spec.trail * Math.max(0, 1 - w.slip / LIGHT) * clamp(w.vx, -1, 1);
+      const own = w.spec.trail * w.spec.tyre.longer * Math.max(0, 1 - w.slip / LIGHT) * clamp(w.vx, -1, 1);
       torque -= (n.caster + own) * w.fy * rolls;
       torque -= n.scrub * Math.sign(w.spec.x) * w.fx * rolls; // the left one, braked, pulls to the left
       torque -= n.lifts * w.load * w.steer * rolls; // nor does it push while it stands
+      if (w.envelope && w.envelope.rays > 1) kick += this.uneven(w) * smoothstep(...RIM.rocks.rolls, v);
       const { tyre } = w.spec;
       stiff += (n.caster + own) * rolls * tyre.stiffAcross(w.load, w.surface) * w.water.stiffness * Math.max(0, 1 - w.slip / LIGHT) + n.lifts * w.load * rolls;
       load += w.load;
     }
     const { from, rolls: moves, share, fast } = RIM.home;
     const home = n.returns * smoothstep(...moves, slowest) * lerp(1, share, smoothstep(...fast, slowest)), whole = (from / 180) * Math.PI;
-    torques.push((-torque * n.hands) / ratio + home * Math.tanh(turned / whole));
+    this.kicks += (kick - this.kicks) * damp(RIM.rocks.smooth, DT);
+    const { most } = RIM.rocks;
+    torques.push((-torque * n.hands) / ratio - most * Math.tanh((this.kicks * n.hands) / ratio / most) + home * Math.tanh(turned / whole));
     shakes.push(this.road.tick());
     for (const list of [torques, shakes]) if (list.length > KEEPS) list.shift();
     this.stiffness = (Math.max(0, stiff) * n.hands) / ratio ** 2 + (home / whole) * (1 - Math.tanh(turned / whole) ** 2);
@@ -91,8 +101,22 @@ export class SteeringFeel implements Rim {
     this.damper = lerp(n.damper[0]!, n.damper[1]!, smoothstep(...RIM.calms, slowest)) * Math.max(1, slowest / RIM.calms[1]) ** 1.6 + (load > 0 ? RIM.oil * parked : 0);
   }
 
+  /** Torque about the steering axis that one wheel gets because the ground is not level there, beyond what a flat road would do with the same forces, N m to the left. */
+  private uneven(w: Wheel): number {
+    const { n } = this;
+    lever.copy(w.contact).sub(w.base).addScaledVector(w.up, -w.lift);
+    push.copy(w.normal).multiplyScalar(w.load).addScaledVector(w.ahead, w.fx).addScaledVector(w.left, w.fy);
+    ahead.crossVectors(w.axle, w.up);
+    return lever.cross(push).dot(w.up) - n.caster * (push.dot(w.axle) - w.fy) - n.scrub * Math.sign(w.spec.x) * (push.dot(ahead) - w.fx);
+  }
+
   /** It has been put down somewhere else, or sleeps. */
   rest(): void {
+    this.kicks = 0;
     this.torques.length = this.shakes.length = 0;
   }
 }
+
+const lever = new Vector3();
+const push = new Vector3();
+const ahead = new Vector3();

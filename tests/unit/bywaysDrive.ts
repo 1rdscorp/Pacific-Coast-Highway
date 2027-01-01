@@ -1,6 +1,7 @@
 /** A driver who takes a vehicle along one of the smaller roads, and what the ride was like. */
 import type { WorldContext } from '../../src/world/context';
 import { PHYSICS } from '../../src/config/physics';
+import { fordsOf } from '../../src/game/byways';
 import type { PhysicsWorld } from '../../src/physics/PhysicsWorld';
 import { Autopilot } from '../../src/vehicles/Autopilot';
 import type { Vehicle } from '../../src/vehicles/Vehicle';
@@ -17,7 +18,8 @@ export async function driveByway(id: string, way: 1 | -1, make: (physics: Physic
   const rig = await Rig.create(section, make);
   rig.putAt(p.x, byway.height(start, 0), p.z, p.heading + (way > 0 ? 0 : Math.PI), 0, (m) => byway.offset(Math.min(Math.max(start - way * m, 0), byway.length), 0));
   const { handling } = rig.car;
-  const pilot = new Autopilot(byway, { ...handling, manner: { ...handling.manner, ...PHYSICS.byways.autopilot } });
+  const trail = section.trails[id];
+  const pilot = new Autopilot(byway, { ...handling, manner: { ...handling.manner, ...PHYSICS.byways.autopilot } }, [], trail && fordsOf(trail));
   pilot.begin(way);
   const r = { minutes: 0, aside: 0, asideAt: 0, height: 0, heightAt: 0, jolt: 0, joltAt: 0, wheels: rig.car.wheelsDown, over: 0, left: 0, arrived: false, mean: 0 };
   let [s, climb, ticks] = [start, 0, 0];

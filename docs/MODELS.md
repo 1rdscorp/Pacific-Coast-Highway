@@ -8,9 +8,9 @@ car, truck or trailer, it says so on the screen, tells you what to change in Ble
 model at all, a plain shape takes its place. For other models look into the browser console: press F12 (on a Mac Cmd+Option+I), then Console.
 
 If a car, the truck, its trailer, a sign post, a postmile, a marker post or the ROAD CLOSED AHEAD sign gets another size, the physics has to
-know: see [Cars](#cars), [The truck](#the-truck), [The trailer](#the-trailer), [Traffic](#traffic) and [SIGNS.md](SIGNS.md).
+know: see [Cars](#cars), [The 4x4s](#the-4x4s), [The truck](#the-truck), [The trailer](#the-trailer), [Traffic](#traffic) and [SIGNS.md](SIGNS.md).
 
-Contents: [Exporting](#exporting-from-blender), [Cars](#cars), [The dashboard](#the-dashboard), [Inside a cabin](#inside-a-cabin),
+Contents: [Exporting](#exporting-from-blender), [Cars](#cars), [The 4x4s](#the-4x4s), [The dashboard](#the-dashboard), [Inside a cabin](#inside-a-cabin),
 [The truck](#the-truck), [The trailer](#the-trailer), [Traffic](#traffic), [How much detail](#how-much-detail),
 [Names with a meaning](#names-with-a-meaning), [Changing the placeholders](#changing-the-placeholders), [The models](#the-models)
 
@@ -38,7 +38,7 @@ concrete on any material called `concrete` that has no texture.
 
 ## Cars
 
-The car is `vehicles/sedan.glb`, and the supercar `vehicles/supercar.glb`. What this chapter says goes for both; where they differ it says so. A car needs four wheels that are objects of their own. Everything else is up to you: it may have any name, belongs to
+The car is `vehicles/sedan.glb`, and the supercar `vehicles/supercar.glb`. What this chapter says goes for both; where they differ it says so. It goes for the two 4x4s as well, which have [a chapter of their own](#the-4x4s) for the rest. A car needs four wheels that are objects of their own. Everything else is up to you: it may have any name, belongs to
 the bodywork and moves with it. So start with a body and four wheels, drive them, and add the rest later. To see how the car that is there now is
 put together, open it in Blender (File, Import, glTF 2.0).
 
@@ -117,6 +117,54 @@ For the supercar they are under `supercar`, and the test is `supercarModel`. Its
 The solid shape that hits guardrails and rolls over follows `size`. If your car has another shape, change its outline, `hull` in
 `src/vehicles/Sedan.ts` or `src/vehicles/Supercar.ts`.
 
+## The 4x4s
+
+The SUV is `vehicles/suv.glb`, and the 4x4 without a roof `vehicles/open4x4.glb`. What [Cars](#cars) says about place, wheels, cabin, lamps, windows, wipers and
+mirrors goes for both. What is different:
+
+**What the wheels hang on.** A wheel of a 4x4 goes up and down by a foot, and one can see what holds it. So that moves too. All of these objects are
+optional. Model them as they are while the vehicle stands on level ground.
+
+| Object | What the game does with it |
+|---|---|
+| `axle_front`, `axle_rear` | A beam from wheel to wheel, with the differential and everything that is bolted to it. It goes up and down with its two wheels and leans when one of them stands higher, and then they lean with it. Leave it out where each wheel moves by itself, as in front of the SUV |
+| `spring_fl`, `spring_fr`, `spring_rl`, `spring_rr` | A coil spring. Its upper end stays with the body, its lower end goes with the beam, or with the lowest arm of that wheel where there is no beam. In between it is stretched and pressed together |
+| `shock_fl`, `shock_fr`, `shock_rl`, `shock_rr` | A shock absorber, in the same way. Make it of two pieces: a tube at the one end, and a rod that begins inside the tube and ends at the other one. Then the rod slides out of the tube as in a real one |
+| `arm_fl` and so on, also with a word of yours such as `arm_upper_fl` | Arms and tie rods between the body and one wheel. The end nearer to the middle of the vehicle stays, and the outer one goes up and down with the wheel |
+| `link_` and a word of yours, such as `link_shaft_rear` | Links and drive shafts between the body and a beam. The end that is nearer to a beam goes with it, and the other one stays |
+| `driver` | Somebody at the wheel. Everybody sees him but the player in the driver's seat. He may not hang on `cabin` |
+| `winch_hook` | The hook as it hangs in front of the winch. It goes away while the cable is out |
+
+Nobody has to say where the ends of a part are: the game finds them by its shape. A piece that reaches from one end to the other is stretched a little. A
+shorter one goes with the end that it is nearer to and keeps its shape. Pieces belong together if they share corners, so a tube and a rod that only lie in one
+another are two.
+
+Give all these parts the same material: then the game paints them in one go. Together they should have no more than about 8,000 corners, because their
+places are worked out anew whenever a wheel moves. They are painted only for views from outside.
+
+**Room for the wheels.** They go further than those of a car, and steer while they do. So far does a wheel get from where it stands, in centimeters:
+
+| | Both wheels of an axle up | One wheel up, the other one down | Down |
+|---|---|---|---|
+| SUV, in front | 14 | 14 | 11 |
+| SUV, behind | 15 | 17 | 17 |
+| Open 4x4, both axles | 17 | 21 | 20 |
+
+A beam that leans brings the top of the higher wheel in toward the middle, by up to 11 cm. The numbers behind this are `up`, `down` and `rubber` under
+`suspension`, and `beams`, in the blocks `suv` and `open4x4` of `src/config/physics.ts`.
+
+**Without a roof.** `open: true` in `src/vehicles/Open4x4.ts` tells the game that there is none. Rain and wind get in then, and everything under `cabin` is as
+bright as the outside, except where the shares of the daylight say that little of it arrives: see [Inside a cabin](#inside-a-cabin). What one sees from far away, and
+what throws a shadow on the road, belongs to the bodywork and not under `cabin`: the tub, the doors, the frame of the windshield, the bars over the seats and
+the spare wheel. Under `cabin` and `cabin_far` are the dashboard, the seats, the steering wheel and the dials.
+
+**The display** between the dials, a piece with the material `display`, is best 100 mm wide and 66 mm high. It shows how steeply the vehicle stands and leans,
+what turns and what is locked, the air in the tires, hill descent control and the winch. From the driver's seat two plates on the screen go away for it.
+
+**Numbers.** They are under `suv` and `open4x4` in `src/config/physics.ts`, with the names as for a car. `npm test -- suvModel` and `npm test -- open4x4Model`
+compare them with your model. The solid shape is a `hull` of several parts in `src/vehicles/Suv.ts` and `src/vehicles/Open4x4.ts`, because there is room
+between the wheels: each part is a list of cross sections. `boxes` below it is the same bodywork for signs that it hits, and for the dust around it.
+
 ## The dashboard
 
 The gauges in front of the driver work, in the car as well as in the truck. All of them are optional: what cannot be read there is shown on the
@@ -126,7 +174,7 @@ screen.
 |---|---|---|
 | Objects `needle_speed` and others, see below | The needles | Turns them |
 | Material `gauge`, or `gauge_` and a word of yours, such as `gauge_red` | Faces with their marks and numbers, and the needles | Gives them a light of their own. They show the colors that they have in your model, in the shade and in the sun |
-| Material `display` | A flat piece between the dials | Draws the driver's display on it: gear, speed, warning lamps, miles; in the truck also the engine brake, the heat of the brakes and the trailer |
+| Material `display` | A flat piece between the dials | Draws the driver's display on it: gear, speed, warning lamps, miles; in the truck also the engine brake, the heat of the brakes and the trailer; in a 4x4 also how it stands and what is switched |
 | Material `screen` | A flat piece in the middle of the dashboard | Draws a map on it that turns with the road, with the next landmark |
 
 **Needles.** Each is a flat object of its own that lies on its dial.
@@ -139,7 +187,8 @@ screen.
 How far it turns is in `src/config/gauges.ts`. The dials that are there now have half of each turn on either side of straight up: the needle of their
 speedometer begins 126 degrees to the left. If your dials look different, change the numbers in that file.
 
-The supercar has a scale of its own: 0 to 240 mph and 0 to 9000 rpm, each 252 degrees, and `needle_oil` from 0 to 120 psi, 90 degrees.
+The supercar has a scale of its own: 0 to 240 mph and 0 to 9000 rpm, each 252 degrees, and `needle_oil` from 0 to 120 psi, 90 degrees. So have the 4x4s: 0 to 120 mph, and 0 to 7000 rpm
+in the SUV. If another car shall have a needle for oil, its `vitals` in `src/config/physics.ts` need the numbers `oil` of the supercar.
 
 | Needle | It shows | Car | Truck |
 |---|---|---|---|
@@ -159,7 +208,7 @@ numbers fit round a dial of 10 cm. Needles look best in one strong color.
 **Display and screen.** Each is one flat rectangle or a thin box. It may lean back and be turned to the side as you like, its corners may be round, and
 it needs no UV map: the game fits its picture to the shape. A display about 8 to 12 cm wide, two thirds to three quarters as high, and a screen
 about 18 to 25 cm wide can be read well. The right end of the screen may lie outside the picture while the driver looks ahead: the distance to the
-next landmark stands at its left end. What is on them is drawn by `CarDisplay.ts`, `TruckDisplay.ts` and `MapScreen.ts` in
+next landmark stands at its left end. What is on them is drawn by `CarDisplay.ts`, `TrailDisplay.ts`, `TruckDisplay.ts` and `MapScreen.ts` in
 `src/vehicles/cockpit/`. A truck without needles for the air shows it on the display.
 
 **Signs on the screen.** From the driver's seat the game puts its own instruments away once the dashboard shows the same. For that it needs a `display`,
@@ -176,7 +225,7 @@ under `vitals` in `src/config/physics.ts`.
 The game lights everything as if it stood in the open. In a cabin that would look wrong: sun on the seats right through the roof, and no shade under
 the dashboard. So the game has to know what is inside, and how much daylight gets where.
 
-- Everything solid that hangs on `cabin` or `cabin_far` is inside. If something inside hangs elsewhere, call its material `interior`, or `interior_` and
+- Everything solid that hangs on `cabin` or `cabin_far` is inside, in [a vehicle without a roof](#the-4x4s) too. If something inside hangs elsewhere, call its material `interior`, or `interior_` and
   a word of yours, such as `interior_cloth`. Nothing outside may have such a name.
 - The sun shines in only through windows. Everything else stops it, so a gap of more than a few millimeters between roof and door shows up
   as a bright stripe on the seats.
@@ -439,7 +488,7 @@ The leaves on the plants that are there now are photographs of scanned plants, p
 ## Changing the placeholders
 
 The car, the truck and the trailer that are there now are drawn by the scripts in `tools/models`. Change them where this table says, then run
-`npm run models -- sedan`, `supercar`, `tractor` or `trailer`. The first two take a few minutes, most of them for the light inside.
+`npm run models -- sedan`, `supercar`, `suv`, `open4x4`, `tractor` or `trailer`. The cars take a few minutes, most of them for the light inside.
 
 | What | Car, folder `sedan` | Truck, folder `tractor` | Trailer, folder `trailer` |
 |---|---|---|---|
@@ -450,6 +499,33 @@ The car, the truck and the trailer that are there now are drawn by the scripts i
 
 The supercar has the folder `supercar`: lines in `shape.mjs`, windows, lamps and openings in `body.mjs`, the inside in `cabin.mjs` with places and colors in `plan.mjs`. Its colors, names and license
 plate are at the top of `parts/supercar.mjs`.
+
+The open 4x4 has the folder `open4x4`:
+
+| File | What is in it |
+|---|---|
+| `plan.mjs` | Axles, track, tires, how far the wheels move, and the colors outside: `sea` is the body, `foam` the hoop, the windshield frame and the wheels |
+| `shape.mjs`, `body.mjs` | The lines of the bodywork; the opening of the tub, lamps, doors and joints |
+| `hoop.mjs`, `tub.mjs` | Windshield, hoop, tubes and what is bolted beside them; the edge, the walls and the two floors of the tub, and the boxes over the rear wheels |
+| `front.mjs`, `rear.mjs`, `mirrors.mjs` | Bumper with the winch; bumper, spare wheel and the high brake lamp; the three mirrors, which turn by themselves to fit `views` in `src/config/physics.ts` |
+| `chassis.mjs`, `axles.mjs`, `wheel.mjs` | Frame, steel plates, housings of the wheels and the plastic round the arches; axles, springs, shock absorbers, arms and brakes; tires and rims |
+| `cabin` | The inside, a file for each part, with places and colors in `plan.mjs` |
+| `driver.mjs` | The person at the wheel, whom the game shows in every view but the one from the seat |
+
+Its model name and license plate are at the top of `parts/open4x4.mjs`. If you change how far its wheels move, `npm test -- open4x4Model` tells whether they still have room.
+
+The SUV has the folder `suv`:
+
+| File | What is in it |
+|---|---|
+| `shape.mjs` | Axles, track, tires, how far the wheels move, the driver's eyes, and the lines of the bodywork |
+| `body.mjs` | What is cut into the bodywork: windows, lamps, grille, bumpers, doors and joints |
+| `bolted.mjs`, `badges.mjs` | Flares, rack, mirrors, handles, the steel in the front bumper with the winch and its hook, tow loops; the sign of the maker, the names and the license plate |
+| `underbody.mjs`, `axles.mjs`, `wheel.mjs` | Linings of the arches, floor, frame, steel plates, exhaust and spare wheel; axle, springs, shock absorbers and arms; tires, rims and brakes |
+| `cabin` | The inside, a file for each part, with places and colors in `plan.mjs` |
+
+Its color is at the top of `parts/suv.mjs`, and those of what is bolted to it in `finish.mjs`. `npm test -- suvModel` tells whether its wheels have room, whether rocks reach the bodywork before the wheels, and whether
+the driver sees the dials.
 
 The vehicles of traffic are drawn by the scripts in `tools/models/traffic`. Each has a file of its own in the folder `kinds`, with its lines, windows, lamps
 and joints as lists of points in meters. The rest of the folder turns such lists into a car: the signs of the makers are in `badges.mjs`, clothes of the
@@ -489,6 +565,7 @@ Everything else, from bridges to plants, is drawn by the other files in `parts`.
 | `roadside/guardrail-shoe.glb` | Where a guardrail meets a bridge: the rail flattens into a plate with five bolts. The rail meets it at x = 0 and it reaches to x = 0.85. Traffic side faces +Z, ground at y = 0. The game mirrors it for the other end. |  |
 | `landmarks/point-sur-lighthouse.glb` | Point Sur Lighthouse: square sandstone tower with a black iron lantern between two low wings. 24 x 17 m terrace, 15 m from terrace to the ball on the lantern, front (+Z) faces the sea, terrace at y = 0 with a retaining wall 15 m deep. The empty node "focus" marks the light. | `focus` |
 | `landmarks/point-sur-station.glb` | The keepers' buildings on top of Point Sur rock, all in one model. Placed without turning: +X is east, +Z is south, y = 0 is sea level, and the origin is below the lighthouse. Foundations reach 9 m down so nothing floats when the rock is drawn coarsely. |  |
+| `vehicles/open4x4.glb` | The open 4x4: Tarnwick Surfbird, 4.27 m long with the spare wheel, on two beam axles. Front faces +Z, ground at y = 0, origin half way between the axles. See [Cars](#cars). | `cabin`, `cabin_far`, `steering_wheel`, `needle_speed`, `needle_revs`, `needle_fuel`, `needle_coolant`, `wiper_left`, `wiper_right`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr`, `caliper_fl`, `caliper_fr`, `caliper_rl`, `caliper_rr`, `axle_front`, `axle_rear`, `spring_fl`, `spring_fr`, `spring_rl`, `spring_rr`, `shock_fl`, `shock_fr`, `shock_rl`, `shock_rr`, `winch_hook`, `driver` |
 | `plants/coyote-brush.glb` | Dense rounded evergreen shrub, 1.1 m tall and 2 m wide. | `lod0`, `lod1`, `lod2` |
 | `plants/sagebrush.glb` | Loose gray-green shrub with thread-like leaves, 0.95 m tall and 1.5 m wide. | `lod0`, `lod1`, `lod2` |
 | `plants/coffeeberry.glb` | Tall leafy shrub, 2 m tall and 2.4 m wide. Also stands in for poison oak, blueblossom and willow thickets. | `lod0`, `lod1`, `lod2` |
@@ -522,6 +599,7 @@ Everything else, from bridges to plants, is drawn by the other files in `parts`.
 | `signs/post.glb` | Timber sign post, 89 mm square and 1 m tall from y = 0. Stretched to the height needed. | `post` |
 | `signs/postmile.glb` | Caltrans-style postmile paddle: narrow plate on a slim steel post. The plate is 1 x 1 m and is stretched; the post is 1 m tall. | `face`, `post` |
 | `vehicles/supercar.glb` | The supercar: Lindenmoor Pratincole, 4.32 m long, with the driver in the middle. Front faces +Z, ground at y = 0, origin half way between the axles. See [Cars](#cars). | `cabin`, `cabin_far`, `steering_wheel`, `needle_speed`, `needle_revs`, `needle_fuel`, `needle_coolant`, `needle_oil`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr`, `caliper_fl`, `caliper_fr`, `caliper_rl`, `caliper_rr`, `wiper_middle` |
+| `vehicles/suv.glb` | The SUV: Stavelock Crossbill, a mid-size 4x4 on a frame, 4.93 m long with its tow loops. Front faces +Z, ground at y = 0, origin half way between the axles. See [The 4x4s](#the-4x4s). | `cabin`, `cabin_far`, `steering_wheel`, `needle_speed`, `needle_revs`, `needle_fuel`, `needle_coolant`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr`, `caliper_fl`, `caliper_fr`, `caliper_rl`, `caliper_rr`, `wiper_left`, `wiper_right`, `axle_rear`, `spring_fl`, `spring_fr`, `spring_rl`, `spring_rr`, `shock_fl`, `shock_fr`, `shock_rl`, `shock_rr`, `arm_lower_fl`, `arm_lower_fr`, `arm_upper_fl`, `arm_upper_fr`, `winch_hook` |
 | `vehicles/tractor.glb` | The truck: Harraven Homeward, a sleeper-cab tractor 8.65 m long. Front faces +Z, ground at y = 0, origin under the kingpin of the trailer, 5.61 m behind the front axle. See [The truck](#the-truck). | `cabin`, `cabin_far`, `steering_wheel`, `needle_speed`, `needle_revs`, `needle_fuel`, `needle_coolant`, `needle_oil`, `needle_boost`, `needle_air_front`, `needle_air_rear`, `needle_braking`, `fifth_wheel`, `lines_cab`, `lines_hook`, `wiper_left`, `wiper_right`, `wheel_fl`, `wheel_fr`, `wheel_ml`, `wheel_mr`, `wheel_rl`, `wheel_rr` |
 | `traffic/hatch.glb` | Merrowby Dunlin, a compact hatchback, 4.40 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic). | `lod0`, `lod1`, `lod2`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` |
 | `traffic/sedan2.glb` | Tarnwick Godwit, a fastback sedan, 4.72 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic). | `lod0`, `lod1`, `lod2`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` |
@@ -540,6 +618,10 @@ Everything else, from bridges to plants, is drawn by the other files in `parts`.
 | `traffic/bus.glb` | Harraven Curlew, a tour bus of 39 feet, 12.00 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic). | `lod0`, `lod1`, `lod2`, `wheel_fl`, `wheel_fr`, `wheel_ml`, `wheel_mr`, `wheel_rl`, `wheel_rr` |
 | `traffic/semi.glb` | A sleeper-cab tractor, made from the one that the player drives, 8.65 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic). | `lod0`, `lod1`, `lod2`, `wheel_fl`, `wheel_fr`, `wheel_ml`, `wheel_mr`, `wheel_rl`, `wheel_rr` |
 | `traffic/trailer-semi.glb` | The 53 ft trailer that the player pulls, 16.15 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic). | `lod0`, `lod1`, `lod2`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` |
+| `trails/board.glb` | Board at a trailhead, 1 x 1 m, centered, front faces +Z; "face" receives its words. The game stretches it to 1.524 x 1.067 m, so its frame is drawn narrower and lower by that much here. It hangs on two trails/post.glb. | `face`, `board` |
+| `trails/post.glb` | Timber post of the board at a trailhead, 140 mm square and 1 m tall from y = 0. Stretched to the height needed. | `post` |
+| `trails/marker.glb` | Flexible marker post for a checkpoint on a trail: a slightly bent blade, 152 mm wide and 1.25 m tall, ground at y = 0, front faces +Z. "face" is the upper 0.45 m of its front and its back, made of reflecting sheet, and receives the number. | `face`, `blade` |
+| `trails/winch-post.glb` | Post that the hook of a winch can hold on to, where neither a tree nor a boulder is near a hard place of a trail. A log of 0.28 m, 1.05 m above the ground at y = 0 and 0.6 m in it, with two steel rings and a yellow band. The strap goes around it between the rings. | `post` |
 | `vehicles/trailer.glb` | The trailer of the semi truck: a 53 ft dry van, 16.15 m long, with a sliding tandem axle. Front faces +Z, ground at y = 0, origin under the kingpin, which is 0.914 m behind the front wall. See [The trailer](#the-trailer). | `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr`, `landing_gear`, `lines_trailer` |
 <!-- models:end -->
 

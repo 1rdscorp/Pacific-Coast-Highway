@@ -13,12 +13,13 @@ export class ResultPanel {
 
   constructor(private readonly actions: ResultActions) {}
 
-  open({ title, headline, passed, score, stars: earned, lines, seconds, before, best, tip, next }: Result): void {
+  open({ title, headline, passed, score, stars: earned, lines, seconds, before, best, tip, next, joined = false }: Result): void {
     const { actions } = this;
     const button = (text: string, go: () => void, main = false) => el('button', { class: `button ${main ? 'primary' : 'outline'}`, type: 'button', onclick: go }, text);
     const after = next && passed;
+    const faster = Math.max(1, Math.round((before ?? 0) - seconds));
     const timed = earned === null;
-    const compared = best ? (before === null ? 'your first time through' : timed ? `${Math.max(1, Math.round(before - seconds))} seconds faster than before` : `better than ${before}`)
+    const compared = best ? (before === null ? 'your first time through' : timed ? `${faster} second${faster === 1 ? '' : 's'} faster than before` : `better than ${before}`)
       : before === null ? '' : `your best: ${timed ? clock(before) : before}`;
     const cost = (lost: number): string => (!lost ? (timed ? '' : '0') : timed ? `+${clock(lost)}` : `\u2212${lost}`);
     this.plate.replaceChildren(
@@ -27,7 +28,9 @@ export class ResultPanel {
         el('span', { class: 'aside' }, [...(timed ? [] : [`${clock(seconds)} min`]), compared].filter(Boolean).join(', '))),
       el('table', {}, el('tbody', {}, ...lines.map(({ what, says, lost }) => el('tr', { class: lost ? 'lost' : '' }, el('th', { scope: 'row' }, what), el('td', {}, says), el('td', {}, cost(lost)))))),
       ...(tip ? [el('p', { class: 'tip' }, el('b', {}, 'Next time: '), ...withKeys(tip))] : []),
-      el('div', { class: 'ways' }, ...(after ? [button(`Next: ${next.title}`, () => actions.next(), true)] : []), button('Again', () => actions.again(), !after), button('Menu', () => actions.menu()), button('Drive on', () => actions.close())),
+      el('div', { class: 'ways' },
+        ...(joined ? [button('Drive on', () => actions.close(), true)] : after ? [button(`Next: ${next.title}`, () => actions.next(), true)] : []),
+        button('Again', () => actions.again(), !joined && !after), button('Menu', () => actions.menu()), ...(joined ? [] : [button('Drive on', () => actions.close())])),
     );
     this.root.hidden = false;
     this.plate.querySelector<HTMLElement>('.button')!.focus({ preventScroll: true });

@@ -89,11 +89,11 @@ export class Damage {
   private untold = 0;
   private wait = 0;
 
-  update({ dt, crashes, signs }: Moment, card: ScoreCard, tell: Tell): void {
+  update({ dt, crashes, signs, vehicle }: Moment, card: ScoreCard, tell: Tell): void {
     const { joules, scraping, ground, sign } = COSTS.damage;
     let percent = signs * sign;
     for (const { energy, what } of crashes?.blows ?? []) if (what !== 'ground' || energy > ground) percent += energy / joules;
-    if (crashes) percent += (crashes.scraping.force * crashes.scraping.speed * scraping * dt) / joules;
+    if (crashes && !(vehicle.steel && crashes.scraping.what === 'ground')) percent += (crashes.scraping.force * crashes.scraping.speed * scraping * dt) / joules;
     if (percent > 0) card.lose('Damage', percent);
     this.untold += percent;
     this.wait = percent > 0 ? 0.6 : this.wait - dt;

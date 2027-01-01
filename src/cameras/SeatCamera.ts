@@ -76,7 +76,7 @@ export class SeatCamera {
     camera.position.copy(eyes).applyQuaternion(cabin.quaternion).add(cabin.position);
     // cameras look along their -z, vehicles drive along +z: hence the half turn
     look.setFromEuler(angles.set(-clamp(down, -STEEPEST.up, STEEPEST.down), Math.PI + yaw, 0, 'YXZ'));
-    camera.quaternion.copy(cabin.quaternion).multiply(head.steady).multiply(look);
+    camera.quaternion.copy(cabin.quaternion).multiply(head.eyes.turn).multiply(look);
   }
 }
 

@@ -10,8 +10,9 @@ import { DRIVES, type Drive, type Step } from './drives';
 export interface Wish {
   drive: string | Drive;
   seconds?: number;
-  /** Instead of the place where the drive begins; and which way it goes: 1 with the route, -1 back. */
+  /** Instead of the place where the drive begins, and the smaller road or trail that it is on; and which way it goes: 1 with the route, -1 back. */
   from?: string | number;
+  on?: string;
   way?: 1 | -1;
   /** View at the start. */
   view?: Step['view'];
@@ -21,13 +22,19 @@ export interface Heard {
   rate: number;
   /** The two channels of the whole. */
   whole: Float32Array[];
-  /** The two channels of every voice alone, before the limiter. */
+  /** The two channels of every voice alone, or of the few that share a place, before the limiter. */
   voices: Record<string, Float32Array[]>;
-  /** For every frame: seconds, speed, engine speed, how loud all that lasts is at the ear in real life (dBA), and what the voices give to it. */
-  log: { t: number; mph: number; rpm: number; load: number; gear: number; dBA: number; levels: number[] }[];
+  /** For every frame: seconds, speed, engine speed, millimetres of water under the deepest wheel, how loud all that lasts is at the ear in real life (dBA), and what the voices give to it. */
+  log: { t: number; mph: number; rpm: number; load: number; gear: number; water: number; dBA: number; levels: number[] }[];
 }
 
 const RATE = 48000;
+/**
+ * A browser can do 32 channels: two for the whole, and two for each of 15 voices. There are more, so some that are never heard together, or that nobody takes for each other, share a place under the name of the
+ * second one. Only the truck has air brakes, and only a 4x4 has machines.
+ */
+const SHARES: Readonly<Record<string, string>> = { creaks: 'bumps', animals: 'creeks' };
+const placeOf = (voice: string, truck: boolean): string => SHARES[voice] ?? (voice === (truck ? 'machines' : 'air') ? (truck ? 'air' : 'machines') : voice);
 /** Frames after which the page may fetch what it needs. */
 const BREATHE = 10;
 /** Nobody waits longer than this until a truck rolls, seconds. */
@@ -37,21 +44,23 @@ const pause = (): Promise<void> => new Promise((done) => { setTimeout(done); });
 export async function listen(game: Game, wish: Wish): Promise<Heard> {
   const drive = typeof wish.drive === 'string' ? DRIVES[wish.drive] : wish.drive;
   if (!drive) throw new Error(`There is no drive called ${wish.drive as string}. There are: ${Object.keys(DRIVES).join(', ')}`);
-  const { fps = 60, seconds = drive.seconds, from = drive.from, way = 1 } = wish;
+  const { fps = 60, seconds = drive.seconds, from = drive.from, on = drive.on, way = 1 } = wish;
   if (typeof from === 'string') game.start(from, way);
   else {
     game.ui.playing();
-    game.goTo(from, way);
+    const byway = on ? game.section!.byways.find(({ id }) => id === on) : null;
+    if (byway === undefined) throw new Error(`There is no trail or smaller road called ${on!}`);
+    game.goTo(from, way, false, undefined, byway);
   }
   await (window as unknown as { inPage: { arrive(): Promise<void> } }).inPage.arrive();
   const idle = { painter: game.renderer.render, scenery: game.world!.update };
   game.renderer.render = game.world!.update = () => {};
 
-  const plan = new Plan(game, drive, wish.view ?? 'seat');
+  const plan = new Plan(game, drive, wish.view ?? 'seat', 1 / fps);
   await plan.gather(drive.rolls ?? 0);
-  const names: string[] = [];
-  // two channels for the whole and two for every voice; a browser can do 32
-  const count = 2 + 2 * game.sound.voices;
+  const truck = !!game.vehicle!.dash.truck;
+  const names = [...new Set(game.sound.voices.map((voice) => placeOf(voice, truck)))];
+  const count = 2 + 2 * names.length;
   const context = new OfflineAudioContext(count, seconds * RATE, RATE);
   const channels = new ChannelMergerNode(context, { numberOfInputs: count });
   context.destination.channelInterpretation = 'discrete';
@@ -63,21 +72,21 @@ export async function listen(game: Game, wish: Wish): Promise<Heard> {
   };
   const whole = new GainNode(context);
   stereo(limiter(whole), 0);
-  const mix = await game.sound.record(context, (name) => {
+  const places = names.map((_, k) => {
     const alone = new GainNode(context);
-    names.push(name);
     alone.connect(whole);
-    stereo(alone, names.length);
+    stereo(alone, k + 1);
     return alone;
   });
+  const mix = await game.sound.record(context, (voice) => places[names.indexOf(placeOf(voice, truck))]!);
 
   const log: Heard['log'] = [];
   const frame = (k: number): void => {
     plan.before(k / fps);
     game.frame(1 / fps);
     plan.after();
-    const { engineNote, speed, dash } = game.vehicle!;
-    log.push({ t: k / fps, mph: speed * 2.237, rpm: engineNote.rpm, load: engineNote.load, gear: dash.gear, dBA: mix.total, levels: [...mix.levels] });
+    const { engineNote, speed, dash, rolling } = game.vehicle!;
+    log.push({ t: k / fps, mph: speed * 2.237, rpm: engineNote.rpm, load: engineNote.load, gear: dash.gear, water: Math.max(...rolling.map(({ water = 0 }) => water)), dBA: mix.total, levels: [...mix.levels] });
   };
   for (let k = 1; k < seconds * fps; k++) {
     void context.suspend(k / fps).then(async () => {
@@ -102,7 +111,10 @@ class Plan {
   private next = 0;
   private readonly drives: (x: number, z: number, heading: number, speed: number, out: DriveInput) => void;
 
-  constructor(private readonly game: Game, private readonly drive: Drive, view: NonNullable<Step['view']>) {
+  /** On a trail he gives more and more gas for as long as the vehicle hangs behind, so that it gets over a rock. */
+  private more = 0;
+
+  constructor(private readonly game: Game, private readonly drive: Drive, view: NonNullable<Step['view']>, private readonly dt: number) {
     const pilot = game.autopilot!;
     this.drives = pilot.drive;
     game.cameras!.mode = view;
@@ -132,6 +144,7 @@ class Plan {
       const { view, press, watch, throttle, brake, mph } = step;
       if (throttle !== undefined || brake !== undefined || mph !== undefined) Object.assign(now, { throttle: now.throttle, brake: now.brake, ...step, mph });
       if (step.horn !== undefined) now.horn = step.horn;
+      if (step.cable !== undefined) now.cable = step.cable;
       if (view) game.cameras!.mode = view;
       if (press) {
         game.autodrive = false; // it does not let anybody touch the gears and the engine brake
@@ -146,8 +159,10 @@ class Plan {
     if (now.mph === 'auto') return;
     delete out.retarder; // auto-drive would work the engine brake by itself
     out.reverse = 'selector'; // or whoever brakes while standing drives backwards
+    out.cable = now.cable ?? 0;
     if (now.mph !== undefined) {
-      const wish = (now.mph - mph) * 0.12 + 0.12;
+      if (this.drive.on) this.more = Math.min(0.7, Math.max(0, this.more + (now.mph - mph) * 0.06 * this.dt));
+      const wish = (now.mph - mph) * 0.12 + 0.12 + this.more;
       out.throttle = Math.min(1, Math.max(0, wish));
       out.brake = Math.min(0.5, Math.max(0, -wish * 0.3));
     } else {

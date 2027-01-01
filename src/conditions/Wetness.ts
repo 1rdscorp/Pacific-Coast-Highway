@@ -7,7 +7,7 @@ import type { Conditions } from './Conditions';
 export interface Wetness {
   /** How wet everything is that lies in the open, from 0, dry, to 1, a film of water. */
   readonly wet: number;
-  /** Millimetres of water that stand on the ground at a place on the map. `at` is what the ground is like there. */
+  /** Millimetres of water that stand on the ground at a place on the map, or run over it in a creek. `at` is what the ground is like there. */
   depth(at: GroundSample, x: number, z: number): number;
 }
 
@@ -25,7 +25,7 @@ export class WetRoad implements Wetness {
     return this.conditions.wet;
   }
 
-  depth({ onRoad, s, d }: GroundSample): number {
-    return onRoad && s !== null && d !== null ? this.puddles.depth(s, d, this.conditions.puddles) : 0;
+  depth({ onRoad, s, d, water }: GroundSample): number {
+    return water > 0 ? 1000 * water : onRoad && s !== null && d !== null ? this.puddles.depth(s, d, this.conditions.puddles) : 0;
   }
 }

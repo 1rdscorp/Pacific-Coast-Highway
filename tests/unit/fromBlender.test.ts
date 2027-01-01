@@ -30,6 +30,12 @@ describe('names in a model', () => {
     expect(nameInBlender(needle!), 'for messages').toBe('Needle Speed.003');
   });
 
+  it('of links and arms may end in any word too, and do not count as wipers', () => {
+    const parts = ['Link Shaft.001', 'Arm Upper FL'].map((name) => object(name));
+    expect(putRight(new THREE.Group().add(...parts), ['arm_lower_fl', 'wiper_left'])).toEqual(['wiper_left']);
+    expect(parts.map((o) => o.name)).toEqual(['link_shaft', 'arm_upper_fl']);
+  });
+
   it('of wipers may end in any word, and one is enough', () => {
     const wanted = ['wiper_left', 'wiper_right'];
     for (const names of [['Wiper Middle'], ['wiper_single.001'], ['WIPER-LEFT', 'wiper_left.001', 'Wiper_Third']]) {

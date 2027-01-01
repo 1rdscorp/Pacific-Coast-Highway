@@ -13,7 +13,11 @@ export const together = (levels: Iterable<number>): number => {
 };
 
 /** So many dB nobody has to get used to in this view of such a vehicle: they are taken away before the loudness is worked out. */
-export const used = (view: keyof typeof VIEWS, truck: boolean): number => VIEWS[view] + (!truck || view === 'fly' ? 0 : view === 'seat' || view === 'hood' ? EAR.truck : EAR.behind);
+export function used(view: keyof typeof VIEWS, vehicle: 'car' | 'open' | 'truck'): number {
+  if (view === 'fly' || vehicle === 'car') return VIEWS[view];
+  const aboard = view === 'seat' || view === 'hood';
+  return VIEWS[view] + (aboard ? EAR[vehicle] : vehicle === 'truck' ? EAR.behind : 0);
+}
 /** What the loudspeakers give, LUFS, when all sounds together are so loud, dBA, of which some are `used`. */
 export const heard = (dBA: number, used = 0): number => Math.min(EAR.most, Math.max(EAR.least, EAR.gives + EAR.share * (dBA - used - EAR.at)));
 

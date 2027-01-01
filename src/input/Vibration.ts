@@ -1,10 +1,10 @@
 /**
- * Lets a gamepad shake with what the wheels go through: loose ground, sliding tyres, tyres that float on water, anti-lock brakes at work, and a hit. On smooth
- * asphalt it keeps still, so that it means something when it does not.
+ * Lets a gamepad shake with what the wheels go through: loose ground, sliding tyres, tyres that float on water, anti-lock brakes at work, and a hit. Under a 4x4 also rims and steel that come down on rock, and
+ * scrape along it. On smooth asphalt it keeps still, so that it means something when it does not.
  */
 import { PHYSICS } from '../config/physics';
 import { clamp, lerp, smoothstep } from '../core/math';
-import type { Vehicle } from '../vehicles/Vehicle';
+import type { Noise, Vehicle } from '../vehicles/Vehicle';
 import type { Controls } from './Controls';
 import type { Device, Devices } from './Devices';
 
@@ -27,6 +27,9 @@ const UNEVEN = 0.3;
 const KNOCK = { heavy: 0.4, light: 0.1, trigger: 0.7 };
 /** Tyres can change the speed by so much, m/s^2. What goes beyond that by `least` m/s within one frame is a hit, and `hard` is one that is felt in full. */
 const HIT = { tyres: 14, least: 0.15, hard: 5, softest: 0.3, seconds: 0.25 };
+/** A rim or a skid plate that comes down on rock is felt like a hit, as hard as this at most. Steel that scrapes along buzzes: in full when it presses with so many newtons, and slides so fast, m/s. */
+const ROCK: Partial<Record<Noise, number>> = { rimHit: 0.55, bellyHit: 0.8 };
+const SCRAPING = { force: 6000, speed: 0.4, heavy: 0.2, light: 0.5 } as const;
 /** It is told what to do so often, seconds, and each time for so many milliseconds: a little longer, so that there are no gaps. */
 const EVERY = 0.07;
 const LASTS = 200;
@@ -90,17 +93,20 @@ export class Vibration {
     const v = vehicle?.bodies[0]!.rigid.linvel();
     if (v && this.before) {
       const beyond = Math.hypot(v.x - this.before.x, v.z - this.before.z) - HIT.tyres * dt;
-      const hard = clamp(beyond / HIT.hard, HIT.softest, 1);
-      if (beyond > HIT.least && (this.ring === 0 || hard > this.hit)) {
-        this.hit = hard;
-        this.ring = HIT.seconds;
-        this.wait = 0; // it is felt at once
-      }
+      if (beyond > HIT.least) this.strike(clamp(beyond / HIT.hard, HIT.softest, 1));
     }
     this.before = v ? { x: v.x, z: v.z } : null;
+    if (vehicle) for (const { what, strength } of vehicle.noises) if (ROCK[what]) this.strike(clamp(ROCK[what] * strength * 1.5, HIT.softest, ROCK[what]));
   }
 
-  private shake({ rolling: tyres, speed, dash }: Vehicle): Shake {
+  private strike(hard: number): void {
+    if (this.ring > 0 && hard <= this.hit) return;
+    this.hit = hard;
+    this.ring = HIT.seconds;
+    this.wait = 0; // it is felt at once
+  }
+
+  private shake({ rolling: tyres, speed, dash, steel }: Vehicle): Shake {
     let [rough, loose, load, slide, lifted] = [0, 0, 0, 0, 0];
     for (const t of tyres) {
       if (!t.touching) continue;
@@ -115,12 +121,13 @@ export class Vibration {
     const ground = loose ? (rough / loose) * Math.sqrt(loose / load) * smoothstep(...GROUND.between, Math.abs(speed)) * (1 - UNEVEN * this.random()) : 0;
     const sliding = smoothstep(...SLIDING.between, slide);
     const floating = smoothstep(...FLOATING.between, lifted);
+    const scrapes = steel ? clamp(steel.force / SCRAPING.force, 0, 1) * clamp(steel.speed / SCRAPING.speed, 0, 1) * (1 - UNEVEN * this.random()) : 0;
     this.knock = dash.lamps.abs && !this.knock;
     const knock = this.knock ? 1 : 0;
     const hit = this.ring > 0 ? this.hit : 0;
     return {
-      heavy: Math.max(ground * GROUND.heavy, sliding * SLIDING.heavy, knock * KNOCK.heavy, hit),
-      light: Math.max(ground * GROUND.light, sliding * SLIDING.light, floating * FLOATING.light, knock * KNOCK.light, hit * 0.6),
+      heavy: Math.max(ground * GROUND.heavy, sliding * SLIDING.heavy, scrapes * SCRAPING.heavy, knock * KNOCK.heavy, hit),
+      light: Math.max(ground * GROUND.light, sliding * SLIDING.light, floating * FLOATING.light, scrapes * SCRAPING.light, knock * KNOCK.light, hit * 0.6),
       trigger: knock * KNOCK.trigger,
     };
   }

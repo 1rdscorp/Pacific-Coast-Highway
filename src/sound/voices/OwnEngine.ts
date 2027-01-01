@@ -13,7 +13,7 @@ import { loadEngines, type Engines, type EngineSound } from '../engine/EngineSou
 import { As, loudness } from '../engine/loudness';
 import { airLets, blend, gainOf, insideEngine, insideRoad, locate, lost, outsideTyres, overRoad, pan, type Ear, type Place } from '../hearing';
 import type { Heard, Voice, VoiceContext } from '../types';
-import { back, mph } from './own';
+import { back, lineOf, mph } from './own';
 
 /** One of the two places from which it is heard. */
 class Mouth {
@@ -68,8 +68,8 @@ export class OwnEngine implements Voice {
   }
 
   listen(heard: Heard, dt: number): number {
-    const { vehicle, enclosed, view } = heard;
-    if (vehicle !== this.vehicle) this.change(vehicle);
+    const { vehicle, enclosed, aboard, view } = heard;
+    if (vehicle !== this.vehicle) this.change(heard);
     if (!this.engine) this.start();
     const { state, front, rear, kind } = this;
     this.dt = dt;
@@ -92,7 +92,7 @@ export class OwnEngine implements Voice {
     const inside = overRoad(insideEngine(kind, rpm, load, brake), insideRoad(kind, speed), OVER_ROAD.seat[kind], work);
     // the free camera stands somewhere in the real world. Whoever follows the vehicle wants to hear its engine
     const outside = view === 'fly' ? real : overRoad(real + OWN[kind].louder, outsideTyres(kind, speed), OVER_ROAD.behind[kind], work);
-    this.level = blend(inside, outside - (this.frontWay + this.rearWay) / 2 - back(heard), enclosed);
+    this.level = blend(inside, outside - (this.frontWay + this.rearWay) / 2 - back(heard), aboard);
     this.raw = blend(loudness(measured, As.lufs, rpm, load, brake, 1), loudness(measured, As.lufs, rpm, load, brake, 0), enclosed);
     return this.level;
   }
@@ -116,11 +116,11 @@ export class OwnEngine implements Voice {
     this.air.disconnect();
   }
 
-  private change(vehicle: Vehicle): void {
+  private change(heard: Heard): void {
     this.engine?.stop();
     this.engine = null;
-    this.vehicle = vehicle;
-    this.kind = vehicle.engineName === 'sedan' ? 'car' : vehicle.engineName;
+    this.vehicle = heard.vehicle;
+    this.kind = lineOf(heard);
   }
 
   private start(): void {

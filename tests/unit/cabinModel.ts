@@ -4,18 +4,18 @@ import { ALL_EXTENSIONS, type Transmission } from '@gltf-transform/extensions';
 import * as THREE from 'three';
 import { putRight } from '../../src/assets/fromBlender';
 import { PHYSICS } from '../../src/config/physics';
+import type { CarId } from '../../src/vehicles/carIds';
 import { prepareModel } from '../../src/vehicles/prepareModel';
 import type { Vehicle } from '../../src/vehicles/Vehicle';
 import { readBytes } from './helpers';
 
-const { sedan: CAR, truck: TRUCK } = PHYSICS;
 const vector = ([x, y, z]: number[]): THREE.Vector3 => new THREE.Vector3(x, y, z);
 
 /** The objects that the game looks for. */
 const WANTED = ['cabin', 'cabin_far', 'steering_wheel', 'needle_speed', 'needle_revs'];
 
 /** Reads a model with the names of its objects and materials, and understands them as the game does. Windows are see-through. */
-export async function readModel(id: 'sedan' | 'tractor'): Promise<THREE.Group> {
+export async function readModel(id: CarId | 'tractor'): Promise<THREE.Group> {
   const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
   const root = (await io.readBinary(readBytes(`${__dirname}/../../public/models/vehicles/${id}.glb`))).getRoot();
   const make = (node: Node): THREE.Object3D => {
@@ -44,13 +44,14 @@ export async function readModel(id: 'sedan' | 'tractor'): Promise<THREE.Group> {
   return model;
 }
 
-/** What the camera in the driver's seat needs of a vehicle that stands still, with its origin on the road where the settings measure from. */
-export async function parked(kind: 'car' | 'truck'): Promise<Vehicle & { pull: THREE.Vector3 }> {
-  const { views, size } = kind === 'car' ? CAR : TRUCK;
+/** What the camera in the driver's seat needs of a vehicle that stands still, with its origin on the road where the settings measure from. The `car` is the sedan. */
+export async function parked(kind: 'car' | CarId | 'truck'): Promise<Vehicle & { pull: THREE.Vector3 }> {
+  const id = kind === 'car' ? 'sedan' : kind;
+  const { views, size } = PHYSICS[id];
   const speed = new THREE.Vector3();
-  const object = await readModel(kind === 'car' ? 'sedan' : 'tractor');
+  const object = await readModel(id === 'truck' ? 'tractor' : id);
   return {
-    object, speed: 0, dash: kind === 'car' ? {} : { truck: {} }, pull: speed,
+    object, speed: 0, dash: id === 'truck' ? { truck: {} } : 'offroad' in PHYSICS[id] ? { offroad: {} } : {}, pull: speed,
     bodies: [{ object, width: size.width, restHeight: 0, rigid: { linvel: () => speed, angvel: () => ({ x: 0, y: 0, z: 0 }) } }],
     views: { driver: vector(views.driver), back: { ...views.back, at: vector(views.back.at) } },
   } as unknown as Vehicle & { pull: THREE.Vector3 };

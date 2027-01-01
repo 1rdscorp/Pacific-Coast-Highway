@@ -32,7 +32,7 @@ export interface GraphicsPreset {
    */
   crags: { fine: number; coarse: number } | null;
   /**
-   * Loose rocks: which share of them there is, the large ones first; in how many different shapes, up to 6; up to how many meters each is drawn for every meter of half
+   * Loose rocks: which share of them there is, the large ones first; in how many different shapes, up to 6 (those on trails always in all of them); up to how many meters each is drawn for every meter of half
    * its width; and up to where all of them are drawn at least and at most. They come out of the ground over the last 25 meters and more, so with a small `least` stones pop up in front of the car.
    */
   rocks: { share: number; shapes: number; perSize: number; least: number; most: number };

@@ -1,14 +1,17 @@
 /**
- * What wheels run over: the joints of the bridges, one axle after the other; the dents under the yellow lines that wake up whoever drifts across; and off the road, whatever lies there.
+ * What wheels run over: the joints of the bridges, one axle after the other; the dents under the yellow lines that wake up whoever drifts across; and off the road, whatever lies there. Every wheel of a 4x4 feels
+ * the rocks and ruts of a trail by itself, so there it thumps when one of them comes down, and not by chance.
  */
+import { LANDS } from '../../config/trailSounds';
 import { JOINTS, ROUGH, STRIP, TIRES } from '../../config/voices';
 import { clamp, lerp, random } from '../../core/math';
+import type { Vehicle } from '../../vehicles/Vehicle';
 import { LOOK } from '../../world/road/roadLook';
 import { gainOf, insideTyres, outsideTyres, type Ear } from '../hearing';
 import { Layer } from '../Layer';
 import { shoot, type Shot } from '../shot';
 import type { Heard, Voice, VoiceContext } from '../types';
-import { kindOf, levelOf, mph, own } from './own';
+import { kindOf, levelOf, lineOf, mph, own, ownOf } from './own';
 
 /** An axle that has moved further than this in one frame has been put somewhere else, metres. */
 const JUMPS = 6;
@@ -33,6 +36,10 @@ export class Bumps implements Voice {
   /** Metres to the next thump off the road, and how loud that one is, dBA at the ear. */
   private toThump = 0;
   private thump = -Infinity;
+  /** The 4x4 whose wheels these are: what each has carried lately, newtons, and how long ago it came down, seconds. */
+  private of: Vehicle | null = null;
+  private readonly carries = new Float32Array(4);
+  private readonly since = new Float32Array(4);
   private level = -Infinity;
   private rate = 1;
   private truck = false;
@@ -49,7 +56,8 @@ export class Bumps implements Voice {
     this.dt = dt;
     this.truck = kindOf(heard) === 'truck';
     const fast = mph(heard);
-    this.shake(heard, fast);
+    if (heard.vehicle.dash.offroad) this.land(heard);
+    else this.shake(heard, fast);
     const here = road.locate(body.x, body.z);
     let bridge = false;
     if (here) for (const { s0, s1 } of features.bridges) bridge ||= here.s > s0 - REACH && here.s < s1 + REACH;
@@ -78,7 +86,7 @@ export class Bumps implements Voice {
     const kind = kindOf(heard);
     const { inside, outside } = TIRES.rumble;
     // that is meant for the wheels of one side
-    this.level = onStrip ? own(heard, insideTyres(kind, fast) + inside[kind], outsideTyres(kind, fast) + outside) + levelOf((2 * onStrip) / tyres.length) : -Infinity;
+    this.level = onStrip ? own(heard, insideTyres(lineOf(heard), fast) + inside[kind], outsideTyres(lineOf(heard), fast) + outside) + levelOf((2 * onStrip) / tyres.length) : -Infinity;
     this.rate = clamp(Math.abs(speed) / STRIP.speed, 0.2, 4);
     return this.level;
   }
@@ -95,6 +103,29 @@ export class Bumps implements Voice {
     this.toThump = lerp(ROUGH.meters[0], ROUGH.meters[1], this.any());
     const level = rough + ROUGH.perTen * Math.log10(fast / 30) - 6 * this.any();
     this.thump = own(heard, level + (this.truck ? JOINTS.truck.inside : 0), level + ROUGH.outside + (this.truck ? JOINTS.truck.outside : 0));
+  }
+
+  /** A wheel of a 4x4 comes down on rough ground. */
+  private land(heard: Heard): void {
+    const { carries, since, dt } = this;
+    const { tyres } = heard.vehicle;
+    if (heard.vehicle !== this.of) {
+      this.of = heard.vehicle;
+      for (let k = 0; k < carries.length; k++) carries[k] = tyres[k]!.load;
+    }
+    const follows = 1 - Math.exp(-dt / LANDS.lately);
+    let hardest = 0;
+    for (let k = 0; k < carries.length; k++) {
+      const { touching, load, surface } = tyres[k]!;
+      const now = touching ? load : 0;
+      const more = now - carries[k]!;
+      carries[k]! += more * follows;
+      since[k]! += dt;
+      if (more < LANDS.least || since[k]! < LANDS.again || !ROUGH.inside[surface]) continue;
+      since[k] = 0;
+      hardest = Math.max(hardest, more);
+    }
+    this.thump = hardest ? ownOf(heard, LANDS.level) + Math.min(LANDS.most, LANDS.perTen * Math.log10(hardest / LANDS.newtons)) : -Infinity;
   }
 
   /** Whether the way of an axle since the last frame leads over a joint at `s`. */

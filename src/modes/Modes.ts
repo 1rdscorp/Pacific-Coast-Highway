@@ -42,6 +42,8 @@ export class Modes {
   private map = '';
   private road!: RoadPath;
   private byways: readonly Byway[] = [];
+  /** Those of which the map has the road as well. */
+  trails: readonly TrailSpec[] = [];
   /** What it was like outside before the lesson. */
   private before: Outside | null = null;
 
@@ -53,12 +55,11 @@ export class Modes {
     this.road = road;
     this.course = course;
     this.byways = byways;
+    this.trails = (course.trails ?? []).filter(({ id }) => this.trail(id));
   }
 
   get jobs(): readonly JobSpec[] { return this.course.jobs; }
   get lessons(): readonly LessonSpec[] { return this.course.lessons; }
-  /** Those of which the map has the road as well. */
-  get trails(): readonly TrailSpec[] { return (this.course.trails ?? []).filter(({ id }) => this.trail(id)); }
   /** The road of a trail. */
   trail(id: string): Byway | undefined { return this.byways.find((byway) => byway.id === id); }
 
@@ -104,13 +105,26 @@ export class Modes {
     host.begin(this.session.start);
   }
 
-  /** A trail against the clock. With `begin` the vehicle is put down at its beginning; otherwise it has come there by itself. */
-  startTrail(id: string, vehicle: VehicleId, begin = true): void {
+  /** A trail against the clock, from the place beside its beginning. */
+  startTrail(id: string, vehicle: VehicleId): void {
     const spec = this.trails.find((one) => one.id === id);
     if (!spec) return;
     this.stop();
     this.session = new TrailRun(spec, this.trail(id)!, vehicle, this.bestTime(id, vehicle));
-    if (begin) this.host.begin(this.session.start);
+    this.host.begin(this.session.start);
+  }
+
+  /** In Free Drive somebody has turned into a smaller road with a 4x4, `s` metres along it. If that is a trail, and he comes to its first sign, its clock runs for him too. */
+  turnsInto(id: string, s: number, vehicle: VehicleId): void {
+    if (this.session) return;
+    const spec = this.trails.find((one) => one.id === id);
+    if (spec && s < spec.from) this.session = new TrailRun(spec, this.trail(id)!, vehicle, this.bestTime(id, vehicle), true);
+  }
+
+  /** The player does something else. Only what he has chosen himself keeps him from that. Tells whether he may. */
+  givesWay(): boolean {
+    if (this.session?.joined) this.stop();
+    return !this.session || !!this.session.over;
   }
 
   /** It is over, or the player wants to do something else. Afterward everything is as it was before. */
@@ -135,6 +149,7 @@ export class Modes {
     const { session, host } = this;
     if (!session || session.over) return;
     session.update(moment);
+    if (session.left) return this.stop();
     for (const text of session.news.splice(0)) host.toast(text);
     if (session.over) host.result(this.judge(session));
   }
@@ -154,7 +169,7 @@ export class Modes {
     const list: readonly { id: string; title: string }[] = timed ? this.trails.map((one) => ({ id: one.id, title: this.trail(one.id)!.name })) : mode === 'delivery' ? this.jobs : this.lessons;
     const next = list[list.findIndex((one) => one.id === id) + 1];
     if (timed) return {
-      mode, id, title, passed: true, score: 0, seconds, tip, before, best: this.times.add(`${what}/${session.vehicle}`, seconds), headline, stars: null, lines, next: next ?? null,
+      mode, id, title, passed: true, score: 0, seconds, tip, before, best: this.times.add(`${what}/${session.vehicle}`, seconds), headline, stars: null, lines, next: next ?? null, ...(session.joined ? { joined: true } : {}),
     };
     return {
       mode, id, title, passed, score, seconds, tip, before, best: passed && this.records.add(what, score),

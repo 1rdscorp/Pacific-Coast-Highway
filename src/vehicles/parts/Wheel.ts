@@ -60,9 +60,9 @@ export interface WheelSpec {
   envelope?: EnvelopeNumbers;
   /**
    * Both wheels of the axle are tied together by a beam. They lean with it, and the bump stops sit closer together than the wheels: this share of the way. So one wheel gets higher, and the
-   * other one lower, than both could go together.
+   * other one lower, than both could go together. The beam swings round the roll centre, and its hubs are so much nearer to that than the road is: `aside`, as a share.
    */
-  beam?: { stops: number };
+  beam?: { stops: number; aside: number };
 }
 
 /** Slip, as Tyre.ts counts it, at which the rubber starts to slide and at which all of it does. */
@@ -77,6 +77,9 @@ export class Wheel {
   /** Newtons on the road that its spring is set to carry without giving way, and how stiff it is then, N/m. Steel springs never change. */
   set: number;
   spring: number;
+  /** What the driver of a 4x4 can change: how stiff the tyre is with the air that is in it, and what ties both wheels of the axle together, N/m. */
+  stiff: number;
+  bar: number;
 
   /** Asked of it: the angle it is turned to the left, radians, and the most its brake can hold against, N m. */
   steer = 0;
@@ -103,17 +106,20 @@ export class Wheel {
 
   /** What a tyre feels that wraps itself round the ground, or null. */
   readonly envelope: Envelope | null;
-  /** For that one: the hub's place at rest, moving on within the tick, the way its axle points, to the left, and what the ground pushes it up with in all, N. */
+  /** For that one: the hub's place at rest, moving on within the tick, the way its axle points, to the left, the way its spring does, and what the ground pushes it up with in all, N. */
   readonly base = new Vector3();
   readonly axle = new Vector3(1, 0, 0);
+  readonly up = new Vector3(0, 1, 0);
   raised = 0;
+  /** What lifts the axle besides its tyres: rock under its housing, N. */
+  borne = 0;
   /** Small bumps under it, metres. */
   bump = 0;
 
   /** Metres the hub is above its place at rest, and how fast it moves up into the body. */
   lift = 0;
   climb = 0;
-  /** Metres it has moved to the left under a leaning body. */
+  /** Metres it has moved to the left under a leaning body: where it touches the road, or its hub if it leans with a beam. */
   aside = 0;
   /** Metres its tyre is squashed, less than 0 in the air; and how far to the left of its middle a dual pair carries its load. */
   squash = 0;
@@ -149,6 +155,8 @@ export class Wheel {
   constructor(readonly spec: WheelSpec) {
     this.set = spec.weight;
     this.spring = spec.spring;
+    this.stiff = spec.tyreSpring;
+    this.bar = spec.antiRollBar;
     this.envelope = spec.envelope ? new Envelope(spec.envelope, spec.radius, spec.width) : null;
   }
 
@@ -161,10 +169,10 @@ export class Wheel {
 
   /** Standing on the ground, or rolling at `speed`. */
   reset(speed: number): void {
-    const { set } = this;
-    const { tyreSpring, radius } = this.spec;
+    const { set, stiff } = this;
+    const { radius } = this.spec;
     this.load = set;
-    this.squash = set / tyreSpring;
+    this.squash = set / stiff;
     this.gap = radius - this.squash;
     this.spin = speed / this.rolling;
     this.vx = speed;
@@ -175,7 +183,7 @@ export class Wheel {
 
   /** Metres it rolls forward per radian: a little less than the radius, because the tread is squashed. */
   get rolling(): number {
-    return this.spec.radius - this.load / this.spec.tyreSpring / 3;
+    return this.spec.radius - this.load / this.stiff / 3;
   }
 
   /** How much faster it turns than it rolls: -1 is locked, 0 rolls freely, above 0 it spins. */

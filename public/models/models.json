@@ -109,6 +109,42 @@
       "about": "The keepers' buildings on top of Point Sur rock, all in one model. Placed without turning: +X is east, +Z is south, y = 0 is sea level, and the origin is below the lighthouse. Foundations reach 9 m down so nothing floats when the rock is drawn coarsely.",
       "made": "0492371442023069"
     },
+    "open4x4": {
+      "file": "vehicles/open4x4.glb",
+      "about": "The open 4x4: Tarnwick Surfbird, 4.27 m long with the spare wheel, on two beam axles. Front faces +Z, ground at y = 0, origin half way between the axles. See [Cars](#cars).",
+      "nodes": [
+        "cabin",
+        "cabin_far",
+        "steering_wheel",
+        "needle_speed",
+        "needle_revs",
+        "needle_fuel",
+        "needle_coolant",
+        "wiper_left",
+        "wiper_right",
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_rl",
+        "wheel_rr",
+        "caliper_fl",
+        "caliper_fr",
+        "caliper_rl",
+        "caliper_rr",
+        "axle_front",
+        "axle_rear",
+        "spring_fl",
+        "spring_fr",
+        "spring_rl",
+        "spring_rr",
+        "shock_fl",
+        "shock_fr",
+        "shock_rl",
+        "shock_rr",
+        "winch_hook",
+        "driver"
+      ],
+      "made": "2276705ed067087a"
+    },
     "plant-coyote-brush": {
       "file": "plants/coyote-brush.glb",
       "about": "Dense rounded evergreen shrub, 1.1 m tall and 2 m wide.",
@@ -422,6 +458,44 @@
       ],
       "made": "d79cd27378e1ac5f"
     },
+    "suv": {
+      "file": "vehicles/suv.glb",
+      "about": "The SUV: Stavelock Crossbill, a mid-size 4x4 on a frame, 4.93 m long with its tow loops. Front faces +Z, ground at y = 0, origin half way between the axles. See [The 4x4s](#the-4x4s).",
+      "nodes": [
+        "cabin",
+        "cabin_far",
+        "steering_wheel",
+        "needle_speed",
+        "needle_revs",
+        "needle_fuel",
+        "needle_coolant",
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_rl",
+        "wheel_rr",
+        "caliper_fl",
+        "caliper_fr",
+        "caliper_rl",
+        "caliper_rr",
+        "wiper_left",
+        "wiper_right",
+        "axle_rear",
+        "spring_fl",
+        "spring_fr",
+        "spring_rl",
+        "spring_rr",
+        "shock_fl",
+        "shock_fr",
+        "shock_rl",
+        "shock_rr",
+        "arm_lower_fl",
+        "arm_lower_fr",
+        "arm_upper_fl",
+        "arm_upper_fr",
+        "winch_hook"
+      ],
+      "made": "7cf4d0ad42a834c2"
+    },
     "tractor": {
       "file": "vehicles/tractor.glb",
       "about": "The truck: Harraven Homeward, a sleeper-cab tractor 8.65 m long. Front faces +Z, ground at y = 0, origin under the kingpin of the trailer, 5.61 m behind the front axle. See [The truck](#the-truck).",
@@ -693,6 +767,40 @@
         "wheel_rr"
       ],
       "made": "415ec312c02f0a3a"
+    },
+    "trail-board": {
+      "file": "trails/board.glb",
+      "about": "Board at a trailhead, 1 x 1 m, centered, front faces +Z; \"face\" receives its words. The game stretches it to 1.524 x 1.067 m, so its frame is drawn narrower and lower by that much here. It hangs on two trails/post.glb.",
+      "nodes": [
+        "face",
+        "board"
+      ],
+      "made": "99350194ce461ac8"
+    },
+    "trail-post": {
+      "file": "trails/post.glb",
+      "about": "Timber post of the board at a trailhead, 140 mm square and 1 m tall from y = 0. Stretched to the height needed.",
+      "nodes": [
+        "post"
+      ],
+      "made": "5161392c8fdcd642"
+    },
+    "trail-marker": {
+      "file": "trails/marker.glb",
+      "about": "Flexible marker post for a checkpoint on a trail: a slightly bent blade, 152 mm wide and 1.25 m tall, ground at y = 0, front faces +Z. \"face\" is the upper 0.45 m of its front and its back, made of reflecting sheet, and receives the number.",
+      "nodes": [
+        "face",
+        "blade"
+      ],
+      "made": "afe3797ad5bf49fb"
+    },
+    "trail-winch-post": {
+      "file": "trails/winch-post.glb",
+      "about": "Post that the hook of a winch can hold on to, where neither a tree nor a boulder is near a hard place of a trail. A log of 0.28 m, 1.05 m above the ground at y = 0 and 0.6 m in it, with two steel rings and a yellow band. The strap goes around it between the rings.",
+      "nodes": [
+        "post"
+      ],
+      "made": "7d0a2caa70ebb28f"
     },
     "trailer": {
       "file": "vehicles/trailer.glb",

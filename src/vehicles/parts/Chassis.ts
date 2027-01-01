@@ -12,10 +12,10 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { Quaternion, Vector3 } from 'three';
 import { DRY, type Wetness } from '../../conditions/Wetness';
 import { PHYSICS } from '../../config/physics';
-import { clamp, lerp, smoothstep } from '../../core/math';
+import { clamp, damp, lerp, smoothstep } from '../../core/math';
 import type { Ground } from '../../map/Ground';
 import type { Surface } from '../../map/types';
-import { COLLIDES, type PhysicsWorld } from '../../physics/PhysicsWorld';
+import { COLLIDES, isStone, type PhysicsWorld } from '../../physics/PhysicsWorld';
 import { isSealed } from './Tyre';
 import { Wheel, type WheelSpec } from './Wheel';
 
@@ -46,6 +46,10 @@ const RIM_LOAD = 25;
 const RIM = { gives: 1.5, least: 0.2, most: 1.6 };
 /** Closer to the hub than this share of the radius there is ground where the spokes may see nothing: then one ray from above decides. */
 const BURIED = 0.45;
+/** Sand stops what rolls into it within so many small steps, or as soon as it can. At once, and the vehicle would shake. */
+const GIVES_IN = 4;
+/** Half-life of the slope that is smoothed like that, seconds. */
+const SLANTS = 0.25;
 /** What a trailer or tractor can do to this body at most, m/s^2 and rad/s^2. Anything beyond that is a crash and over at once. */
 const MOST_PULL = 40;
 /**
@@ -62,6 +66,11 @@ export class Chassis {
   yawRate = 0;
   /** How wet the ground is, 0 to 1. */
   private wet = 0;
+  /** And the tyres, which have been in a creek. */
+  soaked = 0;
+  /** Its tyres are made for rocks. Those face in all directions, so the slope is that of the line from the rear wheels to the front ones then, smoothed: the rise per metre. */
+  private readonly climbs: boolean;
+  private rise = 0;
   /** What a loose object inside would feel: the push of road and air in the last tick, forwards and to the left, m/s^2. */
   accelerating = 0;
   cornering = 0;
@@ -84,9 +93,10 @@ export class Chassis {
   private readonly turn = new Quaternion();
   private readonly velocity = new Vector3();
   private readonly turning = new Vector3();
-  private readonly left = new Vector3();
-  private readonly up = new Vector3();
-  private readonly ahead = new Vector3();
+  /** Its own directions in the world. */
+  readonly left = new Vector3();
+  readonly up = new Vector3();
+  readonly ahead = new Vector3();
   /** In one small step, and averaged over the tick. */
   private readonly force = new Vector3();
   private readonly torque = new Vector3();
@@ -110,6 +120,7 @@ export class Chassis {
       w.mate = this.wheels.find((q) => q !== w && q.spec.air && q.spec.x === x && Math.abs(q.spec.z - z) < TANDEM) ?? w;
     }
     this.aired = this.wheels.filter((w) => w.spec.air);
+    this.climbs = this.wheels.every((w) => w.envelope);
     this.axles = { front: Math.max(...specs.map(({ z }) => z)), rear: Math.min(...specs.map(({ z }) => z)) };
     const m = [[this.mass, 0, 0], [0, inertia.pitch, 0], [0, 0, inertia.roll]];
     for (const { mass, x, z } of specs) [1, -z, x].forEach((a, i) => [1, -z, x].forEach((b, k) => { m[i]![k]! -= mass * a * b; }));
@@ -122,6 +133,7 @@ export class Chassis {
 
   /** Rise of the ground under the wheels per metre in the way the body points. The body itself dives when it brakes, on a level road too. */
   get slope(): number {
+    if (this.climbs) return this.rise;
     f.set(0, 1e-6, 0);
     for (const w of this.wheels) if (w.touching) f.add(w.normal);
     return -(f.x * this.ahead.x + f.z * this.ahead.z) / f.y;
@@ -132,6 +144,7 @@ export class Chassis {
     this.pulled.set(0, 0, 0);
     this.twisted.set(0, 0, 0);
     this.look();
+    this.rise = this.ahead.y / Math.hypot(this.ahead.x, this.ahead.z);
     for (const w of this.wheels) {
       w.reset(speed);
       w.surface = surface;
@@ -178,7 +191,7 @@ export class Chassis {
   }
 
   /** Velocity of a point that moves with the body, given from the centre of mass. The answer is only good until the next call. */
-  private speedAt(p: Vector3): Vector3 {
+  speedAt(p: Vector3): Vector3 {
     return speed.crossVectors(this.turning, p).add(this.velocity);
   }
 
@@ -186,7 +199,7 @@ export class Chassis {
   feel(ground: Ground, wetness: Wetness = DRY): void {
     this.feelPull();
     this.look();
-    this.wet = wetness.wet;
+    this.wet = Math.max(wetness.wet, this.soaked);
     const { at, up, ray, physics } = this;
     ray.dir = down.copy(up).negate();
     for (const w of this.wheels) {
@@ -215,17 +228,29 @@ export class Chassis {
       w.depth = under ? wetness.depth(under, x, z) : 0;
       if (found) w.gap -= PHYSICS.surfaces[w.surface].bumps * bumps(x, z);
     }
+    if (this.climbs) this.rise += (this.slant() - this.rise) * damp(SLANTS, physics.dt);
+  }
+
+  /** How much higher the ground is under the front wheels than under the rear ones, per metre between them. */
+  private slant(): number {
+    f.set(0, 0, 0);
+    for (const w of this.wheels) {
+      if (!w.touching) return this.rise;
+      f.addScaledVector(w.contact, w.spec.z > 0 ? 1 : -1);
+    }
+    return f.y / Math.hypot(f.x, f.z);
   }
 
   /** Finds the ground all round a tyre that is made for rocks. */
   private feelAround(w: Wheel, ground: Ground, wetness: Wetness): void {
     const { at, up, ray, physics, left } = this;
     const { spec, envelope } = w;
-    const { radius, travel } = spec;
-    w.aside = (spec.jack * (w.twin.lift - w.lift)) / 2;
+    const { radius, travel, beam } = spec;
+    w.aside = ((spec.jack * (w.twin.lift - w.lift)) / 2) * (beam ? beam.aside : 1);
     const angle = w.steer + spec.toe * w.lift;
     w.axle.copy(left).multiplyScalar(Math.cos(angle)).addScaledVector(this.ahead, -Math.sin(angle));
-    if (spec.beam) w.axle.addScaledVector(up, (w.lift - w.twin.lift) / (spec.x - w.twin.spec.x)).normalize();
+    if (beam) w.axle.addScaledVector(up, (w.lift - w.twin.lift) / (spec.x - w.twin.spec.x)).normalize();
+    w.up.copy(up);
     w.base.copy(w.place).addScaledVector(left, w.aside);
     hub.copy(w.base).addScaledVector(up, w.lift);
     // on a road one ray from above does, and tells the same
@@ -251,10 +276,11 @@ export class Chassis {
     this.touch(w, hub);
     const [x, z] = [physics.toMapX(at.x + w.contact.x), physics.toMapZ(at.z + w.contact.z)];
     const under = ground.sample(x, z, at.y + w.contact.y + 0.5);
-    w.surface = under?.surface ?? w.surface;
+    const on = road ? undefined : physics.world.getCollider(envelope!.on) as RAPIER.Collider | undefined;
+    w.surface = on && isStone(on) ? 'rock' : under?.surface ?? w.surface;
     w.fromMiddle = under?.onRoad ? under.d : null;
     w.depth = under ? wetness.depth(under, x, z) : 0;
-    w.bump = PHYSICS.surfaces[w.surface].bumps * bumps(x, z);
+    w.bump = PHYSICS.surfaces[under?.surface ?? w.surface].bumps * bumps(x, z); // not those of a rock that lies there: it would jump where the tyre comes up on it
   }
 
   /** Where such a tyre rests on the ground: in the plane of the wheel, which leans with the body or the beam, and to the side where more of it is pressed. */
@@ -277,7 +303,7 @@ export class Chassis {
     f.set(0, 0, 0);
     if (w.squash > 0) {
       const closing = -over.dot(envelope.normal);
-      f.addScaledVector(envelope.normal, clamp(w.squash * spec.tyreSpring * (1 + (closing * spec.tyreDamping) / spec.weight), 0, MOST_LOAD * spec.weight));
+      f.addScaledVector(envelope.normal, clamp(w.squash * w.stiff * (1 + (closing * spec.tyreDamping) / spec.weight), 0, MOST_LOAD * spec.weight));
     }
     const { rimSpring, sideSpring } = spec.envelope!;
     if (envelope.bang > 0) {
@@ -348,6 +374,12 @@ export class Chassis {
     this.cornering = meanForce.dot(left) / this.mass;
   }
 
+  /** For `spin` in `advance`: something else pulls at the body as well in this small step, newtons, at a point given from the centre of mass. World directions. */
+  pull(force: Vector3, at: Vector3): void {
+    this.force.add(force);
+    this.torque.add(cross.crossVectors(at, force));
+  }
+
   /** Air springs: the two axles of a tandem even out their push, and the body comes back to its height after its weight has changed. */
   private fillSprings(dt: number): void {
     let low = 0;
@@ -376,7 +408,7 @@ export class Chassis {
     }
     // the links carry a part of the sideways and braking force straight into the body, past the springs
     const links = spec.jack * w.fy - spec.antiDive * w.fx * Math.min(1, w.brake / FIRM_BRAKE);
-    let bar = spec.antiRollBar * w.tilt + (spec.rollDamping ?? 0) * (w.climb - w.twin.climb);
+    let bar = w.bar * w.tilt + (spec.rollDamping ?? 0) * (w.climb - w.twin.climb);
     if (spec.stiffens) bar += Math.sign(w.tilt) * spec.stiffens.more * Math.max(0, Math.abs(w.tilt) - spec.stiffens.from);
     w.strut = w.set - spec.mass * gravity + w.spring * w.lift + damping + bar + stops + links;
   }
@@ -392,7 +424,7 @@ export class Chassis {
       const opening = this.speedAt(w.contact).dot(w.normal) / facing;
       w.gap += opening * h;
       w.squash = spec.radius - (w.gap + w.lift) * facing;
-      if (w.squash > 0) w.load = clamp(w.squash * spec.tyreSpring - (opening + rate) * facing * spec.tyreDamping, 0, MOST_LOAD * spec.weight);
+      if (w.squash > 0) w.load = clamp(w.squash * w.stiff - (opening + rate) * facing * spec.tyreDamping, 0, MOST_LOAD * spec.weight);
     } else w.squash = 0;
     if (spec.dual) {
       // when the axle tips over to this side, the outer tyre of the pair carries more than the inner one
@@ -450,7 +482,7 @@ export class Chassis {
     // the tread is dragged along by the slip, and lets go again as fresh rubber rolls onto the road
     const { tyre, carcass } = spec;
     const { water } = w;
-    tyre.wetted(load, surface, w.vx, this.wet, w.depth, water);
+    tyre.wetted(load, surface, w.vx, w.depth > PHYSICS.wading.wets ? 1 : this.wet, w.depth, water);
     const r = w.rolling;
     const [slipX, slipY] = [w.spin * r - w.vx, -w.vy];
     // share of the old deformation lost per second, which is speed over the way it takes to build up
@@ -497,7 +529,7 @@ export class Chassis {
 
   /** Torque with which brake and ground hold a turning wheel back, N m. */
   drag(w: Wheel): number {
-    const rolling = PHYSICS.surfaces[w.surface].rolling * lerp(1, PHYSICS.water.rolling, w.water.wet);
+    const rolling = w.spec.tyre.rolling(w.surface) * lerp(1, PHYSICS.water.rolling, w.water.wet);
     return w.brake + (rolling - (w.spec.easier ?? 0)) * w.load * w.rolling;
   }
 
@@ -509,6 +541,15 @@ export class Chassis {
     const { drag, behind, layer } = PHYSICS.water;
     const film = depth + (isSealed(surface) ? layer * water.wet : 0);
     return drag * (spec.steered ? 1 : behind) * film * spec.width * (spec.dual ? 2 : 1) * vx * Math.abs(vx);
+  }
+
+  /**
+   * Force with which sand holds back a wheel that has sunk into it, N: it has to climb out of its own hole all the time. That is no torque on the wheel, so no engine helps against it, only a tyre
+   * that sinks less. Standing still it holds as much as it has to.
+   */
+  private sinks({ spec, surface, load, vx }: Wheel): number {
+    const most = spec.tyre.sinks(surface) * load;
+    return most > 0 ? clamp((vx * load * PHYSICS.world.substeps) / (PHYSICS.world.gravity * this.physics.dt * GIVES_IN), -most, most) : 0;
   }
 
   /** Changes the spin of one wheel by a torque (N m), against its tyre, its brake and the drag of the ground. */
@@ -533,16 +574,18 @@ export class Chassis {
     f.copy(up).multiplyScalar(w.strut + spec.mass * PHYSICS.world.gravity * up.y);
     force.add(f);
     torque.add(cross.crossVectors(from.copy(w.place).addScaledVector(this.left, w.aside), f));
-    w.raised = 0;
+    w.raised = w.borne;
     if (w.load <= 0) return;
     if (w.envelope) {
-      // Whatever the ground does lengthways and sideways goes through the links into the body. What it does upwards lifts the wheel, and only the spring tells the body. Its lever goes through the links again.
-      f.copy(w.normal).multiplyScalar(w.load).addScaledVector(w.ahead, w.fx - this.plough(w)).addScaledVector(w.left, w.fy);
-      w.raised = f.dot(up);
-      f.addScaledVector(up, -w.raised);
+      // Whatever the ground does lengthways and sideways goes through the links into the body. What it does upwards lifts the wheel, and only the spring tells the body. Its lever goes through the
+      // links again.
+      f.copy(w.normal).multiplyScalar(w.load).addScaledVector(w.ahead, w.fx - this.plough(w) - this.sinks(w)).addScaledVector(w.left, w.fy);
+      const lifts = f.dot(up);
+      w.raised += lifts;
+      f.addScaledVector(up, -lifts);
       force.add(f);
       torque.add(cross.crossVectors(w.contact, f));
-      f.copy(up).multiplyScalar(w.raised);
+      f.copy(up).multiplyScalar(lifts);
       torque.add(cross.crossVectors(from.subVectors(w.contact, from), f));
       torque.addScaledVector(w.normal, -this.twists(w));
       return;
@@ -557,7 +600,7 @@ export class Chassis {
 
   /** Torque with which the side force turns the tread about the normal: it acts a little behind the middle, N m. */
   private twists({ spec, slip, vx, fy }: Wheel): number {
-    return spec.trail * Math.max(0, 1 - slip / 3) * clamp(vx, -1, 1) * fy;
+    return spec.trail * spec.tyre.longer * Math.max(0, 1 - slip / 3) * clamp(vx, -1, 1) * fy;
   }
 }
 

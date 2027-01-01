@@ -11,6 +11,8 @@ import { through, Window } from './Window';
 
 /** Less than this is no rain, mm per hour. */
 const DRY = 0.05;
+/** Without a roof the drops still hit the windshield and the hood: that share of the pressure is left of the noise that they make there. */
+const WINDSHIELD = 0.5;
 /** What is still heard of the rain outside by somebody who stands under a bridge, dB. */
 const BESIDE = -7;
 /** The two sides of the roof: the same recording from two places, each half as strong. */
@@ -41,7 +43,7 @@ export class Rain implements Voice {
   }
 
   listen(heard: Heard, dt: number): number {
-    const { conditions: { now: { rain } }, ear, enclosed, section } = heard;
+    const { conditions: { now: { rain } }, ear, enclosed, aboard, section, vehicle } = heard;
     this.enclosed = enclosed;
     this.kind = kindOf(heard);
     if (rain < DRY) {
@@ -51,7 +53,7 @@ export class Rain implements Voice {
     this.sky += ((deckAbove(section.road, ear.x, ear.y, ear.z) ? 0 : 1) - this.sky) * damp(RAINING.under, dt);
     const much = RAIN.perTen * Math.log10(rain / 6);
     const runsInto = 10 * Math.log10(1 + RAINING.faster[this.kind] * (mph(heard) / 55) ** 1.5);
-    this.roof = RAIN[this.kind === 'truck' ? 'truck' : 'inside'] + much + runsInto + 2 * levelOf(this.sky * enclosed);
+    this.roof = RAIN[this.kind === 'truck' ? 'truck' : 'inside'] + much + runsInto + 2 * levelOf(this.sky * (vehicle.open ? WINDSHIELD * aboard : enclosed));
     this.outside = RAIN.outside + much + lerp(BESIDE, 0, this.sky);
     return levelOf(powerOf(this.roof) + powerOf(through(this.outside, enclosed)));
   }

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { ENGINES, SEDAN, TRUCK, V_TWIN } from '../../src/config/engineSounds';
+import { ENGINES, OPEN_V6, SEDAN, SUV_V6, TRUCK, V_TWIN } from '../../src/config/engineSounds';
 import type { EngineSpec, EngineState } from '../../src/sound/engine/EngineSpec';
 import { makeLoop } from '../../src/sound/engine/EngineLoops';
 import { EngineVoice } from '../../src/sound/engine/EngineVoice';
-import { tone } from '../../tools/sounds/levels';
+import { bandLevel, tone } from '../../tools/sounds/levels';
 
 const RATE = 48000;
 const STILL: EngineState = { rpm: 1500, load: 0.3, brake: 0, inside: 1, boost: -1, cut: 0 };
@@ -22,7 +22,7 @@ const level = (x: Float32Array, hertz: number): number => 94 + tone(x, RATE, her
 const noHunt = (spec: EngineSpec): EngineSpec => ({ ...spec, hunt: 0 });
 
 describe('the sound of an engine', () => {
-  it.each([[SEDAN, 2], [TRUCK, 3]])('is loudest at the note of its firings', (spec, order) => {
+  it.each([[SEDAN, 2], [TRUCK, 3], [SUV_V6, 3], [OPEN_V6, 3]])('is loudest at the note of its firings', (spec, order) => {
     for (const rpm of [1200, 1800]) {
       const x = sound(noHunt(spec), 1, () => ({ rpm }));
       const turns = rpm / 60;
@@ -37,6 +37,31 @@ describe('the sound of an engine', () => {
   it('fires a V-twin unevenly: its note is that of one full turn and less', () => {
     const x = sound(noHunt(V_TWIN), 1, () => ({ rpm: 1800, inside: 0 }));
     expect(level(x, 45)).toBeGreaterThan(level(x, 33) + 10);
+  });
+  it('of a V6 has a growl an octave below its firings, because its two banks are not alike: hidden at idle, and never louder than the firings', () => {
+    for (const spec of [SUV_V6, OPEN_V6]) {
+      const growl = (rpm: number, load: number): number => {
+        const x = sound(noHunt(spec), 1, () => ({ rpm, load, inside: 0 }));
+        return level(x, 1.5 * (rpm / 60)) - level(x, 3 * (rpm / 60));
+      };
+      expect(growl(spec.idleRpm, 0)).toBeLessThan(-15);
+      for (const rpm of [2500, 3500, 4500]) {
+        expect(growl(rpm, 1), `${rpm} rpm`).toBeGreaterThan(-25);
+        expect(growl(rpm, 1), `${rpm} rpm`).toBeLessThan(-1);
+      }
+    }
+  });
+  it('of the two V6 is calm and deep in the SUV, and rasps in the open 4x4', () => {
+    /** The pitch above which lies as much of the sound as below it, hertz, as a small loudspeaker plays it. */
+    const middle = (spec: EngineSpec, rpm: number, load: number): number => {
+      const x = sound(noHunt(spec), 1, () => ({ rpm, load, inside: 0 }));
+      const thirds = Array.from({ length: 16 }, (_, k) => 160 * 2 ** (k / 3));
+      const powers = thirds.map((hertz) => 10 ** (bandLevel(x, RATE, hertz) / 10));
+      const half = powers.reduce((a, b) => a + b, 0) / 2;
+      let sum = 0;
+      return thirds[powers.findIndex((p) => (sum += p) > half)]!;
+    };
+    for (const [rpm, load] of [[1500, 0.3], [3000, 1], [5000, 1]] as const) expect(middle(OPEN_V6, rpm, load), `${rpm} rpm`).toBeGreaterThan(1.2 * middle(SUV_V6, rpm, load));
   });
   it('gets louder with the load and quieter while it only rolls', () => {
     for (const spec of Object.values(ENGINES)) {

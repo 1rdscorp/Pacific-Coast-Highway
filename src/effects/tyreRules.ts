@@ -25,6 +25,9 @@ const LOOSE: Partial<Record<Surface, { ruts: number; dusty: number; colour: Colo
   grass: { ruts: 0.7, dusty: 0.22, colour: mix(SCANS.drygrass.paint, SCANS.earth.paint, 0.5) },
 };
 export const isLoose = (s: Surface): boolean => s in LOOSE;
+/** In a creek, and not in a puddle: the water stands deeper than this, millimetres. */
+const CREEK = 30;
+export const wades = ({ water = 0 }: TyreContact): boolean => water > CREEK;
 
 /** Rubber starts to come off at the first sliding speed and does so freely at the second, m/s. */
 const RUBS_OFF = [0.6, 1.8] as const;
@@ -59,9 +62,9 @@ const dryness = (t: TyreContact): number => 1 - (t.wet ?? 0);
 /** Newtons on a single tyre: a pair of them shares the load. */
 const onOne = (t: TyreContact): number => (t.dual ? t.load / 2 : t.load);
 
-/** How strongly the tyre marks the ground at the moment, 0 to 1. */
+/** How strongly the tyre marks the ground at the moment, 0 to 1. In a creek it leaves nothing. */
 export function markStrength(t: TyreContact): number {
-  if (!t.touching) return 0;
+  if (!t.touching || wades(t)) return 0;
   const loose = LOOSE[t.surface];
   if (loose) return loose.ruts * smoothstep(DIGS_IN[0], DIGS_IN[1], t.slide);
   const rubber = Math.min(MOST_PRESS, onOne(t) / (t.width * NORMAL_PRESS)) * (t.slide / Math.max(t.speed, 0.5));

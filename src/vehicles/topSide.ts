@@ -10,8 +10,8 @@ const LOWEST = 0.35;
 /** A place counts if nothing on the vehicle lies higher than it by more than so much, metres, within a square of this size. */
 const COVERED = 0.03;
 const SQUARE = 0.12;
-/** Wheels turn, wipers move, and what is in the cabin is under the roof. */
-const NEVER = /^((wheel|caliper|wiper|needle)_|wipers$|steering_wheel$|cabin(_far)?$)/;
+/** Wheels turn, wipers move, people lean, and what is in the cabin is under the roof. */
+const NEVER = /^((wheel|caliper|wiper|needle)_|(wipers|underpinnings|steering_wheel|driver|cabin(_far)?)$)/;
 
 /** So many places spread evenly over the top sides, as x, y, z in the frame of `object`. Fewer, or none, if there is no such side. */
 export function topSide(object: THREE.Object3D, count: number): Float32Array {

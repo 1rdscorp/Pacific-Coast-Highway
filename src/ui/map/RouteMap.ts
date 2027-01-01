@@ -5,6 +5,7 @@ import type { MapSection } from '../../map/MapSection';
 import type { BridgeInfo, Landmark } from '../../map/types';
 import type { HudState } from '../Ui';
 import { creditLine } from '../credit';
+import { DIFFICULTY, difficultySign } from '../difficulty';
 import { el, Live } from '../dom';
 import { LiveLine, wayBack } from '../prompts';
 import { bound, course, distance, feet, nearestLandmark, postmile } from '../words';
@@ -39,6 +40,8 @@ export class RouteMap {
   private readonly canvas = el('canvas', { role: 'img', 'aria-label': 'Map of the road along the coast' });
   private readonly land: HTMLElement;
   private readonly names = el('div', { class: 'map-names' });
+  /** A sign for each trail, inland of it: on a map of the whole coast a trail is a short curl beside the road. */
+  private readonly trails: { line: RouteOutline; sign: HTMLButtonElement }[];
   private readonly car = el('i', { class: 'map-car' });
   private readonly pin = el('i', { class: 'map-pin', hidden: true });
   private readonly invites = new Live(el('p'));
@@ -59,6 +62,7 @@ export class RouteMap {
   constructor(private readonly section: MapSection, private readonly actions: MapActions) {
     this.route = new RouteOutline(section.road);
     this.smaller = section.byways.map((byway) => ({ byway, line: new RouteOutline(byway) }));
+    this.trails = this.smaller.filter(({ byway }) => byway.level).map(({ byway, line }) => ({ line, sign: this.trailSign(byway) }));
     this.stops = this.findStops();
     this.strip = new ElevationStrip(this.route, section.features.landmarks, {
       preview: (s, title) => this.preview(s, title),
@@ -70,7 +74,8 @@ export class RouteMap {
       onpointerleave: () => this.preview(null),
       onclick: (e) => this.point(e as PointerEvent, true),
     },
-      this.canvas, el('p', { class: 'map-sea', 'aria-hidden': 'true' }, 'Pacific Ocean'), this.names, this.goal, this.car, this.pin,
+      this.canvas, el('p', { class: 'map-sea', 'aria-hidden': 'true' }, 'Pacific Ocean'), this.names,
+      el('div', { class: 'map-trails' }, ...this.trails.map(({ sign }) => sign)), this.goal, this.car, this.pin,
       el('p', { class: 'map-scale', 'aria-hidden': 'true' }, el('b', {}, 'N'), this.scaleBar, `${SCALE_MILES} mi`),
     );
     this.root = el('section', { class: 'cover', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'map-title', hidden: true },
@@ -143,7 +148,8 @@ export class RouteMap {
     const { clientWidth, clientHeight } = this.land;
     const view = (this.view = fitView(clientWidth, clientHeight, this.route, this.relief?.x1 ?? Infinity));
     const labels = placeLabels(this.stops, this.section, view, unit * 1.45, unit * 0.9);
-    drawPicture(this.canvas, view, this.route, labels, this.relief, unit, this.smaller.map(({ line }) => line));
+    drawPicture(this.canvas, view, this.route, labels, this.relief, unit, this.smaller.map(({ line, byway }) => ({ line, trail: byway.kind === 'trail' })));
+    for (const { line, sign } of this.trails) this.put(sign, line.east, (line.north + line.south) / 2);
     this.scaleBar.style.width = `${SCALE_MILES * METRES_PER_MILE * view.scale}px`;
     const focused = [...this.names.children].indexOf(document.activeElement!);
     this.names.replaceChildren(...labels.map((l) => this.name(l, view)));
@@ -152,6 +158,19 @@ export class RouteMap {
     this.showCar();
     if (this.marked) this.preview(this.marked.s, this.marked.title);
     else this.readCar();
+  }
+
+  private trailSign(byway: Byway): HTMLButtonElement {
+    return el('button', {
+      type: 'button',
+      onclick: (e) => {
+        e.stopPropagation();
+        this.actions.turnOff(byway.id);
+      },
+      onpointerenter: () => this.offer(byway),
+      onfocus: () => this.offer(byway, 'Press {enter} to drive there'),
+      onblur: () => this.preview(null),
+    }, difficultySign(byway.level!), byway.short);
   }
 
   private name(label: PlacedLabel, view: MapView): HTMLElement {
@@ -198,10 +217,9 @@ export class RouteMap {
     this.strip.showCar(s);
     const { task } = this.state;
     this.goal.hidden = !task;
-    this.invites.text(task ? 'The flag marks where to go. Choose a place on the road, and you drive from there without a score.' : 'Choose a place, or any spot on the road, to drive from there.');
+    this.invites.text(task ? `The flag marks where to go. Choose a place on the road, and you drive from there without ${task.trail ? 'the clock' : 'a score'}.` : 'Choose a place, or any spot on the road, to drive from there.');
     if (!task) return;
-    const to = this.section.road.at(task.goal);
-    this.put(this.goal, to.x, to.z);
+    this.put(this.goal, task.goal.x, task.goal.z);
   }
 
   private put(marker: HTMLElement, x: number, z: number): void {
@@ -232,11 +250,12 @@ export class RouteMap {
   }
 
   /** What a click on one of the smaller roads does. */
-  private offer({ name, length, kind, ch }: Byway): void {
+  private offer({ name, length, kind, level, ch }: Byway, title = 'Click to drive there'): void {
     this.marked = null;
     this.pin.hidden = true;
     this.strip.showPin(null);
-    this.say('Click to drive there', null, name, `${distance(length / METRES_PER_MILE)}${kind === 'dirt' ? ' of dirt road' : ''}, up to ${feet(Math.max(...ch.y))} above the sea`);
+    const what = level ? `${DIFFICULTY[level]} trail, ${distance(length / METRES_PER_MILE)}` : `${distance(length / METRES_PER_MILE)}${kind === 'dirt' ? ' of dirt road' : ''}`;
+    this.say(title, null, name, `${what}, up to ${feet(Math.max(...ch.y))} above the sea`);
   }
 
   /** `mark` is the postmile. Only the highway has those. */

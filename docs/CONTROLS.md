@@ -15,10 +15,13 @@ still shows its key, with the word "key" before it: X is a button, key X is on t
 | Space | Parking brake |
 | E, Q | Shift up, down by hand. Standing still, Q selects reverse and E drive: see [Reverse by hand](#reverse-by-hand) |
 | T | Automatic or manual shifting. After E or Q alone, the car's automatic takes over again after 8 seconds on the throttle, or when the car stops |
-| X | Car: stability control on, off. Truck: anti-lock brakes and traction control on, off |
-| V | Truck: engine brake, three steps and off |
-| G | Truck: let the trailer go |
-| Z | Truck: mirrors on the screen |
+| X | Cars and 4x4s: stability control on, off. Truck: anti-lock brakes and traction control on, off |
+| V | Truck: engine brake, three steps and off. 4x4: drive, from 2H to 4H, 4L and 2H again |
+| G | Truck: let the trailer go. 4x4: lockers, off, rear, and in the open 4x4 front as well |
+| Z | Truck: mirrors on the screen. 4x4: hill descent control on, off |
+| ' | 4x4: tire pressure, for the road, for trails, for sand. The key beside Enter |
+| \\ | 4x4: hook on the winch, and let it go |
+| ], [ | 4x4: pull the cable of the winch in, let it out, for as long as you hold it |
 | P | Auto-drive |
 | R | Back onto the road |
 | 5, 6, 7 | Headlights, high beams, windshield wipers: on, off. They also look after themselves: see [Lights, horn and wipers](#lights-horn-and-wipers) |
@@ -41,6 +44,18 @@ Drag with the mouse to look around. Scrolling goes closer or farther away in the
 
 After a click outside the game, or in another tab or window, no key reaches the game any more. It opens the menu then, or the vehicle would roll on by
 itself. Only auto-drive goes on. **Resume** takes you back to the road.
+
+### In the 4x4s
+
+The SUV and the open 4x4 have seven keys of their own. On three of them the truck has something else. Every one of them answers with a sentence that says what it has done, or what is in the way:
+
+- **Drive, V:** 2H for the highway, 4H for dirt and gravel, 4L for rocks and steep hills. 4H goes in while you drive, below about 45 mph. For 4L, and to leave it again, stop first.
+- **Lockers, G:** both wheels of an axle turn as one, so that a wheel in the air does not take all the power. Only in 4L, at the speed of a walk. Leaving 4L opens them.
+- **Hill descent control, Z:** let go of both pedals, and it keeps the speed that you have. Gas makes it faster, the brake slower. Only in 4L.
+- **Tire pressure, ':** softer tires hold better on rock and sink less into sand. It changes little by little, while you go slower than 5 mph. Fill them again before you go back to the highway.
+- **Winch, \\:** takes the best tree, rock or winch post ahead. Hold ] to pull, and give a little gas. Press \\ again at the same place, and it lets go; once more, and it takes another one.
+
+What is on and how far the vehicle leans stands on a plate beside the speed, and from the driver's seat on the display between the dials. What helps where: [OFFROAD.md](OFFROAD.md).
 
 ### Lights, horn and wipers
 
@@ -128,13 +143,15 @@ The press that wakes a gamepad up does nothing else, so you can take one up in t
 | B, X | Shift up, down |
 | Y | Back onto the road |
 | Right bumper | Next view |
-| Left bumper | Truck: engine brake |
+| Left bumper | Truck: engine brake. 4x4: hold it, and other buttons mean something else. Direction pad up: drive, right: lockers, down: hill descent control, left: tire pressure. A: winch, B and X: pull in and let out |
 | Left stick pressed | Horn |
 | Direction pad | Left, right: turn signals. Up: auto-drive. Down: mirrors in the truck, stability control in the car. In the view from all around, up and down go closer and farther away instead |
 | Small left button, small right button | Route map, menu |
 
 While you fly, B and X go up and down, and A makes it faster. What has no button here stays on the keyboard, such as flying, the next landmark, hazard
 lights (8), automatic or manual shifting (T) and letting the trailer go (G). You can give any of it a button.
+
+In the 4x4s the plate beside the speed shows which button is for what, for as long as you hold the left bumper. Hold it first, then press the other one.
 
 In the menus the direction pad or the left stick moves around, A chooses and turns a switch, B goes back, the bumpers turn the pages and the right stick scrolls. Left and
 right move a slider, such as the time of day: hold them to go on. On the page **View** of the controls screen the right stick looks around in the picture.
@@ -155,6 +172,9 @@ The turn signals are on two buttons to the left and right of the hub, and up on 
 | Logitech G29, G923 for PlayStation | L2, R2 | L3 | Nothing that you need while driving. The trailer is on R3, automatic or manual on Plus, the truck's mirrors on Minus, the instruments on Enter |
 | Logitech G PRO, RS50, Driving Force GT, Thrustmaster T150, T300, T500 | L2, R2 (LT, RT) | L3 (LSB) | Automatic or manual (T), the truck's mirrors (Z), the instruments on the screen (U). The trailer is on R3 (RSB) |
 | Logitech G920, G923 for Xbox, and wheels that browsers take for a gamepad | LSB, RSB | View | Automatic or manual (T), letting the trailer go (G), the map (M), which has a button in the menu as well |
+
+In the 4x4s the button for the trailer does what the left bumper does on a gamepad: hold it, and the direction pad is for drive, lockers, hill descent control and tire pressure, the button for the parking
+brake for the winch, and the paddles pull the cable in and let it out. The wheels in the last row have no such button: there these seven stay on the keyboard.
 
 On other wheels the game does not know which buttons there are. Turn signals and horn are on the keyboard then, until you give them a button.
 
@@ -198,10 +218,13 @@ in your browser. If your browser does not keep settings, the screen says so.
 - **Another key:** choose the one that is there, then press the new one. Escape leaves everything as it was, and so does the button for going back on a
   gamepad or wheel. If you are asked for a button and do nothing, the question goes away after 8 seconds.
 - **A second key:** choose the plus sign beside the first one. Gamepads and wheels have one button for each thing.
+- **Two buttons together:** on a gamepad or wheel, hold a button that has nothing to do yet, or the left bumper, and press another one. Both together then work like a button of their own, and the second one alone
+  does what it did before. The first one has to be free for that: if it did something by itself, it loses that, and the line at the top says so. On a wheel with few buttons, such as the MOZA R5, pairs make room for
+  the keys of the 4x4s.
 - **No key at all:** move to it and press Delete, or X on a gamepad. With the mouse, choose it first; then there is a button for that at the top.
 - **A key that did something else** does the new thing from now on, and the line at the top says what has lost it. Two things can share a key
-  if they never meet: one of them while driving and the other while flying, or one in the car and the other in the truck. X, E and Q do that from the
-  beginning.
+  if they never meet: one of them while driving and the other while flying, or one in the car and the other in the truck. X, E, Q, V, G and Z do that from
+  the beginning.
 - **A newer version of the game** leaves your keys as they are. If it has something new on one of them, the new thing has no key until you choose one. What you
   have never changed goes with the game: turn signals and horn have taken the place of the gear switch and the trailer on gamepads.
 - **Back to what it was:** **Undo** takes back the last change, the round arrow beside a key puts back that one, and **Reset this page** puts back

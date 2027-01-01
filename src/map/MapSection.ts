@@ -11,6 +11,7 @@ import { Byway } from './Byway';
 import { decodeRoad, decodeShore, shoreMetres } from './decode';
 import { RoadPath } from './RoadPath';
 import { Creek } from './trail/Creeks';
+import { layNets } from './trail/layNets';
 import { decodeSurf, guessSurf, type SurfMap } from './surf';
 import type { TileAttributes } from './tileMesh';
 import type { WorkerReply, WorkerRequest, WorkerTile } from './terrain.worker';
@@ -97,8 +98,9 @@ export class MapSection {
     private readonly surfFile: Uint8Array | null,
   ) {
     this.packs = manifest.terrain.packs.map((info) => ({ info, state: 'idle', share: 0, most: 0, tiles: [], retryAt: 0 }));
-    this.creeks = (features.creeks ?? []).map(({ points }) => new Creek(points));
+    this.creeks = (features.creeks ?? []).map((info) => new Creek(info));
     for (const p of manifest.terrain.packs) for (const t of p.tiles) this.refs.set(tileKey(t[0], t[1], t[2]), t);
+    layNets(this);
   }
 
   static async load(entry: CatalogEntry, base: string, progress?: (fraction: number, what: string) => void): Promise<MapSection> {

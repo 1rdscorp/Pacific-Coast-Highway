@@ -13,8 +13,8 @@ import numpy as np
 from scipy.ndimage import gaussian_filter1d
 
 from . import sideroads
-from .compose import RoadField, smoothstep
-from .config import STATION
+from .compose import RoadField
+from .config import STATION, smoothstep
 
 FINE = 0.25                 # metres between the points of a line while its ends are being cut
 GAP = 200.0                 # loose ends of its ways that are this close are one road all the same: metres
@@ -197,15 +197,15 @@ def untied(line):
     return line
 
 
-def rounded(line):
+def rounded(line, least=LEAST):
     """The same line with its tightest bends drawn wider."""
     for turn in range(3000):
         t = np.unwrap(np.arctan2(*np.gradient(line, axis=0).T[::-1]))
         step = np.hypot(*np.diff(line, axis=0).T).mean()
         bend = np.abs(gaussian_filter1d(np.gradient(t), 1.0)) / step
-        if bend[3:-3].max() < 1 / LEAST:
+        if bend[3:-3].max() < 1 / least:
             break
-        tight = np.clip(gaussian_filter1d((bend > 0.92 / LEAST).astype(float), 3) * 3, 0, 1)
+        tight = np.clip(gaussian_filter1d((bend > 0.92 / least).astype(float), 3) * 3, 0, 1)
         tight[:2] = tight[-2:] = 0
         inward = np.zeros_like(line)
         inward[1:-1] = (line[:-2] + line[2:]) / 2 - line[1:-1]
@@ -325,6 +325,6 @@ def write(sec, all_of_them, heights, verge):
         path = folder / f"{one['id']}.bin"
         path.write_bytes(c.compress(np.frombuffer(raw.tobytes(), np.uint8).reshape(-1, 4).T.tobytes()) + c.flush())
         spacing = float(np.hypot(np.diff(r["x"]), np.diff(r["z"])).mean())
-        entries.append({"id": one["id"], "name": one["name"], **({"short": one["short"]} if one["short"] else {}), "kind": one["kind"], **({"from": one["from"]} if one["from"] else {}), "returns": one["returns"],
+        entries.append({"id": one["id"], "name": one["name"], **({"short": one["short"]} if one["short"] else {}), "kind": one["kind"], **({"level": one["level"]} if one["kind"] == "trail" else {}), **({"from": one["from"]} if one["from"] else {}), "returns": one["returns"],
                         "road": {"file": f"byways/{path.name}", "stations": n, "spacing": round(spacing, 5), "channels": list(CHANNELS), "verge": verge}})
     return {"byways": entries} if entries else {}

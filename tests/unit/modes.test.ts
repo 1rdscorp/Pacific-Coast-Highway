@@ -1,7 +1,9 @@
 /** The rules of deliveries and lessons, one at a time: who loses points for what, what the player is told, and what is remembered. */
+import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_KEYS } from '../../src/config/controls';
 import { COSTS, DELIVERY, SCHOOL, STARS } from '../../src/config/modes';
+import { METRES_PER_MILE } from '../../src/core/math';
 import type { RoadPath } from '../../src/map/RoadPath';
 import { Bay } from '../../src/modes/Bay';
 import { clock, Delivery } from '../../src/modes/Delivery';
@@ -9,7 +11,8 @@ import { Lesson } from '../../src/modes/Lesson';
 import { Modes, type Host, type Outside } from '../../src/modes/Modes';
 import { starsFor } from '../../src/modes/ScoreCard';
 import type { Moment, Result, Session, Spot, StartSpec } from '../../src/modes/types';
-import { COURSE, loadRoad } from './helpers';
+import { DIFFICULTY } from '../../src/ui/difficulty';
+import { COURSE, loadByways, loadRoad } from './helpers';
 
 const DT = 1 / 60;
 const MPH = 0.44704;
@@ -191,6 +194,21 @@ describe('the course', () => {
     for (const { id, steps } of COURSE.lessons) for (const step of steps) expect(step.do === 'park' || (step.do === 'drive' && on(step.to)), id).toBe(true);
   });
 
+  it('every trail goes from its first sign past the checkpoints to its last one, in this order, and begins beside the trail with room for the vehicle', async () => {
+    const byways = await loadByways();
+    for (const { id, stop, from, checkpoints, to } of COURSE.trails!) {
+      const road = byways.find((b) => b.id === id)!;
+      expect(road.level, id).not.toBeNull();
+      const places = [stop.s, from, ...checkpoints.map(({ s }) => s), to];
+      expect(places, id).toEqual([...places].sort((a, b) => a - b));
+      expect(places[0]!, id).toBeGreaterThan(9 + 2.5); // as near to an end as the game puts a vehicle down
+      expect(to, id).toBeLessThan(road.length - 5);
+      for (let k = 2; k < places.length; k++) expect(places[k]! - places[k - 1]!, `${id}: gate ${k - 1}`).toBeGreaterThan(20);
+      expect(Math.abs(stop.d), `${id}: the way is free`).toBeGreaterThan(4);
+      for (const ahead of [-2, 0, 2]) expect(road.edge(stop.s + ahead, stop.d) - Math.abs(stop.d), `${id}: on the level ground beside it`).toBeGreaterThan(1.2);
+    }
+  });
+
   it('says everything in words that are there: all {actions} have a name, and no lesson lacks a text', () => {
     for (const { brief, counts, tip, steps } of COURSE.lessons) {
       for (const text of [...brief, ...counts, tip, ...steps.map((step) => step.says)]) {
@@ -198,7 +216,11 @@ describe('the course', () => {
         for (const [, action] of text.matchAll(/\{(\w+)\}/g)) expect(Object.keys(DEFAULT_KEYS), text).toContain(action);
       }
     }
-    expect(new Set([...COURSE.jobs, ...COURSE.lessons].map(({ id }) => id)).size).toBe(10);
+    for (const { blurb, advice, checkpoints } of COURSE.trails!) {
+      for (const text of [blurb, advice, ...checkpoints.map(({ name }) => name)]) expect(text.length).toBeGreaterThan(3);
+      for (const [, action] of advice.matchAll(/\{(\w+)\}/g)) expect(Object.keys(DEFAULT_KEYS), advice).toContain(action);
+    }
+    expect(new Set([...COURSE.jobs, ...COURSE.lessons, ...COURSE.trails!].map(({ id }) => id)).size).toBe(13);
   });
 });
 
@@ -251,4 +273,19 @@ describe('Modes', () => {
 
 it('stars', () => {
   expect([STARS.pass - 1, STARS.pass, STARS.two, STARS.three].map((score) => starsFor(score, score >= STARS.pass))).toEqual([0, 1, 2, 3]);
+});
+
+describe('docs/MODES.md', () => {
+  const rows = (heading: string): string[][] => readFileSync('docs/MODES.md', 'utf8').split(`\n## ${heading}\n`)[1]!.split('\n## ')[0]!.split('\n').filter((line) => line.startsWith('|')).slice(2)
+    .map((row) => row.split('|').slice(1, -1).map((cell) => cell.trim()));
+
+  it('has the trails as they are: their names, how hard and how long they are, and how many checkpoints they have', async () => {
+    const byways = await loadByways();
+    const trails = COURSE.trails!.map(({ id, checkpoints }) => {
+      const { name, level, length } = byways.find((b) => b.id === id)!;
+      return [name, DIFFICULTY[level!], (length / METRES_PER_MILE).toFixed(1), String(checkpoints.length)];
+    });
+    expect(trails).toHaveLength(3);
+    expect(rows('The trails').map((row) => row.slice(0, 4))).toEqual(trails);
+  });
 });

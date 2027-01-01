@@ -10,7 +10,7 @@ import { DisplaySwitch, type Lines } from '../../src/game/DisplaySwitch';
 import { MirrorSwitch } from '../../src/game/MirrorSwitch';
 import { FramePacer } from '../../src/render/FramePacer';
 import { Cockpit } from '../../src/vehicles/Cockpit';
-import type { Vehicle } from '../../src/vehicles/Vehicle';
+import { kindOf, type Vehicle, type VehicleKind } from '../../src/vehicles/Vehicle';
 import { parked } from './cabinModel';
 
 const OUTSIDE: CameraMode[] = ['hood', 'chase', 'orbit', 'fly'];
@@ -35,8 +35,9 @@ describe('the instruments on the screen', () => {
   type Pieces = Record<string, readonly [right: number, down: number, ahead: number]>;
   const CAR: Pieces = { needle_revs: [-0.1, 0.27, 0.65], display: [0, 0.24, 0.66], needle_speed: [0.1, 0.27, 0.65], needle_fuel: [0, 0.33, 0.62] };
   const TRUCK: Pieces = { ...CAR, needle_air_front: [-0.04, 0.34, 0.64], needle_air_rear: [0.04, 0.34, 0.64], needle_braking: [0.18, 0.34, 0.64] };
-  /** Somebody's own car or truck with such a dashboard. */
-  function vehicle(pieces: Pieces, kind: 'car' | 'truck' = 'car'): Vehicle {
+  const DASH = { car: {}, '4x4': { offroad: {} }, truck: { truck: {} } };
+  /** Somebody's own car, 4x4 or truck with such a dashboard. */
+  function vehicle(pieces: Pieces, kind: VehicleKind = 'car'): Vehicle {
     const eyes = new THREE.Vector3(0.4, 1.2, 0);
     const object = new THREE.Group();
     for (const [name, [right, down, ahead]] of Object.entries(pieces)) {
@@ -48,16 +49,16 @@ describe('the instruments on the screen', () => {
       mesh.position.set(eyes.x - right, eyes.y - down, eyes.z + ahead);
       object.add(mesh);
     }
-    const cockpit = Cockpit.find(object, GAUGES[kind]);
+    const cockpit = Cockpit.find(object, GAUGES[kind === '4x4' ? 'suv' : kind], kind);
     object.position.set(300, 20, -80);
     object.rotation.y = 2;
-    return { object, bodies: [{ object, width: 1.9 }], views: { driver: eyes }, cockpit, dash: kind === 'truck' ? { truck: {} } : {} } as unknown as Vehicle;
+    return { object, bodies: [{ object, width: 1.9 }], views: { driver: eyes }, cockpit, dash: DASH[kind] } as unknown as Vehicle;
   }
 
-  /** The car or the truck of the game. */
-  async function parkedHere(kind: 'car' | 'truck'): Promise<Vehicle> {
-    const { object, ...rest } = await parked(kind);
-    return { ...rest, object, cockpit: Cockpit.find(object, GAUGES[kind]) } as unknown as Vehicle;
+  /** One of those of the game. */
+  async function parkedHere(kind: 'car' | 'suv' | 'open4x4' | 'truck'): Promise<Vehicle> {
+    const { object, dash, ...rest } = await parked(kind);
+    return { ...rest, object, dash, cockpit: Cockpit.find(object, GAUGES[kind], kindOf(dash)) } as unknown as Vehicle;
   }
 
   it('go away in the seat when the dashboard can be read, and are there in every other view', () => {
@@ -71,13 +72,16 @@ describe('the instruments on the screen', () => {
   });
 
   it('stay as long as something that they say is not on the dashboard', () => {
-    const stay = (kind: 'car' | 'truck', { ...pieces }: Pieces, ...missing: string[]) => {
+    const stay = (kind: VehicleKind, { ...pieces }: Pieces, ...missing: string[]) => {
       for (const name of missing) delete pieces[name];
       return new DisplaySwitch().update(FRAME, vehicle(pieces, kind), 'seat', lens(), lines(1080));
     };
     expect(stay('car', CAR)).toBe(false);
     expect(stay('car', CAR, 'display'), 'neither gear nor warning lamps').toBe(true);
     expect(stay('car', CAR, 'needle_revs', 'needle_speed', 'needle_fuel'), 'the display of the car has the speed too').toBe(false);
+    expect(stay('4x4', CAR)).toBe(false);
+    expect(stay('4x4', CAR, 'display'), 'neither drive nor lockers').toBe(true);
+    expect(stay('4x4', CAR, 'needle_revs', 'needle_speed', 'needle_fuel'), 'its display has the speed').toBe(false);
     expect(stay('truck', TRUCK)).toBe(false);
     expect(stay('truck', TRUCK, 'needle_speed'), 'that of the truck has not').toBe(true);
     expect(stay('truck', TRUCK, 'needle_air_front', 'needle_air_rear', 'needle_braking', 'needle_revs'), 'but it can show the air').toBe(false);
@@ -177,10 +181,16 @@ describe('the instruments on the screen', () => {
     expect(s.update(FRAME, car, 'seat', lens(), lines(back + 90))).toBe(false);
   });
 
-  it.each(['car', 'truck'] as const)('are away in the %s of the game only where all that they say can be read in the cabin', async (kind) => {
+  it('need a little more room in a 4x4, whose display has smaller letters', () => {
+    const least = (kind: VehicleKind) => Array.from({ length: 700 }, (_, k) => 400 + k).find((height) => !new DisplaySwitch().update(FRAME, vehicle(CAR, kind), 'seat', lens(), lines(height)))!;
+    expect(least('4x4') / least('car')).toBeGreaterThan(1.05);
+    expect(least('4x4')).toBeLessThan(720);
+  });
+
+  it.each(['car', 'suv', 'open4x4', 'truck'] as const)('are away in the %s of the game only where all that they say can be read in the cabin', async (kind) => {
     const own = await parkedHere(kind);
     const { object, views } = own;
-    const said = kind === 'car' ? ['needle_speed', 'needle_revs'] : ['needle_speed', 'needle_revs', 'needle_air_front', 'needle_air_rear', 'needle_braking'];
+    const said = kind !== 'truck' ? ['needle_speed', 'needle_revs'] : ['needle_speed', 'needle_revs', 'needle_air_front', 'needle_air_rear', 'needle_braking'];
     let [away, there] = [0, 0];
     for (const [width, height] of [[700, 420], [1024, 600], [1024, 768], [1280, 720], [1366, 657], [1920, 1080], [2560, 1080], [600, 900]] as const) {
       for (const seatView of [35, 40, 45, 50, 55, 62, 70, 80]) {
@@ -208,7 +218,7 @@ describe('the instruments on the screen', () => {
     }
     expect(away).toBeGreaterThan(20);
     expect(there).toBeGreaterThan(8);
-    const { start } = DIALS[kind === 'car' ? 'seatView' : 'truckSeatView'];
+    const { start } = DIALS[kind === 'truck' ? 'truckSeatView' : 'seatView'];
     for (const [width, height] of [[1280, 720], [1366, 657], [1536, 730], [1920, 1080]] as const) {
       const there = new DisplaySwitch().update(FRAME, own, 'seat', lens(width, height, start), lines(height, height * 0.85));
       expect(there, `${width} x ${height}, as the game begins`).toBe(false);

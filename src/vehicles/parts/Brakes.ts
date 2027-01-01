@@ -1,6 +1,7 @@
 /** Brakes: from the pedal to a holding torque on every wheel, with anti-lock control. */
 import { clamp } from '../../core/math';
 import type { Chassis } from './Chassis';
+import { isSealed } from './Tyre';
 
 export interface BrakeNumbers {
   /** Braking force of the whole car with the pedal on the floor if the tyres could hold it, in multiples of its weight. */
@@ -16,6 +17,8 @@ export interface BrakeNumbers {
     releaseRate: number; applyRate: number;
     /** m/s: slower than this the wheels may lock. */
     offBelow: number;
+    /** On loose ground a wheel may turn so many times as much slower than it rolls: what it pushes up in front of it helps to stop. */
+    loose?: number;
   };
 }
 
@@ -25,8 +28,10 @@ export interface BrakeHelp { readonly add: readonly number[]; readonly share: re
 export class Brakes {
   /** The anti-lock system is working under the driver's foot. */
   active = false;
-  /** For measurements: without anti-lock control. */
+  /** Without anti-lock control: for measurements, and for a 4x4 whose axle is locked. */
   locks = false;
+  /** What water on discs and pads leaves of it, 0 to 1. */
+  wet = 1;
   private pressure = 0;
   /** What anti-lock control leaves of the pressure at each wheel, 0 to 1. */
   private readonly left: number[];
@@ -52,11 +57,11 @@ export class Brakes {
     this.pressure += clamp(pedal - this.pressure, -dt / (n.lag * 0.6), dt / n.lag);
     this.active = false;
     wheels.forEach((w, i) => {
-      w.brake = this.pressure * this.weight * n.strength * (w.spec.brakeShare ?? 0) * w.spec.radius + help.add[i]!;
+      w.brake = this.pressure * this.weight * n.strength * (w.spec.brakeShare ?? 0) * w.spec.radius * this.wet + help.add[i]!;
       const pace = Math.abs(w.vx);
       const slip = pace > 0.1 ? 1 - Math.abs(w.spin * w.rolling) / pace : 0;
       if (w.brake > 0 && pace > abs.offBelow && w.load > 0 && !this.locks) {
-        const { best } = w.water;
+        const best = w.water.best * (abs.loose && !isSealed(w.surface) ? abs.loose : 1);
         if (slip > abs.release * best) left[i]! -= abs.releaseRate * dt;
         else if (slip < abs.apply * best && help.share[i] === 1) left[i]! += abs.applyRate * dt;
         left[i] = clamp(left[i]!, 0.02, 1);

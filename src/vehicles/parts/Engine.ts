@@ -21,6 +21,8 @@ export interface EngineNumbers {
 export const RPM = 60 / (2 * Math.PI);
 /** From this share of full torque on, the engine burns enough to overcome its own drag. */
 const FUELLED = 0.05;
+/** With a governor it gives all that it can when it is so much slower than it is asked to be, rpm. */
+const GOVERNS = 1000;
 /** The limiter gives the fuel back for no more than a hundredth of a second at a time. So it is still at work for so many seconds after it has cut it. */
 const LIMITS = 0.1;
 
@@ -33,13 +35,20 @@ export class Engine {
   private spark = 1;
   private cut = false;
   private limits = 0;
+  /** It has breathed water and stands still, whatever the driver does, until it is made ready again. */
+  drowned = false;
+  /**
+   * In the low range of a 4x4 the pedal does not ask for so much torque, but for a speed of the engine, rpm: it gives whatever that takes, up a ledge as on the level, and the vehicle crawls at one
+   * pace. Null: an ordinary pedal.
+   */
+  governor: number | null = null;
 
   constructor(readonly n: EngineNumbers) {
     this.spin = n.idleRpm / RPM;
   }
 
   get rpm(): number {
-    return this.spin * RPM;
+    return this.drowned ? 0 : this.spin * RPM;
   }
 
   reset(rpm = this.n.idleRpm): void {
@@ -48,6 +57,7 @@ export class Engine {
     this.spark = 1;
     this.cut = false;
     this.limits = 0;
+    this.drowned = false;
   }
 
   /** Once per tick. `wanted` is 0 to 1; `allowed` below 1 is traction control holding it back. */
@@ -55,7 +65,8 @@ export class Engine {
     const { n, rpm } = this;
     // at idle it opens the throttle itself, just enough not to stall
     const idling = clamp((n.idleRpm * 1.06 - rpm) / (n.idleRpm * 0.25), 0, 0.6);
-    const target = Math.max(table(n.pedal, wanted), idling);
+    const asked = this.governor === null ? table(n.pedal, wanted) : clamp((this.governor - rpm) / GOVERNS, 0, 1);
+    const target = this.drowned ? 0 : Math.max(asked, idling);
     this.opening += (target - this.opening) * damp(n.response, dt);
     this.spark = allowed;
     if (rpm > n.limitRpm) this.cut = true;
@@ -83,8 +94,8 @@ export class Engine {
   }
 
   /**
-   * How hard it works, for its sound: `torque` as a share of the most that it can give, 0 to 1, or of what it takes to turn it without fuel, 0 to -1. At the limiter, where that jumps between the two all the
-   * time, it is what the engine would do if it were allowed to.
+   * How hard it works, for its sound: `torque` as a share of the most that it can give, 0 to 1, or of what it takes to turn it without fuel, 0 to -1. At the limiter, where that jumps between the two
+   * all the time, it is what the engine would do if it were allowed to.
    */
   get load(): number {
     if (this.limited) return this.opening * this.spark;

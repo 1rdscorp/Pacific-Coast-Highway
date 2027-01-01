@@ -7,35 +7,45 @@
  * shadow picture of the vehicle itself tells where that is (render/CabinSun.ts).
  *
  * That picture is for an eye close by. From further away the shadows of the world will do. A cabin without that number is lit like everything else then.
+ *
+ * A cabin that is open to the sky is lit as the outside is: only the shares count there, because a footwell is dark without a roof too. And rain falls into it.
  */
 import * as THREE from 'three';
 import { shadowLook } from '../render/shadowLook';
-import { NO_RAIN } from '../world/atmosphere/wet';
+import { WET_GLSL } from '../world/atmosphere/wet';
 
 const INSIDE = /^interior(_|$)/;
 /** Share of the daylight that reaches a surface of which the model says nothing. */
 const USUAL_SHARE = 0.25;
-/** What the glass of the windows lets through. */
-const THROUGH_GLASS = 0.8;
+/** What the glass of the windows lets through. `open`, here and below: in a cabin that is open to the sky. */
+const THROUGH_GLASS = { closed: 0.8, open: 1 };
 /**
  * On Low the world has no shadows. From further away the sun is spread evenly there: a place gets so many times its share of the daylight. With this
  * number the inside is as bright on average as it is close by, seen from all around and for all headings.
  */
-const SPREAD = 0.55;
+const SPREAD = { closed: 0.55, open: 1 };
 /**
  * Whoever sits inside gets used to the dark. So the light in the shade counts for so much more, there is always a little of it, and the sun is a little
  * brighter too. From beside the vehicle the cabin looks darker.
  */
 const SEEN_FROM = { inside: { gain: 4.5, least: 0.8, sun: 1.25 }, outside: { gain: 1.8, least: 0.15, sun: 1 } };
+/** In the open nobody has to get used to anything. What little there is where no light falls comes from seats and doors, on which it does. */
+const OPEN = { gain: 1, least: 0.06, sun: 1 };
 /** At night eyes find their way in the dark of the cabin too, although it gets so little light: it counts for so much more then. */
-const NIGHT = 2.2;
+const NIGHT = { closed: 2.2, open: 1 };
 /** In there light comes from all sides and bounces about, so this share of it has no colour of its own any more, not even the sky's blue. */
-const MIXED = 0.85;
+const MIXED = { closed: 0.85, open: 0 };
+/**
+ * Rain gets to what has more than the first of these shares of the daylight, and wets it fully from the second one on. Seats, mats and plastic soak up so much of it, and never shine more than so.
+ */
+const RAIN = { from: 0.3, to: 0.75, porous: 0.5, grains: 0.34 };
 /** What looks white in the finished picture (WHITE_BALANCE in render/film.ts). */
 const WHITE = [1.05, 1, 0.94];
 
 /** One of the numbers above for the shader. */
-const seen = (what: keyof typeof SEEN_FROM.inside): string => `mix(${SEEN_FROM.outside[what].toFixed(2)}, ${SEEN_FROM.inside[what].toFixed(2)}, cabinInside)`;
+const either = ({ closed, open }: { closed: number; open: number }): string => `mix(${closed.toFixed(2)}, ${open.toFixed(2)}, cabinOpen)`;
+const seen = (what: keyof typeof OPEN): string => (
+  `mix(mix(${SEEN_FROM.outside[what].toFixed(2)}, ${SEEN_FROM.inside[what].toFixed(2)}, cabinInside), ${OPEN[what].toFixed(2)}, cabinOpen)`);
 
 /** Set by render/CabinSun.ts for all such materials together. */
 export const cabinUniforms = {
@@ -46,6 +56,8 @@ export const cabinUniforms = {
   cabinSeen: { value: 0 },
   /** 1 while the camera is inside. */
   cabinInside: { value: 0 },
+  /** 1 for a cabin that is open to the sky. */
+  cabinOpen: { value: 0 },
   /** 0 by day, and 1 when eyes have got used to the night. */
   cabinDark: { value: 0 },
   /**
@@ -76,14 +88,21 @@ vCabin = (cabinView * (modelMatrix * vec4(transformed, 1.0) + vec4(cabinFacing *
 #endif
 `;
 const FRAGMENT_HEAD = /* glsl */ `
-${NO_RAIN}
+${WET_GLSL}
 uniform highp sampler2DShadow cabinPicture;
-uniform float cabinSeen, cabinInside, cabinDark;
+uniform float cabinSeen, cabinInside, cabinOpen, cabinDark;
 uniform vec4 dashGlow[2];
 uniform vec3 dashFaces;
 varying vec3 vCabin;
 vec3 mixed(vec3 light) {
-  return mix(light, dot(light, vec3(0.2126, 0.7152, 0.0722)) * vec3(${WHITE.map((v) => v.toFixed(2)).join(', ')}), ${MIXED.toFixed(2)});
+  return mix(light, dot(light, vec3(0.2126, 0.7152, 0.0722)) * vec3(${WHITE.map((v) => v.toFixed(2)).join(', ')}), ${either(MIXED)});
+}
+/** What counts of the light of the sky where this share of it arrives, and so much of it for whoever looks at the surface there. */
+float daylight(float share) {
+  return share * ${either(THROUGH_GLASS)} * ${seen('gain')};
+}
+vec3 litBy(vec3 sky, float light) {
+  return mixed(sky) * ((light + ${seen('least')}) * mix(1.0, ${either(NIGHT)}, cabinDark));
 }
 /** Light of the instruments at a place in the scene. They are not small, and the light bounces about, so it also gets a little round corners. */
 vec3 instruments(vec3 place, vec3 normal) {
@@ -106,7 +125,7 @@ float cabinSun(float share) {
   #if defined(USE_SHADOWMAP) && NUM_SUN_LIGHT_SHADOWS > 0
     float sun = 1.0; // from further away the shadows of the world tell where it shines
   #else
-    float sun = share * ${SPREAD.toFixed(2)};
+    float sun = share * ${either(SPREAD)};
   #endif
   if (cabinSeen > 0.0) {
     vec2 size = vec2(textureSize(cabinPicture, 0));
@@ -123,8 +142,20 @@ float cabinSun(float share) {
     }
     sun = mix(sun, open / 25.0 * ${seen('sun')}, cabinSeen);
   }
-  return sun * ${THROUGH_GLASS.toFixed(2)};
+  return sun * ${either(THROUGH_GLASS)};
 }
+`;
+const SOAKS = /* glsl */ `
+if (cabinOpen * wetNow.x > 0.0) {
+  #ifdef USE_COLOR_ALPHA
+    float reached = smoothstep(${RAIN.from.toFixed(2)}, ${RAIN.to.toFixed(2)}, vColor.a);
+  #else
+    float reached = 1.0;
+  #endif
+  wetten(diffuseColor.rgb, roughnessFactor, ${RAIN.porous.toFixed(2)}, wetNow.x * reached);
+  roughnessFactor = max(roughnessFactor, ${RAIN.grains.toFixed(2)});
+}
+#include <lights_physical_fragment>
 `;
 const SHARE = /* glsl */ `
 #ifdef USE_COLOR_ALPHA
@@ -134,12 +165,12 @@ const SHARE = /* glsl */ `
   float share = ${USUAL_SHARE.toFixed(2)};
   bool indoors = cabinSeen > 0.5;
 #endif
-if (indoors) lampShare = share * ${THROUGH_GLASS.toFixed(2)}; // of the headlights of others
+if (indoors) lampShare = share * ${either(THROUGH_GLASS)}; // of the headlights of others
 `;
 const DAYLIGHT = /* glsl */ `
 if (indoors) {
-  float light = share * ${THROUGH_GLASS.toFixed(2)} * ${seen('gain')};
-  irradiance = mixed(irradiance) * ((light + ${seen('least')}) * mix(1.0, ${NIGHT.toFixed(2)}, cabinDark));
+  float light = daylight(share);
+  irradiance = litBy(irradiance, light);
   radiance = mixed(radiance) * light;
   mat3 toScene = mat3(viewMatrix);
   irradiance += instruments((geometryPosition - viewMatrix[3].xyz) * toScene, geometryNormal * toScene);
@@ -154,6 +185,7 @@ const patch: THREE.Material['onBeforeCompile'] = (shader) => {
   const lights = THREE.ShaderChunk.lights_fragment_begin;
   if (!lights.includes(SUN_INFO)) throw new Error(`three.js r${THREE.REVISION} changed how the sun is added up; cabinLight.ts needs a look`);
   shader.fragmentShader = FRAGMENT_HEAD + shader.fragmentShader
+    .replace('#include <lights_physical_fragment>', SOAKS)
     .replace('#include <lights_fragment_begin>', SHARE + lights.replace(SUN_INFO, `${SUN_INFO}\nif (indoors) directLight.color *= cabinSun(share);`))
     .replace('#include <lights_fragment_end>', DAYLIGHT);
 };

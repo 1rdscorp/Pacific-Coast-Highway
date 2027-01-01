@@ -18,7 +18,7 @@ import type { Catalog, Compass } from '../map/types';
 import type { Modes } from '../modes/Modes';
 import type { Live, Result, TaskMode } from '../modes/types';
 import { is4x4, type VehicleId } from '../vehicles/catalog';
-import type { Dash } from '../vehicles/Vehicle';
+import type { Dash, VehicleKind } from '../vehicles/Vehicle';
 import { Arrangement } from './Arrangement';
 import { ControlsPanel } from './controls/ControlsPanel';
 import { Departure } from './Departure';
@@ -67,15 +67,16 @@ export interface UiCallbacks {
 
 /** What the signs of the driving display say. The car's instruments get their readings through Ui.gauges(), and more often. */
 export interface HudState {
-  limitMph: number;
+  /** The speed limit, or null where nobody has put up a sign: on trails. */
+  limitMph: number | null;
   /** The vehicle is clearly faster than that. */
   tooFast: boolean;
   /** Nearest named place, or the name of the smaller road, and the Caltrans postmile. Only the highway has those: NaN elsewhere. */
   place: string;
   postmile: number;
   next: { name: string; miles: number } | null;
-  /** The delivery or the lesson that goes on, and where on the route it goes to. */
-  task: (Live & { goal: number }) | null;
+  /** The delivery, the lesson or the trail that goes on, and the place on the map where it goes to. */
+  task: (Live & { goal: { x: number; z: number } }) | null;
   autodrive: boolean;
   view: CameraMode;
   /** Whether speed, gears, gauges and warning lamps are on the screen. */
@@ -102,6 +103,8 @@ export interface HudState {
   dark: number;
 }
 
+/** The pages of the help panel that are about one kind of vehicle. */
+const ABOUT: Partial<Record<VehicleKind, string>> = { truck: 'Truck', '4x4': 'Off-Road' };
 /** Fog hides the scenery while a new picture quality is built, seconds. */
 const REBUILD_SECONDS = 1.6;
 /** Arrow keys can run through the quality choices; only the one they stop on is built. */
@@ -115,8 +118,8 @@ export class Ui {
   private overHelp = false;
   /** The controls screen shows the view from the driver's seat. */
   private seated = false;
-  /** The help panel has been opened at the page about the truck. */
-  private truckExplained = false;
+  /** The help panel has been opened at the page about these. */
+  private readonly explained = new Set<VehicleKind>();
   private readonly canvas = document.querySelector<HTMLCanvasElement>('#view')!;
   private readonly fog: Fog;
   private readonly loading: LoadingScreen;
@@ -531,10 +534,11 @@ export class Ui {
     if (panel === 'result') result.open(this.outcome!);
     else if (panel === 'map' && panelBefore !== 'map') map.open();
     else if (panel === 'help' && panelBefore !== 'help') {
-      // whoever drives the truck for the first time should first read what is different
-      const first = screen === 'driving' && this.display.vehicle === 'truck' && !this.truckExplained;
-      this.truckExplained ||= first;
-      help.open(first ? 'Truck' : undefined, panelBefore === 'controls');
+      // whoever drives the truck or a 4x4 for the first time should first read what is different
+      const { vehicle } = this.display;
+      const first = screen === 'driving' && vehicle && !this.explained.has(vehicle) ? ABOUT[vehicle] : undefined;
+      if (first) this.explained.add(vehicle!);
+      help.open(first, panelBefore === 'controls');
     } else if (panel === 'controls' && panelBefore !== 'controls') controls.open();
     else if (!panel && panelBefore && screen !== 'driving') this.focusBefore?.focus({ preventScroll: true });
     else if (!panel && this.input.front) this.takeFocus(); // or somebody who writes in the page around the game would go on writing here

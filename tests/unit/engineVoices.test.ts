@@ -49,7 +49,7 @@ async function stage(make: (context: VoiceContext) => Voice, truck = false) {
   const desk = new Desk(context as unknown as BaseAudioContext, {} as AudioNode);
   const vehicle = { speed: 0, engineName: truck ? 'truck' : 'sedan', engineNote: { rpm: 2000, load: 0.5, brake: 0, boost: 0.4, cut: false }, dash: truck ? { truck: {} } : {} };
   const heard = {
-    view: 'seat', enclosed: 1, away: 1, vehicle, traffic: [], conditions: { wet: 0 },
+    view: 'seat', enclosed: 1, /** the same in a closed car */ get aboard(): number { return (this as unknown as Heard).enclosed; }, away: 1, vehicle, traffic: [], conditions: { wet: 0 },
     ear: { x: 0, y: 1, z: 0, vx: 0, vy: 0, vz: 0, rightX: -1, rightZ: 0 }, body: { x: 0, y: 0.5, z: 0, aheadX: 0, aheadY: 0, aheadZ: 1, vx: 0, vy: 0, vz: 0 },
   } as unknown as Changing<Heard>;
   const voice = make({ desk, recordings: everyRecording });

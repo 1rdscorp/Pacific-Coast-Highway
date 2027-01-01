@@ -7,7 +7,7 @@ import type * as THREE from 'three';
 import type { CameraMode } from '../cameras/CameraRig';
 import { sightsOf, type Place } from '../cameras/Sights';
 import { latch } from '../ui/steady';
-import type { Vehicle } from '../vehicles/Vehicle';
+import { kindOf, type Vehicle, type VehicleKind } from '../vehicles/Vehicle';
 import { Switch } from './Switch';
 
 /** How high the view is: in pixels of the page, and in lines that are really drawn. A slow computer draws fewer than the page has. */
@@ -15,9 +15,11 @@ export interface Lines { page: number; drawn: number }
 
 /**
  * So many pixels large the display and the dial of the speedometer have to be on the page to be read: the root of their area. A letter of 8 mm on the
- * dashboard is six pixels high then. The display of the truck is wider than that of the car, but its letters are no larger.
+ * dashboard is six pixels high then. The display of the truck is wider than that of the car, but its letters are no larger. Those of the 4x4s are a little smaller.
  */
-const LEGIBLE: Record<'car' | 'truck', Record<string, number>> = { car: { display: 55, needle_speed: 63 }, truck: { display: 60, needle_speed: 63 } };
+const LEGIBLE: Record<VehicleKind, Record<string, number>> = {
+  car: { display: 55, needle_speed: 63 }, '4x4': { display: 66, needle_speed: 63 }, truck: { display: 60, needle_speed: 63 },
+};
 /** And at least so many lines have to be drawn for each of these pixels, or the letters are a blur. */
 const SHARP = 0.84;
 /** It is just easy enough to read at 1. Then it may get a little harder before the instruments come back. */
@@ -90,7 +92,7 @@ export class DisplaySwitch extends Switch {
  */
 function ease({ cockpit, dash }: Vehicle, places: readonly Place[], aspect: number, lines: number): number {
   if (!cockpit?.says.length) return 0;
-  const least = LEGIBLE[dash.truck ? 'truck' : 'car'];
+  const least = LEGIBLE[kindOf(dash)];
   return Math.min(...cockpit.says.map((name) => {
     const place = places.find((q) => q.name === name);
     if (!place || cut(place) > CUT) return 0;

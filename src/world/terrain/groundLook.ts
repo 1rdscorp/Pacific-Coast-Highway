@@ -121,6 +121,11 @@ export const LOOK = {
    */
   roadside: { solid: 0.25, fadesOver: 3.2, gone: [140, 320] },
   /**
+   * Trails: the colour of their soil (linear light), of the dust in the wheel tracks, and of fallen leaves. `gravel`: what the map calls so stony is the gravel of the road that a trail leaves. `bulge`: how much paler knobs are
+   * than hollows. And how deep a hollow lies, from -1 on a knob to 1, before rain stands in it, and fills it.
+   */
+  trail: { soil: [0.158, 0.118, 0.078], dust: [0.208, 0.163, 0.112], leaves: [0.11, 0.08, 0.05], gravel: [0.86, 0.98], bulge: 0.3, puddle: [0.2, 0.42] },
+  /**
    * The simple version used on Low: repeat sizes of the grain on loose ground, how that is turned (degrees), and on rock, how strongly its
    * light and dark show, and on loose rocks, which have no cracks as deep as those of a cliff; how far it pushes photo pixels about, and where it fades out. `gloss` is how smooth wet
    * ground gets at most.

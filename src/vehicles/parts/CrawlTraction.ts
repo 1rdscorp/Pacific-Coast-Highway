@@ -1,6 +1,6 @@
 /**
- * Traction control for crawling: with open differentials a wheel in the air or on ice takes all the turning away from the one that still grips. This brakes the one that spins, by itself. The differential
- * then hands as much torque as the brake holds to the other side, and no throttle is taken back. It is not as sure as a lock: the wheel has to spin first, and the brake eats power.
+ * Traction control for crawling: with open differentials a wheel in the air or on ice takes all the turning away from the one that still grips. This brakes the one that spins, by itself. The
+ * differential then hands as much torque as the brake holds to the other side, and no throttle is taken back. It is not as sure as a lock: the wheel has to spin first, and the brake eats power.
  */
 import { clamp } from '../../core/math';
 import type { Wheel } from './Wheel';

@@ -5,6 +5,7 @@
  */
 import { lerp, smoothstep } from '../core/math';
 import { RoadPath } from './RoadPath';
+import { noise } from './trail/obstacles';
 import type { TrailGrid } from './trail/TrailGrid';
 import type { BywayInfo, Difficulty, RoadChannel } from './types';
 
@@ -16,6 +17,13 @@ const FORKS = 0.5;
 /** On the asphalt of the other road it lies this far below that, and beside it this far above, metres: so one drives on only one of them, and feels no edge. RoadMaterial.ts sees to it that one also sees only one. */
 const UNDER = -0.04;
 const OVER = 0.006;
+/** A trail dives further under the asphalt, because it is drawn with the net of the land and nothing else hides it there: so deep, metres, and from there on out to the edge of it. The others go over from just inside the edge to this far out. */
+const DIVES = { deep: -0.3, from: -0.3, to: -0.05 };
+const MEETS = { deep: UNDER, from: -0.1, to: 0.5 };
+/** Its earth lies on the gravel beside the asphalt where the wheels drag it, and thins out in patches over so many metres, towards its own edges and the asphalt: there it goes under the gravel, by so much. */
+const THINS = { within: 1.5, under: -0.015, over: 0.015 };
+/** Where the other road is of dirt, it keeps off all of that but so much along its edge, metres. */
+const LIP = 1.2;
 
 export class Byway extends RoadPath {
   readonly id: string;
@@ -71,8 +79,17 @@ export class Byway extends RoadPath {
     const across = Math.abs(at.d);
     const share = 1 - smoothstep(0, this.joins ? JOINS : FORKS, across - other.edge(at.s, at.d));
     if (share <= 0) return own;
-    const paved = other.value(at.d < 0 ? 'paved_l' : 'paved_r', at.s);
-    return lerp(own, other.height(at.s, at.d) + lerp(UNDER, OVER, smoothstep(-0.1, 0.5, across - paved)), share);
+    const trail = this.kind === 'trail';
+    const paved = other.value(at.d < 0 ? 'paved_l' : 'paved_r', at.s) || (trail ? other.edge(at.s, at.d) - LIP : 0);
+    const { deep, from, to } = trail ? DIVES : MEETS;
+    const over = trail ? lerp(THINS.under, THINS.over, this.covers(s, d, across - paved)) : OVER;
+    return lerp(own, other.height(at.s, at.d) + lerp(deep, over, smoothstep(from, to, across - paved)), share);
+  }
+
+  /** Whether the earth of a trail lies on the gravel of the other road, 0 to 1. `out` is how far the asphalt is away. */
+  private covers(s: number, d: number, out: number): number {
+    const thick = Math.min(this.edge(s, d) - Math.abs(d), out) / THINS.within;
+    return smoothstep(0.1, 0.85, thick + 0.9 * (noise(2, s, d, 21) - 0.5) + 0.5 * (noise(1, s, d, 9) - 0.5));
   }
 }
 

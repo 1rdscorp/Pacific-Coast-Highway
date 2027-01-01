@@ -16,6 +16,8 @@ import { decodeHeights, decodeMaterials, openPack } from '../../src/map/decode';
 import { Ground } from '../../src/map/Ground';
 import { tileKey, type MapSection, type TileData } from '../../src/map/MapSection';
 import type { RoadPath } from '../../src/map/RoadPath';
+import { Creek } from '../../src/map/trail/Creeks';
+import { layNets } from '../../src/map/trail/layNets';
 import type { PackInfo, TileRef } from '../../src/map/types';
 import { COLLIDES, PhysicsWorld } from '../../src/physics/PhysicsWorld';
 import { StaticColliders } from '../../src/physics/StaticColliders';
@@ -24,7 +26,7 @@ import { createSedan } from '../../src/vehicles/Sedan';
 import type { Vehicle } from '../../src/vehicles/Vehicle';
 import type { WorldContext } from '../../src/world/context';
 import type { Byway } from '../../src/map/Byway';
-import { features, loadByways, loadRoad, manifest, readBuffer, SECTION_DIR } from './helpers';
+import { features, loadByways, loadRoad, manifest, readBuffer, SECTION_DIR, trailShapes } from './helpers';
 
 export const LANE = PHYSICS.autopilot.laneCenter;
 export const MPH = 0.44704;
@@ -56,6 +58,8 @@ export class TestSection {
   readonly events = new Emitter<{ add: TileData; remove: TileData }>();
   readonly manifest = manifest();
   readonly features = features();
+  readonly trails = trailShapes();
+  readonly creeks = (this.features.creeks ?? []).map((info) => new Creek(info));
   readonly refs = new Map<string, TileRef>();
   readonly loaded = new Set<PackInfo>();
   private readonly tiles = new Map<string, TileData>();
@@ -63,6 +67,7 @@ export class TestSection {
 
   private constructor(readonly road: RoadPath, readonly byways: readonly Byway[]) {
     for (const p of this.manifest.terrain.packs) for (const t of p.tiles) this.refs.set(tileKey(t[0], t[1], t[2]), t);
+    layNets(this);
   }
 
   /** Reads every pack into memory. `load()` and `stream()` then decide which ones the game can see. */

@@ -8,14 +8,13 @@ import { Cockpit } from '../../src/vehicles/Cockpit';
 import { CarDisplay } from '../../src/vehicles/cockpit/CarDisplay';
 import { FlatPiece } from '../../src/vehicles/cockpit/FlatPiece';
 import { MapScreen, type Here } from '../../src/vehicles/cockpit/MapScreen';
-import type { Pen } from '../../src/vehicles/cockpit/pen';
-import type { Picture } from '../../src/vehicles/cockpit/Sheet';
 import { Telltales } from '../../src/vehicles/cockpit/Telltales';
 import { TruckDisplay } from '../../src/vehicles/cockpit/TruckDisplay';
 import { warning } from '../../src/vehicles/cockpit/warnings';
 import { allDark, type Dash, type Lamp, type TruckDash } from '../../src/vehicles/Vehicle';
 import { TestTrack } from '../../tools/car/TestTrack';
 import { hasMap, loadRoad, manifest, repeat } from './helpers';
+import { drawing, drawings } from './pretendedPen';
 
 const DARK = allDark();
 const car = (more: Partial<Dash> = {}): Dash => ({
@@ -23,44 +22,9 @@ const car = (more: Partial<Dash> = {}): Dash => ({
 });
 const TRUCK: TruckDash = {
   air: { front: 120, rear: 118, applied: 0 }, lowAir: 60, mostAir: 150, drum: 160, fades: 480, half: 700,
-  engineBrake: 0, engineBrakeSteps: 3, retarding: false, trailer: 'on', oil: 40, boost: 5,
+  engineBrake: 0, engineBrakeSteps: 3, retarding: false, trailer: 'on', boost: 5,
 };
 const truck = (more: Partial<TruckDash> = {}, dash: Partial<Dash> = {}): Dash => car({ gear: 9, ...dash, truck: { ...TRUCK, ...more } });
-
-/** What a picture has where, millimetres from its left and its upper edge. Words are `long`, and are made narrower if that is more than `most`. */
-interface Drawing {
-  words: { text: string; x: number; long: number; most: number; colour: string }[];
-  fields: { x: number; width: number; colour: string }[];
-  symbols: { x: number; y: number }[];
-}
-/** Draws a picture `wide` millimetres wide with a pen that only takes notes. */
-function drawing(picture: Picture, wide: number, high = 66): Drawing {
-  // there is no page here to read symbols with
-  vi.stubGlobal('document', { createElement: () => ({ content: { firstElementChild: { children: [] } } }) });
-  vi.stubGlobal('Path2D', class {});
-  const out: Drawing = { words: [], fields: [], symbols: [] };
-  const own = {
-    font: '', fillStyle: '',
-    measureText: (text: string) => ({ width: text.length * Number(/([\d.]+)px/.exec(own.font)![1]) * 0.6 }), // as wide as the real letters, more or less
-    fillText: (text: string, x: number, _y: number, most = Infinity) => out.words.push({ text, x, long: own.measureText(text).width, most, colour: own.fillStyle }),
-    roundRect: (x: number, _y: number, width: number) => out.fields.push({ x, width, colour: own.fillStyle }),
-    translate: (x: number, y: number) => out.symbols.push({ x, y }),
-  };
-  picture.draw(new Proxy(own, { get: (pen, name) => Reflect.get(pen, name) ?? (() => {}) }) as unknown as Pen, wide, high);
-  return out;
-}
-
-/** How often a display would be drawn anew, if `at` tells what happens at every moment. */
-function drawings(display: CarDisplay | TruckDisplay, seconds: number, at: (t: number) => [mph: number, dash: Dash], fps = 60): number {
-  let [shown, count] = ['', 0];
-  for (let k = 0; k < seconds * fps; k++) {
-    display.update(1 / fps, ...at(k / fps));
-    const looks = display.looks();
-    if (looks !== shown) count++;
-    shown = looks;
-  }
-  return count;
-}
 
 describe('warnings in words', () => {
   it('come when something is wrong, the most important one first', () => {
@@ -324,6 +288,7 @@ describe.skipIf(!hasMap)('the navigation screen', async () => {
     expect(looks(0.05)).toMatch(/0$/);
     expect(looks(-0.05)).toMatch(/0$/);
     expect(looks(0, { next: null })).toBe('Near here||Mile 57.2|5:00 PM|0');
+    expect(looks(0, { next: null, postmile: NaN })).toBe('Near here|||5:00 PM|0'); // on a smaller road
   });
 
   it('has a clock with AM and PM, on the left where the driver of the truck sees it too, and draws it anew once a minute', () => {
@@ -355,7 +320,7 @@ describe.skipIf(!hasMap)('the navigation screen', async () => {
 
   it('shows where the vehicle is from the first moment that somebody looks at it, wherever it was the last time', () => {
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.236, 0.133).rotateY(Math.PI), new THREE.MeshStandardMaterial({ name: 'screen' }));
-    const cockpit = Cockpit.find(new THREE.Group().add(mesh), {})!;
+    const cockpit = Cockpit.find(new THREE.Group().add(mesh), {}, 'car')!;
     const place = () => (mesh.material as unknown as THREE.ShaderMaterial).uniforms.at!.value as THREE.Vector2;
     const [seat, behind] = [new THREE.Vector3(0.3, 0.2, -0.6), new THREE.Vector3(0, 2, -9)];
     const drive = (s: number, eye: THREE.Vector3) => {

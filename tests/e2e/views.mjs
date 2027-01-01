@@ -49,7 +49,7 @@ const prepare = () => page.evaluate(() => {
         view: g.cameras.mode, arranged: document.querySelector('.display').dataset.view, fov: g.camera.fov, near: g.camera.near,
         at: at.toArray(), left: (Math.atan2(way.x, way.z) * 180) / Math.PI, down: (-Math.asin(way.y) * 180) / Math.PI,
         eyes: g.vehicle.views.driver.toArray(), kept: localStorage.getItem('pch.view'), said: document.querySelector('.toast.shown')?.textContent ?? '',
-        shown: Object.fromEntries(['.dials', '.truck', '.lamps', '.limit', '.next', '.spot', '.mirror'].map((q) => [q.slice(1), shown(`.display ${q}`)])),
+        shown: Object.fromEntries(['.dials', '.truck', '.offroad', '.lamps', '.limit', '.next', '.spot', '.mirror'].map((q) => [q.slice(1), shown(`.display ${q}`)])),
       };
     },
   };
@@ -90,7 +90,7 @@ await press('Digit3');
 said.push((await press('Digit4', 200)).said);
 check('whoever stays in the view from all around reads how to look around there, but only once', said.join('|') === '|Drag to look around. Scroll to go closer or farther away.|', said);
 await press('Digit3');
-await run('g.around = 0;'); // somebody who has not read it yet
+await run('g.keys.around = 0;'); // somebody who has not read it yet
 const passing = [(await press('Digit4', 70)).said, (await press('KeyC')).said, (await press('Digit4', 70)).said];
 await run('g.ui.toasts.hide();');
 check('it goes when the view is left, and comes again for whoever had no time to read it', passing.join('|') === `${said[1]}||${said[1]}`, passing);
@@ -262,7 +262,7 @@ check('which stands on the road there', stands.onRoad && stands.wheelsDown === 4
 
 // ---------------------------------------------------------------- what is on the screen in the seat
 await run('await t.drive(16250);');
-const plates = ({ shown: { dials, truck, lamps } }) => [dials, truck, lamps].map(Number).join('');
+const plates = ({ shown: { dials, truck, offroad, lamps } }) => [dials, truck || offroad, lamps].map(Number).join('');
 v = await press('Digit1');
 check('with gauges that can be read the plates go away at once; speed limit, next landmark and place stay',
   plates(v) === '000' && v.shown.limit && v.shown.next && v.shown.spot, v);
@@ -463,7 +463,7 @@ const crowded = (aside = false) => run(`
   camera.updateMatrixWorld(true);
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
   const shown = (n) => n.checkVisibility({ visibilityProperty: true });
-  const PIECES = ['.next', '.tools', '.hint', '.auto', '.truck', '.dials', '.limit', '.lamps li', '.paddle', '.spot', '.mirror'];
+  const PIECES = ['.next', '.tools', '.hint', '.auto', '.truck', '.offroad', '.dials', '.limit', '.lamps li', '.paddle', '.spot', '.mirror'];
   const signs = [...PIECES.flatMap((q) => [...document.querySelectorAll('.display ' + q)]), document.querySelector('.toast')].filter(shown)
     .map((n) => ({ what: n.className || n.title || 'lamp', faint: !!n.closest('.faint'), car: !!n.closest('.car'), r: n.getBoundingClientRect() }));
   const both = (p, q, from, to) => Math.max(0, Math.min(p[to], q[to]) - Math.max(p[from], q[from]) - 0.5);
@@ -521,7 +521,7 @@ const crowded = (aside = false) => run(`
     const hidden = ({ r }) => instruments.reduce((sum, a) => sum + lap(a.r, r), 0) / ((r.right - r.left) * (r.bottom - r.top));
     return [
       ...(speed.left + speed.right > innerWidth || speed.bottom < innerHeight - 2 * rem ? ['instruments not in the corner'] : []),
-      ...instruments.filter((a) => /dials|truck|limit/.test(a.what) && onLane(a)).map((a) => a.what + ' on the road in a bend'), // the lamps come and go
+      ...instruments.filter((a) => /dials|truck|offroad|limit/.test(a.what) && onLane(a)).map((a) => a.what + ' on the road in a bend'), // the lamps come and go
       ...dials.filter((b) => innerWidth >= 1000 && hidden(b) > 0.25).map((b) => 'more than the edge of ' + b.what + ' covered'),
     ];
   };
@@ -535,9 +535,9 @@ const WINDOWS = [
   [360, 640], [480, 800], [640, 360], [700, 420], [800, 600], [1024, 600], [1024, 768], [1280, 720], [1366, 650],
   [1920, 1080], [2560, 1080], [2560, 1440], [3440, 1440],
 ];
-const HINTS = { car: 'The road is closed here: turn around, or press {map} to go somewhere else.', truck: 'Kingpin 28 in back, 11 in to the right. Slower!' };
+const HINTS = { car: 'The road is closed here: turn around, or press {map} to go somewhere else.', open4x4: 'Stuck? Press {winch} for the winch, or {reset} to get back on the trail', suv: 'Stuck? Hold {cableIn} to pull, or press {reset} to get back on the trail', truck: 'Kingpin 28 in back, 11 in to the right. Slower!' };
 const LAMPS = {
-  car: ['lowBeams', 'parkingBrake', 'stabilityOff', 'abs', 'stability'],
+  car: ['lowBeams', 'parkingBrake', 'stabilityOff', 'abs', 'stability'], open4x4: ['lowBeams', 'parkingBrake', 'stabilityOff', 'abs', 'stability'], suv: ['lowBeams', 'parkingBrake', 'stabilityOff', 'abs', 'stability'],
   truck: ['lowBeams', 'parkingBrake', 'antiLockOff', 'lowAir', 'hotBrakes', 'abs', 'stability'],
 };
 /** Puts everything on the screen that can be there at the same time. `instruments` and `mirrors` are what the player wants, or null if he leaves it to the game. */
@@ -559,15 +559,16 @@ const fill = async (vehicle, view, { fov, instruments = null, mirrors = false, t
     else ui.toasts.hide();`, { view, fov, instruments, mirrors, talk, hint: HINTS[vehicle], lamps: LAMPS[vehicle] });
 };
 await page.addStyleTag({ content: '.toast.toast.toast { transition: none; }' }); // it is in its place at once
-for (const vehicle of ['truck', 'car']) {
-  if (vehicle === 'car') await run('await g.setVehicle("car");');
+for (const vehicle of ['truck', 'suv', 'open4x4', 'car']) {
+  if (vehicle !== 'truck') await run('await g.setVehicle(arg);', vehicle);
   await run('await t.drive(16250);');
   const away = [];
   for (const [width, height] of WINDOWS) {
     await page.setViewportSize({ width, height });
     const wrong = [];
     const seat = [
-      {}, { talk: false }, { instruments: true }, ...[35, 45, 70, 80].flatMap((fov) => [{ fov }, { fov, instruments: true }]),
+      // in the lowest windows a wide view from the open 4x4 is full of hood, mirrors and dials, and leaves no room for a message as well
+      {}, { talk: false }, { instruments: true }, ...[35, 45, ...(vehicle === 'open4x4' && height <= 420 ? [] : [70, 80])].flatMap((fov) => [{ fov }, { fov, instruments: true }]),
       ...(vehicle === 'truck' ? [undefined, 45, 80] : []).flatMap((fov) => [{ mirrors: true, fov }, { mirrors: true, instruments: true, fov }]),
     ];
     for (const how of seat) {

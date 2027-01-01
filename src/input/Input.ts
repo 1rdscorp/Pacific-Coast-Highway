@@ -107,6 +107,8 @@ export class Input {
   private readonly second = new Set<string>();
   /** Parts that do nothing by themselves in this vehicle, but give others that meaning. */
   private readonly leads = new Set<string>();
+  /** What the parts of each device do in this vehicle, by its board. Worked out anew when the player changes something, or takes another vehicle. */
+  private readonly uses = new Map<string, readonly [Action, string[]][]>();
   /** Devices that were found in this frame, or while nobody was there. */
   private fresh: Device[] = [];
   /** The window has lost the keyboard, or was out of sight, since the last frame. */
@@ -123,7 +125,10 @@ export class Input {
     this.grips = new Grips(controls, this.devices, this.pressed);
     this.strangers = new Strangers(this.devices);
     this.learn();
-    controls.events.on('change', (board) => { if (board === 'keys') this.learn(); });
+    controls.events.on('change', (board) => {
+      this.uses.clear();
+      if (board === 'keys') this.learn();
+    });
     this.devices.events.on('found', (device) => this.fresh.push(device));
     const signal = this.stop.signal;
     window.addEventListener('keydown', (e) => {
@@ -179,6 +184,17 @@ export class Input {
   fit(vehicle: Driven): void {
     this.grips.lock = vehicle.steeringLock;
     this.grips.vehicle = kindOf(vehicle.dash);
+    this.uses.clear();
+  }
+
+  /** Pairs of buttons count only if what they do suits the vehicle: in the others the second button is free for what it does alone. */
+  private usesOf(board: string): readonly [Action, string[]][] {
+    let all = this.uses.get(board);
+    if (!all) {
+      all = (Object.entries(this.controls.of(board)) as [Action, string[]][]).map(([a, parts]) => [a, suits(a, this.vehicle) ? parts : parts.filter((part) => !leadOf(part))]);
+      this.uses.set(board, all);
+    }
+    return all;
   }
 
   /** Which one that is. */
@@ -288,7 +304,7 @@ export class Input {
     this.second.clear();
     this.leads.clear();
     for (const { board, kind } of this.pressed.boards()) {
-      const all = (Object.entries(this.controls.of(board)) as [Action, string[]][]).map(([a, parts]): [Action, string[]] => [a, suits(a, this.vehicle) ? parts : parts.filter((part) => !leadOf(part))]);
+      const all = this.usesOf(board);
       this.holdLeads(board, all);
       for (const [a, parts] of all) {
         const name = `${board} ${a}`;

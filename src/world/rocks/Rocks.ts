@@ -1,6 +1,6 @@
 /**
- * Draws the loose rocks around the camera: heaps at the foot of cliffs and cuts, scree, boulders in the surf and along pullouts. Where they lie is decided in scatter.ts
- * and RoadsideBoulders.ts. A handful of shapes is drawn many times, each in three levels of detail, of which one turns into the next bit by bit. Small rocks end sooner than large
+ * Draws the loose rocks around the camera: heaps at the foot of cliffs and cuts, scree, boulders in the surf, along pullouts, in creeks and on trails. Where they lie is decided in
+ * scatter.ts, RoadsideBoulders.ts, creekRocks.ts and trailRocks.ts. A handful of shapes is drawn many times, each in three levels of detail, of which one turns into the next bit by bit. Small rocks end sooner than large
  * ones, and all of them sink into the ground at the end of their reach.
  */
 import * as THREE from 'three';
@@ -15,10 +15,12 @@ import { Keepout } from '../plants/Keepout';
 import { RoadsideBoulders } from '../structures/RoadsideBoulders';
 import type { Terrain } from '../terrain/Terrain';
 import { makeGroundMaterial, makeGroundShadowMaterial, makeTileUniforms } from '../terrain/TerrainMaterial';
+import { CreekRocks } from '../trails/creekRocks';
+import { TrailRocks } from '../trails/trailRocks';
 import { noFarShadow } from './farShadows';
-import { LEAN, LEVELS, REFRESH, ROCK_SHAPE } from './rockShader';
+import { finer, LEAN, LEVELS, REFRESH, ROCK_SHAPE } from './rockShader';
 import { cornersOn, rockShape } from './rockShape';
-import { GRIDS, ROCK_SQUARE, Scatter, type Rock } from './scatter';
+import { GRIDS, ROCK_SQUARE, Scatter, SHAPES, type Rock } from './scatter';
 
 /** Squares are laid out while they are so much further away than their rocks are drawn, or these would pop up later, and kept until they are so much further away, metres. */
 const [AHEAD, KEEP] = [16, 60];
@@ -33,7 +35,7 @@ const PAD = 16;
 /** Colour of a rock whose cliff cannot be seen on the photo, 0 to 255. */
 const PLAIN = [158, 142, 118] as const;
 
-interface Batch {
+export interface Batch {
   mesh: THREE.Mesh<THREE.InstancedBufferGeometry>;
   count: number;
   /** Four numbers for each rock in every one: what they say is told in rockShader.ts. */
@@ -54,6 +56,9 @@ export class Rocks implements WorldPart, RockGround {
   private readonly group = new THREE.Group();
   /** For each level of detail one batch per shape. */
   private batches: Batch[][] = [];
+  /** Makes another batch of the simplest level of a shape, once the models are there. */
+  private more: ((shape: number) => Batch) | null = null;
+  private readonly handfuls: Batch[] = [];
   /** Corners of the simplest level of each shape, for the physics. */
   private outlines: Float32Array[] = [];
   /** By grid of scatter.ts and place: small stones are laid out later than large rocks, because they are not seen from so far. */
@@ -63,6 +68,10 @@ export class Rocks implements WorldPart, RockGround {
   private work: { place: Place; rocks: Rock[]; steps: Generator<void> } | null = null;
   /** Boulders along pullouts. Once they are there they stay. */
   private readonly boulders: RoadsideBoulders;
+  private readonly creekRocks: CreekRocks;
+  /** Likewise the rocks on trails, and whether more of them may come at once. */
+  private readonly trailRocks: TrailRocks;
+  private busy = false;
   private readonly rows: Square[] = [];
   private readonly scatter: Scatter;
   private readonly readPhoto: PhotoReader;
@@ -76,17 +85,20 @@ export class Rocks implements WorldPart, RockGround {
 
   constructor(private readonly ctx: WorldContext, terrain: Terrain, private readonly reach: GraphicsPreset['rocks']) {
     const { section, models, root, graphics } = ctx;
-    this.scatter = new Scatter(section, new Keepout(section.road, section.features, section.byways), reach.share);
+    this.scatter = new Scatter(section, new Keepout(section.road, section.features, section.byways, section.creeks), reach.share);
     this.boulders = new RoadsideBoulders(ctx);
+    this.creekRocks = new CreekRocks(ctx);
+    this.trailRocks = new TrailRocks(section.byways.flatMap(({ id, net }) => (net ? [{ net, obstacles: section.trails[id]?.obstacles ?? [] }] : [])), (shape) => this.corners(shape), reach.share);
     this.readPhoto = canvasReader(section);
     this.group.name = 'rocks';
     root.add(this.group);
     const { kind, uniforms } = terrain.style;
     const own = { ...makeTileUniforms(), uRockReach: { value: new THREE.Vector3(reach.perSize, reach.least, reach.most) } };
     const [material, shadow] = [makeGroundMaterial(kind, uniforms, own, ROCK_SHAPE), makeGroundShadowMaterial(uniforms, own, ROCK_SHAPE)];
-    Promise.all(Array.from({ length: reach.shapes }, (_, k) => models.get(`rock-${k + 1}`))).then((shapes) => {
+    Promise.all(Array.from({ length: SHAPES }, (_, k) => models.get(`rock-${k + 1}`))).then((shapes) => {
       const make = (level: number) => (shape: THREE.Group) => this.batch(shape, level, material, shadow, !!graphics.shadows);
       this.batches = LEVELS.map((_, level) => shapes.map(make(level)));
+      this.more = (shape) => make(LEVELS.length - 1)(shapes[shape % SHAPES]!);
       this.outlines = shapes.map((shape) => Float32Array.from(rockShape(shape, 2).attributes.position!.array));
       this.changed = true;
     }).catch((e: unknown) => console.error('There are no loose rocks:', e)).finally(() => (this.loading = false));
@@ -119,6 +131,16 @@ export class Rocks implements WorldPart, RockGround {
     cullByCopies(mesh, () => ({ places: batch.place, first: 0, step: 4, count: Math.min(batch.count, g.instanceCount) }), () => 2.6);
     noFarShadow(mesh);
     this.group.add(mesh);
+    return batch;
+  }
+
+  /** A few stones of one shape for somebody who moves them about by himself (trails/FlungStones.ts): he writes their numbers and tells how many there are. Null while the models have not arrived. */
+  handful(shape: number, many: number): Batch | null {
+    const batch = this.more?.(shape) ?? null;
+    if (!batch) return null;
+    while (batch.place.length < many * 4) this.grow(batch, (batch.place.length / 4) * 2);
+    batch.mesh.visible = false;
+    this.handfuls.push(batch);
     return batch;
   }
 
@@ -159,17 +181,17 @@ export class Rocks implements WorldPart, RockGround {
   /** The shapes have not been drawn once yet, or squares close by are without their rocks. */
   get missing(): boolean {
     const next = this.work?.place ?? this.waiting[this.waiting.length - 1];
-    return this.loading || (this.batches.length > 0 && this.warm > 0) || (!!next && next.away < NEAR);
+    return this.loading || this.busy || (this.batches.length > 0 && this.warm > 0) || (!!next && next.away < NEAR);
   }
 
   corners(shape: number): Float32Array | null {
-    return this.outlines[shape % this.outlines.length] ?? null; // as fill() does it
+    return this.outlines[shape] ?? null;
   }
 
   *near(x: number, z: number, reach: number, size: number): Generator<Rock> {
     for (const s of [...this.squares.values(), ...this.rows]) {
       if (distanceTo(s.x0, s.z0, { x, z }) > reach) continue;
-      for (const r of s.rocks) if (r.size >= size && Math.hypot(r.x - x, r.z - z) < reach) yield r;
+      for (const r of s.rocks) if ((r.size >= size || r.climb) && Math.hypot(r.x - x, r.z - z) < reach) yield r;
     }
   }
 
@@ -178,7 +200,14 @@ export class Rocks implements WorldPart, RockGround {
     const until = performance.now() + (this.missing ? WORK.hurry : WORK.driving);
     while ((this.work || this.waiting.length) && performance.now() < until) this.lay();
     const row = this.boulders.next(view);
-    if (row) this.line(row);
+    if (row) this.line(this.fewShapes(row));
+    const washed = this.creekRocks.next(view);
+    if (washed) this.line(washed);
+    do {
+      const rocks = this.loading ? null : this.trailRocks.next(); // how deep they lie depends on their shape
+      this.busy = !!rocks;
+      if (rocks) this.line(rocks);
+    } while (this.busy && performance.now() < until);
     if (!this.batches.length) return;
     if (this.changed || Math.hypot(view.x - this.at.x, view.y - this.at.y, view.z - this.at.z) > REFRESH) this.fill(view);
     if (this.warm > 0) this.warm--;
@@ -239,14 +268,20 @@ export class Rocks implements WorldPart, RockGround {
     if (!this.work.steps.next().done) return;
     const { place: { key, grid, x0, z0, tile }, rocks } = this.work;
     this.work = null;
-    rocks.sort((a, b) => b.size - a.size);
+    this.fewShapes(rocks).sort((a, b) => b.size - a.size);
     const colours = new Uint8Array(rocks.length * LOOKS);
     if (rocks.length) this.colour(x0, z0, tile, rocks, colours);
     this.squares.set(key, { grid, x0, z0, rocks, colours });
     this.changed ||= rocks.length > 0;
   }
 
-  /** Takes in the boulders of a pullout. */
+  /** Rocks of the land come in fewer shapes on the lower settings. Those on trails are the same everywhere. */
+  private fewShapes(rocks: Rock[]): Rock[] {
+    for (const r of rocks) r.shape %= this.reach.shapes;
+    return rocks;
+  }
+
+  /** Takes in the boulders of a pullout, or the rocks on a few metres of a trail. */
   private line(rocks: Rock[]): void {
     const squares = new Map<string, Rock[]>();
     for (const r of rocks) {
@@ -275,13 +310,15 @@ export class Rocks implements WorldPart, RockGround {
     rocks.forEach((r, n) => {
       const at = (within(r.from.z - z0 + PAD - 0.5, side - 1) * side + within(r.from.x - x0 + PAD - 0.5, side - 1)) * 4;
       const [red, green, blue] = [rgba[at]!, rgba[at + 1]!, rgba[at + 2]!];
-      const bare = rgba[at + 3] === 255 && red > green && red > 60; // leaves, shade and water say nothing about the rock
+      const bare = !r.colour && rgba[at + 3] === 255 && red > green && red > 60; // leaves, shade and water say nothing about the rock
       const o = n * LOOKS;
-      for (let c = 0; c < 3; c++) out[o + c] = bare ? 0.75 * [red, green, blue][c]! + 0.25 * PLAIN[c]! : PLAIN[c]!;
+      const plain = r.colour ?? PLAIN;
+      for (let c = 0; c < 3; c++) out[o + c] = bare ? 0.75 * [red, green, blue][c]! + 0.25 * PLAIN[c]! : plain[c]!;
       out[o + 3] = within(((r.ground - r.y) / r.size / Math.hypot(1, ...r.lean) + 1) * 127.5, 255);
       const k = (within((r.z - tile.z0) / tile.spacing, cells) * (cells + 1) + within((r.x - tile.x0) / tile.spacing, cells)) * 4;
       out.set([ground[k]!, ground[k + 1]!, ground[k + 2]!, sky[k]!], o + 4);
       out.set(r.lean.map((g) => within((g / LEAN + 1) * 127.5, 255)), o + 8);
+      if (r.colour) out[o + 10] = finer(r.size);
     });
   }
 
@@ -300,7 +337,7 @@ export class Rocks implements WorldPart, RockGround {
         const away = Math.hypot(r.x - view.x, r.y - view.y, r.z - view.z);
         if (away > reach) continue;
         const list = this.batches[LEVELS.findIndex((far) => away < r.size * far)]!;
-        const b = list[r.shape % list.length]!;
+        const b = list[r.shape]!;
         if (b.count * 4 === b.place.length) this.grow(b, b.count * 2);
         const o = b.count++ * 4;
         b.place[o] = r.x - ax;
@@ -333,7 +370,7 @@ export class Rocks implements WorldPart, RockGround {
   dispose(): void {
     for (const f of this.off) f();
     this.ctx.root.remove(this.group);
-    for (const { mesh } of this.batches.flat()) {
+    for (const { mesh } of [...this.batches.flat(), ...this.handfuls]) {
       mesh.geometry.dispose();
       (mesh.material as THREE.Material).dispose();
       mesh.customDepthMaterial?.dispose();

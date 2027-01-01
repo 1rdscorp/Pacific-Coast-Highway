@@ -29,6 +29,14 @@
 }
 .map-names button:hover { background: var(--white); }
 
+/* The signs of the trails */
+.map-trails button {
+  position: absolute; left: 0.45rem; top: -0.85rem; display: flex; align-items: center; gap: 0.3rem; height: 1.7rem; padding: 0.1rem 0.55rem 0.05rem 0.4rem; border: 0; border-radius: 0.85rem;
+  background: #ffffffd9; font-size: 0.95rem; font-weight: 600; line-height: 1; white-space: nowrap;
+}
+.map-trails button:hover { background: var(--white); }
+.map-trails .difficulty { width: 1.1rem; height: 1.1rem; margin: 0; }
+
 /* You are here: a dart that points the way the car faces. */
 .map-car { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
 .map-car::before, .map-car::after { content: ''; position: absolute; clip-path: polygon(50% 0, 100% 100%, 50% 80%, 0 100%); }

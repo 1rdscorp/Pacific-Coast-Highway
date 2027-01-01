@@ -44,6 +44,8 @@ stands only in `src/config/trafficModels.ts`, `public/models/models.json` and [M
 | Curlew | Tour bus | No vehicle for the road. An airplane |
 | Dowitcher | Travel trailer | Nothing |
 
+On the side of the SUV stands the word SCREE, where other makers put the name of a version: loose stones on a slope. No vehicle, version or off-road part of that name was found (looked up on January 1, 2027).
+
 ## The names of the trails
 
 Looked up on January 1, 2027, with at least two web searches each and in OpenStreetMap. The trails are invented, and so are their names.

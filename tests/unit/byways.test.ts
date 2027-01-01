@@ -1,4 +1,4 @@
-/** The smaller roads that leave the highway: do they lie on the land as they should, and can one drive on them, all the way and both ways? */
+/** The smaller roads that leave the highway, but for the trails (trails.test.ts): do they lie on the land as they should, and can one drive on them, all the way and both ways? */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Byway } from '../../src/map/Byway';
 import { Ground } from '../../src/map/Ground';
@@ -12,7 +12,7 @@ let byways: readonly Byway[];
 let section: TestSection;
 let ground: Ground;
 beforeAll(async () => {
-  [road, byways] = [await loadRoad(), await loadByways()];
+  [road, byways] = [await loadRoad(), (await loadByways()).filter(({ kind }) => kind !== 'trail')];
   section = (await TestSection.read()).loadAll();
   ground = new Ground(section as unknown as MapSection);
 }, 120_000);

@@ -112,10 +112,10 @@ void shadeGround() {
   land = mix(land, paint * (bright / dot(paint, LUMA)), max(own, cover.rock * strange.x));
   // from afar the edge of what waves wet would be a ruled line without a swing of its own
   float splash = (ragged - 0.5) * 1.6 + 0.35 * (${wave('vGroundAt.x + 0.6 * vGroundAt.y', 37)} + ${wave('vGroundAt.z', 61)});
-  land = mix(land, paint, low ? unlikePhoto(strip, splash, cover.rock, strange) : 0.85 * strip);
+  land = mix(land, paint, low ? unlikePhoto(max(strip, trodden), splash, cover.rock, strange) : 0.85 * max(strip, trodden));
   groundColor = land * tint;
   groundShine = shineOf(cover.rock);
-  if (rocky) groundColor = perches(groundColor * weathering(cover.rock), ragged);
-  if (low || wetNow.x > 0.0) wetGround(low ? wavesWet(cover.rock, up, splash) : 0.0, 1.0, 1.0 - grain.r, groundColor, groundRough);
+  if (rocky || trodden > 0.0) groundColor = perches(groundColor * weathering(cover.rock), ragged);
+  if (low || soaked > 0.0 || wetNow.x > 0.0) wetGround(low ? wavesWet(cover.rock, up, splash) : soaked, 1.0, 1.0 - grain.r, groundColor, groundRough);
   groundRough = max(groundRough, ${num(low.gloss)}); // there is no sky here to mirror, only two colours of light
 }`;

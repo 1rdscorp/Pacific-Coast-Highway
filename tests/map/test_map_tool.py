@@ -14,10 +14,12 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "map"))
-from pch_map import byways, about, searocks, shoreline, sideroads  # noqa: E402
+from pch_map import byways, about, creeks, kept, searocks, shoreline, sideroads, trails  # noqa: E402
+from pch_map.compose import Lattice, RoadField, carve  # noqa: E402
 from pch_map.config import Section  # noqa: E402
 
 SETTINGS = json.loads((ROOT / "tools/map/sections/big-sur.json").read_text())
+TRAILS = json.loads((ROOT / "tools/map/sections/big-sur.trails.json").read_text())
 
 
 class InFolder(unittest.TestCase):
@@ -217,9 +219,150 @@ class Byways(unittest.TestCase):
 
     def test_the_game_has_those_of_the_settings(self):
         section = json.loads((ROOT / "public/maps/big-sur/section.json").read_text())
-        self.assertEqual([(q["id"], q["name"]) for q in section["byways"]], [(q["id"], q["name"]) for q in SETTINGS["byways"]])
+        self.assertEqual([(q["id"], q["name"]) for q in section["byways"]], [(q["id"], q["name"]) for q in SETTINGS["byways"] + TRAILS["trails"]])
         for q in section["byways"]:
             self.assertTrue((ROOT / "public/maps/big-sur" / q["road"]["file"]).exists())
+
+
+class Trails(unittest.TestCase):
+    """Trails for 4x4s and the creeks that they cross, on a hillside that is made up: it climbs 60% to the east, and a creek comes down across it in a fold, over a hump of a metre."""
+
+    FORD = {"creek": "brook", "s": 70, "bed": 19.0, "deep": 0.3, "long": 6, "steep": 0.2}
+
+    def setUp(self):
+        n = 200
+        flat = {k: np.zeros(n) for k in ("slope_l", "slope_r", "gslope_l", "gslope_r")}
+        self.road = RoadField({"x": np.zeros(n), "z": np.arange(n) * 2.0, "y": np.full(n, 5.0), **flat, **{k: np.full(n, w) for k, w in (("paved_l", 4.0), ("paved_r", 4.0), ("gravel_l", 5.0), ("gravel_r", 5.0))}})
+        self.land = lambda x, z: 5 + 0.6 * np.maximum(np.asarray(x, float) - 5, 0) - 1.5 * np.exp(-((np.asarray(z, float) - 240) / 5) ** 2) \
+            + 2.5 * np.exp(-((np.asarray(x, float) - 60) / 1.5) ** 2)
+
+    def trail(self, **more):
+        return trails.build({"id": "t", "name": "T", "level": "medium", "line": [[0, 180], [12, 184], [22, 194], [27, 208], [29, 222], [30, 240], [31, 260], [33, 290], [36, 320]], **more}, self.road, None, self.land)
+
+    def test_is_no_steeper_than_its_class_and_leans_no_more(self):
+        for level, kind in trails.CLASSES.items():
+            r = self.trail(level=level)["r"]
+            grade = np.abs(np.diff(r["y"]) / 2)
+            self.assertLess(grade.max(), kind.steepest + 0.002, level)
+            self.assertGreater(grade.max(), kind.steepest * 0.9, level)
+            self.assertLessEqual(np.abs(r["slope_r"]).max(), kind.lean + 1e-9, level)
+            self.assertGreater(np.abs(r["slope_r"]).max(), kind.lean * 0.9, level)
+            self.assertLess(np.hypot(np.gradient(r["y"], 2), r["slope_r"]).max(), trails.TILTS + 0.05, level)
+            self.assertAlmostEqual(r["gravel_l"][60], kind.wide)
+
+    def test_begins_on_the_other_road_at_the_same_height(self):
+        r = self.trail()["r"]
+        self.assertAlmostEqual(abs(r["x"][0]), 4 - trails.EDGE, delta=0.3)
+        self.assertAlmostEqual(r["y"][0], 5, delta=0.05)
+        self.assertGreater(r["gravel_l"][0], trails.CLASSES["medium"].wide + 2)
+
+    def test_has_wider_and_level_places(self):
+        r = self.trail(places=[{"s": 90, "long": 16, "l": 8, "level": True}])["r"]
+        self.assertAlmostEqual(r["gravel_l"][45], 8, delta=0.1)
+        self.assertAlmostEqual(r["gravel_r"][45], trails.CLASSES["medium"].wide)
+        self.assertLess(np.abs(np.gradient(r["y"], 2)[43:48]).max(), byways.LEVEL + 0.03)
+
+    def brook(self, one, land=None):
+        settings = {"trails": [{"id": "t", "fords": [self.FORD]}], "creeks": [{"id": "brook", "width": 2.2, "depth": 0.2, "above": 0.05, "line": [[80, 240], [60, 240], [40, 240], [30, 240], [20, 240], [8, 240]]}]}
+        return creeks.creeks(settings, land or self.land, [one])
+
+    def test_water_never_rises_and_stands_level_in_a_ford(self):
+        one = self.trail(fords=[self.FORD])
+        at = int(self.FORD["s"] / 2)
+        np.testing.assert_allclose(one["r"]["y"][at - 1:at + 2], 19.0, atol=0.01)
+        [brook] = self.brook(one)
+        self.assertLessEqual(np.diff(brook["level"]).max(), 0)
+        on_it = np.hypot(*(brook["line"] - one["field"].p[at]).T) < 3.2
+        self.assertGreater(on_it.sum(), 5)
+        np.testing.assert_allclose(brook["level"][on_it], 19.3, atol=1e-6)
+
+    def test_the_bed_is_cut_into_the_land_but_not_into_the_trail(self):
+        one = self.trail(fords=[self.FORD])
+        water = self.brook(one)
+        z, x = np.meshgrid(np.arange(200, 281), np.arange(0, 91), indexing="ij")
+        lat = Lattice(self.land(x, z).astype(np.float32), 0, 200, 1)
+        carve(0, lat, one["field"], np.zeros(len(one["field"].p), bool))
+        before = lat.data.copy()
+        creeks.carve_creeks(0, lat, water, [one["field"]])
+        depth = water[0]["level"] - lat.at(*water[0]["line"].T)
+        self.assertGreater(depth[2:-2].min(), 0.03)
+        hit, f, d = one["field"].locate(x, z, 30)
+        on_it = (hit & (np.abs(d) < one["field"].edge(f, d))).reshape(x.shape)
+        np.testing.assert_array_equal(lat.data[on_it], before[on_it])
+        self.assertLess((lat.data - before).max(), 1.5)
+        sunk = one["field"].surface(f, d).reshape(x.shape) - lat.data
+        self.assertGreater(sunk[on_it].min(), trails.SINKS - 0.01)
+
+    def test_a_creek_on_a_side_slope_has_a_bank_below_it(self):
+        land = lambda x, z: 5 + 0.3 * np.asarray(x, float) - 0.25 * (np.asarray(z, float) - 240)
+        [brook] = self.brook(self.trail(fords=[self.FORD]), land)
+        z, x = np.meshgrid(np.arange(200, 281), np.arange(0, 91), indexing="ij")
+        lat = Lattice(land(x, z).astype(np.float32), 0, 200, 1)
+        creeks.carve_creeks(0, lat, [brook], [])
+        middle = slice(5, 20)                                       # above the ford
+        for side in (-1.5, 1.5):
+            beside = brook["line"][middle] + [0, side]
+            self.assertGreater((lat.at(*beside.T) - brook["level"][middle]).min(), -0.05, side)
+
+    def test_above_a_spring_the_land_stays_as_it_is(self):
+        land = lambda x, z: self.land(x, z) + 3.0 * np.maximum(np.asarray(x, float) - 76, 0)        # it comes out of the foot of a cliff
+        [brook] = self.brook(self.trail(fords=[self.FORD]), land)
+        z, x = np.meshgrid(np.arange(200, 281), np.arange(0, 91), indexing="ij")
+        lat = Lattice(land(x, z).astype(np.float32), 0, 200, 1)
+        before = lat.data.copy()
+        creeks.carve_creeks(0, lat, [brook], [])
+        np.testing.assert_array_equal(lat.data[x > 81], before[x > 81])      # it begins at x = 80
+        self.assertGreater(np.abs(lat.data - before)[x < 79].max(), 0.1)
+
+    def test_lie_where_the_settings_say_and_not_in_the_north(self):
+        section = json.loads((ROOT / "public/maps/big-sur/section.json").read_text())
+        made = {q["id"]: q for q in section["byways"] if q["kind"] == "trail"}
+        self.assertEqual({k: q["level"] for k, q in made.items()}, {q["id"]: q["level"] for q in TRAILS["trails"]})
+        for q in TRAILS["trails"]:
+            line = np.array(q["line"])
+            self.assertGreater(line[:, 1].min(), -5700, q["id"])
+            far = np.hypot(*np.diff(line, axis=0).T).sum()
+            self.assertAlmostEqual(made[q["id"]]["road"]["stations"] * 2, far, delta=12)
+
+
+class Kept(unittest.TestCase):
+    """What the quick step `trails` takes from the last build."""
+
+    def setUp(self):
+        self.sec = Section(raw=SETTINGS, cache=ROOT, out=ROOT / "public/maps/big-sur")
+        self.section, self.features = kept.last(self.sec)
+        self.have = {tuple(t[:3]) for p in self.section["terrain"]["packs"] for t in p["tiles"]}
+
+    def test_everything_stays_if_nothing_has_changed(self):
+        done = kept.tiles(self.sec, self.section, self.have, [])
+        self.assertEqual(set(done), self.have)
+        parts = sum(len(q) for t in done.values() for q in t[4:])
+        self.assertGreater(parts, 0.99 * sum(p["bytes"] for p in self.section["terrain"]["packs"]))
+
+    def test_tiles_near_a_line_are_made_again(self):
+        lines = kept.lines(self.sec, self.section, self.features)
+        self.assertEqual(len(lines), len(TRAILS["trails"]) + len(TRAILS["creeks"]))
+        done = kept.tiles(self.sec, self.section, self.have, lines)
+        x, z = lines[-1][0]
+        for lv in range(7):
+            at = (lv, int(x // (128 << lv)), int(z // (128 << lv)))
+            self.assertEqual(at in done, lv >= 4, at)
+        self.assertGreater(len(done), len(self.have) * 0.7)
+
+    def test_only_trails_bring_tiles_or_take_them_away(self):
+        reach = [60, 150, 480, 1500, 0, 0, 0]
+        line = np.array([[668.0, 1573.0], [700.0, 1560.0]])
+        here, far, new = (0, 5, 12), max(t for t in self.have if t[0] == 0), (3, -4, 11)
+        self.assertIn(here, self.have)
+        self.assertNotIn(new, self.have)
+        self.assertEqual(kept.steady(self.section, self.have - {here, far} | {new}, [line], reach), self.have - {here})
+
+    def test_so_are_those_beside_a_tile_that_came_or_went(self):
+        gone = next(t for t in sorted(self.have) if (0, t[1] + 1, t[2]) in self.have)
+        done = kept.tiles(self.sec, self.section, self.have - {gone}, [])
+        self.assertNotIn(gone, done)
+        self.assertNotIn((0, gone[1] + 1, gone[2]), done)
+        self.assertIn(max(self.have), done)
 
 
 if __name__ == "__main__":

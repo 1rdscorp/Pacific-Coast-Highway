@@ -17,6 +17,24 @@ turnout signs, and warnings for slow bends the survey has no sign for.
 The 45 mph limit between mileposts 58.2 and 63.3 dates from April 2026. Caltrans announced it as 5.1 miles from south of
 Coast Road to north of Garrapata Creek Bridge without giving mileposts, so its exact ends are an estimate.
 
+## The signs of the trails
+
+Trails are for 4x4s only, and say so. Their signs are drawn in `src/world/trails/trailFaces.ts`, and where they stand is written by hand in the map: `trails.json` has the guide signs (`turnoffs`) and the board
+(`board`), and START, FINISH and the checkpoints go by `from`, `to` and `checkpoints` of the same trail in `course.json`.
+
+| Sign | What it looks like |
+|---|---|
+| Guide signs on the highway and the Old Coast Road | White on brown, as for parks: the name, an arrow, the symbol for how difficult it is, and below it 4x4 ONLY |
+| The board, between the place where one lets air out of the tires and START | Painted planks on two posts: name, symbol, EASY, MEDIUM or DIFFICULT, miles, the `blurb` of the trail, and what it takes |
+| START and FINISH | A brown plate on either side of the trail. The clock starts and stops between them |
+| Checkpoints | Two slim posts of plastic with the number, the symbol and a yellow band |
+| Posts for the winch | Logs with a yellow band: see [OFFROAD.md](OFFROAD.md#the-winch) |
+
+The symbols are those of American trailheads: a green circle, a blue square and a black diamond. Names, trails and boards are invented.
+
+They stand 16 in beside the edge of the trail, wide plates grow away from it, and everything faces the place from which it is read. All faces and letters shine in headlights like those of the highway. Guide signs,
+boards, START and FINISH break off when a vehicle hits them, the posts of the checkpoints lie down and come back up, and the winch posts stand fast.
+
 ## When a vehicle hits one
 
 None of them stops a car dead, just as on the real highway:
@@ -41,5 +59,8 @@ Weights, strength and springiness are in `src/config/physics.ts` under `scenery.
 | `signs/post.glb`, `signs/postmile.glb` | `THICK` in `src/world/signs/BreakableSign.ts` (how thick the posts are) |
 | `roadside/sign-road-closed-ahead.glb` | `WARNING` in `src/world/structures/RoadsideClosures.ts`. Keep its posts straight and upright: the game cuts them at `stump` |
 | `roadside/delineator.glb` | `MARKERS` in `src/world/structures/RoadsideMarkers.ts` |
+| `trails/post.glb` | `BOARD` in `src/world/trails/TrailSigns.ts` |
+| `trails/marker.glb` | `MARKER` in `src/world/trails/MarkerPost.ts` |
+| `trails/winch-post.glb` | `POST` in `src/world/trails/WinchPosts.ts` |
 
 Sign plates may have any size; the game takes it from `public/signs/index.json`.

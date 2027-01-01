@@ -43,7 +43,7 @@ interface Part { copies: Copies; copy: number; now: THREE.Matrix4 }
 export class BreakableSign implements Breakable {
   readonly kind: 'sign' | 'paddle';
   readonly x: number;
-  readonly y: number;
+  y: number;
   readonly z: number;
   readonly yaw: number;
   readonly posts: Breakable['posts'];
@@ -62,7 +62,7 @@ export class BreakableSign implements Breakable {
     const { x, y, z, yaw, paddle } = layout;
     [this.x, this.y, this.z, this.yaw] = [x, y, z, yaw];
     this.kind = paddle ? 'paddle' : 'sign';
-    this.posts = layout.posts.map((p) => ({ x: p.x, z: 0, top: p.top - y, thick: THICK[this.kind] }));
+    this.posts = layout.posts.map((p) => ({ x: p.x, z: 0, top: p.top - y, thick: layout.thick ?? THICK[this.kind] }));
     this.plates = layout.plates.map(({ plate: { width, height, shape }, y: middle, z: front }) => {
       return { x: 0, y: middle - y, z: front, width, height, diamond: shape === 'diamond' };
     });
@@ -89,6 +89,19 @@ export class BreakableSign implements Breakable {
     turn.setFromAxisAngle(UP, this.yaw);
     at.set(across, 0, front).applyQuaternion(turn).add(size.set(this.x, y, this.z));
     return new THREE.Matrix4().compose(at, turn, size.set(width, height, width && 1));
+  }
+
+  /** Moves all of it up or down, when the height of the ground there is known better than it was. */
+  seat(y: number): void {
+    const up = y - this.y;
+    if (this.broken || up === 0) return;
+    this.y = y;
+    for (const p of this.layout.posts) {
+      p.foot += up;
+      p.top += up;
+    }
+    for (const { copies, copy } of [...this.moving, ...this.left.stumps, ...this.left.splinters]) copies.matrices[copy]!.elements[13]! += up;
+    this.stand();
   }
 
   cut(heights: number[]): void {

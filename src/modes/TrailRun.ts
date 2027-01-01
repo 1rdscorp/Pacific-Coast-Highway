@@ -1,4 +1,7 @@
-/** A trail against the clock: from its first sign past every checkpoint to the last one. Nothing costs points there, but being put back on the trail costs time. */
+/**
+ * A trail against the clock: from its first sign past every checkpoint to the last one. Nothing costs points there, but being put back on the trail costs time. Whoever turns into a trail in Free Drive gets
+ * the same clock without having asked for it. So that run ends without a word when he leaves the trail, or turns around.
+ */
 import { TRAIL } from '../config/modes';
 import type { Byway } from '../map/Byway';
 import type { VehicleId } from '../vehicles/catalog';
@@ -13,49 +16,58 @@ export class TrailRun implements Session {
   readonly id: string;
   readonly title: string;
   readonly start: StartSpec;
-  readonly goal: number;
   readonly cones: readonly Spot[] = [];
   readonly news: string[] = [];
   readonly live: Live & { trail: TrailLive };
   over: Session['over'] = null;
+  left = false;
   /** The checkpoints, and behind them the finish. */
   private readonly gates: readonly number[];
-  private runs = false;
   private at = 0;
   private seconds = 0;
   private backs = 0;
   private astray = 0;
   private steepest = 0;
-  /** Where he was in the last frame, metres along the trail. */
+  /** Where he was in the last frame, and the furthest that he has come, metres along the trail. */
   private last: number | null = null;
+  private furthest = 0;
 
-  constructor(private readonly spec: TrailSpec, readonly road: Byway, readonly vehicle: VehicleId, best: number | null) {
+  constructor(private readonly spec: TrailSpec, readonly road: Byway, readonly vehicle: VehicleId, best: number | null, readonly joined = false) {
     this.id = spec.id;
     this.title = road.name;
     this.start = { ...spec.stop, direction: 1, byway: road.id };
-    this.goal = spec.to;
     this.gates = [...spec.checkpoints.map(({ s }) => s), spec.to];
     this.live = {
       next: road.name, metres: spec.from, left: null, score: 100, hint: null,
-      trail: { difficulty: road.level ?? 'easy', at: 0, of: spec.checkpoints.length, seconds: 0, best },
+      trail: { difficulty: road.level ?? 'easy', runs: false, at: 0, of: spec.checkpoints.length, seconds: 0, best },
     };
+  }
+
+  /** The next gate. */
+  get goal(): number {
+    return this.live.trail.runs ? this.gates[Math.min(this.at, this.gates.length - 1)]! : this.spec.from;
   }
 
   update(m: Moment): void {
     if (this.over) return;
+    if (this.joined && this.leaves(m)) {
+      this.left = true;
+      return;
+    }
     const { live, gates, spec } = this;
     const last = this.last ?? m.s;
     this.last = m.s;
     const near = Math.abs(m.d) < this.road.edge(m.s, m.d) + TRAIL.beside;
     const passes = (gate: number): boolean => near && last < gate && m.s >= gate && m.s - last < TRAIL.jump;
-    if (!this.runs) {
+    if (!live.trail.runs) {
       live.metres = Math.max(0, spec.from - m.s);
       live.hint = 'The clock starts at the sign.';
       if (!passes(spec.from)) return;
-      this.runs = true;
+      live.trail.runs = true;
       this.news.push('Go!');
     }
     this.seconds += m.dt;
+    this.furthest = Math.max(this.furthest, m.s);
     const { dash: { offroad } } = m.vehicle;
     if (offroad && !m.vehicle.upset) this.steepest = Math.max(this.steepest, Math.abs(offroad.pitch), Math.abs(offroad.roll));
     const gate = gates[this.at]!;
@@ -71,6 +83,12 @@ export class TrailRun implements Session {
     live.hint = this.hint(m, gates[this.at]!);
   }
 
+  /** Far beside the trail, far beyond a checkpoint that he has not passed, or on his way back. */
+  private leaves({ s, d, direction }: Moment): boolean {
+    if (Math.abs(d) > TRAIL.gone || (direction < 0 && s < this.spec.from)) return true;
+    return this.live.trail.runs && (s > this.goal + TRAIL.gone || s < this.furthest - TRAIL.gone);
+  }
+
   private hint(m: Moment, gate: number): string | null {
     if (this.astray > TRAIL.astray) return 'You have left the trail. Press {reset} to get back on it.';
     const name = this.at < this.spec.checkpoints.length ? 'checkpoint' : 'finish';
@@ -80,10 +98,12 @@ export class TrailRun implements Session {
 
   /** Where that is the game knows best: the last place where the vehicle stood well. */
   putBack(): StartSpec | null {
-    if (!this.runs) return this.start;
+    if (!this.live.trail.runs) return this.joined ? null : this.start;
     this.backs++;
     this.seconds += TRAIL.putBack;
+    this.news.push(`Back on the trail: +${TRAIL.putBack} seconds`);
     this.last = null;
+    this.furthest = 0; // from there on he may go back as far as he was put back
     return null;
   }
 

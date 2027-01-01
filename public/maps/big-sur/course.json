@@ -150,5 +150,60 @@
       "counts": ["Cones", "Changing between forward and reverse more often than you need", "Time: two and a half minutes of moving"],
       "tip": "Go very slowly and steer a lot. The view from all around, {viewOrbit}, shows every cone."
     }
+  ],
+  "trails": [
+    {
+      "id": "fog-meadow",
+      "blurb": "Smooth dirt, gentle hills, shallow creeks",
+      "advice": "4H is enough: {driveMode}. Go through water at a walk.",
+      "stop": {"s": 34, "d": -5.5},
+      "from": 54,
+      "checkpoints": [
+        {"s": 229, "name": "Old grade"},
+        {"s": 488, "name": "First ford"},
+        {"s": 759, "name": "Knoll"},
+        {"s": 949, "name": "Bridge view"},
+        {"s": 1428, "name": "Ridge top"},
+        {"s": 1798, "name": "Meadow bench"},
+        {"s": 1957, "name": "Second ford"},
+        {"s": 2173, "name": "Low turn"}
+      ],
+      "to": 2368
+    },
+    {
+      "id": "steelhead-crossing",
+      "blurb": "Ruts, loose rock, steep climbs, a river",
+      "advice": "Let air out of the tires, {tirePressure}, and take the steep parts in 4L, {driveMode}.",
+      "stop": {"s": 40, "d": -6.5},
+      "from": 56,
+      "checkpoints": [
+        {"s": 446, "name": "River bank"},
+        {"s": 500, "name": "Far bank"},
+        {"s": 695, "name": "Canyon"},
+        {"s": 1000, "name": "First bench"},
+        {"s": 1290, "name": "Spur"},
+        {"s": 1495, "name": "Old track"},
+        {"s": 1840, "name": "Grass slope"}
+      ],
+      "to": 2108
+    },
+    {
+      "id": "condor-ladder",
+      "blurb": "Steps of rock, side slopes, high ledges",
+      "advice": "Nothing gets up here without 4L, {driveMode}, and lockers, {lockers}. Go slowly, and pick your line.",
+      "stop": {"s": 46, "d": 6},
+      "from": 64,
+      "checkpoints": [
+        {"s": 204, "name": "Foot of the ridge"},
+        {"s": 369, "name": "First ledges"},
+        {"s": 529, "name": "Notch"},
+        {"s": 655, "name": "Ravine"},
+        {"s": 760, "name": "Shelf"},
+        {"s": 893, "name": "Crest"},
+        {"s": 988, "name": "Saddle"},
+        {"s": 1108, "name": "Upper crest"}
+      ],
+      "to": 1222
+    }
   ]
 }

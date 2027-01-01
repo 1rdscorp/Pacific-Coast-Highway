@@ -16,7 +16,7 @@ from PIL import Image
 from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinates, minimum_filter1d, uniform_filter
 from scipy.spatial import cKDTree
 
-from . import fetch, surf
+from . import creeks, fetch, kept, surf
 from .about import about
 from .byways import byways, covers, opened, write as write_byways
 from .compose import VERGE, RoadField, build_levels
@@ -24,11 +24,13 @@ from .config import LEVELS, PACK_RINGS, STATION, TILE_CELLS, TILE_VERTS, tile_si
 from .osm import Osm
 from .rockpaint import RockPaint
 from .sideroads import along_byway, bare_land, side_roads
+from .trails import settings, trails
 
 VERSION = 1
 HEIGHT_STEP = [0.01, 0.02, 0.03, 0.06, 0.12, 0.25, 0.5]     # metres per stored unit, by level
 REACH = [52, 170, 620, 1800, 4600, 9500, 1e9]              # a tile exists if the road passes this close
 BYWAY_REACH = [30, 150, 480, 1500, 0, 0, 0]                 # the same for the smaller roads: the coarse levels are there anyway
+TRAIL_REACH = [60, 150, 480, 1500, 0, 0, 0]                 # and for trails: a 4x4 that has left one still drives on fine ground
 # Rocks in the sea are small and stand alone, so they get finer tiles than the land at their distance. By level: how close the
 # road must pass, and the least area (square metres) and height (metres) of a rock that is worth it
 ROCK_REACH = {0: (260, 400, 4), 1: (620, 60, 2), 2: (1800, 60, 2)}
@@ -165,8 +167,8 @@ def deflate(raw):
     return c.compress(raw) + c.flush()
 
 
-def materials(h, step, im, sea_rock):
-    """Weights per height sample: rock, sand, bare earth, and how green and bushy the cover is. `sea_rock` marks samples on rocks in the sea."""
+def materials(h, step, im, sea_rock, trodden):
+    """Weights per height sample: rock, sand, bare earth, and how green and bushy the cover is. `sea_rock` marks samples on rocks in the sea, `trodden` is the share of each that is a trail or the bed of a creek."""
     gy, gx = np.gradient(h, step)
     slope = np.hypot(gx, gy)[1:-1, 1:-1]
     z = h[1:-1, 1:-1]
@@ -185,6 +187,8 @@ def materials(h, step, im, sea_rock):
     earth = bare * (1 - rock) * (1 - sand)
     if sea_rock.any():                      # the photo shows them in foam or in their own shadow
         rock, sand, earth, green = np.where(sea_rock, 1, rock), *(np.where(sea_rock, 0, v) for v in (sand, earth, green))
+    if trodden.any():
+        rock, sand, green, earth = *(v * (1 - trodden) for v in (rock, sand, green)), np.maximum(earth, trodden)
     q = np.stack([rock, sand, earth, green], -1)
     return np.round(np.clip(q, 0, 1) * 15).astype(np.uint8)
 
@@ -240,7 +244,8 @@ def _tile(job):
     q = (np.arange(TILE_VERTS)) * step
     zz, xx = np.meshgrid(z0 + q, x0 + q, indexing="ij")
     im = photos.read(x0 - step / 2, z0 - step / 2, TILE_VERTS * step, TILE_VERTS)
-    mb = deflate(np.moveaxis(materials(h, step, im, _W["rocks"].bare(xx, zz)), 2, 0).tobytes())
+    trodden = np.maximum.reduce([paint.share(xx, zz) for paint in _W["bare"]]) if lv <= 3 else np.zeros(xx.shape)
+    mb = deflate(np.moveaxis(materials(h, step, im, _W["rocks"].bare(xx, zz), trodden), 2, 0).tobytes())
     pb = b""
     if has_photo:
         px = PHOTO_PX
@@ -299,6 +304,31 @@ class RoadPaint:
         return (out * (1 - t) + col * t).reshape(rgb.shape)
 
 
+class TrailPaint:
+    """Draws the trails into the photo, for whoever sees them from afar: close by the game covers them with ground of its own. Plants keep away from them because of it, too."""
+
+    EARTH = np.array([171, 143, 112], np.float32)       # after the tone curve of the game (landTone.ts) this is the colour that it gives to trodden earth
+    SOFT = 0.5                                          # its edge is so many metres wide
+    MOST = 0.85                                         # some of the photo stays: nobody rakes a trail
+
+    def __init__(self, fields):
+        self.fields = fields
+
+    def share(self, xx, zz):
+        """How much of each place is trail, 0 to 1."""
+        most = np.zeros(xx.size)
+        for one in self.fields:
+            if creeks.far(one.tree, xx, zz, 16.0):
+                continue
+            hit, f, d = one.locate(xx, zz, 16.0)
+            most = np.maximum(most, np.where(hit, np.clip((one.edge(f, d) - np.abs(d)) / self.SOFT, 0, 1), 0))
+        return most.reshape(xx.shape)
+
+    def __call__(self, rgb, xx, zz):
+        share = self.share(xx, zz)[..., None] * self.MOST
+        return rgb * (1 - share) + self.EARTH * share
+
+
 def _sample_photo(self, x, z):
     e, n = self.sec.to_utm(x, z)
     g = self.src[2]
@@ -340,7 +370,8 @@ def _passes(tree, reach, cx, cz, size):
     return np.hypot(max(abs(q[0] - cx) - size / 2, 0), max(abs(q[1] - cz) - size / 2, 0)) <= reach
 
 
-def build(sec):
+def build(sec, everything=True):
+    """The whole step, or only what a change of the trails has touched: see kept.py."""
     r = dict(np.load(sec.cache / "route.npz"))
     f = dict(np.load(sec.cache / "features.npz"))
     feats = json.loads((sec.cache / "features.json").read_text())
@@ -349,15 +380,17 @@ def build(sec):
         r[k] = f[k]
     road, osm, land = RoadField(r), Osm(fetch.osm(sec), sec.crs), bare_land(sec)
     small = byways(sec, osm, land, road)
-    fields = [one["field"] for one in small]
-    levels, mainland = build_levels(sec, road, feats["bridges"], fields)
+    rough = trails(sec, land, road, small)
+    water = creeks.creeks(settings(sec), lambda x, z: land(x, z) - sec.sea, rough)
+    fields = [one["field"] for one in small + rough]
+    levels, mainland = build_levels(sec, road, feats["bridges"], fields, water)
 
     # which tiles exist
     e0, n0, e1, n1 = fetch.sec_full_bounds(sec)
     x0, z1 = sec.to_game(e0, n0)
     x1, z0 = sec.to_game(e1, n1)
     tree = cKDTree(road.p[::4])
-    small_tree = cKDTree(np.concatenate([one.p[::4] for one in fields])) if fields else None
+    others = [(cKDTree(np.concatenate([one["field"].p[::4] for one in group])), reach) for group, reach in ((small, BYWAY_REACH), (rough, TRAIL_REACH)) if group]
     rocks = levels[0].rocks
     rock_tiles = _rock_tiles(rocks, tree)
     fetch.naip_squares(sec, "rocks05", {(i, j) for lv, i, j in rock_tiles if lv == 1} - fetch.road_squares(sec))
@@ -372,7 +405,7 @@ def build(sec):
                     continue
                 cx, cz = (i + 0.5) * size, (j + 0.5) * size
                 if (lv, i, j) not in rock_tiles:
-                    if not (_passes(tree, REACH[lv], cx, cz, size) or (small_tree and _passes(small_tree, BYWAY_REACH[lv], cx, cz, size))):
+                    if not (_passes(tree, REACH[lv], cx, cz, size) or any(_passes(near, reach[lv], cx, cz, size) for near, reach in others)):
                         continue
                 if lv < 3 and not lat.contains(i * size, j * size, (i + 1) * size, (j + 1) * size):
                     continue
@@ -380,15 +413,24 @@ def build(sec):
                 if w.max() < (-3.0 if lv < 5 else -30.0):        # nothing but open water
                     continue
                 have.add((lv, i, j))
+    done = {}
+    if not everything:
+        section, features = kept.last(sec)
+        lines = kept.lines(sec, section, features) + [one["field"].p for one in rough] + [one["line"] for one in water]
+        if not lines:
+            raise SystemExit("This section has no trails: nothing to do")
+        have = kept.steady(section, have, lines, TRAIL_REACH)
+        done = kept.tiles(sec, section, have, lines)
+        print(f"  {len(done)} of {len(have)} tiles stay as they are")
     print("  tiles per level:", [sum(1 for t in have if t[0] == lv) for lv in range(LEVELS)])
 
+    bare = [TrailPaint([one["field"] for one in rough]), creeks.Paint(water)]
     shared = {"sec": sec, "levels": levels, "rocks": rocks, "photos": photos, "have": have,
-              "paint": [RoadPaint(road, photos, f["on_bridge"])] + [RoadPaint(one, photos, np.zeros(len(one.p), bool)) for one in fields],
+              "paint": [RoadPaint(road, photos, f["on_bridge"])] + [RoadPaint(one["field"], photos, np.zeros(len(one["field"].p), bool)) for one in small] + bare, "bare": bare,
               "rock_paint": RockPaint(rocks, lambda x, z: tidy_photo(photos.sample(x, z)[None], None)[0])}
-    jobs = sorted((lv, i, j, lv > 0) for lv, i, j in have)
+    jobs = sorted((*t, t[0] > 0) for t in have if t not in done)
     _init(shared)                                             # forked workers inherit this without copying
     import multiprocessing as mp
-    done = {}
     with ProcessPoolExecutor(4, mp_context=mp.get_context("fork")) as ex:
         for res in ex.map(_tile, jobs, chunksize=8):
             done[res[0][:3]] = res
@@ -439,11 +481,14 @@ def build(sec):
     for old in packs_dir.glob("*.bin"):
         if f"packs/{old.name}" not in {p["file"] for p in packs}:
             old.unlink()
-    sea = surf.write(sec, mainland, levels[1], fetch.load_grid(sec.cache / "naip_near1.npy"), road.p)
-    write_road(sec, r, f, feats, levels, road, packs, sea, side_roads(sec, osm, r["x"], r["z"], f["postmile"], land), small)
+    if everything:
+        sea = surf.write(sec, mainland, levels[1], fetch.load_grid(sec.cache / "naip_near1.npy"), road.p)
+    else:
+        sea = {k: section[k] for k in ("shore", "surf") if k in section}
+    write_road(sec, r, f, feats, levels, road, packs, sea, side_roads(sec, osm, r["x"], r["z"], f["postmile"], land), small, rough, water)
 
 
-def write_road(sec, r, f, feats, levels, road, packs, sea, short, small):
+def write_road(sec, r, f, feats, levels, road, packs, sea, short, small, rough, water):
     n = len(r["x"])
     # terrain height where the road mesh ends, so its skirt lands exactly on the ground
     verge = {}
@@ -474,7 +519,7 @@ def write_road(sec, r, f, feats, levels, road, packs, sea, short, small):
     signs = []
     for q in feats["signs"]:
         x, z = pos(q["i"], q["side"], q["d"])
-        if covers(small, x, z):
+        if covers(small + rough, x, z):
             continue
         t = road.t[q["i"]]
         y = float(np.ravel(levels[0].at(x, z))[0])
@@ -506,13 +551,14 @@ def write_road(sec, r, f, feats, levels, road, packs, sea, short, small):
                         "low": [round(float(v), 1) for v in low]})
     features = {
         "landmarks": landmarks, "bridges": bridges, "signs": signs, "buildings": bld,
-        "guardrails": [{"side": q["side"], "s0": q["i0"] * STATION, "s1": q["i1"] * STATION} for q in opened(feats["guardrails"], small, road)],
+        "guardrails": [{"side": q["side"], "s0": q["i0"] * STATION, "s1": q["i1"] * STATION} for q in opened(feats["guardrails"], small + rough, road)],
         "pullouts": [{"side": q["side"], "s0": q["i0"] * STATION, "s1": q["i1"] * STATION, "width": round(q["width"], 1),
                       "surface": q["surface"]} for q in feats["pullouts"]],
         "curves": [{"s0": c["i0"] * STATION, "s1": c["i1"] * STATION, "radius": round(c["radius"]), "turn": c["turn"], "mph": c["mph"]}
                    for c in feats["curves"]],
         "sideRoads": [along_byway(q, small) for q in short],
         **({"solids": sec.raw["solids"]} if "solids" in sec.raw else {}),
+        **({"creeks": creeks.features(creeks.settled(water, levels[0].at))} if water else {}),
     }
     (sec.out / "features.json").write_text(json.dumps(features, separators=(",", ":")))
     section = {
@@ -520,7 +566,7 @@ def write_road(sec, r, f, feats, levels, road, packs, sea, short, small):
         "origin": {"epsg": sec.crs, "e": sec.e0, "n": sec.n0, "note": "x = east - e, z = n - north, y = metres above mean sea level"},
         **about(sec, r["x"], r["z"], f["postmile"]),
         "road": {"file": "road.bin", "stations": n, "spacing": STATION, "channels": names, "verge": VERGE},
-        **write_byways(sec, small, levels[0].at, VERGE),
+        **write_byways(sec, small + rough, levels[0].at, VERGE),
         **sea,
         "features": "features.json",
         "terrain": {"cells": TILE_CELLS, "levels": LEVELS, "photo_px": PHOTO_PX, "packs": packs},

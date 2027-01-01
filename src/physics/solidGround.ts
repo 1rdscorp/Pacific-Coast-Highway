@@ -14,7 +14,7 @@ import { COLLIDES, type PhysicsWorld } from './PhysicsWorld';
  * The density must be 0: Rapier's wheels would otherwise count the road as a loose object weighing a
  * few kilograms, and the brakes would hardly hold at walking pace.
  */
-function addFixed(physics: PhysicsWorld, x: number, y: number, z: number, shape: RAPIER.ColliderDesc, collides: number, friction: number): RAPIER.RigidBody {
+export function addFixed(physics: PhysicsWorld, x: number, y: number, z: number, shape: RAPIER.ColliderDesc, collides: number, friction: number): RAPIER.RigidBody {
   const body = physics.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(physics.toLocalX(x), y, physics.toLocalZ(z)));
   physics.world.createCollider(shape.setDensity(0).setFriction(friction).setCollisionGroups(collides), body);
   return body;

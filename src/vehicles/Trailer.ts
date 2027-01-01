@@ -8,7 +8,8 @@ import { CarModel } from './CarModel';
 import { FORESIGHT, moveTo } from './common';
 import { Chassis } from './parts/Chassis';
 import { SmoothPose } from './SmoothPose';
-import { trailerParts, wheelBoxes } from './truckShape';
+import { wheelBoxes } from './boxes';
+import { trailerParts } from './truckShape';
 import { kingpin, trailerShells, trailerWheels, type LoadName } from './truckSpec';
 import type { VehicleBody, VehicleContext } from './Vehicle';
 

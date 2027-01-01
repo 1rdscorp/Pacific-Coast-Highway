@@ -16,6 +16,7 @@ import { PUFF_GLSL, puffUniforms, showBodies } from './dustShader';
 import { makeSplashes, PIECES } from './splashTexture';
 import { BEHIND, sheets } from './sprayRules';
 import { WATER } from './sprayShader';
+import { wades } from './tyreRules';
 
 /** Most tyres that throw water, pairs counted as one: ten of a truck with its trailer. */
 const TYRES = 10;
@@ -40,6 +41,8 @@ const SLOWEST = 1;
 const BRAKE = [0.3, 0.9] as const;
 /** Its width when it leaves the tyre of a car, metres, how much that grows in a second, and how many times as long as wide it is. */
 const WIDE = { first: 0.12, grows: 1, long: 1.6 };
+/** In a creek the tyre pushes a wave ahead of it, which breaks to the side: water is thrown as if the tyre were so much faster, m/s, and in broader pieces. */
+const WADES = { faster: 4.5, broader: 1.35 } as const;
 /** Seconds for which a shutter is open. Seen from the vehicle a piece is drawn out by as much as it moves in that time. */
 const SHUTTER = 1 / 70;
 /** Most of what is behind it that one piece hides, if this many fly off from every place. If there are fewer, they are larger and denser. */
@@ -62,7 +65,7 @@ const dense = (each: number): number => 1 - (1 - DENSE.share) ** Math.sqrt(DENSE
 const vertexShader = (each: number): string => /* glsl */ `
 ${PUFF_GLSL}
 ${DICE_GLSL}
-uniform highp sampler2D track; // where each tyre was, and how much water it threw there
+uniform highp sampler2D track; // where each tyre was, and how much water it threw there, and 1 more if that was in a creek
 uniform vec3 latest;      // the newest place in a row, the part of a step that has passed since, and the number of that place
 uniform float rubber[${TYRES}]; // half the width of each tyre or pair, metres, 0 if there is none
 varying vec4 vPlace;      // on the picture of torn water, and on that of the mist
@@ -85,6 +88,8 @@ void main() {
   float share = age / mix(${FLIES[0].toFixed(2)}, ${FLIES[1].toFixed(2)}, more.x);
   vec4 here = mix(was(tyre, k), was(tyre, k + 1), own.w);
   if (share >= 1.0 || here.w <= 0.02) return;
+  float wades = step(1.0, here.w);
+  here.w -= wades;
   vec3 way = (was(tyre, max(k - 1, 0)).xyz - was(tyre, k + 1).xyz) / (${STEP.toFixed(6)} * (k > 0 ? 2.0 : 1.0));
   vec3 going = (was(tyre, 0).xyz - was(tyre, 2).xyz) / ${(2 * STEP).toFixed(6)};
   float speed = length(way);
@@ -93,9 +98,10 @@ void main() {
   vec3 aside = vec3(-way.z, 0.0, way.x) / max(length(way.xz), 1e-4) * (float(tyre & 1) * 2.0 - 1.0); // out from under the vehicle: the left tyres come first
 
   float steep = mix(${RISES.from.toFixed(2)}, ${RISES.to.toFixed(2)}, pow(own.x, ${RISES.low.toFixed(1)}));
-  float fast = speed * mix(${FAST[0].toFixed(2)}, ${FAST[1].toFixed(2)}, own.y) * (0.6 + 0.4 * here.w);
+  float thrown = speed + wades * here.w * ${WADES.faster.toFixed(1)};
+  float fast = thrown * mix(${FAST[0].toFixed(2)}, ${FAST[1].toFixed(2)}, own.y) * (0.6 + 0.4 * here.w);
   float brake = mix(${BRAKE[0].toFixed(2)}, ${BRAKE[1].toFixed(2)}, own.z), left = exp(-age / brake);
-  vec3 push = way * ${AHEAD.toFixed(2)} + ${THROWN.toFixed(2)} * (aside * cos(steep) + vec3(0.0, sin(steep), 0.0));
+  vec3 push = way * (${AHEAD.toFixed(2)} * speed / thrown) + ${THROWN.toFixed(2)} * (aside * cos(steep) + vec3(0.0, sin(steep), 0.0));
   vec3 middle = here.xyz + aside * (tread * (0.6 + 0.4 * more.y)) + push * (brake * (1.0 - left) * fast) + vec3(0.0, 0.05 - 4.9 * age * age, 0.0);
   vec3 flight = push * (fast * left) - vec3(0.0, 9.8 * age, 0.0) - going; // as whoever drives along sees it
 
@@ -106,7 +112,7 @@ void main() {
   float drawn = length(along), turn = 0.5 * (more.z - 0.5);
   along = drawn > 1e-4 ? along / drawn : vec2(0.0, 1.0);
   along = vec2(along.x * cos(turn) - along.y * sin(turn), along.x * sin(turn) + along.y * cos(turn));
-  float wide = ${larger(each).toFixed(3)} * (0.8 + 1.9 * tread) * (${WIDE.first.toFixed(2)} + ${WIDE.grows.toFixed(2)} * age * (0.7 + 0.6 * more.w)); // broader tyres throw broader pieces
+  float wide = ${larger(each).toFixed(3)} * mix(1.0, ${WADES.broader.toFixed(2)}, wades) * (0.8 + 1.9 * tread) * (${WIDE.first.toFixed(2)} + ${WIDE.grows.toFixed(2)} * age * (0.7 + 0.6 * more.w)); // broader tyres throw broader pieces
   vec2 off = 0.5 * (vec2(along.y, -along.x) * (position.x * wide) + along * (position.y * (${WIDE.long.toFixed(2)} * wide + drawn)));
   vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
   vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
@@ -188,7 +194,12 @@ export class Sheets {
       this.lost = true;
       return;
     }
-    const now = strength.map((s, i) => [origin.toLocalX(tyres[i]!.x), tyres[i]!.y, origin.toLocalZ(tyres[i]!.z), s] as const);
+    const now = strength.map((s, i) => {
+      const { x, y, z, water = 0 } = tyres[i]!;
+      const creek = wades(tyres[i]!);
+      // out of a creek it comes where its surface is, and not from its bed
+      return [origin.toLocalX(x), creek ? y + water / 1000 : y, origin.toLocalZ(z), creek && s > 0 ? s + 1 : s] as const;
+    });
     if (this.lost) this.fill(now);
     this.since += dt;
     for (let left = Math.floor(this.since / STEP); left > 0; left--) {

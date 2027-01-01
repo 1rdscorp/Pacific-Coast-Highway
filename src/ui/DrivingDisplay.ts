@@ -76,7 +76,7 @@ export class DrivingDisplay {
   get looks(): string {
     const { root, vehicle, next, auto, spot, hint } = this;
     const mirrors = !!root.querySelector('.mirror:not([hidden])');
-    return [vehicle, next.hidden, next.textContent, auto.hidden, spot.textContent, hint.words, mirrors].join('|').replace(/\d/g, '0');
+    return [vehicle, this.limit.hidden, next.hidden, next.textContent, auto.hidden, spot.textContent, hint.words, mirrors].join('|').replace(/\d/g, '0');
   }
 
   /** What moves fast: called at every frame. */
@@ -89,7 +89,8 @@ export class DrivingDisplay {
   /** `warning` takes the place of the game's own hint. */
   update(state: HudState, warning: string | null): void {
     const flying = state.view === 'fly';
-    this.limitMph.text(String(state.limitMph));
+    this.limit.hidden = state.limitMph === null;
+    if (state.limitMph !== null) this.limitMph.text(String(state.limitMph));
     this.root.classList.toggle('speeding', state.tooFast);
     this.autodrive.hide(!state.autodrive);
     this.paddle.hidden = Number.isNaN(state.postmile);
@@ -117,7 +118,7 @@ export class DrivingDisplay {
       if (trail) {
         this.left.hide(false);
         this.left.text(clock(trail.seconds));
-        this.checkpoint.text(trail.at < trail.of ? `Checkpoint ${trail.at + 1} of ${trail.of}` : 'Finish');
+        this.checkpoint.text(!trail.runs ? 'Start' : trail.at < trail.of ? `Checkpoint ${trail.at + 1} of ${trail.of}` : 'Finish');
         if (trail.best) this.best.text(`Best ${clock(trail.best)}`);
       }
     } else if (state.next) {

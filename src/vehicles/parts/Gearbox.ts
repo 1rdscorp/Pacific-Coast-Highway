@@ -63,10 +63,15 @@ export interface GearboxNumbers {
   handBack: number;
 }
 
+/** Down a hill steeper than this, rise per metre, nobody in the low range wants the next gear up. */
+const STEEP = -0.06;
+
 export class Gearbox {
   selector: Selector = 'P';
   /** Shifted by hand. */
   manual = false;
+  /** Hill descent control holds the vehicle, so the engine need not. */
+  easy = false;
   /** Seconds until it takes over again. Infinity: not before the driver says so. */
   private left = Infinity;
   /** Forward gear, from 1. */
@@ -117,6 +122,11 @@ export class Gearbox {
   /** Turns of the engine side for one turn of the driven wheels, forwards positive. 0 without a gear. */
   get ratio(): number {
     return lerp(this.before, this.target, smoothstep(0, 1, this.progress));
+  }
+
+  /** The low range of a 4x4 is in. */
+  private get low(): boolean {
+    return this.axle.reduction > 1;
   }
 
   /** Of the axles, and of the transfer case if there is one. */
@@ -234,7 +244,8 @@ export class Gearbox {
       this.restUntil = this.clock + (pedal > 0.05 ? n.keep.afterDown : n.keep.afterUp);
     } else if (gear < n.ratios.length && brake < 0.05) {
       if (engine.rpm < this.changeAt(1)) { // or else it has to change up, whatever speaks against it
-        const limit = this.changeAt(this.mood) * (this.clock < this.restUntil ? n.keep.higher : 1);
+        const coasts = this.low && !this.easy && pedal < 0.05 && grade < STEEP; // the engine is to hold it back then, and nothing else
+        const limit = coasts ? Infinity : this.changeAt(this.mood) * (this.clock < this.restUntil ? n.keep.higher : 1);
         if (turbine < limit || Math.abs(turning) > n.bend) return;
       }
       if (!this.carries(gear + 1, speed, gaining)) return;

@@ -52,8 +52,21 @@ How it works is told in `src/vehicles/cabinLight.ts`, `src/render/CabinSun.ts` a
 - With daylight cut down to what really gets in, a cabin is black in the picture. Half of the surfaces in the sedan get less than 12% of the daylight
   outside, in the truck less than 6%, and the film curve deepens that. So the light in the shade counts 4.5 times as much for whoever sits
   inside, as if the eyes had got used to it.
+- Without a roof all of this is wrong. In the cabin of the open 4x4 nearly all of the daylight arrives, so it would be 4.4 times as bright as the hood from the seat, and 1.6 times from
+  outside. One number, `cabinOpen`, leads every constant of the shader over to that of the outside. There is no second shader, and with a roof the picture stays the same to the
+  last pixel: 18 pictures of the sedan, the supercar and the truck, by day and at night, from the seat, from beside them and from behind, were painted with the old and with the new one.
 - A reflection of the dashboard on the windshield was tried and left out. Done right it adds so little light that one sees no dashboard in it, only a
   paler world, and it would cost a second look at every pixel of the window.
+
+## What moves under a 4x4
+
+How it works is told in `src/vehicles/Underpinnings.ts`, `BeamAxle.ts` and `Span.ts`. What was found on the way:
+
+- Two axles, four springs, four shock absorbers and a dozen links would be 20 objects, each painted once more for every picture of the shadows. They are one mesh instead, whose corners are worked out
+  on the processor, so there is no shader for it. For 4,000 corners that took 0.2 ms at first and 0.07 ms after the loop had stopped making a list for every corner (`const [x, y, z] = [...]`).
+- Nobody has to tell where a spring is joined to what. The middles of what lies in the first and in the last third of its length give its ends: with less than that a coil is caught half way round, and
+  the end is beside its axis.
+- A rod that slides out of a tube needs no name of its own either. A piece that does not reach from one end of its part to the other goes with the end that it is nearer to.
 
 ## The view from all around
 
@@ -382,6 +395,33 @@ How it works is told in `src/world/terrain/groundShader.ts`, `src/map/openness.t
 - To save draw calls the simplest level of detail had two shapes for all rocks. So a standing slab became a lying one when it came closer. Every shape needs a simplest model of its own. Even then all corners
   jump by an inch or two when one model takes over from another. So before that each corner moves to the nearest place on the simpler model (`cornersOn` in `src/world/rocks/rockShape.ts`), which works
   with any model and costs nothing for a pixel. What is left is a quarter of an inch. The simplest model throws no shadow, so the shadow of the one before shrinks to nothing in time.
+
+## Trails and creeks
+
+How it works is told in `src/map/trail/TrailGrid.ts`, `src/map/trail/obstacles.ts`, `src/world/trails/Trails.ts` and `creekShader.ts`. What was found on the way:
+
+- A rut that one sees, one that a wheel falls into and one that the ground tells of must be the same rut. So the formula for it is not the truth, but a net of triangles whose corners are taken from the formula once. The
+  picture, the physics and `Ground.ts` all use those triangles. Solid ground and net are nowhere more than 5 mm apart, on all three trails.
+- The ground has a shader that Windows takes 7 to 9 seconds to build. A second one for trails, or a variant of it, would cost that once more. So a piece of trail has the same numbers at its corners as a tile of land, only
+  finer, and wears the same material. What a trail needs besides goes into numbers that have no meaning on bare soil: how far wheels have polished it in place of how green it is, loose stones in place of sand. A number that is
+  below zero nowhere else says that it is a trail. With zero in its place all the new lines do nothing, to the last bit (`tests/unit/trailLook.test.ts`).
+- Two pieces on two tiles of land are added up from two corners, in 32 bits. Their common corners are the same to the last bit only if they lie on steps of 1/1,024 m from the start (`snap` in `TrailGrid.ts`).
+- The net turns flat with distance and ends as its own smooth path, which a strip of few triangles then carries on. Nothing pops up, and the strip is never more than 2 cm away from it. A level in between, with every fourth row
+  of the net, was tried and dropped: ledges grew out of the ground 40 yards ahead, and triangles are not what costs here.
+- Rocks are models and not relief. On a net of 20 cm they were smeared lumps. They stand out of the ground as far as the list says, whatever the shape of the model: its own corners tell how deep it has to lie.
+- On a side slope every rock that lay level had its lower side in the air. Rocks lean as the trail does.
+- Patches that begin and end along a line give a trail away as computer made: a rectangle of stones, a rectangle of rock. They begin and end in tongues (`insideOf` in `obstacles.ts`). Real trails also have a better and a
+  worse line: a ledge is lower on one side, and in a field of rocks two lanes for the wheels have smaller ones.
+- The water of a creek is level from bank to bank, and the ground cuts it off. That is right for a river and wrong for a rill that falls by one in two: there it stood in the hillside like a white wall. Where a creek is steep its water
+  is a film over the ground, and runs down the rock in strands.
+- The water of a creek is drawn after the soft shadow under a vehicle. The other way round the shadow lay on the water, but not on the wheels below it, and these showed as pale disks.
+- All noise here comes from pictures that repeat. One blotch of grass every 31 m was easy to see from above. Two layers that repeat after 31 and 53 m do so together only after 1.6 km.
+- Where a trail meets the highway both are as high. The net goes down steeply under the asphalt, or brown earth shows through that from a distance. On the gravel beside it the earth lies in patches: as a whole strip it ended
+  along a straight line.
+- A small stone that wears the same piece of rock as a large one is either all white or all crack. Small ones wear a finer pattern (`finer` in `src/world/rocks/rockShader.ts`), which comes out as the color of rock.
+- The stones that a spinning tire throws were tested with numbers, and all was well, but in the game nobody saw one: they lay five kilometers away, because the test had the same wrong idea of a coordinate as the code. What is
+  drawn has to be looked at, with it and without it.
+- The clock of the ripples begins anew every 100 seconds. Both layers of them come round a whole number of times in that, or the water would jump.
 
 ## The road, dry and wet
 

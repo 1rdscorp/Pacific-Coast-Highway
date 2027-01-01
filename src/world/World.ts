@@ -12,7 +12,7 @@ import type { Trunk } from '../physics/TreeColliders';
 import type { TrafficModels } from '../traffic/draw/TrafficModels';
 import { TrafficView } from '../traffic/draw/TrafficView';
 import type { TrafficVehicle } from '../traffic/types';
-import type { Vehicle } from '../vehicles/Vehicle';
+import type { Vehicle, WinchAnchor } from '../vehicles/Vehicle';
 import { Atmosphere } from './atmosphere/Atmosphere';
 import { Hills } from './atmosphere/Hills';
 import { setWet } from './atmosphere/wet';
@@ -32,6 +32,12 @@ import { Buildings } from './structures/Buildings';
 import { Cones } from './structures/Cones';
 import { Guardrails } from './structures/Guardrails';
 import { Terrain } from './terrain/Terrain';
+import { anchorsNear } from './trails/Anchors';
+import { TrailSigns } from './trails/TrailSigns';
+import { WinchPosts } from './trails/WinchPosts';
+import { Creeks } from './trails/Creeks';
+import { FlungStones } from './trails/FlungStones';
+import { Trails } from './trails/Trails';
 import { Drips } from './weather/Drips';
 import { Rain } from './weather/Rain';
 import { Splashes } from './weather/Splashes';
@@ -40,6 +46,8 @@ export class World {
   readonly ctx: WorldContext;
   readonly terrain: Terrain;
   readonly road: Road;
+  readonly trails: Trails;
+  private readonly creeks: Creeks;
   readonly ocean: Ocean;
   /** Signs and posts that give way when they are hit. More are added as their models arrive. */
   readonly breakables: Breakable[] = [];
@@ -54,6 +62,7 @@ export class World {
   /** For deliveries and in the driving school. */
   readonly cones: Cones;
   private readonly plants: Plants;
+  private readonly winchPosts: WinchPosts;
   private readonly bridges: Bridges;
   /** Rock faces in front of the smooth land. Null on Low. */
   readonly crags: Crags | null;
@@ -85,6 +94,8 @@ export class World {
     this.ctx.atmosphere.dress(`${assets}sky/`);
     this.terrain = new Terrain(this.ctx);
     this.road = new Road(this.ctx, this.terrain);
+    this.trails = new Trails(this.ctx, this.terrain);
+    this.creeks = new Creeks(this.ctx);
     this.ocean = new Ocean(this.ctx);
     this.plants = new Plants(this.ctx, () => this.vehicle);
     this.bridges = new Bridges(this.ctx);
@@ -92,16 +103,22 @@ export class World {
     this.rocks = new Rocks(this.ctx, this.terrain, graphics.rocks);
     this.cars = new TrafficView(this.ctx, trafficModels, () => this.traffic, () => this.expectsTraffic && this.built);
     this.cones = new Cones(this.ctx, this.breakables);
+    this.winchPosts = new WinchPosts(this.ctx);
     this.parts.push(
       this.terrain,
       ...(this.crags ? [this.crags] : []),
       this.rocks,
+      new FlungStones(this.ctx, this.rocks, () => this.vehicle),
       this.road,
+      this.trails,
+      this.creeks,
       this.ocean,
       new SquidBoats(this.ctx),
       this.bridges,
       new Guardrails(this.ctx, this.breakables),
       new Signs(this.ctx, this.breakables),
+      new TrailSigns(this.ctx, this.breakables),
+      this.winchPosts,
       new Buildings(this.ctx),
       this.cones,
       this.plants,
@@ -143,8 +160,8 @@ export class World {
    * stand-in for the land is drawn, which can cover the road.
    */
   get built(): boolean {
-    const { terrain, road, plants, bridges, crags, rocks, ocean } = this;
-    return terrain.waitingTiles === 0 && road.complete && !plants.bare && !bridges.waiting && !crags?.missing && !rocks.missing && ocean.ready;
+    const { terrain, road, trails, creeks, plants, bridges, crags, rocks, ocean } = this;
+    return terrain.waitingTiles === 0 && road.complete && !trails.missing && !creeks.missing && !plants.bare && !bridges.waiting && !crags?.missing && !rocks.missing && ocean.ready;
   }
 
   /** True when nothing at all is still being put in, near or far: for tests that count what is drawn. */
@@ -152,9 +169,14 @@ export class World {
     return this.built && !this.settling && !this.crags?.left && !this.rocks.left;
   }
 
-  /** Tree trunks near a map position, for the physics. */
+  /** Tree trunks near a map position, for the physics, and what stands as fast as they do. */
   trunks(x: number, z: number, reach: number): Trunk[] {
-    return this.plants.trunks(x, z, reach);
+    return [...this.plants.trunks(x, z, reach), ...this.winchPosts.trunks(x, z, reach)];
+  }
+
+  /** What the winch of a vehicle can hook on to near a map position, nearest first. */
+  anchors(x: number, z: number, reach: number): WinchAnchor[] {
+    return anchorsNear({ trunks: (...at) => this.plants.trunks(...at), rocks: this.rocks, posts: (...at) => this.winchPosts.near(...at) }, x, z, reach);
   }
 
   /** True for a few seconds after arriving somewhere, while the last plants are put in. */

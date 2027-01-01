@@ -38,14 +38,20 @@
 .next.trail { flex-wrap: wrap; gap: 0 1.1rem; }
 @media (min-width: 42.5625em) { .next.trail { max-width: calc(100% - 18.4rem); } }
 .next .difficulty { vertical-align: -0.08em; }
+.next.trail .live { align-items: baseline; }
+
+/* Nobody has put up a speed limit there. The plates keep their sizes without its sign, and the lamps stand in its place. */
+.car:has(> .limit[hidden]) { grid-template-columns: auto 3.9rem; }
+@media (min-width: 47.5625em) { .display:not([data-plates~='stacked']) .limit[hidden] ~ .lamps { grid-column: 2 / 4; } }
 
 @media (max-width: 27.5em) {
   .next .best { display: none; }
   /* the smaller roads have no postmile, and without that plate the name of the place would stand lower */
   [data-vehicle]:not([data-vehicle='car']):not([data-view='fly'], [data-view='seat'], .bare) .paddle[hidden] + .spot { margin-bottom: 12.9rem; }
 }
-/* No room for the pictures: the two angles alone, the upper one for the nose */
+/* No room for the pictures: the two angles alone, the upper one for the nose. The name of the trail stands on the plate with the place as well. */
 @media (max-width: 21.875em) {
+  .next.trail .difficulty ~ span { display: none; }
   .offroad { width: 14.95rem; grid-template-columns: 3.1rem 1fr; }
   .tilt { grid-template-columns: 1fr; }
   .tilt i, .tilt::before { display: none; }

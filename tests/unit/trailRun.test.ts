@@ -2,12 +2,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TRAIL } from '../../src/config/modes';
 import type { Byway } from '../../src/map/Byway';
+import { Modes, type Host } from '../../src/modes/Modes';
 import { Times } from '../../src/modes/Times';
 import { TrailRun } from '../../src/modes/TrailRun';
-import type { Moment, TrailSpec } from '../../src/modes/types';
+import type { Moment, Result, StartSpec, TrailSpec } from '../../src/modes/types';
 
 const SPEC: TrailSpec = { id: 'ridge', blurb: '', advice: '', stop: { s: 20, d: -5 }, from: 30, checkpoints: [{ s: 100, name: 'Ford' }, { s: 200, name: 'Ledge' }], to: 300 };
-const ROAD = { id: 'ridge', name: 'Ridge Trail', trail: 'medium', edge: () => 2 } as unknown as Byway;
+const ROAD = { id: 'ridge', name: 'Ridge Trail', level: 'medium', edge: () => 2 } as unknown as Byway;
 const DT = 0.1;
 const at = (s: number, more: Partial<Moment> = {}): Moment => ({
   dt: DT, s, d: 0, direction: 1, speed: 4, limitMph: 10, outlines: [], facing: { x: 0, z: 1 }, crashes: null, cones: 0, signs: 0, vehicle: { upset: false, dash: {} } as never, ...more,
@@ -49,6 +50,85 @@ describe('the clock', () => {
     run.update(at(190));
     expect(run.live.trail.seconds - before).toBeCloseTo(TRAIL.putBack + DT, 5);
     expect(run.live.trail.at).toBe(0);
+    expect(run.news.at(-1)).toBe('Back on the trail: +20 seconds');
+  });
+
+  it('nobody drives 130 m in one frame: where a trail comes close to itself the nearest place may be on the other branch', () => {
+    const run = new TrailRun(SPEC, ROAD, 'suv', null);
+    drive(run, 0, 60);
+    run.update(at(190));
+    run.update(at(61));
+    drive(run, 61, 99);
+    expect(run.live.trail.at).toBe(0);
+    drive(run, 99, 105);
+    expect(run.live.trail.at).toBe(1);
+  });
+
+  it('the flag on the map goes from gate to gate', () => {
+    const run = new TrailRun(SPEC, ROAD, 'suv', null);
+    const goals = [run.goal];
+    for (const [from, to] of [[0, 50], [50, 120], [120, 220], [220, 305]] as const) { drive(run, from, to); goals.push(run.goal); }
+    expect(goals).toEqual([30, 100, 200, 300, 300]);
+  });
+});
+
+describe('in Free Drive', () => {
+  const shown: Result[] = [];
+  const begun: StartSpec[] = [];
+  const nothing = () => {};
+  const host: Host = {
+    outside: () => ({ clock: 12, weather: 'clear', pace: 1, traffic: 'normal' }), setOutside: nothing, begin: (start) => begun.push(start), showCones: nothing, keepFree: nothing, toast: nothing, result: (r) => shown.push(r),
+  };
+  const modes = (): Modes => {
+    shown.length = begun.length = 0;
+    const all = new Modes(host);
+    all.open('big-sur', ROAD, { jobs: [], lessons: [], trails: [SPEC] }, [ROAD]);
+    return all;
+  };
+  const goes = (all: Modes, from: number, to: number, more: Partial<Moment> = {}) => { for (let s = from; s <= to; s += 4 * DT) all.update(at(s, more)); };
+
+  it('whoever turns into a trail has its clock, is not moved, and hears how it went', () => {
+    const all = modes();
+    all.turnsInto('somewhere else', 10, 'suv');
+    expect(all.session, 'that is no trail').toBeNull();
+    all.turnsInto('ridge', 60, 'suv');
+    expect(all.session, 'he has come from the side').toBeNull();
+    all.turnsInto('ridge', 10, 'suv');
+    expect(begun).toEqual([]);
+    goes(all, 10, 305);
+    expect(shown).toEqual([expect.objectContaining({ mode: 'offroad', id: 'ridge', headline: 'Finished', joined: true, stars: null })]);
+  });
+
+  it('it never stands in his way: auto-drive and other places end it, and a run that he has chosen does not', () => {
+    const all = modes();
+    all.turnsInto('ridge', 10, 'suv');
+    expect([all.givesWay(), all.session]).toEqual([true, null]);
+    all.startTrail('ridge', 'suv');
+    expect(begun).toEqual([{ s: 20, d: -5, direction: 1, byway: 'ridge' }]);
+    expect([all.givesWay(), all.session?.mode]).toEqual([false, 'offroad']);
+  });
+
+  it.each([
+    ['drives off to the side', () => at(90, { d: -TRAIL.gone - 1 })],
+    ['turns around before the first sign', () => at(20, { direction: -1 })],
+    ['goes back a long way', () => at(200 - TRAIL.gone - 5, { direction: -1 })],
+  ])('it ends without a word for whoever %s', (_, moment) => {
+    const all = modes();
+    all.turnsInto('ridge', 10, 'suv');
+    goes(all, 10, 200);
+    expect(all.session).not.toBeNull();
+    all.update(moment());
+    expect([all.session, shown]).toEqual([null, []]);
+  });
+
+  it('nor does being put back end it, and before the clock runs he goes to the nearest good place', () => {
+    const all = modes();
+    all.turnsInto('ridge', 10, 'suv');
+    expect(all.putBack()).toBeNull();
+    goes(all, 10, 190);
+    expect(all.putBack()).toBeNull();
+    all.update(at(120));
+    expect(all.session).not.toBeNull();
   });
 });
 

@@ -27,8 +27,8 @@ export interface VehicleContext {
   say?(message: string): void;
 }
 
-/** A tree, a boulder or a post that holds the pull of a winch. Map coordinates of the place where the strap lies. */
-export interface WinchAnchor { readonly x: number; readonly y: number; readonly z: number; readonly what: 'tree' | 'boulder' | 'post' }
+/** A tree, a boulder or a post that holds the pull of a winch. Map coordinates of its middle at the height where the strap goes around it, and how thick it is there: half its width, metres. */
+export interface WinchAnchor { readonly x: number; readonly y: number; readonly z: number; readonly radius: number; readonly what: 'tree' | 'boulder' | 'post' }
 
 /** A plain box in the frame of the body it belongs to: its middle and its size, metres. */
 export interface Box { x: number; y: number; z: number; width: number; height: number; length: number }
@@ -59,7 +59,7 @@ export interface VehicleBody {
 export interface TyreContact {
   /** False while the wheel is in the air; the rest then means nothing. */
   touching: boolean;
-  /** Middle of the contact patch, and which way is up there. */
+  /** Middle of the contact patch on the map, and which way is up there. */
   x: number; y: number; z: number;
   nx: number; ny: number; nz: number;
   surface: Surface;
@@ -110,8 +110,7 @@ export interface TruckDash {
   retarding: boolean;
   /** `busy` while the legs of the trailer go up or down. */
   trailer: 'on' | 'busy' | 'off';
-  /** Oil pressure of the engine, and pressure from its turbocharger, psi. */
-  oil: number;
+  /** Pressure from the turbocharger, psi. */
   boost: number;
 }
 
@@ -137,8 +136,8 @@ export interface OffroadDash {
   tires: { set: TirePressure; psi: number; changing: boolean };
   /** The front sway bar holds both sides together. Null if it cannot be let go. */
   swayBar: boolean | null;
-  /** The winch: the hook is on something, feet of cable that are out, and which way it turns now. */
-  winch: { hooked: boolean; feet: number; turns: 'in' | 'out' | null };
+  /** The winch: the hook is on something, feet of cable that are out, which way it turns now, and how hard it pulls, as a share of the most that it can, 0 to 1. */
+  winch: { hooked: boolean; feet: number; turns: 'in' | 'out' | null; load: number };
   /** Nose up, and leaning to the right. From the first of the two marks on it is close to the limit, and from the second one on about to tip over. */
   pitch: number;
   roll: number;
@@ -181,6 +180,8 @@ export interface Dash {
   fuel: number;
   /** Of the water that cools the engine, degrees Fahrenheit. */
   coolant: number;
+  /** Oil pressure of the engine, psi. Only where there is a dial for it. */
+  oil?: number | undefined;
   /** Miles that it has been driven in its life. */
   odometer: number;
   truck?: TruckDash;
@@ -212,8 +213,8 @@ export interface EngineNote {
  * that it drives over.
  */
 export type Noise = 'brakeAir' | 'parkingBrakeOff' | 'parkingBrakeOn' | 'airDryer' | 'lever' | 'gear' | 'coupled' | 'uncoupled' | 'switch' | 'sign' | 'post'
-  /** Teeth that find each other: the transfer case or a locker. And a rim that hits rock through the tyre. */
-  | 'meshes' | 'rimHit';
+  /** Teeth that find each other: the transfer case or a locker. A rim that hits rock through the tyre, and a skid plate or an axle that comes down on it. The hook of the winch, put on or taken off. */
+  | 'meshes' | 'rimHit' | 'bellyHit' | 'hook';
 
 /**
  * A trailer, for auto-drive. Metres from the centre of mass of the vehicle that pulls it back to the kingpin; from there forward to its front wall, back to its end, and back to its axles; half of its width; and how
@@ -347,6 +348,8 @@ export interface Vehicle {
   readonly tyres: readonly TyreContact[];
   /** Those of the bodies that are joined: on them it rolls. */
   readonly rolling: readonly TyreContact[];
+  /** The steel under a 4x4, which is made to slide over rock: how hard it presses on the ground right now, N, and how fast it slides, m/s. That is no crash and no damage. */
+  readonly steel?: { readonly force: number; readonly speed: number } | undefined;
   /** Number of wheels touching something. */
   readonly wheelsDown: number;
   /** True when it is lying on its side or roof. */
@@ -380,5 +383,7 @@ export interface Vehicle {
   place(x: number, y: number, z: number, heading: number, speed?: number, behind?: (metres: number) => { x: number; y: number; z: number }, turn?: THREE.Quaternion): void;
   /** Only a 4x4: gets it ready for a drive that begins here, in this drive mode, with open lockers and road pressure in its tires. */
   setUp?(drive: Drive): void;
+  /** And whether its winch is on something, or would find something to hook on to. That takes a look around, so ask only now and then. */
+  winchReaches?(): boolean;
   dispose(): void;
 }

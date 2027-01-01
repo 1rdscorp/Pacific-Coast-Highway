@@ -6,7 +6,7 @@ import { COLLIDES, type PhysicsWorld } from './PhysicsWorld';
 
 /** What lies on the ground, as world/rocks/Rocks.ts knows it. */
 export interface RockGround {
-  /** Rocks within `reach` metres of a map position that measure at least `size` metres from the middle to the side. */
+  /** Rocks within `reach` metres of a map position that measure at least `size` metres from the middle to the side, and all that wheels climb over on a trail. */
   near(x: number, z: number, reach: number, size: number): Iterable<Rock>;
   /** Corners of a shape one metre to each side: x, y, z, x, y, z... Null while its model has not arrived. */
   corners(shape: number): ArrayLike<number> | null;
@@ -58,13 +58,13 @@ export class RockColliders {
     this.waiting.sort((a, b) => Math.hypot(b.x - x, b.z - z) - Math.hypot(a.x - x, a.z - z));
   }
 
-  private make({ x, y, z, size, shape, turn: [i, j, k, w] }: Rock): RAPIER.RigidBody | null {
+  private make({ x, y, z, size, shape, turn: [i, j, k, w], climb }: Rock): RAPIER.RigidBody | null {
     const corners = this.rocks.corners(shape) ?? BALL;
     const hull = RAPIER.ColliderDesc.convexHull(Float32Array.from(corners, (v) => v * size));
     if (!hull) return null;
     const { world } = this.physics;
     const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(this.physics.toLocalX(x), y, this.physics.toLocalZ(z)).setRotation({ x: i, y: j, z: k, w }));
-    world.createCollider(hull.setDensity(0).setFriction(PHYSICS.scenery.groundFriction).setCollisionGroups(COLLIDES.barrier), body);
+    world.createCollider(hull.setDensity(0).setFriction(PHYSICS.scenery.groundFriction).setCollisionGroups(climb ? COLLIDES.ground : COLLIDES.barrier), body);
     return body;
   }
 

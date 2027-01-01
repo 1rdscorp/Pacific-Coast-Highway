@@ -146,10 +146,10 @@ describe('the windows of a vehicle under a bridge', () => {
 });
 
 describe('the ground that drops splash on', () => {
-  /** A slope with a road on it from north to south, and a bridge over it for z above 40. */
+  /** A slope with a road on it from north to south, a bridge over it for z above 40, and a creek with a foot of water between 5 and 6.5 metres beside the middle of the road. */
   const ground = {
     section: { road: { isBridge: (s: number) => s > 40, edge: () => 5 } },
-    sample: (x: number, z: number) => ({ height: 10 + 0.1 * x, ny: 1, surface: Math.abs(x) < 4 ? 'asphalt' : 'grass', bridge: false, s: z, d: x }),
+    sample: (x: number, z: number) => ({ height: 10 + 0.1 * x, ny: 1, surface: Math.abs(x) < 4 ? 'asphalt' : 'grass', bridge: false, s: z, d: x, water: x > 5 && x < 6.5 ? 0.3 : 0 }),
   } as unknown as Ground;
   const read = ({ texture }: GroundPatch, i: number, j: number) => {
     const mod = (v: number) => ((v % PLACES) + PLACES) % PLACES;
@@ -180,6 +180,14 @@ describe('the ground that drops splash on', () => {
     for (let k = 0; k < 20; k++) patch.follow(0, 0, 12);
     expect(asked).toBe(PLACES * PLACES);
     ground.sample = sample;
+  });
+
+  it('is the water where a creek runs', () => {
+    const patch = new GroundPatch(ground);
+    for (let k = 0; k < 12; k++) patch.follow(0, 0, 12);
+    const i = Math.round(5.6 / APART);
+    expect(read(patch, i, 0)[0]).toBeCloseTo(10.3 + 0.1 * i * APART, 3);
+    expect(read(patch, i, 0)[1]).toBeGreaterThan(0.5);
   });
 
   it('has splashes on asphalt, none in the grass, and none under the bridge', () => {

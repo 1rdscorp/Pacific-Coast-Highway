@@ -3,6 +3,7 @@ import { Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { LastGood, standsWell } from '../../src/game/LastGood';
 import { Stuck } from '../../src/game/Stuck';
+import { Trailside } from '../../src/game/Trailside';
 
 const DT = 1 / 60;
 const CALM = { x: 0, z: 0, throttle: 0, spins: 0, speed: 0, upset: false, held: false, offTrail: false };
@@ -69,8 +70,48 @@ describe('the last good place', () => {
     expect(good.take(10)).toBeNull();
   });
 
-  it('stands on all wheels and nearly level', () => {
+  it('stands on all wheels and no steeper than the trail', () => {
     const lean = (degrees: number) => new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), (degrees * Math.PI) / 180);
-    expect([standsWell(lean(5), 4, 4), standsWell(lean(5), 3, 4), standsWell(lean(25), 4, 4)]).toEqual([true, false, false]);
+    expect([standsWell(lean(5), 4, 4), standsWell(lean(24), 4, 4), standsWell(lean(5), 3, 4), standsWell(lean(35), 4, 4)]).toEqual([true, true, false, false]);
+  });
+});
+
+describe('what the player is told on a trail', () => {
+  const trail = { level: 'difficult', nearest: () => ({ s: 50, distance: 0 }) } as never;
+  const origin = { toMapX: (x: number) => x, toMapZ: (z: number) => z } as never;
+  /** A 4x4 that stands there with its wheels spinning. `reaches`: its winch would find a tree. */
+  const stands = ({ reaches = false, hooked = false, turns = null as 'in' | null, upset = false, offroad = true, water = 0 } = {}) => ({
+    object: { position: new Vector3(), quaternion: new Quaternion() }, upset, speed: 0, wheelsDown: 4, tyres: Array.from({ length: 4 }, () => ({ touching: true, slide: 3, surface: 'rock', water })),
+    dash: offroad ? { offroad: { winch: { hooked, turns } } } : {}, winchReaches: () => reaches,
+  });
+  const hint = (v: ReturnType<typeof stands>, seconds = 8, byway = trail): string | null => {
+    const side = new Trailside();
+    for (let t = 0; t < seconds; t += 0.1) side.look(0.1, v as never, origin, { byway, s: 50, beyond: -1, way: 1 }, 0.6, false);
+    return side.hint;
+  };
+
+  it('is how to get back, and that the winch helps if there is one that reaches something', () => {
+    expect(hint(stands())).toBe('Stuck? Press {reset} to get back on the trail');
+    expect(hint(stands({ reaches: true }))).toBe('Stuck? Press {winch} for the winch, or {reset} to get back on the trail');
+    expect(hint(stands({ reaches: true, hooked: true }))).toBe('Stuck? Hold {cableIn} to pull, or press {reset} to get back on the trail');
+    expect(hint(stands({ reaches: true, upset: true }))).toBe('Press {winch} for the winch, or {reset} to get back on the trail');
+    expect(hint(stands({ offroad: false }))).toBe('Stuck? Press {reset} to get back on the trail');
+  });
+
+  it('is nothing while the winch pulls, after a short while, or on any other road', () => {
+    expect(hint(stands({ hooked: true, turns: 'in' }))).toBeNull();
+    expect(hint(stands(), 3)).toBeNull();
+    expect(hint(stands(), 8, null as never)).toBeNull();
+  });
+
+  it('nobody is put back into the middle of a river', () => {
+    const back = (water: number) => {
+      const side = new Trailside();
+      side.look(0.1, stands({ water }) as never, origin, { byway: trail, s: 50, beyond: -1, way: 1 }, 0, false);
+      return side.back(0, 0)!;
+    };
+    expect(back(5).pose).toBeDefined();
+    expect(back(300), 'but to the middle of the trail before it').toMatchObject({ s: 44, way: 1 });
+    expect(back(300).pose).toBeUndefined();
   });
 });

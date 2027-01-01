@@ -59,6 +59,7 @@ function pane(s, view, points, clear, print = PRINT) {
     },
     styles: { pane: { material: 'glass', normals: s.cabin, tint: [1, 1, 1, clear] }, print: { material: 'gloss', normals: s.cabin } },
     cuts: [[look, line, [0, -print]]],
+    line,
   };
 }
 

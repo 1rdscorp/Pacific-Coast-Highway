@@ -44,11 +44,19 @@ export function sideView(vehicle: VehicleId): Element {
   return drawing(`<svg class="side-view" viewBox="${box}" preserveAspectRatio="xMinYMax" aria-hidden="true">${parts}</svg>`);
 }
 
-/** The two 4x4s for the gauge that shows how they stand: from the side and from behind, each turning about the middle of its wheels on the ground. */
-const standing = (box: string, parts: string): string => `<svg viewBox="${box}" aria-hidden="true">${parts}</svg>`;
-export const BESIDE = { suv: standing('0 -5 47 20', SUV), open: standing('0 -5 47 20', OPEN) };
+/** The two 4x4s from the side and from behind, for the gauges that show how they stand: on the screen, and on their own display. */
 const TYRES = '<path d="M1 7.2h4.2v7.4H1zM16.8 7.2H21v7.4h-4.2z"/>';
-export const BEHIND = {
-  suv: standing('-4 -5.4 30 20.4', `${TYRES}<path fill-rule="evenodd" d="M2.2 11V3.4L4.6-2.4c.3-.7.9-1.1 1.7-1.1h9.4c.8 0 1.4.4 1.7 1.1l2.4 5.8V11zM5 3h12l-1.6-4.3H6.6z"/>`),
-  open: standing('-4 -5.4 30 20.4', `${TYRES}<path fill-rule="evenodd" d="M2 10.4V3.8h1.8L4.6-4.4h12.8l.8 8.2H20v6.6zM5.6 3.8h10.8l-.6-6.6H6.2z"/><circle cx="11" cy="6.4" r="3.6"/>`),
+export const STANDS = {
+  suv: {
+    beside: SUV,
+    behind: `${TYRES}<path fill-rule="evenodd" d="M2.2 11V3.4L4.6-2.4c.3-.7.9-1.1 1.7-1.1h9.4c.8 0 1.4.4 1.7 1.1l2.4 5.8V11zM5 3h12l-1.6-4.3H6.6z"/>`,
+  },
+  open: {
+    beside: OPEN,
+    behind: `${TYRES}<path fill-rule="evenodd" d="M2 10.4V3.8h1.8L4.6-4.4h12.8l.8 8.2H20v6.6zM5.6 3.8h10.8l-.6-6.6H6.2z"/><circle cx="11" cy="6.4" r="3.6"/>`,
+  },
 };
+/** On the screen each turns about the middle of its wheels. */
+const standing = (box: string, parts: string): string => `<svg viewBox="${box}" aria-hidden="true">${parts}</svg>`;
+export const BESIDE = { suv: standing('0 -5 47 20', STANDS.suv.beside), open: standing('0 -5 47 20', STANDS.open.beside) };
+export const BEHIND = { suv: standing('-4 -5.4 30 20.4', STANDS.suv.behind), open: standing('-4 -5.4 30 20.4', STANDS.open.behind) };

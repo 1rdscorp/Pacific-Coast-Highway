@@ -1,5 +1,5 @@
 /** Shapes of the files written by tools/map. docs/MAP_FORMAT.md explains them in words. */
-import type { Obstacle } from './trail/relief';
+import type { Obstacle } from './trail/obstacles';
 
 export type Side = 'l' | 'r'; // left or right of the road when heading along the route (increasing s)
 
@@ -60,6 +60,8 @@ export type Difficulty = 'easy' | 'medium' | 'difficult';
 export interface TrailShape {
   /** Metres between the lowest and the highest spots of the plain trail. */
   rough: number;
+  /** Share of the ground beside the wheel tracks that grass covers, 0 to 1. Stretches of `grass` in the list say otherwise for a while. */
+  grass?: number;
   obstacles: readonly Obstacle[];
   /** Posts for the winch where neither a tree nor a boulder stands: metres along the trail, and to the right of its middle. */
   posts?: readonly { s: number; d: number }[];

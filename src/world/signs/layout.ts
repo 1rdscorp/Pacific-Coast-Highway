@@ -9,6 +9,8 @@ export interface SignLayout {
   yaw: number;
   /** A postmile paddle: a narrow plate on a thin steel post. All other signs stand on timber. */
   paddle: boolean;
+  /** Width of its posts, metres, if they are other ones than those of road signs. */
+  thick?: number;
   /** Top to bottom. `y` is the height of the middle above the sea, `z` how far it is in front of the posts. */
   plates: { plate: Plate; y: number; z: number }[];
   /** `x` is across the sign from its middle; `foot` (in the ground) and `top` are heights above the sea. */

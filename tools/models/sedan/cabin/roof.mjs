@@ -1,10 +1,8 @@
 // The lining of roof and pillars with the frames of the doors, all of it folded from the skin of the bodywork: the same shape a little further in, with the
 // same windows. Its edges are rolled over towards the glass, so nothing in the driver's view ends in a sharp sheet.
-import { THREE } from '../../lib.mjs';
 import { blend, curve, ease, lerp } from '../../shared/curves.mjs';
-import { net as sheet } from '../../shared/forms.mjs';
+import { between, folded, steps } from '../../shared/folded.mjs';
 import { across } from '../../shared/panels.mjs';
-import { edge, vec } from '../../shared/skin.mjs';
 import { thin } from '../../shared/thin.mjs';
 import * as LINES from '../lines.mjs';
 import { belt, lower } from '../shape.mjs';
@@ -12,7 +10,6 @@ import { bar, PRINT, RUBBER } from '../zones.mjs';
 import { HEX, surfaces } from './plan.mjs';
 
 const { BARS, VIEW } = LINES;
-const { cross, minus, unit } = vec;
 
 /** Thickness of roof and pillars, metres. */
 export const THICK = 0.030;
@@ -131,6 +128,9 @@ const NOWHERE = 1;
 /** Distances of a place from the windows; far away from those that cannot be seen from there. */
 const distances = (p, n) => [n[0] > 0.2 ? fromSide(p[2], p[1]) : NOWHERE, n[1] > 0.3 && p[1] > 0.93 ? fromTop(p[0], p[2]) : NOWHERE];
 
+/** How far below a place on the skin a kind of surface lies. */
+const deep = (name, p, n) => DEPTH[name](...distances(p, n));
+
 /** Distances from the windows between which the edges of the lining roll over and the seal bulges. */
 const F = FRAME;
 const S = FRAME + SEAL;
@@ -147,19 +147,6 @@ function look(p, side, top, inside) {
   if (side < 0) return 'away';
   if ((inside ?? -1) < 0) return p[2] < LINES.frontFoot(Math.min(p[0], 0.6)) + 0.08 && p[2] > LINES.rearFoot(Math.min(p[0], 0.6)) - 0.06 ? 'shell' : 'away';
   return side < FRAME ? 'frame' : side < FRAME + SEAL ? 'seal' : 'lining';
-}
-
-/**
- * Where a triangle lies among the `levels` that the skin was cut at, by the values `at` its corners. Its middle will not do: where a line is bent it may lie
- * beyond the line, and the edge of a window would get a notch. So this is half way between the level that is closest and the corner that is furthest from it.
- * The value in the `middle` only counts if all corners are on the line, or if one of them has none.
- */
-function between(levels, at, middle) {
-  if (at.includes(null)) return middle;
-  const mean = (at[0] + at[1] + at[2]) / 3;
-  const level = levels.reduce((best, l) => (Math.abs(l - mean) < Math.abs(best - mean) ? l : best));
-  const far = at.reduce((best, v) => (Math.abs(v - level) > Math.abs(best - level) ? v : best));
-  return Math.abs(far - level) > 1e-4 ? (far + level) / 2 : middle;
 }
 
 /** The zone of every triangle, and its band: bands are kept apart when points are taken away, or the rolled edges would get dents. */
@@ -186,63 +173,7 @@ export function linings(net) {
   const limits = { off: 0.0012, line: 0.0006, bend: () => 0.08, depth: (name) => (name === 'away' ? 0 : THICK) };
   const zones = thin(skin, zonesOf(skin), limits).map((name) => name.split(' ')[0]);
   return [
-    ...Object.keys(DEPTH).flatMap((name) => surfaces.of(...LOOKS[name], folded(skin, skin.t.filter((_, k) => zones[k] === name), DEPTH[name]))),
-    ...surfaces.of(...LOOKS.shell, walls(skin, zones)),
+    ...Object.keys(DEPTH).flatMap((name) => surfaces.of(...LOOKS[name], folded(skin, skin.t.filter((_, k) => zones[k] === name), (p, n) => deep(name, p, n)))),
+    ...surfaces.of(...LOOKS.shell, steps(skin, zones, deep)),
   ];
-}
-
-/**
- * Where two zones meet at different depths, as at the foot of the pillars, a wall closes the step. Or sunlight that comes in at the very edge of a window would
- * get behind the lining, and out again there.
- */
-function walls(skin, zones) {
-  const first = new Map(); // the zone on one side of every edge
-  return skin.t.flatMap((t, i) => t.flatMap((a, k) => {
-    const b = t[(k + 1) % 3];
-    const id = edge(a, b);
-    if (!first.has(id)) {
-      first.set(id, zones[i]);
-      return [];
-    }
-    const pair = [first.get(id), zones[i]];
-    if (pair[0] === pair[1] || pair.includes('away')) return [];
-    const [one, other] = pair.map((name) => [a, b].map((c) => DEPTH[name](...distances(skin.p[c], skin.n[c]))));
-    const step = one[0] + one[1] - other[0] - other[1];
-    if (Math.abs(step) < 0.002) return [];
-    // it can be seen from the zone that lies closer to the skin: from this triangle, if the other one lies deeper
-    const n = unit(cross(minus(skin.p[b], skin.p[a]), skin.n[a])).map((v) => (step > 0 ? -v : v));
-    const at = (c, d) => ({ p: skin.p[c].map((v, j) => v - skin.n[c][j] * d), n });
-    return [sheet([[at(a, one[0]), at(b, one[1])], [at(a, other[0]), at(b, other[1])]])];
-  }));
-}
-
-/** Triangles of the skin moved inwards by depth(side, top) and seen from inside. */
-function folded(skin, triangles, depth) {
-  const H = 2e-4;
-  const at = (k) => {
-    const [p, n] = [skin.p[k], skin.n[k]];
-    const deep = (q) => depth(...distances(q, n));
-    const d = deep(p);
-    // the surface leans where the depth changes: measured along two directions within the skin
-    const u = unit(cross(n, Math.abs(n[1]) > 0.8 ? [1, 0, 0] : [0, 1, 0]));
-    const v = cross(n, u);
-    const rise = [u, v].map((w) => (deep(p.map((c, i) => c + w[i] * H)) - deep(p.map((c, i) => c - w[i] * H))) / (2 * H));
-    return { p: p.map((c, i) => c - n[i] * d), n: unit(n.map((c, i) => -(c + u[i] * rise[0] + v[i] * rise[1]))) };
-  };
-  const number = new Map();
-  const [position, normal, index] = [[], [], []];
-  const corner = (k) => {
-    if (!number.has(k)) {
-      const { p, n } = at(k);
-      number.set(k, position.length / 3);
-      position.push(...p);
-      normal.push(...n);
-    }
-    return number.get(k);
-  };
-  for (const [a, b, c] of triangles) index.push(corner(a), corner(c), corner(b));
-  const g = new THREE.BufferGeometry().setIndex(index);
-  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(position), 3));
-  g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(normal), 3));
-  return g;
 }

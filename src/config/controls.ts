@@ -162,12 +162,12 @@ const FOR: Partial<Record<Group, readonly VehicleKind[]>> = { car: ['car', '4x4'
 /** Whether an action is for this vehicle. */
 export const suits = (a: Action, vehicle: VehicleKind): boolean => FOR[ONLY[a]!]?.includes(vehicle) ?? true;
 
-/** Of several actions on one key: those that are meant in this vehicle, and in the view from all around or in another one. */
+/** Of several actions on one key: those that are meant in this vehicle, and in the view from all around or in another one. If none of them suits the vehicle it is the first one, which can say so. */
 export function meant(all: readonly Action[], vehicle: VehicleKind, around: boolean): readonly Action[] {
   const [zooms, others] = [all.filter((a) => ONLY[a] === 'around'), all.filter((a) => ONLY[a] !== 'around')];
   if (around ? zooms.length : !others.length) return zooms;
   const suited = others.filter((a) => suits(a, vehicle));
-  return suited.length ? suited : others;
+  return suited.length ? suited : others.slice(0, 1);
 }
 
 /** Sliders and switches of the controls screen: the least and the most that can be set, and what they are at first. A switch is 0 or 1. */

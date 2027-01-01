@@ -27,22 +27,30 @@ const pedalsAndWheel = (): Row[] => {
 };
 const PARKING_BRAKE: Row = { does: 'Parking brake', actions: ['handbrake'] };
 
+const VIEW: Row = { does: 'Change view', actions: ['camera'] };
+const backTo = (where: 'road' | 'trail'): Row => ({ does: `Back on the ${where}`, actions: ['reset'] });
+/** What a 4x4 has on top of a car. */
+const SWITCHES: Row[] = [
+  { does: 'Lockers', actions: ['lockers'] }, { does: 'Hill descent control', actions: ['hillDescent'] }, { does: 'Tire pressure', actions: ['tirePressure'] }, { does: 'Winch', actions: ['winch'] },
+];
+
 /**
  * What a new player needs with this vehicle, for the start screen, the most important things first: a low window has no room for the last ones. Down to auto-drive the list
- * is there in every window of a laptop (start.css sees to that). The map and help have buttons there, and the menu has one on the driving display.
+ * is there in every window of a laptop (start.css sees to that). The map and help have buttons there, and the menu has one on the driving display. For a run on a trail the switches of a 4x4 come before
+ * what one needs among others, and auto-drive is not to be had.
  */
-export const firstControls = (vehicle: VehicleId): Row[] => {
+export const firstControls = (vehicle: VehicleId, onTrail = false): Row[] => {
   const [truck, four] = [isTruck(vehicle), is4x4(vehicle)];
   return [
     ...pedalsAndWheel(),
     ...(truck ? [{ does: 'Engine brake', actions: ['engineBrake'] }] satisfies Row[] : []),
     ...(four ? [{ does: 'Drive: 2H, 4H, 4L', actions: ['driveMode'] }] satisfies Row[] : []),
-    { does: 'Change view', actions: ['camera'] },
-    { does: 'Back on the road', actions: ['reset'] },
-    { does: 'Auto-drive', actions: ['autodrive'] },
+    ...(onTrail ? SWITCHES : []),
+    ...(onTrail ? [backTo('trail'), VIEW] : [VIEW, backTo('road')]),
+    ...(onTrail ? [] : [{ does: 'Auto-drive', actions: ['autodrive'] }] satisfies Row[]),
     { does: 'Turn signals', actions: ['signalLeft', 'signalRight'] },
     { does: 'Horn', actions: ['horn'] },
-    ...(four ? [{ does: 'Lockers', actions: ['lockers'] }, { does: 'Hill descent control', actions: ['hillDescent'] }, { does: 'Tire pressure', actions: ['tirePressure'] }, { does: 'Winch', actions: ['winch'] }] satisfies Row[] : []),
+    ...(four && !onTrail ? SWITCHES : []),
     PARKING_BRAKE,
     ...(truck ? [{ does: 'Mirrors', actions: ['mirrors'] }, { does: 'Uncouple the trailer', actions: ['trailer'] }] satisfies Row[] : []),
     { does: 'Shift by hand', actions: ['shiftUp', 'shiftDown'] },
@@ -76,7 +84,7 @@ export const allControls = (): Group[] => [
       PARKING_BRAKE,
       { does: 'Shift up, down by hand', actions: ['shiftUp', 'shiftDown'] },
       { does: 'Automatic or manual shifting', actions: ['gearbox'] },
-      { does: 'Stability control (car)', actions: ['stability'] },
+      { does: 'Stability control (car, 4x4)', actions: ['stability'] },
       { does: 'Auto-drive', actions: ['autodrive'] },
     ],
   },
@@ -133,7 +141,7 @@ export const allControls = (): Group[] => [
   {
     title: 'Getting around',
     rows: [
-      { does: 'Back on the road', actions: ['reset'] },
+      backTo('road'),
       { does: 'Route map', actions: ['map'] },
       { does: 'Next, previous landmark', actions: ['nextLandmark', 'previousLandmark'] },
       { does: 'Menu', actions: ['pause'] },

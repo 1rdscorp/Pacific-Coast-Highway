@@ -75,7 +75,7 @@ flowers and the fat leaves of the ice plant, for which there is no scan. The sha
 | [Flower Ursinia](https://polyhaven.com/a/flower_ursinia) | Jenelle van Heerden, Rico Cilliers | Leaves of poppies and daisies |
 
 Every other GLB in `public/models`, with the steel and timber pictures inside them, is original work made for this project by
-the scripts in `tools/models`. No real vehicle brands, logos or names are used, as far as we know: the shapes of the sedan, the supercar, the tractor, the trailer and the 17
+the scripts in `tools/models`. No real vehicle brands, logos or names are used, as far as we know: the shapes of the sedan, the supercar, the two 4x4s, the tractor, the trailer and the 17
 vehicles of the traffic, their makers, names, badges and license plates are invented. What was looked up to make sure of that, and what was not, is told in
 [docs/notes/names.md](docs/notes/names.md): **no trademark register was searched, and that is still to be done before the game is sold.** The lettering on
 all of them, and on the ROAD CLOSED signs, is drawn from the Overpass font (see below). The positions and footprints of the Point Sur light station buildings, and of all houses, come from
@@ -192,11 +192,25 @@ Copies from freesound.org are the previews that the site offers to everybody. Th
 | [Sound Gallery: western-gull](https://www.nps.gov/subjects/sound/sounds-western-gull.htm) | National Park Service | Public domain | `gull-western.mp3` | `gull-1`, `gull-2` |
 | [Sound Gallery: white-crowned-sparrow](https://www.nps.gov/subjects/sound/sounds-white-crowned-sparrow.htm) | National Park Service | Public domain | `sparrow-white-crowned.mp3` | `sparrow` |
 | [Sea lions screaming on a rock in the Pacific Ocean (Chile)](https://freesound.org/people/felix.blume/sounds/146750/) | felix.blume | CC0 1.0 | `sea-lions-on-rock.ogg` | `sea-lions` |
+| [WATRFlow_small stream babbling CU_Funky Audio_FASS.wav](https://freesound.org/people/Funky_Audio/sounds/703167/) | Funky_Audio | CC0 1.0 | `creek-small-close.ogg` | `creek-calm` |
+| [MediumRapidsWithSoftWaterGurgling.wav](https://freesound.org/people/lohmann333/sounds/432797/) | lohmann333 | CC0 1.0 | `creek-rapids-gurgling.ogg` | `creek-fast` |
+| [Wading in a shallow river](https://freesound.org/people/macdaddyno1/sounds/321594/) | macdaddyno1 | CC0 1.0 | `wading-shallow-river.ogg` | `tires-wading` |
+| [Water Splashes](https://freesound.org/people/Phil25/sounds/207371/) | Phil25 | CC0 1.0 | `splashes-single.ogg` | `splash-1` |
+| [Water Puddle Splash](https://freesound.org/people/cookies%2Bpolicy/sounds/563021/) | cookies+policy | CC0 1.0 | `splash-puddle-wheel.ogg` | `splash-2` |
+| [Gravel Footsteps 1](https://freesound.org/people/simonjeffery13/sounds/750797/) | simonjeffery13 | CC0 1.0 | `gravel-footsteps.ogg` | `gravel-crunch` |
+| [Stones Falling](https://freesound.org/people/iwanPlays/sounds/567251/) | iwanPlays | CC0 1.0 | `stones-falling.ogg` | `stones-roll` |
+| [Falling and rolling stones.wav](https://freesound.org/people/Tumbleweed3288/sounds/381547/) | Tumbleweed3288 | CC0 1.0 | `stones-rolling.ogg` | `stone-1`, `stone-2`, `stone-3` |
+| [kettlebell on concrete rock stone metal drag impact.wav](https://freesound.org/people/rsellick/sounds/545544/) | rsellick | CC0 1.0 | `iron-on-concrete-1.ogg` | `rock-hit-1`, `scrape-rock` |
+| [kettlebell concrete drag metal rock stone earth.wav](https://freesound.org/people/rsellick/sounds/545562/) | rsellick | CC0 1.0 | `iron-on-concrete-2.ogg` | `rock-hit-2` |
+| [Car_Suspension_Creak.aif](https://freesound.org/people/nmscher/sounds/86234/) | nmscher | CC0 1.0 | `suspension-creaks.ogg` | `creak-1`, `creak-2` |
+| [SFX Electric ACtuator Under Load 1.mp3](https://freesound.org/people/mpuffenbarger/sounds/683806/) | mpuffenbarger | CC0 1.0 | `trailer-jack-under-load.ogg` | `winch-motor` |
+| [Carabiner Attach to Harness](https://freesound.org/people/Kinoton/sounds/399926/) | Kinoton | CC0 1.0 | `carabiner.ogg` | `winch-hook` |
+| [Air compressor powering ON and OFF](https://freesound.org/people/Flares.fr/sounds/524263/) | Flares.fr | CC0 1.0 | `air-compressor-garage.ogg` | `air-compressor` |
 
-All other sounds are made for this project: engines, the noise of tires, wind, rain on the road and the distant roar of the sea, horns, crickets, the buzzer, the rumble strip, the knock of a tire on a joint and
-the ring of a guardrail are worked out by the code in `src/sound`. How loud things are, how tires and wind grow with the speed, what a cabin keeps out and how a vehicle that passes sounds follows published
+All other sounds are made for this project: engines, the noise of tires, wind, rain on the road and the distant roar of the sea, horns, crickets, the buzzer, the rumble strip, the knock of a tire on a joint,
+the ring of a guardrail, rubber that grabs on rock, the whine of the low range, the air that leaves a tire and the valves of hill descent control are worked out by the code in `src/sound`. How loud things are, how tires and wind grow with the speed, what a cabin keeps out and how a vehicle that passes sounds follows published
 measurements, above all the Traffic Noise Model 3.0 of the Federal Highway Administration, measurements of 23 cars by the National Bureau of Standards, and reports of the Federal Motor Carrier Safety
-Administration on truck cabs. The overtones of the horns and the chirp of the cricket were measured on free recordings that are not in the game. These are facts; no file from them is in the game.
+Administration on truck cabs. The overtones of the horns, the chirp of the cricket and the notes of a V6 engine were measured on free recordings that are not in the game. These are facts; no file from them is in the game.
 
 ## Interface
 

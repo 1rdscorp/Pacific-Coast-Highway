@@ -14,19 +14,27 @@ export const NOISES = {
   'tires-outside': { spectrum: [-9, -5, -1, -2, -0.5, -7, -18, -24], channels: 2, seconds: 2.7, seed: 12 },
   'tires-wet': { spectrum: [-16, -15, -14, -9, -3, -4, -8, -14], channels: 2, seconds: 2.7, seed: 13 },
   'wind-inside': { spectrum: [6, 3, 0, -3.5, -5.5, -8, -13, -20], channels: 2, seed: 14 },
+  'wind-open': { spectrum: [10, 8, 6, 3, 0, -2.5, -8, -16], channels: 2, seed: 22 },
   'wind-outside': { spectrum: [-4, -4, -7, -11, -15, -20, -27, -35], channels: 2, seed: 15 },
   'sea-roar': { spectrum: [-4, -3, -4, -7, -9, -12, -18, -26], channels: 2, seed: 16 },
   'rain-outside': { spectrum: [-28, -24, -19, -13, -8, -6, -5, -8], channels: 2, seconds: 2.7, seed: 17 },
   'traffic-coming': { spectrum: [-19, -13, -5, -3.5, 0, -5, -19, -25], seconds: 2.7, seed: 18 },
   'traffic-going': { spectrum: [-9, -4, 0, -1, -1.5, -9, -20, -24], seconds: 2.7, seed: 19 },
   'traffic-wet': { spectrum: [-20, -17, -13, -8, -1, 0, -6, -16], seconds: 2.7, seed: 20 },
+  'tire-hiss': { spectrum: [-45, -44, -42, -38, -31, -20, -8, 0], seconds: 2.7, seed: 23 },
   'traffic-gust': { spectrum: [0, -5, -11, -17, -24, -32, -42, -52], low: 25, seconds: 2.7, seed: 21 },
 } as const satisfies Record<string, NoiseOptions & { spectrum: Spectrum }>;
 
 /** Tires. How they get louder with the speed is said by INSIDE and PASSING in sound.ts. */
 export const TIRES = {
-  /** The blocks of the tread hum: so many of them for each meter, dB by which that stands out, and how narrow it is. Those of a truck are large, and sing. */
-  tread: { car: { perMeter: 33, stands: 5, narrow: 2.5 }, truck: { perMeter: 15, stands: 8, narrow: 3 } },
+  /**
+   * The blocks of the tread hum: so many of them for each meter, dB by which that stands out, and how narrow it is. Those of a truck are large, and sing. All-terrain tires have fewer and larger ones than those of
+   * a car, and the knobs of the open 4x4 howl. `louder`: dB more on asphalt than the tires of a car, for somebody outside.
+   */
+  tread: {
+    car: { perMeter: 33, stands: 5, narrow: 2.5, louder: 0 }, supercar: { perMeter: 33, stands: 5, narrow: 2.5, louder: 0 }, suv: { perMeter: 24, stands: 7, narrow: 2.6, louder: 1 },
+    open4x4: { perMeter: 19, stands: 10, narrow: 2.8, louder: 3 }, truck: { perMeter: 15, stands: 8, narrow: 3, louder: 0 },
+  },
   /** Truck tires sound deeper: their noise is played at this rate. */
   truckRate: 0.8,
   /** No road is the same everywhere: meters from one patch to the next, and dB by which they differ at most. */
@@ -51,10 +59,10 @@ export const TIRES = {
   /** A wet road adds a hiss: dB compared with the dry tires. Water that stands on it makes that louder: `perTen` dB for ten times as much as `water` millimeters. */
   wet: { inside: 0, outside: 1.8, water: 0.5, perTen: 9 },
   /**
-   * On a dry road rubber that slides squeals: from a slide of `from` m/s on, and with all its voice at `all` m/s. `inside` and `outside` are for all tires at `at` m/s, with `perTen` dB more for ten
-   * times that. When the slide reaches these shares of the speed (`locked`) the squeal turns into a skid. `pitch`: at little slide and at much; `truck`: that of a truck compared with it.
+   * On a dry road rubber that slides squeals: from a slide of `from` m/s on, and with all its voice at `all` m/s. `inside`, `open` for a driver without a roof, and `outside` are for all tires at `at` m/s, with
+   * `perTen` dB more for ten times that. When the slide reaches these shares of the speed (`locked`) the squeal turns into a skid. `pitch`: at little slide and at much; `truck`: that of a truck compared with it.
    */
-  squeal: { from: 0.7, all: 2.2, at: 3, perTen: 8, inside: 71, outside: 89, locked: [0.45, 0.8], pitch: [0.86, 1.1], truck: 0.7 },
+  squeal: { from: 0.7, all: 2.2, at: 3, perTen: 8, inside: 71, open: 80, outside: 89, locked: [0.45, 0.8], pitch: [0.86, 1.1], truck: 0.7 },
   /**
    * Dents under the yellow lines wake up whoever drifts across: dB more than the tires, in the car, in the cab of the truck, whose long trailer often runs over them in bends, and outside. A tire hums where one
    * sees the dents: `rumble.wide` in src/world/road/roadLook.ts is for both.
@@ -81,8 +89,8 @@ export const WIND = {
   gusts: 0.6,
   seconds: 2.2,
   /** At the windows: dB more than INSIDE in sound.ts says, so that one can tell it from the tires, and dB by which it swells and falls. */
-  louder: { car: 5, truck: 1 },
-  flutter: 2.5,
+  louder: { car: 5, supercar: 5, suv: 5, open4x4: 0, truck: 1 },
+  flutter: { closed: 2.5, open: 4 },
   /** Behind the vehicle: dB compared with its tires. In real life the wind in one's ears would drown everything there. */
   behind: 0,
   /** In grass and brush, with a wind of 5 m/s, and dB more for ten times that. */
@@ -93,7 +101,7 @@ export const WIND = {
    * It howls at edges and mirrors, above all at the cab of the truck: dB compared with the wind at the windows at 55 mph, and in the `open` with that in the brush. `perTen`: dB more for ten times the
    * speed. A gust makes it louder by `gusts` dB, and higher by up to the share `pitch`.
    */
-  howl: { truck: -11, car: -20, open: -9, perTen: 35, gusts: 7, pitch: 0.2 },
+  howl: { truck: -11, car: -20, supercar: -20, suv: -17, open4x4: -24, open: -9, perTen: 35, gusts: 7, pitch: 0.2 },
 } as const;
 
 /** The sea. How loud waves are is said by SURF in sound.ts. */
@@ -152,7 +160,7 @@ export const LOUDEST = -9;
 /** Horns, each with one or two notes, hertz. For cars UN Regulation 28 names pairs such as 420 with 350, 400 with 500 or 335 with 400. */
 export const HORNS = {
   /** Of the player's vehicles. */
-  own: { car: [405, 508], truck: [245, 298] },
+  own: { car: [405, 508], supercar: [405, 508], suv: [335, 400], open4x4: [350, 420], truck: [245, 298] },
   /** Of the traffic: each vehicle has one of these. */
   car: [[420, 350], [400, 500], [335, 400], [440, 370], [410, 520], [350, 440]],
   large: [[300, 350], [370, 415], [320, 390]],

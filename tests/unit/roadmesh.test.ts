@@ -118,7 +118,7 @@ describe('road surface mesh', () => {
     const road = await loadRoad();
     const section = await finestTerrain();
     const drawn = drawnGround(section);
-    const ground = new Ground(Object.assign(section, { road, byways: [], finestTile: (x: number, z: number) => section.tile(0, Math.floor(x / CELLS), Math.floor(z / CELLS)) }));
+    const ground = new Ground(Object.assign(section, { road, byways: [], creeks: [], finestTile: (x: number, z: number) => section.tile(0, Math.floor(x / CELLS), Math.floor(z / CELLS)) }));
     let checked = 0;
     let off = 0;
     let high = 0;

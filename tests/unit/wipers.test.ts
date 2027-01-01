@@ -64,13 +64,18 @@ describe('the motor of the wipers', () => {
   });
 });
 
-const KINDS = { car: { id: 'sedan', eyes: PHYSICS.sedan.views.driver }, truck: { id: 'tractor', eyes: PHYSICS.truck.views.driver } } as const;
+const KINDS = {
+  car: { id: 'sedan', eyes: PHYSICS.sedan.views.driver, settings: WIPERS.car, open: false },
+  truck: { id: 'tractor', eyes: PHYSICS.truck.views.driver, settings: WIPERS.truck, open: false },
+  SUV: { id: 'suv', eyes: PHYSICS.suv.views.driver, settings: WIPERS.car, open: false },
+  'open 4x4': { id: 'open4x4', eyes: PHYSICS.open4x4.views.driver, settings: WIPERS.car, open: true },
+} as const;
 
-describe.each(['car', 'truck'] as const)('the wipers of the %s', (kind) => {
-  const { id, eyes } = KINDS[kind];
+describe.each(['car', 'truck', 'SUV', 'open 4x4'] as const)('the wipers of the %s', (kind) => {
+  const { id, eyes, settings, open } = KINDS[kind];
   const model = readModel(id);
   const eye = new THREE.Vector3(...eyes as [number, number, number]);
-  const glass = model.then((m) => CabGlass.of(m, m.getObjectByName('cabin')!, eye, WIPERS[kind])!);
+  const glass = model.then((m) => CabGlass.of(m, m.getObjectByName('cabin')!, eye, settings, open)!);
   const steps = Array.from({ length: 41 }, (_, k) => k / 40);
   const segment = ({ near, far }: { near: THREE.Vector2; far: THREE.Vector2 }) => Array.from({ length: 13 }, (_, k) => near.clone().lerp(far, k / 12));
   const corners = (wipers: Wipers) => Array.from(wipers.mesh.geometry.getAttribute('position').array);
@@ -83,11 +88,11 @@ describe.each(['car', 'truck'] as const)('the wipers of the %s', (kind) => {
     expect(pane.out.z).toBeGreaterThan(0.4);
   });
 
-  it.runIf(isPlaceholder(id))('change their speed in the rain of the game where the settings say', async () => {
+  it.runIf(isPlaceholder(id) && (kind === 'car' || kind === 'truck'))('change their speed in the rain of the game where the settings say', async () => {
     const pane = (await glass).pane('front')!;
     const at = (mph: number) => pours(pane, WEATHERS.rain.rain, mph / MPS_TO_MPH);
     const from = (limit: number) => Array.from({ length: 100 }, (_, mph) => mph).find((mph) => at(mph) > limit)!;
-    const { steady, hard } = WIPERS[kind].water;
+    const { steady, hard } = settings.water;
     expect([from(steady), from(hard)]).toEqual(kind === 'car' ? [12, 51] : [12, 50]);
     expect(Math.round(at(55) / at(0)), 'times as much water at 55 mph as standing').toBe(kind === 'car' ? 3 : 10);
   });
@@ -100,10 +105,11 @@ describe.each(['car', 'truck'] as const)('the wipers of the %s', (kind) => {
     for (const share of steps) {
       wipers!.show(share);
       // the lowest corner next to each place of the rubber is no further from the glass than a finger is thick, and never behind it
-      for (const { now } of wipers!.blades) {
+      for (const [i, { now }] of wipers!.blades.entries()) {
+        const { from, to } = (wipers as unknown as { wipers: { from: number; to: number }[] }).wipers[i]!; // the axle of the other one may stand beside its tip, and lower
         for (const spot of segment(now).slice(1)) {
           let nearest = Infinity;
-          for (let k = 0; k < at.count; k++) {
+          for (let k = from; k < to; k++) {
             pane.onSheet(p.fromBufferAttribute(at, k), p);
             if (Math.hypot(p.x - spot.x, p.y - spot.y) < 0.04) nearest = Math.min(nearest, p.z - pane.height(p.x, p.y));
           }
@@ -154,8 +160,10 @@ describe.each(['car', 'truck'] as const)('the wipers of the %s', (kind) => {
     expect(corners(wipers!)).toEqual(rest);
   });
 
-  it('keep the driver, and nothing outside, behind the walls that rain does not get through', async () => {
+  it(open ? 'are all that keeps the rain away: there are no walls' : 'keep the driver, and nothing outside, behind the walls that rain does not get through', async () => {
     const { walls, panes, box } = await glass;
+    expect(box).toHaveLength(8);
+    if (open) return expect(walls).toEqual([]);
     const indoors = (p: THREE.Vector3) => walls.every(({ x, y, z, w }) => x * p.x + y * p.y + z * p.z < w);
     expect(indoors(eye)).toBe(true);
     for (const { side, middle, out, area } of panes) {
@@ -163,7 +171,6 @@ describe.each(['car', 'truck'] as const)('the wipers of the %s', (kind) => {
       expect(indoors(middle.clone().addScaledVector(out, -0.1)), `inside of ${side}`).toBe(true);
       expect(indoors(middle.clone().addScaledVector(out, 0.25)), `outside of ${side}`).toBe(false);
     }
-    expect(box).toHaveLength(8);
   });
 });
 

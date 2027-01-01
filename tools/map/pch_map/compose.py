@@ -11,7 +11,8 @@ from scipy.ndimage import binary_closing, binary_opening, distance_transform_edt
 from scipy.spatial import cKDTree
 
 from . import fetch, searocks
-from .config import LEVELS, STATION, tile_size
+from .config import LEVELS, STATION, smoothstep, tile_size
+from .creeks import carve_creeks
 
 ROAD_DROP = 0.40            # terrain is pushed this far below the road so it can never show through
 VERGE = 2.0                 # strip beyond the gravel that the road mesh drapes onto the terrain
@@ -90,7 +91,8 @@ class FineSurface:
         self.x1, self.z1 = self.x0 + int(self.e1 - self.e0), self.z0 + int(self.n1 - self.n0)
         self.deep, self.dist8 = deep, dist8
         self.road = self.bridge = None
-        self.byways = []           # RoadFields of the smaller roads, see byways.py
+        self.byways = []           # RoadFields of the smaller roads, see byways.py and trails.py
+        self.creeks = []           # see creeks.py
         self._cache = {}
         self.sea_levels = self._find_sea_levels()
         self.near_sea = self._open_water()
@@ -175,6 +177,7 @@ class FineSurface:
             lat = Lattice(w, x0, z0, 1)
             carve(0, lat, self.road, self.bridge)
             carve_byways(0, lat, self.byways, self.road)
+            carve_creeks(0, lat, self.creeks, [self.road, *self.byways])
             w = lat.data
         return w
 
@@ -267,10 +270,10 @@ def _full_lattice(sec):
 
 # --------------------------------------------------------------------- road
 class RoadField:
-    """Answers 'which station, how far sideways' for points near the road."""
+    """Answers 'which station, how far sideways' for points near the road. The finest terrain is pushed `drop` metres below it. On terrain coarser than level `shown` nobody draws the road itself."""
 
-    def __init__(self, r):
-        self.r = r
+    def __init__(self, r, drop=ROAD_DROP, shown=LEVELS):
+        self.r, self.drop, self.shown = r, drop, shown
         self.p = np.column_stack([r["x"], r["z"]])
         self.tree = cKDTree(self.p)
         t = np.gradient(self.p, axis=0)
@@ -313,10 +316,12 @@ class RoadField:
         """Distance from the centreline to the outer edge of the gravel on this side."""
         return np.where(d < 0, self.lerp("gravel_l", f), self.lerp("gravel_r", f))
 
-
-def smoothstep(t):
-    t = np.clip(t, 0, 1)
-    return t * t * (3 - 2 * t)
+    def graded(self, f, d, land):
+        """Three things for places beside the road: how far they are beyond its edge, the height of the road carried on to there, and that of the `land` once it has been shaped to meet it."""
+        edge = self.edge(f, d)
+        out = np.abs(d) - edge
+        surf = self.surface(f, np.sign(d) * np.minimum(np.abs(d), edge)) - 0.05 * np.clip(out, 0, 3)
+        return out, surf, np.where(out < BLEND + 0.5, surf + (land - surf) * smoothstep((out - 0.5) / BLEND), land)
 
 
 def carve_byways(level, lat, fields, highway):
@@ -356,18 +361,13 @@ def carve(level, lat, road, bridge_mask, others=()):
     hit = hit & ~on_bridge
     rr, cc, f, d = rr[hit], cc[hit], f[hit], d[hit]
     nat = lat.data[rr, cc].astype(float)
-    ad = np.abs(d)
-    edge = road.edge(f, d)
-    out = ad - edge
-    surf = road.surface(f, np.sign(d) * np.minimum(ad, edge)) - 0.05 * np.clip(out, 0, 3)
-    graded = surf + (nat - surf) * smoothstep((out - 0.5) / BLEND)
-    new = np.where(out < BLEND + 0.5, graded, nat)
-    # sink it under the road itself, and a little further for coarse levels whose triangles are long
-    margin = 0.8 if level == 0 else step * 1.45
+    out, surf, new = road.graded(f, d, nat)
+    # sink it under the road itself, and a little further for coarse levels whose triangles are long. That cuts a wide notch into a steep slope, so only where the road covers it
+    margin = 0.8 if level == 0 else step * 1.45 if level <= road.shown else 0
     drop = ROAD_DROP * (1.0 if level == 0 else 1.0 + 0.35 * level)
     inner = out < margin
     if level == 0:
-        new = np.where(inner, np.minimum(new, surf - drop * (1 - smoothstep((out - 0.1) / 0.7))), new)
+        new = np.where(inner, np.minimum(new, surf - road.drop * (1 - smoothstep((out - 0.1) / 0.7))), new)
     else:
         new = np.where(inner, np.minimum(new, surf - drop), new)
     for other in others:
@@ -389,8 +389,8 @@ def halve(lat):
     return Lattice(f[r0::2, c0::2].astype(np.float32).copy(), lat.x0 + c0 * lat.step, lat.z0 + r0 * lat.step, step)
 
 
-def build_levels(sec, road, bridges, byways=()):
-    """Returns the seven height lattices, finest first, plus signed distance to the mainland. `road` is the RoadField of the highway, and `byways` those of the smaller roads."""
+def build_levels(sec, road, bridges, byways=(), creeks=()):
+    """Returns the seven height lattices, finest first, plus signed distance to the mainland. `road` is the RoadField of the highway, and `byways` those of the smaller roads and trails."""
     r = road.r
     mask = np.zeros(len(r["x"]), bool)
     for b in bridges:
@@ -409,10 +409,11 @@ def build_levels(sec, road, bridges, byways=()):
     natural.append(h8)
     for lv in range(4, LEVELS):
         natural.append(halve(natural[-1]))
-    fine.road, fine.bridge, fine.byways = road, mask, list(byways)      # level 0 is carved window by window
+    fine.road, fine.bridge, fine.byways, fine.creeks = road, mask, list(byways), list(creeks)      # level 0 is carved window by window
     for lv in (1, 2, 3):
         carve(lv, natural[lv], road, mask)
         carve_byways(lv, natural[lv], byways, road)
+        carve_creeks(lv, natural[lv], creeks, [road, *byways])
     for lv, lat in enumerate(natural):
         assert lat.step == 1 << lv, (lv, lat.step)
         assert lat.x0 % lat.step == 0 and lat.z0 % lat.step == 0

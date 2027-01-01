@@ -3,6 +3,7 @@
 //   node tests/e2e/budget.mjs [low|medium|high] [part ...]
 // The parts can run at the same time, each with a PORT and a VITE_CACHE of its own:
 //   car, supercar, truck-full   what the graphics card has to draw by day, in every view of this vehicle, whose mirrors show the world a second time
+//   trails            the same for a 4x4 on each of the three trails, where the ground is finest, in a ford, among rocks and under trees; and that they need no shader that the highway does not
 //   skies             the same at night with lamps, in fog and in rain, for both; and that nothing has to wait for a shader after the start
 //   start             what is downloaded until one can drive, what the card has to hold, and how many textures each shader reads; and that no shader is made in the middle of painting
 //                     when a player starts the game
@@ -16,7 +17,7 @@ import { callsPerFrame, countOnly, garbage, lateShaders, makeBeside, memory, pro
 import { check, checkConsole, finish, open, serve } from './harness.mjs';
 
 const PUBLIC = fileURLToPath(new URL('../../public', import.meta.url));
-const PARTS = ['car', 'supercar', 'truck-full', 'skies', 'start', 'drive'];
+const PARTS = ['car', 'supercar', 'truck-full', 'trails', 'skies', 'start', 'drive'];
 const [quality = 'high', ...asked] = process.argv.slice(2);
 const wanted = asked.length ? asked : PARTS;
 
@@ -44,6 +45,8 @@ const LIMITS = {
 const SUN = [3, 0.1];
 /** Distance along the route, and which way the vehicle faces. 8,793 m, southbound, is the heaviest place that was found for the car. */
 const PLACES = [[1500, 1], [5250, 1], [7450, 1], [8793, 1], [8800, -1], [10500, 1], [12100, 1], [13000, 1], [13550, -1], [15300, 1], [17500, 1], [18500, 1], [21500, -1]];
+/** The same along the trails: a meadow and its ford, the river, rocks and ledges under trees, the steepest ledges, and the crest with a view of everything. */
+const ON_TRAILS = [[900, 1, 'fog-meadow'], [1925, 1, 'fog-meadow'], [455, 1, 'steelhead-crossing'], [540, 1, 'steelhead-crossing'], [1230, 1, 'steelhead-crossing'], [500, 1, 'condor-ladder'], [690, 1, 'condor-ladder'], [1120, 1, 'condor-ladder']];
 /** Those where the other skies are looked at: a road cut, a bridge, a place high above the sea, and the lighthouse. */
 const UNDER_SKIES = [[8793, 1], [13000, 1], [15300, 1], [21500, -1]];
 /** Hour, weather, and which lamps the driver has switched on. By themselves they are on in the dark, in fog and in rain. */
@@ -90,8 +93,8 @@ async function play({ vehicle = 'car', width = 960, height = 540, before } = {})
     };
     window.budget = {
       /** Goes to a place, and waits until all is there that belongs there, the models of the traffic too. */
-      async arrive(s, way) {
-        g.goTo(s, way);
+      async arrive(s, way, trail) {
+        g.goTo(s, way, false, 0, g.section.byways.find(({ id }) => id === trail) ?? null);
         await window.inPage.arrive({ all: true });
         await window.inPage.unpainted(async () => { while (!g.world.cars.models.complete) { g.frame(1 / 60); await window.inPage.wait(3); } });
       },
@@ -172,22 +175,33 @@ const close = async ({ browser, problems }) => {
 };
 
 /** By day in clear weather: every view of a vehicle, in many places. */
-async function views(vehicle) {
+async function views(vehicle, places = PLACES) {
   const game = await play({ vehicle });
   const names = Object.keys(VIEWS).filter((view) => (ONLY_FOR[view] ?? vehicle) === vehicle);
   const rows = [];
-  for (const [s, way] of PLACES) {
-    const row = await game.page.evaluate(async ([s, way, names, glances]) => {
+  let known = null;
+  if (places === ON_TRAILS) { // what the highway needs, so that one sees what the trails need besides
+    await game.page.evaluate(async ([places, names, glances]) => {
       const { budget } = window;
-      await budget.arrive(s, way);
+      for (const [s, way] of places) {
+        await budget.arrive(s, way);
+        for (const mode of names) { budget.look(mode, glances); budget.frame(); budget.mirrors(); }
+      }
+    }, [[PLACES[3], PLACES.at(-1)], names, GLANCES]); // the last one has the lighthouse, which one sees from some trails, too
+    known = new Set((await programs(game.page)).map(({ key }) => key));
+  }
+  for (const [s, way, trail = ''] of places) {
+    const row = await game.page.evaluate(async ([s, way, names, glances, trail]) => {
+      const { budget } = window;
+      await budget.arrive(s, way, trail);
       return names.map((mode) => {
         const slowest = budget.look(mode, glances);
         const frame = budget.frame();
         return { mode, slowest, ...frame, more: budget.mirrors() };
       });
-    }, [s, way, names, GLANCES]);
+    }, [s, way, names, GLANCES, trail]);
     rows.push(...row);
-    console.log(`${vehicle.padEnd(10)} s ${String(s).padStart(5)}   slowest update ${Math.max(...row.map((r) => r.slowest)).toFixed(1)} ms`);
+    console.log(`${vehicle.padEnd(10)} ${trail} s ${String(s).padStart(5)}   slowest update ${Math.max(...row.map((r) => r.slowest)).toFixed(1)} ms`);
     for (const { mode, calls, triangles, more } of row) {
       console.log(`             ${VIEWS[mode].padEnd(13)} ${String(calls).padStart(3)} draws ${triangles.toFixed(2)} M triangles`
         + (more ? `, with a mirror up to ${more.calls} and ${more.triangles.toFixed(2)} M more, ${more.average.toFixed(1)} draws on average` : ''));
@@ -200,6 +214,10 @@ async function views(vehicle) {
   for (const [limit, where, views] of [['seat', 'from the seat', /^seat/], ['behind', 'from behind', /^chase$/]]) {
     const average = Math.max(...rows.map((r) => (views.test(r.mode) && r.more?.average) || 0));
     say(average <= limits[limit], `${vehicle}: ${where} all mirrors together add ${average.toFixed(1)} draws to a frame on average (limit ${limits[limit]})`);
+  }
+  if (known) {
+    const more = (await programs(game.page)).filter(({ key }) => !known.has(key)).map(({ name }) => name);
+    say(more.every((name) => name === 'creek') && more.length <= 1, `on trails there is no shader that the highway does not need${more.length ? `, but for ${more.join(', ')}` : ''}`);
   }
   const share = withMirrors.reduce((sum, r) => sum + r.more.average / r.calls, 0) / withMirrors.length;
   console.log(`On average a frame with a mirror has ${Math.round(100 * share)}% more draws than one without`);
@@ -418,6 +436,7 @@ for (const part of wanted) {
   if (part === 'skies') await skies();
   else if (part === 'start') await start();
   else if (part === 'drive') await drive();
+  else if (part === 'trails') await views('suv', ON_TRAILS);
   else if (part === 'car' || part === 'supercar' || part === 'truck-full') await views(part);
   else say(false, `there is no part called ${part}: ${PARTS.join(', ')}`);
 }

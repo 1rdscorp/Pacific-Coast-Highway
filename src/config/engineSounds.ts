@@ -62,6 +62,64 @@ export const SUPERCAR: EngineSpec = {
   },
 };
 
+/**
+ * The SUV: 4 liters, six cylinders in a V, made for pull at low speed. Three pulses for every turn of the crank. The two banks blow through pipes of different length into one muffler, so every second pulse comes a
+ * little late and weaker: that puts a growl an octave below the main note, which tells a V6 from a straight one. It sits behind a long hood and thick mats. Its fan is turned by the engine, and roars with it.
+ */
+export const SUV_V6: EngineSpec = {
+  fires: evenly(6),
+  strength: [1.13, 0.88, 1.08, 0.91, 1.1, 0.9],
+  detour: [0, 0.7, 0.15, 0.85, 0.1, 0.65],
+  idleRpm: 680, topRpm: 6100, idling: 0.19,
+  rough: { light: 0.11, heavy: 0.045 }, hunt: 0.009,
+  limiter: { beats: 11, burns: 0.6 },
+  exhaust: {
+    opens: 130, degrees: 240, longest: 13, coasting: 0.17, rush: 0.5, near: 0.2,
+    pipe: [0.022, 0.38, 0.32], muffler: [215, 0.8],
+    tones: [[74, 3, 0.16], [148, 2.6, 0.3], [235, 2.5, 0.42], [390, 2.5, 0.36], [640, 2.4, 0.16]],
+  },
+  intake: { degrees: 145, closed: 0.13, rush: 0.5, tones: [[88, 2.2, 0.3], [160, 2, 0.4], [265, 2.3, 0.55], [400, 2.6, 0.45], [740, 2, 0.2]] },
+  mounts: { degrees: 50, coasting: 0.13, shake: 0.03, strength: [1.5, 0.7, 1.15, 0.6, 1.3, 0.75] },
+  block: { knock: [0.25, 0.35, 0.7], knockTime: 2.8, ticks: 18, tick: 0.1, tickTime: 1.3, hum: 1.3, tones: [[620, 2, 0.5], [1350, 2.4, 0.55], [2700, 2, 0.38], [4800, 1.5, 0.16]] },
+  whine: [[9.6, 0.012], [19.2, 0.005], [27, 0.004]],
+  outside: { exhaust: 0.85, intake: 0.45, block: 0.03, whine: 1.4, echoes: [[2.6, 0.35], [5.8, -0.2]] },
+  inside: {
+    exhaust: 0.16, intake: 0.6, mounts: 0.34, block: 0.055, whine: 0.14, edge: [135, 0.75], leak: [0.28, 800],
+    tones: [[72, 3, 0.15], [140, 3, 0.8], [215, 3.3, 1.1], [330, 3.4, 1.15], [500, 3, 0.8], [740, 3, 0.3]],
+    roar: [[215, 2.5, 0.28], [360, 2.5, 0.34], [570, 2.5, 0.22], [900, 2, 0.06]],
+    echoes: [[2.9, -0.23], [3.9, 0.22], [6.4, -0.2], [9.3, -0.18], [12.8, -0.16], [19.4, -0.12]],
+  },
+};
+
+/**
+ * The open 4x4: 3.6 liters, six cylinders in a V as well, but with a short stroke, four valves for each and a light flywheel. It breathes at high speed, and through a short, simple exhaust that rasps. There are
+ * no windows around the driver: `inside` is what comes through the firewall and over the dashboard, and he hears mostly what somebody beside the car does (ENCLOSED in sound.ts).
+ */
+export const OPEN_V6: EngineSpec = {
+  fires: evenly(6),
+  strength: [1.08, 0.94, 1.03, 0.92, 1.09, 0.94],
+  detour: [0, 0.48, 0.12, 0.6, 0.1, 0.4],
+  idleRpm: 700, topRpm: 6600, idling: 0.17,
+  rough: { light: 0.13, heavy: 0.05 }, hunt: 0.011,
+  limiter: { beats: 14, burns: 0.6 },
+  exhaust: {
+    opens: 128, degrees: 225, longest: 10, coasting: 0.2, rush: 0.75, near: 0.25,
+    pipe: [0.0155, 0.42, 0.45], muffler: [360, 0.85],
+    tones: [[100, 3, 0.12], [205, 2.6, 0.26], [350, 2.4, 0.42], [590, 2.3, 0.44], [980, 2.1, 0.28], [1650, 1.7, 0.1]],
+  },
+  intake: { degrees: 150, closed: 0.12, rush: 0.65, tones: [[120, 2.2, 0.25], [230, 2.1, 0.4], [420, 2.4, 0.55], [700, 2.4, 0.45], [1350, 1.9, 0.2]] },
+  mounts: { degrees: 50, coasting: 0.12, shake: 0.03, strength: [1.3, 0.8, 1.1, 0.75, 1.2, 0.85] },
+  block: { knock: [0.25, 0.4, 0.7], knockTime: 2.2, ticks: 24, tick: 0.17, tickTime: 1.1, hum: 1.15, tones: [[820, 2, 0.5], [1900, 2.4, 0.6], [3500, 2, 0.5], [5900, 1.5, 0.24]] },
+  whine: [[3.1, 0.005], [22, 0.009], [34, 0.005]],
+  outside: { exhaust: 0.55, intake: 0.3, block: 0.055, whine: 0.5, echoes: [[2.1, 0.35], [4.6, -0.2]] },
+  inside: {
+    exhaust: 0.2, intake: 0.8, mounts: 0.3, block: 0.2, whine: 0.2, edge: [190, 0.7], leak: [0.45, 1600],
+    tones: [[95, 3, 0.1], [185, 3, 0.7], [290, 3.2, 1], [460, 3.2, 1.1], [700, 3, 0.8], [1100, 2.6, 0.35]],
+    roar: [[300, 2.5, 0.25], [520, 2.5, 0.32], [840, 2.5, 0.25], [1400, 2, 0.1]],
+    echoes: [[1.8, -0.2], [3.1, 0.18], [5.6, -0.14], [8.9, -0.1]],
+  },
+};
+
 /** The semi truck: 15 litres, six cylinders in line, a turbocharger, injection that knocks, and an engine brake in three steps. */
 export const TRUCK: EngineSpec = {
   fires: evenly(6),
@@ -141,5 +199,5 @@ export const INLINE_FOUR: EngineSpec = {
   outside: { exhaust: 0.75, intake: 0, block: 0.25, whine: 0.5, echoes: [[1.4, 0.35]] },
 };
 
-export const ENGINES = { sedan: SEDAN, supercar: SUPERCAR, suv: SEDAN, open4x4: SEDAN, truck: TRUCK, trafficCar: TRAFFIC_CAR, v8: V8, mediumDiesel: MEDIUM_DIESEL, vTwin: V_TWIN, inlineFour: INLINE_FOUR } as const;
+export const ENGINES = { sedan: SEDAN, supercar: SUPERCAR, suv: SUV_V6, open4x4: OPEN_V6, truck: TRUCK, trafficCar: TRAFFIC_CAR, v8: V8, mediumDiesel: MEDIUM_DIESEL, vTwin: V_TWIN, inlineFour: INLINE_FOUR } as const;
 export type EngineName = keyof typeof ENGINES;

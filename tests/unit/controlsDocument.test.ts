@@ -2,6 +2,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_KEYS, DEFAULT_PAD, type Action } from '../../src/config/controls';
+import { partsOf } from '../../src/input/parts';
 import { KeyNames } from '../../src/ui/keyNames';
 import { padPart } from '../../src/ui/partNames';
 
@@ -23,9 +24,12 @@ const KEYS: Row[] = [
   ['E, Q', 'shiftUp', 'shiftDown'],
   ['T', 'gearbox'],
   ['X', 'stability', 'antiLock'],
-  ['V', 'engineBrake'],
-  ['G', 'trailer'],
-  ['Z', 'mirrors'],
+  ['V', 'engineBrake', 'driveMode'],
+  ['G', 'trailer', 'lockers'],
+  ['Z', 'mirrors', 'hillDescent'],
+  ['\'', 'tirePressure'],
+  ['\\\\', 'winch'], // twice, or Markdown would take it for a sign of its own
+  ['], [', 'cableIn', 'cableOut'],
   ['P', 'autodrive'],
   ['R', 'reset'],
   ['5, 6, 7', 'headlights', 'highBeams', 'wipers'],
@@ -52,7 +56,7 @@ const PAD: Row[] = [
   ['B, X', 'shiftUp', 'shiftDown'],
   ['Y', 'reset'],
   ['Right bumper', 'camera'],
-  ['Left bumper', 'engineBrake'],
+  ['Left bumper', 'engineBrake', 'driveMode', 'lockers', 'hillDescent', 'tirePressure', 'winch', 'cableIn', 'cableOut'],
   ['Left stick pressed', 'horn'],
   ['Direction pad', 'signalLeft', 'signalRight', 'autodrive', 'mirrors', 'stability', 'zoomIn', 'zoomOut'],
   ['Small left button, small right button', 'map', 'pause'],
@@ -62,12 +66,13 @@ const FLYING: Action[] = ['flyUp', 'flyDown', 'flyFast'];
 
 /** What the document calls keys and parts of a gamepad where the screen has a sign, or says it in another way. */
 const KEY_WORDS: Record<string, string> = {
-  Escape: 'Escape', Backquote: 'the backquote key', Comma: 'Comma', Period: 'period', ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
+  Escape: 'Escape', Backslash: '\\\\', Backquote: 'the backquote key', Comma: 'Comma', Period: 'period', ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
 };
 const PAD_WORDS: Record<string, string> = { 'View button': 'small left button', 'Menu button': 'small right button' };
 const names = new KeyNames('en-US');
 const keyWord = (code: string): string => KEY_WORDS[code] ?? names.of(code);
-const says = (action: Action): string => padPart(DEFAULT_PAD[action][0]!, 'letters').says;
+/** Of two buttons that are pressed together: the one that is held. */
+const says = (action: Action): string => padPart(partsOf(DEFAULT_PAD[action][0]!)[0]!, 'letters').says;
 const padWord = (action: Action): string => PAD_WORDS[says(action)] ?? says(action).replace(/ (button|left|right|up|down)$/, '');
 
 /** "E, Q", or "W, S or up, down" if there are second keys. The number pad has a line of its own. */
@@ -99,6 +104,10 @@ describe('the document about the controls', () => {
         + 'In the view from all around, up and down go closer and farther away instead');
     expect(DOCUMENT).toContain('While you fly, B and X go up and down, and A makes it faster.');
     expect(FLYING.map(padWord)).toEqual(['B', 'X', 'A']);
+    const held = (['driveMode', 'lockers', 'hillDescent', 'tirePressure', 'winch', 'cableIn', 'cableOut'] as const).map((a) => padPart(partsOf(DEFAULT_PAD[a][0]!)[1]!, 'letters').says.split(' '));
+    expect(held.map((words) => (words[0] === 'direction' ? words.at(-1) : words[0]))).toEqual(['up', 'right', 'down', 'left', 'A', 'B', 'X']);
+    expect(table('Gamepad').find(([buttons]) => buttons === 'Left bumper')![1])
+      .toContain('Direction pad up: drive, right: lockers, down: hill descent control, left: tire pressure. A: winch, B and X: pull in and let out');
   });
 
   it('calls everything on the screen by the words that stand there', () => {

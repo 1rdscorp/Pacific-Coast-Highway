@@ -123,9 +123,10 @@ describe('solid ground', () => {
         rig.putAt(p.x, byway.height(s, 0), p.z, p.heading, 0);
         finish(rig);
         const worst = { mouth: 0, road: 0, land: 0 };
+        const wide = byway.net ? 33 : 60; // the fine net of a trail is solid close to the vehicle only
         for (let k = 0; k < 1500; k++) {
-          const x = p.x + (rnd() - 0.5) * 60;
-          const z = p.z + (rnd() - 0.5) * 60;
+          const x = p.x + (rnd() - 0.5) * wide;
+          const z = p.z + (rnd() - 0.5) * wide;
           const g = ctx.ground.sample(x, z, Infinity)!;
           const off = Math.abs(rig.solidHeight(x, z, g.height + 30)! - g.height);
           const at = byway.locate(x, z);

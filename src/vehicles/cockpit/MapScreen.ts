@@ -29,6 +29,7 @@ export interface Here {
   /** The smaller road that it is on. Then `s` and `direction` belong to that. */
   road?: RoadPath;
   place: string;
+  /** No number on a smaller road: only the highway has signs with miles. */
   postmile: number;
   next: { name: string; miles: number } | null;
   /** The time of day, hours. */
@@ -200,7 +201,7 @@ export class MapScreen implements Picture {
 
   private get words(): { title: string; far: string; mile: string; time: string } {
     const { next, place, postmile: mile, clock } = this.here!;
-    return { title: next?.name ?? place, far: next ? distance(next.miles) : '', mile: `Mile ${postmile(mile)}`, time: clockTime(clock) };
+    return { title: next?.name ?? place, far: next ? distance(next.miles) : '', mile: Number.isFinite(mile) ? `Mile ${postmile(mile)}` : '', time: clockTime(clock) };
   }
 
   looks(): string {

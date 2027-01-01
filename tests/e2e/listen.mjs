@@ -2,13 +2,14 @@
 // everything is. The drives are in tools/sounds/drives.ts.
 //   node tests/e2e/listen.mjs out-dir                                          the drive "mix" with the car
 //   node tests/e2e/listen.mjs out-dir launch vehicle=truck-full view=chase     another drive, vehicle (car, truck-empty, truck-full) and view (seat, hood, chase, orbit, fly)
+//   node tests/e2e/listen.mjs out-dir rocks vehicle=open4x4                    one for the 4x4s (suv, open4x4): trail, ford, rocks or switches; on=fog-meadow is a trail of your own choice
 //   ... weather=rain time=22 traffic=busy seconds=20 from=6300 way=-1 fps=15 name=my-drive
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { open, serve } from './harness.mjs';
 import { hear, wavFile } from './listening.mjs';
 
 const [out, ...rest] = process.argv.slice(2);
-if (!out) throw new Error('Usage: node tests/e2e/listen.mjs out-dir [drive] [vehicle=...] [view=...] [weather=...] [time=...] [traffic=...] [seconds=...] [from=...] [way=-1] [fps=...] [name=...]');
+if (!out) throw new Error('Usage: node tests/e2e/listen.mjs out-dir [drive] [vehicle=...] [view=...] [weather=...] [time=...] [traffic=...] [seconds=...] [from=...] [on=...] [way=-1] [fps=...] [name=...]');
 mkdirSync(out, { recursive: true });
 const wishes = Object.fromEntries(rest.filter((r) => r.includes('=')).map((r) => r.split('=')));
 const drive = rest.find((r) => !r.includes('=')) ?? 'mix';
@@ -18,7 +19,7 @@ const number = (key) => (wishes[key] === undefined || Number.isNaN(Number(wishes
 const server = await serve();
 const { browser, page, problems } = await open(server.url, { width: 640, height: 360, query: `manual&quality=low&${new URLSearchParams({ vehicle, weather, time, traffic })}` });
 const began = Date.now();
-const heard = await hear(page, { drive, view, seconds: number('seconds'), from: number('from'), way: number('way'), fps: number('fps') }, { wave: true, picture: true });
+const heard = await hear(page, { drive, view, seconds: number('seconds'), from: number('from'), on: wishes.on, way: number('way'), fps: number('fps') }, { wave: true, picture: true });
 await browser.close();
 server.stop();
 writeFileSync(`${out}/${name}.wav`, wavFile(Buffer.from(heard.wave, 'base64')));

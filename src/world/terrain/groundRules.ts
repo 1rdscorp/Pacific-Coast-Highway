@@ -10,7 +10,7 @@ import { LAND_TONE_GLSL } from './landTone';
 import { LAND_GLSL } from './landNumbers';
 import { OPEN_HEAD } from './openShader';
 
-const { shore, scrub, shine, rockVariety } = LOOK;
+const { shore, scrub, shine, rockVariety, trail } = LOOK;
 const scans = SCAN_NAMES.map((n) => SCANS[n]);
 /** Position of each scan in the texture arrays and in the tables below. */
 export const LAYER = Object.fromEntries(SCAN_NAMES.map((n, k) => [n, k])) as Record<(typeof SCAN_NAMES)[number], number>;
@@ -47,9 +47,19 @@ ${table('vec3', 'PAINT', scans.map((s) => vec3(s.paint)))}
 // guesses values from outside the triangle, which can be far off and would show as white specks.
 vec4 mapped;
 float roadside;
+// On a trail (world/trails) vRoadside is less than 0: at -1 nothing grows there, and at -2 it is soaked besides. Green then tells how much wheels have polished the ground, sand how stony it is, and what is missing of the earth how many leaves lie on it.
+float trodden, soaked, worn, pebbles, leaves;
 void readInputs() {
   mapped = clamp(vGround, 0.0, 1.0);
   roadside = clamp(vRoadside, 0.0, 1.0);
+  trodden = clamp(-vRoadside, 0.0, 1.0);
+  soaked = clamp(-vRoadside - 1.0, 0.0, 1.0);
+  worn = mapped.w * trodden;
+  mapped.w *= 1.0 - trodden;
+  float trail = step(0.001, trodden);
+  pebbles = mapped.y * trail;
+  mapped.y *= 1.0 - trail;
+  leaves = clamp(trodden - mapped.z, 0.0, 1.0);
 }
 
 /** Shares of each kind of ground. They add up to 1. */
@@ -85,7 +95,7 @@ float stones(vec3 up) {
   #ifdef SOLID
     return 0.0;
   #endif
-  return smoothstep(${leaning(LOOK.cobblesBelow[1])}, ${leaning(LOOK.cobblesBelow[0])}, up.y) * (1.0 - ${ramp(LOOK.ledges, 'vOpen.y')});
+  return smoothstep(${leaning(LOOK.cobblesBelow[1])}, ${leaning(LOOK.cobblesBelow[0])}, up.y) * (1.0 - ${ramp(LOOK.ledges, 'vOpen.y')}) * (1.0 - trodden);
 }
 
 /** Rock according to the map, except where steep ground is overgrown or level ground is loose stones. */
@@ -98,6 +108,24 @@ float mappedRock(vec3 up) {
 float raggedRock(float rock, float high, float ragged) {
   float edge = (high - 0.5) * 0.5 + (ragged - 0.5) * 0.7;
   return smoothstep(0.32, 0.68, rock + edge * 4.0 * rock * (1.0 - rock));
+}
+
+/** What is left of that on a trail: soil with stones in it, fine and dusty in the wheel tracks, fallen leaves under trees, gravel where it leaves a road, and round stones in a ford. */
+Cover trampled(Cover c, float ragged) {
+  float bare = smoothstep(0.25, 0.75, trodden + (ragged - 0.5) * 0.6) * step(0.001, trodden);
+  float loose = 1.0 - c.rock;
+  float gravel = ${ramp(trail.gravel, 'pebbles')};
+  float round = smoothstep(0.1, 0.7, soaked + (ragged - 0.5) * 0.9) * smoothstep(0.35, 0.65, pebbles) * (1.0 - gravel);
+  float fine = max(gravel, smoothstep(0.2, 0.8, worn * (0.5 + ragged)));
+  float fallen = smoothstep(0.2, 0.7, leaves + (ragged - 0.5) * 0.9 * step(0.02, leaves)) * (1.0 - round);
+  float soil = loose * (1.0 - round) * (1.0 - fallen);
+  c.sand = mix(c.sand, 0.0, bare);
+  c.cobbles = mix(c.cobbles, loose * round, bare);
+  c.earth = mix(c.earth, soil * (1.0 - fine), bare);
+  c.gravel = mix(c.gravel, soil * fine, bare);
+  c.dry = mix(c.dry, loose * fallen, bare);
+  c.green = mix(c.green, 0.0, bare);
+  return c;
 }
 
 /** Splits up whatever is not rock. raggedA, raggedB and patches are random patterns, 0..1. */
@@ -127,20 +155,21 @@ Cover coverHere(float rock, float strip, vec3 up, float raggedA, float raggedB, 
   c.gravel = loose * soil * stony;
   c.dry = loose * grass * (1.0 - green);
   c.green = loose * grass * green;
-  return c;
+  return trampled(c, raggedB);
 }
 
 vec3 paintOfRock() { return mix(PAINT[${LAYER.rock}], PAINT[${LAYER.crumble}], vRocks.y); }
 vec3 paintOf(Cover c) {
-  return c.rock * paintOfRock() + c.sand * PAINT[${LAYER.sand}] + c.earth * PAINT[${LAYER.earth}] + c.gravel * PAINT[${LAYER.gravel}]
-    + c.cobbles * PAINT[${LAYER.cobbles}] + c.dry * PAINT[${LAYER.drygrass}] + c.green * PAINT[${LAYER.greengrass}];
+  vec3 earth = mix(PAINT[${LAYER.earth}], ${vec3(trail.soil)}, trodden), gravel = mix(PAINT[${LAYER.gravel}], ${vec3(trail.dust)}, trodden * (1.0 - ${ramp(trail.gravel, 'pebbles')}));
+  return c.rock * paintOfRock() + c.sand * PAINT[${LAYER.sand}] + c.earth * earth + c.gravel * gravel
+    + c.cobbles * PAINT[${LAYER.cobbles}] + c.dry * mix(PAINT[${LAYER.drygrass}], ${vec3(trail.leaves)}, min(1.0, 5.0 * leaves)) + c.green * PAINT[${LAYER.greengrass}];
 }
 
 /** Share of the ground that is under bushes and not grass: scrub is green on the map and dark on the photo. */
 float scrubby(float bright, Cover c) { return (1.0 - ${ramp(scrub.brightness, 'bright')}) * smoothstep(0.1, 0.5, mapped.w) * (c.dry + c.green); }
 
-/** Knobs and ridges of rock are bleached, hollows are dark with soil and moss. */
-float weathering(float rock) { return 1.0 + ${num(rockVariety.bulge)} * rock * clamp(vOpen.y, -1.0, 1.0); }
+/** Knobs and ridges of rock are bleached, hollows are dark with soil and moss. On a trail dust lies on what stands out, and ruts are dark at the bottom. */
+float weathering(float rock) { return 1.0 + (${num(rockVariety.bulge)} * rock + ${num(trail.bulge)} * trodden * (1.0 - rock)) * clamp(vOpen.y, -1.0, 1.0); }
 
 /** Birds rest on the tops of rocks in the sea, and paint them white. Nearly level rock well above the waves is found nowhere else on the map, but for the rims of rock faces. */
 vec3 perches(vec3 color, float ragged) {
@@ -169,7 +198,7 @@ float unlikePhoto(float strip, float splash, float rock, vec2 strange) {
 float wavesWet(float rock, vec3 up, float splash) {
   float faces = smoothstep(-0.1, 0.65, dot(up.xz, vec2(${num(shore.swellFrom[0])}, ${num(shore.swellFrom[1])})));
   float top = mix(${num(shore.wetSand)}, mix(${num(shore.wetRock)}, ${num(shore.exposed)}, faces), rock);
-  return 1.0 - smoothstep(top * mix(0.4, 0.8, rock), top, vGroundAt.y + splash * top * 0.4);
+  return max(soaked, 1.0 - smoothstep(top * mix(0.4, 0.8, rock), top, vGroundAt.y + splash * top * 0.4));
 }
 
 /** Dark and shiny where waves and rain have wetted the ground. \`runs\` is 1 where water stays or runs: at the bottom of a crack, or down a streak on a wall. */

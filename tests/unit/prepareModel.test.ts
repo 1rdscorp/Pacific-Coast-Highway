@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { plainName } from '../../src/assets/fromBlender';
 import { PHYSICS } from '../../src/config/physics';
+import { CAR_IDS } from '../../src/vehicles/carIds';
 import { prepareModel, SPECIAL } from '../../src/vehicles/prepareModel';
 
 type Part = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
@@ -110,7 +111,7 @@ describe('mirrors of a model', () => {
 });
 
 describe('windows of a model', () => {
-  it.each([['sedan', PHYSICS.sedan], ['tractor', PHYSICS.truck]] as const)('are painted only for those outside, whichever way round they were made and mirrored: %s', (id, { views }) => {
+  it.each([...CAR_IDS.map((id) => [id, PHYSICS[id]] as const), ['tractor', PHYSICS.truck] as const])('are painted only for those outside, whichever way round they were made and mirrored: %s', (id, { views }) => {
     const [x, y, z] = views.driver as [number, number, number];
     const glass = material('window', GLASS);
     const shape = new THREE.PlaneGeometry(0.4, 0.3);

@@ -64,7 +64,7 @@ export class Terrain implements WorldPart {
   private readonly thin: TileGrid | null;
   /** Of the highway and of the smaller roads. */
   private readonly roadsides: Roadside[];
-  /** Those of dirt roads: no gravel is drawn beside them. */
+  /** Those of dirt roads and trails: no gravel is drawn beside them. */
   private readonly dirt: ReadonlySet<Roadside>;
   /** How far each level is drawn. */
   private readonly reach: number[] = [];
@@ -92,7 +92,7 @@ export class Terrain implements WorldPart {
     this.grid = TileGrid.of(cells);
     this.thin = vertexStep === 2 ? TileGrid.of(cells / 2) : null;
     this.roadsides = [section.road, ...section.byways].map((road) => new Roadside(road));
-    this.dirt = new Set(this.roadsides.filter((_, k) => k > 0 && section.byways[k - 1]!.kind === 'dirt'));
+    this.dirt = new Set(this.roadsides.filter((_, k) => k > 0 && section.byways[k - 1]!.kind !== 'paved'));
     const { distance, mapSize } = graphics.shadows ?? { distance: 0, mapSize: 0 };
     this.shadowReach = { cast: distance * SHADOWS.cast, receive: distance * SHADOWS.receive, sharp: (mapSize / 1000) * SHARP_SHADOW_REACH };
     for (let l = 0; l < levels; l++) this.reach.push(l === levels - 1 ? Infinity : graphics.terrain.detail * (cells << l));

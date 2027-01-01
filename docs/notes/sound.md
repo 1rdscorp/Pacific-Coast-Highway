@@ -18,6 +18,7 @@ Nobody can hear a spectrogram, but one can see a lot in it. Everything here was 
 | `src/sound/engine/` | the engines: worked out sample by sample in the audio thread, or played from loops where a browser has no such thread |
 | `src/sound/voices/` | the voices |
 | `src/config/sound.ts` | how loud everything is |
+| `src/config/voices.ts`, `src/config/trailSounds.ts` | what the sounds around the driver are made of and when they are heard; the same for the trails and the gear of the 4x4s |
 
 ## Loudness
 
@@ -35,6 +36,9 @@ all voices keep their distances from each other. So a voice never has to know ab
   behind than in its cab.
 - Only wheels and bodies that are joined count (`rolling` and `joined` in `Vehicle.ts`): a trailer that has been left on gravel is not heard under the tractor, and the legs on which it stands are no blows.
 - Every value that changes goes through `glide`, never through `.value =`: that clicks.
+- **Where the ears are** is two numbers in `Heard`. `aboard` says how much of the vehicle itself is heard as its driver hears it: 1 in the seat, 0 outside. `enclosed` says how much of a cabin there is around the
+  ears: that is for the walls, which keep out the sea, the traffic and high notes. In a closed car they are the same. In the open 4x4 the driver has `aboard` 1 and `enclosed` 0.15 (`OPEN_TOP`): engine, tires and
+  wind are as loud as `INSIDE` says, but they sound as they do in the open. Use `own()` or `ownOf()` of `voices/own.ts` for how loud something at the vehicle is, and `passes()` for how dull the cabin makes it.
 - What is outside of the cabin goes into the buses `nature` or `traffic`. Those go through the walls of the cabin by themselves.
 
 ## Is the engine too loud, or too soft?
@@ -50,12 +54,18 @@ loudest thing anyway, as with the pedal on the floor, the game holds back half o
 | How much louder it gets there when you press the pedal | `pull` in `INSIDE`, under `engine` | `src/config/sound.ts` |
 | The engine from behind and from all around | `louder` in `OWN` | `src/config/sound.ts` |
 | The three steps of the engine brake in the cab | `ENGINE_BRAKE`: one number for each step | `src/config/sound.ts` |
+| How much the engine of a 4x4 is heard at walking pace on a trail | `idle` and `pull` in `INSIDE`, as above, under `suv` and `open4x4`. Its gears in the low range are `LOW_RANGE` | `src/config/sound.ts` and `src/config/trailSounds.ts` |
 | How much one hears of everything else in the cab of the truck | tires and wind: `at55` in `INSIDE`, under `truck`. The sea on the move: `truck` in `lifted`, under `SEA`. Vehicles that pass: `truck` in `inside`, under `TRAFFIC` | `src/config/sound.ts`, and `src/config/voices.ts` for the sea |
 | How much the engine growls under the pedal and the engine brake, without being louder as a whole | `roar` in `inside`: the last number of each group of three. Run `npm run engines` afterwards | `src/config/engineSounds.ts` |
 
 Why it is made louder than in real life: a modern sedan turns its engine at 1,100 rpm at 45 mph. Its strongest notes are then at 37 and 74 Hz, which the loudspeakers of a laptop do not play at all, and everything
 else is drowned by the tires. So the engines have more notes between 200 and 1,000 Hz than real ones (`tones` and `roar` in `engineSounds.ts`), and less of the lowest, which would only hum in headphones.
 `tests/unit/engineHeard.test.ts` counts whether one notices the engine: cruising, with the pedal down, and at every step of the engine brake, from inside and from behind.
+
+The two V6 engines of the 4x4s fire evenly, three times in every turn, like a straight six. What makes them sound like a V6 is that their two banks blow through pipes of different length (`detour` and `strength`): that
+adds a note an octave below the main one, more than 20 dB weaker at idle and 3 to 15 dB weaker from 3,000 rpm up with the pedal on the floor. In recordings of such an engine from its cabin that note was lost in the noise at idle, the octave above the main
+note was 11 to 17 dB weaker than it, and under the open hood everything from 400 to 3,000 Hz was about equally loud. The long-stroke one of the SUV has most of its notes at 150 to 400 Hz, and a fan that the engine
+turns; the one in the open 4x4 rasps between 350 and 1,000 Hz.
 
 It also counts whether one hears anything else. In a real cab that is hardly so: 40 tons that climb a hill at 28 mph make an engine 20 dB louder than the tires, and nobody hears the ocean or a car that comes the
 other way. People play this for the road and the coast. So in the cab the engine is up to 5 dB softer than in real life when it works hard, tires and wind are 2 to 3 dB louder at 30 mph, the sea gets
@@ -82,7 +92,10 @@ time, and the speeds of the vehicle and of its engine. In the window it prints f
 - how loud all of that would really be at the ear (dBA), and the speeds;
 - moments with much more above 9 kHz than around them. In a voice made of long sounds that is a click. Surf and crackling rain have them by nature.
 
-The drives are in `tools/sounds/drives.ts`; with `from=` (meters along the road), `way=-1`, `seconds=`, `time=`, `fps=` and `view=` one changes them. `PORT` and `VITE_CACHE` as for all browser tests. Do not change files while it
+For the 4x4s there are `trail`, `ford`, `rocks` and `switches`, each on a trail of its own (`vehicle=suv` or `vehicle=open4x4`). A browser can record 15 voices at once and there are more, so a few that nobody takes for
+each other share a line: `bumps` has the creaks in it, and `creeks` the animals.
+
+The drives are in `tools/sounds/drives.ts`; with `from=` (meters along the road), `on=` (a smaller road or a trail), `way=-1`, `seconds=`, `time=`, `fps=` and `view=` one changes them. `PORT` and `VITE_CACHE` as for all browser tests. Do not change files while it
 runs: the page would load anew.
 
 `tools/sounds/levels.ts` measures loudness (LUFS and dBA), thirds of an octave, single tones and seams of loops, in tests as well as in tools. `node tests/e2e/sound.mjs` is the browser test: when the sound runs and when it
@@ -125,6 +138,13 @@ strongest is between 250 and 500 Hz; and at the same distance it is 6 to 8 dB lo
 | air, levers | `AirBrakeSounds.ts`, `Levers.ts` | `vehicle.noises`, which the physics fills: `AirBrakes.ts` for the air, `HandNoises.ts` for levers and gears, `Truck.ts` for the trailer |
 | crashes | `CrashSounds.ts` | the energy of every blow, and how fast bodywork slides along something and how hard it is pressed against it (`src/physics/Crashes.ts`); blows of others among themselves, from where they are (`src/physics/OtherBlows.ts`) |
 | animals | `Animals.ts` | daylight, rain, distance to the shore |
+| stones, water under the wheels | `TrailTyres.ts` | the ground, the slide and the depth of the water of every single wheel. Below 10 mph single stones crack; wheels that spin throw rock about, and chirp where it is bare and dry; an axle that drives into water splashes once |
+| creeks | `CreekSounds.ts`, `creekside.ts` | every meter of every creek within 130 m: how wide it is, how fast its water runs, and how far away |
+| machines of a 4x4 | `Machines.ts` | `dash.offroad`: the winch and its load, the pressure of the tires, the low range and the speed, hill descent control while it holds the vehicle back |
+| creaks | `Creaks.ts` | how far and how fast the body twists (`pitch`, `roll`), and the load of the winch |
+
+Steel on rock is in `CrashSounds.ts`. A 4x4 that stands on its wheels has skid plates under it, so a blow from the ground is no crash up to 60 kJ, and what slides over rock grinds instead of screeching. Transfer
+case, lockers and the hook of the winch are in `Levers.ts`. The physics tells of them with `meshes`, `hook`, `rimHit` and `bellyHit` in `vehicle.noises`, once for each, and how strong they were.
 
 Their numbers are in `src/config/voices.ts`. What sounds outside goes through `Window.ts`: one window is open a crack, or nobody would hear the ocean from the driver's seat.
 
@@ -141,7 +161,7 @@ loop, however much silence there was. A file whose length does not fit the list 
 **`vehicle.noises`** holds what has happened since the last frame. Whoever wants something else to be heard adds a name to `Noise` in `Vehicle.ts`, pushes it where it happens, and gives it a sound in `Levers.ts` or
 `AirBrakeSounds.ts`. A test in `tests/unit/noises.test.ts` listens to the physics.
 
-What was looked for under a free license and not found: an engine brake, a compressor and its dryer, a guardrail that is hit, tires on dry asphalt from outside at a steady speed, the inside of a truck's cab.
+What was looked for under a free license and not found: an engine brake, an air dryer, a guardrail that is hit, tires on dry asphalt from outside at a steady speed, the inside of a truck's cab.
 
 ## Where the numbers come from
 
@@ -153,6 +173,9 @@ What was looked for under a free license and not found: an engine brake, a compr
 | Passing vehicles | FHWA Traffic Noise Model 3.0, table 10 |
 | What a closed cabin keeps out: 15 dB at 80 Hz and 3.5 dB more for each octave | National Bureau of Standards, 23 cars |
 | Engine brake: outside as loud as full throttle | Jacobs Vehicle Systems. For the inside of a cab there is no source; the steps are chosen so that one can tell them apart |
+| Open 4x4: wind at the driver's ears 78 dBA at 55 mph and 83 at 75. Five convertibles with their tops down had 90 dB on average at 75 mph, and four of them more than 85 at times at 55. The game is 6 dB softer than that, or nobody would hear the engine and the coast at 45 mph | A study of Saint Louis University in The Journal of Laryngology and Otology, as [the publisher reported it](https://www.sciencedaily.com/releases/2011/01/110106092034.htm) |
+| Winch: 27.1 feet a minute without load, 5.2 with 10,000 lb on the first layer | data sheet of Warn for a 10,000 lb winch |
+| Creeks: 46 dBA five meters beside a quiet one, 9 dB more where the water runs four times as fast | chosen; no measurement was found that says how wide and how fast the creek was |
 | Loudness of games: -24 LUFS for consoles, -18 for handhelds. This game: -20, give or take 2, over some minutes of driving | Sony's recommendation, ITU-R BS.2434 |
 
 Everything else in `config/sound.ts` was chosen, and the comments there say so.

@@ -1,11 +1,13 @@
 /**
  * What uneven ground does to a tyre: rocks, ledges and ruts.
  *
- * A tyre on a road touches one plane. On a rock it wraps itself round it, and at the foot of a ledge it touches two things at once. So rays go out from the hub like spokes, in three fans beside each other. Each finds
- * a piece of the ground. Where two pieces cross there is an edge, and together they make the outline of the ground beside each fan: straight lines and corners, exact however the spokes happen to stand.
+ * A tyre on a road touches one plane. On a rock it wraps itself round it, and at the foot of a ledge it touches two things at once. So rays go out from the hub like spokes, in three fans beside each
+ * other. Each finds a piece of the ground. Where two pieces cross there is an edge, and together they make the outline of the ground beside each fan: straight lines and corners, exact however the
+ * spokes happen to stand.
  *
- * The part of the ground that lies inside the round of the tyre pushes the hub away, the more the larger it is and the nearer it comes: the push is the same as that of a cushion whose pressure rises from nothing at the
- * tread towards the hub. Such a push only depends on where the hub is, so nothing can gain speed from a rock. It is then read as: on which plane would the tyre be squashed as much? For level ground that is the ground itself.
+ * The part of the ground that lies inside the round of the tyre pushes the hub away, the more the larger it is and the nearer it comes: the push is the same as that of a cushion whose pressure rises
+ * from nothing at the tread towards the hub. Such a push only depends on where the hub is, so nothing can gain speed from a rock. It is then read as: on which plane would the tyre be squashed as
+ * much? For level ground that is the ground itself.
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
@@ -50,8 +52,8 @@ const MOST = 72;
 const SIZE = 11;
 
 /**
- * A straight piece of ground as one fan sees it: its normal, how much of that points forwards and down in the plane of the wheel, both together, and how far it is from the middle of the fan, metres. Then the spoke that has met
- * it: which way that points, forwards and down, and how far it got, in radii.
+ * A straight piece of ground as one fan sees it: its normal, how much of that points forwards and down in the plane of the wheel, both together, and how far it is from the middle of the fan, metres.
+ * Then the spoke that has met it: which way that points, forwards and down, and how far it got, in radii.
  */
 interface Line { x: number; y: number; z: number; f: number; d: number; c: number; away: number; sine: number; cosine: number; r: number; ok: boolean }
 const line = (sine = 0, cosine = 1): Line => ({ x: 0, y: 0, z: 0, f: 0, d: 0, c: 1, away: 0, sine, cosine, r: 0, ok: false });
@@ -96,8 +98,8 @@ export class Envelope {
   }
 
   /**
-   * Feels round the tyre. `hub` is given from `zero`, the place in the physics world that everything here is measured from; `left` is the way the axle points, `up` the way the spring does. Returns whether there is
-   * ground within reach.
+   * Feels round the tyre. `hub` is given from `zero`, the place in the physics world that everything here is measured from; `left` is the way the axle points, `up` the way the spring does. Returns
+   * whether there is ground within reach.
    */
   look(physics: PhysicsWorld, body: RAPIER.RigidBody, zero: Vector3, hub: Vector3, left: Vector3, up: Vector3): boolean {
     const { width, lines } = this;
@@ -178,8 +180,8 @@ export class Envelope {
   }
 
   /**
-   * Finds out where the outline goes from one spoke to the next, and remembers it up to where the piece begins that the second one is on. Returns that place. `start` is where the piece of the first one begins; `closer`: one
-   * more spoke may be cast in between.
+   * Finds out where the outline goes from one spoke to the next, and remembers it up to where the piece begins that the second one is on. Returns that place. `start` is where the piece of the first
+   * one begins; `closer`: one more spoke may be cast in between.
    */
   private join(l: Line, next: Line, start: number, closer: boolean): number {
     const { radius } = this;

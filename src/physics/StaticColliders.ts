@@ -8,11 +8,13 @@
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { PHYSICS } from '../config/physics';
+import { Byway } from '../map/Byway';
 import { tileKey } from '../map/MapSection';
 import type { WorldContext } from '../world/context';
 import type { PhysicsWorld } from './PhysicsWorld';
 import { roadClosures } from '../world/structures/RoadsideClosures';
 import { addBuilding, addClosure, addRail, addRoadPiece, addTerrainSquare, allRails, deckLimits, type DeckLimits } from './solidGround';
+import { trailFixtures } from './solidTrail';
 
 /** Milliseconds per frame spent on new shapes: normally, and while the car waits for solid ground. */
 const WORK_MS = 1.5;
@@ -29,10 +31,17 @@ const COARSEST_NEAR_ROAD = 3;
 /** Stop waiting for better terrain after this long, in case a download has failed. */
 const PATIENCE_MS = 12000;
 
-/** A road piece, rail or building: always in the same place. `r` is the radius around (x, z) it fits in. */
-interface Fixture { x: number; z: number; r: number; make: () => RAPIER.RigidBody; body: RAPIER.RigidBody | null }
+/** A road piece, a few metres of a trail, a rail or a building: always in the same place. `r` is the radius around (x, z) it fits in. */
+export interface Fixture {
+  x: number; z: number; r: number; make: () => RAPIER.RigidBody; body: RAPIER.RigidBody | null;
+  /** Metres from which on it is wanted, from which on it cannot wait any longer, and how much further away it is let go, if that is not as for all the others. */
+  within?: { reach: number; urgent: number; keep: number };
+  /** What it was made from has changed since, and it has to be made again. */
+  outdated?: () => boolean;
+}
 interface Square { i: number; j: number; level: number; body: RAPIER.RigidBody }
-interface Job { distance: number; run: () => void }
+/** `wait`: metres that the vehicle may still come nearer before it has to be done. */
+interface Job { wait: number; run: () => void }
 
 export class StaticColliders {
   private readonly fixtures: Fixture[] = [];
@@ -56,6 +65,10 @@ export class StaticColliders {
       this.fixtures.push({ x: p.x, z: p.z, r: (s1 - s0) / 2 + 20, make, body: null });
     };
     for (const one of [road, ...ctx.section.byways]) {
+      if (one instanceof Byway && one.net) {
+        this.fixtures.push(...trailFixtures(physics, one.net));
+        continue;
+      }
       for (let s0 = 0; s0 < one.length - 1; s0 += ROAD_PIECE) {
         const s1 = Math.min(s0 + ROAD_PIECE, one.length);
         along(s0, s1, () => addRoadPiece(physics, one, s0, s1), one);
@@ -76,10 +89,10 @@ export class StaticColliders {
     if (this.replan || Math.hypot(x - this.plannedX, z - this.plannedZ) > REPLAN) this.plan(x, z);
     const near = PHYSICS.scenery.settleRadius;
     const start = performance.now();
-    const waiting = (this.jobs.at(-1)?.distance ?? Infinity) < near;
-    const until = start + (waiting ? WAITING_WORK_MS : WORK_MS);
-    while (this.jobs.length && (this.jobs.at(-1)!.distance < URGENT || performance.now() < until)) this.jobs.pop()!.run();
-    if ((this.jobs.at(-1)?.distance ?? Infinity) < near) return false;
+    const wait = (): number => this.jobs.at(-1)?.wait ?? Infinity;
+    const until = start + (wait() < near - URGENT ? WAITING_WORK_MS : WORK_MS);
+    while (this.jobs.length && (wait() < 0 || performance.now() < until)) this.jobs.pop()!.run();
+    if (wait() < near - URGENT) return false;
     return this.waitingAt > near || start - this.waitingSince > PATIENCE_MS;
   }
 
@@ -93,14 +106,19 @@ export class StaticColliders {
     this.jobs = [];
     for (const f of this.fixtures) {
       const distance = Math.hypot(f.x - x, f.z - z) - f.r;
-      if (!f.body && distance < reach) this.jobs.push({ distance, run: () => { f.body = f.make(); } });
-      else if (f.body && distance > reach + KEEP) {
+      const within = f.within?.reach ?? reach;
+      if (distance < within && (!f.body || f.outdated?.())) {
+        this.jobs.push({ wait: distance - (f.within?.urgent ?? URGENT), run: () => {
+          if (f.body) this.physics.removeAtNextStep(f.body);
+          f.body = f.make();
+        } });
+      } else if (f.body && distance > within + (f.within?.keep ?? KEEP)) {
         this.physics.removeAtNextStep(f.body);
         f.body = null;
       }
     }
     this.planTerrain(x, z, reach);
-    this.jobs.sort((a, b) => b.distance - a.distance);
+    this.jobs.sort((a, b) => b.wait - a.wait);
   }
 
   private planTerrain(x: number, z: number, reach: number): void {
@@ -117,7 +135,7 @@ export class StaticColliders {
         if (!tile || (tile.level > COARSEST_NEAR_ROAD && tile.level !== best)) continue;
         const key = `${i}/${j}`;
         if ((this.squares.get(key)?.level ?? Infinity) <= tile.level) continue; // already as good or better
-        this.jobs.push({ distance, run: () => {
+        this.jobs.push({ wait: distance - URGENT, run: () => {
           const body = addTerrainSquare(this.physics, tile, size, i * size, j * size, this.limits);
           const old = this.squares.get(key);
           if (old) this.physics.removeAtNextStep(old.body);

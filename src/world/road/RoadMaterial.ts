@@ -26,7 +26,7 @@ export interface RoadMaterial {
   /** 1 while the main view is painted, in which WetMirror.ts puts a second coat on the wet road, and 0 for the mirrors of the vehicle. */
   mirrored: { value: number };
   /** The same for the smaller roads: without paint, or of packed dirt. It is one program for all. */
-  readonly byways: Record<Byway['kind'], THREE.MeshStandardMaterial>;
+  readonly byways: Record<Exclude<Byway['kind'], 'trail'>, THREE.MeshStandardMaterial>;
   /** Call once per frame: how fast the eye moves over the road, m/s. */
   rush(speed: number, dt: number): void;
   dispose(): void;
@@ -96,13 +96,12 @@ export function makeRoadMaterial(ctx: WorldContext, ground: Pick<Terrain, 'style
     one.polygonOffsetFactor = one.polygonOffsetUnits = -1;
     return one;
   };
-  const dirt = small(2);
-  const byways = { paved: small(1), dirt, trail: dirt };
+  const byways = { paved: small(1), dirt: small(2) };
   return {
     material, uniforms, mirrored, byways,
     rush: (speed, dt) => { rush.value = Math.min(speed * Math.min(dt, SHUTTER.longest) * SHUTTER.share, ctx.graphics.anisotropy * SHUTTER.perLook); },
     dispose: () => {
-      for (const m of [material, byways.paved, dirt]) m.dispose();
+      for (const m of [material, byways.paved, byways.dirt]) m.dispose();
       noise.dispose();
       for (const t of spare) t.dispose();
     },

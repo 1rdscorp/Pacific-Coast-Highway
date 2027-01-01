@@ -224,9 +224,11 @@ describe('rocks beside a moving car', () => {
       rocks.update({ x, y: y + 1.3, z } as ViewInfo);
       const now = new Map<string, Drawn>();
       for (const { count, place, mesh: { geometry: model, position, castShadow } } of batches.flat()) {
+        const lean = model.attributes.aLean;
         for (let k = 0; k < count; k++) {
           const [px, py, pz, size] = [place[k * 4]! + position.x, place[k * 4 + 1]!, place[k * 4 + 2]! + position.z, place[k * 4 + 3]!];
           const key = `${px.toFixed(2)} ${pz.toFixed(2)}`;
+          if (lean!.array[k * 4 + 2]) throw new Error('the pattern on a loose rock of the land is that of a cliff'); // finer ones are for trails
           if (!beside.has(key)) beside.set(key, Math.abs(road.nearest(px, pz).d) < BESIDE);
           const away = Math.hypot(px - x, py - y - 1.3, pz - z);
           now.set(key, { size, away, ahead: (px - x) * tx + (pz - z) * tz, beside: beside.get(key)!, model, far: model.attributes.aFar!.getX(0) * size, throws: castShadow });

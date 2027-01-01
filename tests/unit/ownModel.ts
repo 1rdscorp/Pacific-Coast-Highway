@@ -25,11 +25,11 @@ export function objectCalled(root: Root, name: string): Node {
   return found;
 }
 
-/** Every object but the wheels and what hangs on them: what they are called is up to you. */
+/** Every object but the wheels, what moves with them, and the driver: what they are called is up to you. */
 export function bodywork(root: Root): Node[] {
   const list: Node[] = [];
   const visit = (node: Node): void => {
-    if (/^(wheel|caliper)_/.test(plainName(node.getName()))) return;
+    if (/^((wheel|caliper|axle|spring|shock|arm|link)_|driver$)/.test(plainName(node.getName()))) return;
     list.push(node);
     node.listChildren().forEach(visit);
   };

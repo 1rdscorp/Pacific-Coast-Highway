@@ -26,7 +26,7 @@ const now = () => inGame(`const { vehicle: v } = g; const { x, y, z } = v.object
 // ---------------------------------------------------------------- the start screen
 await inGame('for (let k = 0; k < 3; k++) g.frame(1 / 60);');
 const cards = await page.$$eval('.vehicles label', (all) => all.map((card) => ({ says: card.innerText.replace(/\s+/g, ' ').trim(), wide: card.scrollWidth <= card.clientWidth, top: card.offsetTop })));
-check('the start screen offers four vehicles on one line, the supercar among them', cards.length === 4 && new Set(cards.map((c) => c.top)).size === 1 && cards.every((c) => c.wide) && cards[1].says === 'Supercar V12', cards);
+check('the start screen offers six vehicles on two lines, the supercar beside the car', cards.length === 6 && cards.map((c) => cards.filter((q) => q.top === c.top).length).join('') === '333333' && cards.every((c) => c.wide) && cards[1].says.startsWith('Supercar'), cards);
 await page.locator('.vehicles label', { hasText: 'Supercar' }).click();
 await page.waitForFunction(() => { window.pch.frame(1 / 60); return window.pch.there === 'supercar'; }, null, { polling: 100 });
 await page.locator('.go .button').first().click();

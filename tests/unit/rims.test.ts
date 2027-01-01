@@ -102,7 +102,7 @@ describe('a rim at speed', () => {
 
   it('works for the wheels that came with the game', async () => {
     for (const [id, name, material, side, to] of [
-      ['sedan', 'wheel_fl', 'rim', 1, 0.215], ['sedan', 'wheel_fr', 'rim', -1, 0.215],
+      ['sedan', 'wheel_fl', 'rim', 1, 0.215], ['sedan', 'wheel_fr', 'rim', -1, 0.215], ['suv', 'wheel_fl', 'rim', 1, 0.235], ['open4x4', 'wheel_fl', 'rim', 1, 0.235],
       ['tractor', 'wheel_fl', 'metal', 1, 0.27], ['tractor', 'wheel_ml', 'metal', 1, 0.27], ['trailer', 'wheel_fl', 'rim', 1, 0.26],
     ] as const) {
       const rim = await wheelOf(id, name, material);

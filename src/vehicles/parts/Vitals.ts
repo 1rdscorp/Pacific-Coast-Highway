@@ -37,18 +37,21 @@ export interface VitalsNumbers {
     fan: { on: number; off: number };
     most: number;
   };
+  /** Only for a dashboard with a dial for it. */
+  oil?: OilNumbers;
 }
 
-/** The gauges that only a truck has. Pressures in psi. */
+export interface OilNumbers {
+  /** Pressure by engine speed, [rpm, psi], with the engine as hot as `at`, degrees Fahrenheit. */
+  pressure: [number, number][];
+  at: number;
+  /** Colder oil is thicker: this share more for every degree less. A valve keeps the pressure from going over `most`, psi. */
+  thicker: number;
+  most: number;
+}
+
+/** What only the engine of a truck has. */
 export interface DieselVitals {
-  oil: {
-    /** Pressure by engine speed, [rpm, psi], with the engine as hot as `at`, degrees Fahrenheit. */
-    pressure: [number, number][];
-    at: number;
-    /** Colder oil is thicker: this share more for every degree less. A valve keeps the pressure from going over `most`. */
-    thicker: number;
-    most: number;
-  };
   /** What the turbocharger gives at its best, by engine speed: [rpm, psi]. */
   boost: [number, number][];
 }
@@ -99,10 +102,15 @@ export class Vitals {
     const lost = open * (radiator.still + radiator.moving * pace + (this.fan ? radiator.fan : 0)) * (this.coolant - air);
     this.coolant = Math.min(most, this.coolant + ((power * share - lost) * dt) / mass);
   }
+
+  /** Oil pressure at this engine speed, psi, if anybody has said how the engine pumps it. */
+  oil(rpm: number): number | undefined {
+    return this.n.oil && oilPressure(this.n.oil, rpm, this.coolant);
+  }
 }
 
 /** Oil pressure of the engine, psi. The oil is taken to be as warm as the water. */
-export function oilPressure({ pressure, at, thicker, most }: DieselVitals['oil'], rpm: number, coolant: number): number {
+export function oilPressure({ pressure, at, thicker, most }: OilNumbers, rpm: number, coolant: number): number {
   return Math.min(most, table(pressure, rpm) * (1 + thicker * (at - coolant)));
 }
 

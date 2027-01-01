@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import type { ModelLibrary } from '../../src/assets/ModelLibrary';
 import { PHYSICS } from '../../src/config/physics';
+import { WIPERS } from '../../src/config/wipers';
 import { FloatingOrigin } from '../../src/core/origin';
 import type { DriveInput } from '../../src/input/Input';
 import type { Ground } from '../../src/map/Ground';
@@ -308,15 +309,16 @@ describe('the cabin of a model', () => {
     expect(plain.parts.cabin_far!.visible).toBe(true);
   });
 
-  it.each((['sedan', 'tractor'] as const).filter(isPlaceholder))('of the %s is drawn from the hood only while one looks back through a window', async (id) => {
-    const { views } = id === 'sedan' ? PHYSICS.sedan : PHYSICS.truck;
+  it.each((['sedan', 'suv', 'open4x4', 'tractor'] as const).filter(isPlaceholder))('of the %s is drawn from the hood only while one looks back through a window, or into it where it is open', async (id) => {
+    const { views } = PHYSICS[id === 'tractor' ? 'truck' : id];
+    const open = id === 'open4x4';
     const model = await readModel(id);
     const [cabin, plain] = ['cabin', 'cabin_far'].map((name) => model.getObjectByName(name)!) as [THREE.Object3D, THREE.Object3D];
     const file = await new NodeIO().registerExtensions(ALL_EXTENSIONS).readBinary(readBytes(`${__dirname}/../../public/models/vehicles/${id}.glb`));
-    const shapes = new Shapes(file.getRoot(), (name) => !/^(wheel|caliper)_|^cabin_far$/.test(name));
+    const shapes = new Shapes(file.getRoot(), (name) => !/^(wheel|caliper|axle|spring|shock|arm|link)_|^cabin_far$/.test(name));
     const inside = new Set<string>();
     cabin.traverse((o) => { if (o.name) inside.add(o.name); });
-    const car = new CarModel(model, [], 0);
+    const car = new CarModel(model, [], 0, undefined, { eyes: views.driver, wipers: WIPERS.car, open });
     model.position.set(120, 30, -400);
     model.rotation.y = 2;
     model.updateMatrixWorld(true);
@@ -333,7 +335,7 @@ describe('the cabin of a model', () => {
           ray.set(x * Math.tan(Math.PI / 6) * camera.aspect, y * Math.tan(Math.PI / 6), -1).normalize().applyQuaternion(turn);
           const hits = shapes.through(eye, ray, 6);
           const first = hits.findIndex(({ material }) => material !== 'glass');
-          seen = first > 0 && inside.has(hits[first]!.object); // through glass
+          seen = (first > 0 || (open && !first)) && inside.has(hits[first]!.object); // through glass
         }
         camera.position.copy(model.localToWorld(eye));
         camera.quaternion.copy(model.quaternion).multiply(turn);
@@ -341,14 +343,15 @@ describe('the cabin of a model', () => {
         car.seenFrom(camera, 'hood');
         const name = `${yaw} to the left and ${pitch} down`;
         if (seen) expect(cabin.visible, name).toBe(true);
-        if (Math.abs(yaw) < 0.4) expect(cabin.visible, name).toBe(false);
+        // a cabin that is open begins right behind the camera, and the box around it is soon in the picture
+        if (open ? !yaw && !pitch : Math.abs(yaw) < 0.4) expect(cabin.visible, name).toBe(false);
         expect(plain.visible, 'the plain one never').toBe(false);
         if (seen) back++;
         else if (!cabin.visible) ahead++;
       }
     }
     expect(back, 'ways to look in').toBeGreaterThan(4);
-    expect(ahead, 'ways to look somewhere else').toBeGreaterThan(20);
+    expect(ahead, 'ways to look somewhere else').toBeGreaterThan(open ? 2 : 20);
     // from the hood straight to a place between the two distances
     model.localToWorld(camera.position.set(0, 1, -4.7));
     car.seenFrom(camera, 'outside');

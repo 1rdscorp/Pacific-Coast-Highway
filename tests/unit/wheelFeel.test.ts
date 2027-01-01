@@ -4,16 +4,22 @@ import { Controls } from '../../src/input/Controls';
 import type { Device } from '../../src/input/Devices';
 import { stopOf, wheelOf } from '../../src/input/feel';
 import { WheelForce } from '../../src/input/WheelForce';
+import type { CarKind } from '../../src/vehicles/Car';
+import { OPEN_4X4 } from '../../src/vehicles/Open4x4';
 import { SEDAN } from '../../src/vehicles/Sedan';
 import { SUPERCAR } from '../../src/vehicles/Supercar';
+import { SUV } from '../../src/vehicles/Suv';
 import { REAL, TestTrack } from '../../tools/car/TestTrack';
+import { Bench } from '../../tools/offroad/Bench';
+import { ledge, net, range, rocks, type Height } from '../../tools/offroad/shapes';
 import { MPH } from './physicsRig';
 import { BASE, PretendedRim } from './pretendedRim';
 
 const R5 = { id: '346e-0004', board: '346e-0004', kind: 'wheel', name: 'MOZA R5', index: 0, ready: true, note: null } as Device;
 const HALF = 1.25 * 2 * Math.PI;
 const MAKE = {
-  sedan: () => TestTrack.create({ kind: SEDAN }), supercar: () => TestTrack.create({ kind: SUPERCAR }), 'full truck': () => TestTrack.truck('full'), 'empty truck': () => TestTrack.truck('empty'),
+  sedan: () => TestTrack.create({ kind: SEDAN }), supercar: () => TestTrack.create({ kind: SUPERCAR }), SUV: () => TestTrack.create({ kind: SUV, line: 9 }), 'open 4x4': () => TestTrack.create({ kind: OPEN_4X4, line: 9 }),
+  'full truck': () => TestTrack.truck('full'), 'empty truck': () => TestTrack.truck('empty'),
 };
 type Name = keyof typeof MAKE;
 
@@ -31,8 +37,8 @@ async function held(name: Name, mph: number, degrees: number) {
 }
 
 describe('held in a bend', () => {
-  it.each([['sedan', 1.2, 5], ['supercar', 3, 8]] as const)('the %s pushes back the harder the more it is turned, and goes light when the front tyres let go', async (name, least, most) => {
-    const [little, more, much, over] = [await held(name, 60, 10), await held(name, 60, 25), await held(name, 60, name === 'sedan' ? 50 : 60), await held(name, 60, 230)];
+  it.each([['sedan', 1.2, 5], ['supercar', 3, 8], ['SUV', 1.2, 5], ['open 4x4', 1, 5]] as const)('the %s pushes back the harder the more it is turned, and goes light when the front tyres let go', async (name, least, most) => {
+    const [little, more, much, over] = [await held(name, 60, 10), await held(name, 60, 25), await held(name, 60, name === 'sedan' ? 50 : 60), await held(name, 60, name === 'SUV' || name === 'open 4x4' ? 290 : 230)]; // these two have to be turned further for the same bend
     expect(little.back).toBeGreaterThan(0.3);
     expect(more.back).toBeGreaterThan(little.back * 1.35);
     expect(more.back).toBeGreaterThan(least);
@@ -51,7 +57,7 @@ describe('held in a bend', () => {
 });
 
 it('smooth asphalt is hardly felt and an idling engine not at all, but gravel, sliding tyres and anti-lock brakes are', async () => {
-  const shaking = async (how: { surface?: 'asphalt' | 'gravel'; mph?: number; steer?: number; brake?: number; kind?: typeof SEDAN }) => {
+  const shaking = async (how: { surface?: 'asphalt' | 'gravel'; mph?: number; steer?: number; brake?: number; kind?: CarKind }) => {
     const { surface = 'asphalt', mph = 35, steer = 0, brake = 0, kind = SEDAN } = how;
     const t = await TestTrack.create({ surface, kind });
     t.put(mph * MPH);
@@ -63,10 +69,10 @@ it('smooth asphalt is hardly felt and an idling engine not at all, but gravel, s
     });
     return Math.sqrt(all.reduce((sum, v) => sum + v * v, 0) / all.length);
   };
-  const [parked_, slow, road, heavy, gravel, slides, abs] = await Promise.all([shaking({ mph: 0 }), shaking({ mph: 8 }), shaking({}), shaking({ kind: SUPERCAR }), shaking({ surface: 'gravel' }), shaking({ steer: 0.45, mph: 45 }), shaking({ brake: 1, mph: 60 })]);
+  const [parked_, slow, road, heavy, suv, open, gravel, slides, abs] = await Promise.all([shaking({ mph: 0 }), shaking({ mph: 8 }), shaking({}), shaking({ kind: SUPERCAR }), shaking({ kind: SUV }), shaking({ kind: OPEN_4X4 }), shaking({ surface: 'gravel' }), shaking({ steer: 0.45, mph: 45 }), shaking({ brake: 1, mph: 60 })]);
   expect(parked_).toBeLessThan(0.001);
   expect(slow).toBeLessThan(0.05);
-  for (const smooth of [road, heavy]) {
+  for (const smooth of [road, heavy, suv, open]) {
     expect(smooth).toBeGreaterThan(0.01);
     expect(smooth).toBeLessThan(0.1);
   }
@@ -84,7 +90,7 @@ it('smooth asphalt is hardly felt and an idling engine not at all, but gravel, s
 
 it('a front tyre on the double yellow line makes the wheel rumble, the left as well as the right one, and beside it there is nothing', async () => {
   const on: Record<Name, (line: number) => ReturnType<typeof MAKE[Name]>> = {
-    sedan: (line) => TestTrack.create({ kind: SEDAN, line }), supercar: (line) => TestTrack.create({ kind: SUPERCAR, line }),
+    sedan: (line) => TestTrack.create({ kind: SEDAN, line }), supercar: (line) => TestTrack.create({ kind: SUPERCAR, line }), SUV: (line) => TestTrack.create({ kind: SUV, line }), 'open 4x4': (line) => TestTrack.create({ kind: OPEN_4X4, line }),
     'full truck': (line) => TestTrack.truck('full', { line }), 'empty truck': (line) => TestTrack.truck('empty', { line }),
   };
   for (const [name, make] of Object.entries(on)) for (const mph of [15, 55]) {
@@ -103,6 +109,49 @@ it('a front tyre on the double yellow line makes the wheel rumble, the left as w
     for (const beside of [0, x + 0.5]) expect(await shaking(beside), `${name} ${mph}`).toBeLessThan(0.6);
     for (const line of [x, -x, x + 0.2]) expect(await shaking(line), `${name} ${mph} ${line}`).toBeGreaterThan(1.5);
   }
+});
+
+describe('on a trail', () => {
+  /** N m at the rim in every tick, without what only shakes it, of a 4x4 that crawls over this ground. */
+  const feels = async (kind: CarKind, build: Parameters<typeof Bench.create>[1], { pace = 0.9, turn = 0, steer = 0, seconds = 8 } = {}): Promise<number[]> => {
+    const b = await Bench.create(kind, build);
+    b.put(0, 0, { lockers: 1, tires: 'trail', turn });
+    b.run(0.5);
+    b.car.gearbox.select('D');
+    const all: number[] = [];
+    b.run(seconds, () => {
+      b.creep(pace);
+      b.input.steer = steer;
+      if (b.time > 1.5) all.push(b.car.rim.torques.at(-1)!);
+    });
+    return all;
+  };
+  const most = (all: readonly number[]): number => Math.max(...all.map(Math.abs));
+  const jump = (all: readonly number[]): number => Math.max(...all.slice(1).map((v, k) => Math.abs(v - all[k]!)));
+
+  it('rocks kick the wheel, but never harder than a motor can follow and hands can hold', async () => {
+    for (const kind of [SUV, OPEN_4X4]) for (const pace of [0.9, 2.5]) {
+      const all = await feels(kind, { build: (p) => rocks(p, { many: 90, length: 24, sizes: [0.1, 0.3], seed: 2 }) }, { pace, seconds: 10 });
+      expect(most(all), `${kind.id} ${pace}`).toBeGreaterThan(1.5);
+      expect(most(all), `${kind.id} ${pace}`).toBeLessThan(8);
+      expect(jump(all), `${kind.id} ${pace}`).toBeLessThan(3);
+    }
+  });
+
+  it('a ledge that it meets at an angle turns the wheel away, one that it meets squarely does not', async () => {
+    let top: Height = () => 0;
+    const place = { build: (p: Parameters<typeof ledge>[0]) => { top = ledge(p, { at: 3, height: 0.2 }); }, height: (x: number, z: number) => top(x, z) };
+    expect(most(await feels(SUV, place, { turn: 0.45 }))).toBeGreaterThan(1);
+    expect(most(await feels(SUV, place))).toBeLessThan(0.7);
+  });
+
+  it('whoever steers out of a rut has to hold the wheel against it, and on level dirt there is next to nothing', async () => {
+    const rut: Height = (x) => -0.15 * Math.min(1, Math.max(0, (0.24 - Math.abs(Math.abs(x) - 0.8)) / 0.14 + 1));
+    const away = await feels(SUV, { build: (p) => net(p, range(-3, 3, 0.08), range(-6, 14, 0.5), rut), height: rut, surface: 'dirt' }, { steer: -0.25, pace: 1.2, seconds: 6 });
+    expect(most(away)).toBeGreaterThan(2);
+    const level = await feels(SUV, { build: (p) => net(p, range(-6, 6), range(-6, 20), () => 0), surface: 'dirt' });
+    expect(most(level)).toBeLessThan(0.7);
+  });
 });
 
 /** Turns the wheel so far in one second, holds it for another, lets go, and tells where it is from then on, degrees. */
@@ -136,7 +185,7 @@ async function letGo(name: Name, mph: number, degrees: number, { fps = 60, stren
 }
 
 describe('when nobody holds it', () => {
-  const FAST: [Name, number][] = [['sedan', 45], ['sedan', 80], ['sedan', 125], ['supercar', 45], ['supercar', 80], ['supercar', 130], ['supercar', 180], ['full truck', 55], ['empty truck', 60]];
+  const FAST: [Name, number][] = [['sedan', 45], ['sedan', 80], ['sedan', 125], ['supercar', 45], ['supercar', 80], ['supercar', 130], ['supercar', 180], ['full truck', 55], ['empty truck', 60], ['SUV', 45], ['SUV', 80], ['open 4x4', 45], ['open 4x4', 80]];
   it.each(FAST)('the wheel of the %s comes back to the middle at %i mph and stays there', async (name, mph) => {
     const { swings, end } = await letGo(name, mph, 15);
     expect(end).toBeLessThan(1.5);
@@ -192,7 +241,7 @@ async function against(push: number, rotation: number, base = BASE) {
   return { end, wall: stop * turns * 360, rests: rests.at(-1)!, trembles: Math.max(...rests) - Math.min(...rests) };
 }
 
-it.each([['sedan', 5, 270], ['sedan', 15, 200], ['sedan', 30, 100], ['supercar', 10, 270], ['full truck', 5, 270], ['full truck', 15, 200]] as const)(
+it.each([['sedan', 5, 270], ['sedan', 15, 200], ['sedan', 30, 100], ['supercar', 10, 270], ['full truck', 5, 270], ['full truck', 15, 200], ['SUV', 5, 270], ['SUV', 20, 200], ['open 4x4', 5, 270], ['open 4x4', 20, 200]] as const)(
   'after a turn the wheel of the %s comes back by itself at %i mph, also in a base that is hard to turn', async (name, mph, degrees) => {
     const { end } = await letGo(name, mph, degrees, { strength: 0.8, base: { ...BASE, rubs: 0.45 } });
     expect(end).toBeLessThan(14);

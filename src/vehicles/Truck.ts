@@ -28,14 +28,15 @@ import { Steering } from './parts/Steering';
 import { SteeringFeel } from './parts/SteeringFeel';
 import { TractionControl } from './parts/TractionControl';
 import { TruckGearbox } from './parts/TruckGearbox';
-import { boostPressure, oilPressure, Vitals } from './parts/Vitals';
+import { boostPressure, Vitals } from './parts/Vitals';
 import type { Wheel } from './parts/Wheel';
 import { SmoothPose } from './SmoothPose';
 import { plainTractor, plainTrailer, tractorPlan, trailerPlan } from './plainTruck';
 import { putTogether } from './putTogether';
 import { EXTRA_ROUNDS, Trailer } from './Trailer';
 import { TruckAdvice } from './TruckAdvice';
-import { tractorParts, wheelBoxes } from './truckShape';
+import { wheelBoxes } from './boxes';
+import { tractorParts } from './truckShape';
 import { driveWeight, FRONT, onPlate, PLATE, REAR, tractorShells, tractorWheels, turning, type LoadName } from './truckSpec';
 import { allDark, allOff, isOffroad } from './Vehicle';
 import type { Dash, EngineNote, Handling, MirrorView, Noise, Outlook, Outside, Towed, TruckDash, TyreContact, Vehicle, VehicleBody, VehicleCommand, VehicleContext, VehicleViews } from './Vehicle';
@@ -202,7 +203,7 @@ export class Truck implements Vehicle {
     this.plate = new FifthWheel(models.tractor);
     this.looks = new CarModel(models.tractor, this.chassis.wheels, sag, TRACTOR_WHEEL_NAMES, { eyes: TRUCK.views.driver, wipers: WIPERS.truck });
     this.bodies[0]!.lamps = this.looks.lamps;
-    this.cockpit = Cockpit.find(models.tractor, GAUGES.truck);
+    this.cockpit = Cockpit.find(models.tractor, GAUGES.truck, 'truck');
     this.lines = new AirLines(models.tractor, models.trailer);
     const { engine, brakes } = TRUCK;
     /** Drum temperature at which only this share of an emergency stop is left, degrees Fahrenheit. */
@@ -216,7 +217,7 @@ export class Truck implements Vehicle {
       lamps: allDark(),
       truck: {
         air: { front: 0, rear: 0, applied: 0 }, lowAir: brakes.warning, mostAir: 150, drum: 0, fades: fade(0.8), half: fade(0.5),
-        engineBrake: 0, engineBrakeSteps: engine.steps.length, retarding: false, trailer: 'on', oil: 0, boost: 0,
+        engineBrake: 0, engineBrakeSteps: engine.steps.length, retarding: false, trailer: 'on', boost: 0,
       },
       fuel: 0, coolant: 0, odometer: 0,
     };
@@ -565,7 +566,7 @@ export class Truck implements Vehicle {
     dash.coolant = vitals.coolant;
     dash.odometer = vitals.odometer;
     const t = dash.truck;
-    t.oil = oilPressure(TRUCK.vitals.oil, engine.rpm, vitals.coolant);
+    dash.oil = vitals.oil(engine.rpm)!;
     t.boost = boostPressure(TRUCK.vitals.boost, engine.rpm, engine.blowing);
     t.air.front = brakes.front;
     t.air.rear = brakes.drive;

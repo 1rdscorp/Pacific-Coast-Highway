@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { GAUGES } from '../../src/config/gauges';
 import { PHYSICS } from '../../src/config/physics';
 import { oilPressure, Vitals, type Burner } from '../../src/vehicles/parts/Vitals';
+import { SUPERCAR } from '../../src/vehicles/Supercar';
 import { REAL, TestTrack } from '../../tools/car/TestTrack';
 
 const MPH = 0.44704;
@@ -175,6 +176,20 @@ describe('miles', () => {
     run(vitals, 60, engine(620, 0));
     expect(vitals.odometer - CAR.vitals.odometer).toBeCloseTo(1.1, 3);
   });
+});
+
+it('a car with a dial for it has oil pressure as well: more when it is revved, and within its scale', async () => {
+  const fast = await TestTrack.create({ kind: SUPERCAR });
+  fast.run(0.5);
+  const idles = fast.car.dash.oil!;
+  Object.assign(fast.input, { ...REAL, throttle: 1 });
+  fast.run(3);
+  expect(idles).toBeGreaterThan(15);
+  expect(fast.car.dash.oil!).toBeGreaterThan(2 * idles);
+  expect(fast.car.dash.oil!).toBeLessThan(GAUGES.supercar.needle_oil!.to);
+  const plain = await TestTrack.create();
+  plain.run(0.1);
+  expect(plain.car.dash.oil, 'the sedan has none').toBeUndefined();
 });
 
 it('none of it changes how a vehicle drives', async () => {

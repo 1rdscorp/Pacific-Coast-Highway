@@ -173,6 +173,29 @@ describe('it shakes', () => {
   });
 });
 
+describe('under a 4x4', () => {
+  it('a rim and steel that come down on rock are felt as single blows, and steel that scrapes along it buzzes', async () => {
+    const { feel } = hold();
+    const t = await rolling('asphalt', 2); // the wheels themselves are quiet here
+    const car = t.car as unknown as { noises: { what: string; strength: number }[]; steel?: { force: number; speed: number } };
+    feel(t, 0.5);
+    const quiet = feel(t, 1);
+    /** The game empties the list in every frame. */
+    const once = (what: string, strength: number) => { let k = 0; return feel(t, 1, () => { car.noises.length = 0; if (k++ === 5) car.noises.push({ what, strength }); }); };
+    const [rim, soft, belly, sign] = [once('rimHit', 1), once('bellyHit', 0.1), once('bellyHit', 1), once('sign', 1)];
+    expect(belly.heavy).toBeGreaterThan(rim.heavy);
+    expect(rim.heavy).toBeGreaterThan(quiet.heavy + 0.2);
+    expect(soft.heavy).toBeLessThan(rim.heavy);
+    expect(sign.heavy).toBeCloseTo(quiet.heavy, 1);
+    expect(belly.told, 'for a quarter of a second, and here it is told at every frame').toBeLessThan(18);
+    Object.defineProperty(car, 'steel', { configurable: true, value: { force: 9000, speed: 0.6 } });
+    const scrapes = feel(t, 1);
+    expect(scrapes.light).toBeGreaterThan(quiet.light + 0.2);
+    Object.defineProperty(car, 'steel', { configurable: true, value: { force: 9000, speed: 0 } });
+    expect(feel(t, 1).light, 'it only lies on the rock').toBeCloseTo(quiet.light, 1);
+  });
+});
+
 describe('it is still again at once', () => {
   it('when nobody drives, when the player wants none, and when another gamepad is taken', async () => {
     const other = new FakePad(1);

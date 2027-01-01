@@ -122,6 +122,7 @@ export class SoftShadow {
         transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
       }));
       mesh.name = 'soft shadow';
+      mesh.renderOrder = -1; // before all glass, and before the water of a creek, or it would lie on that
       mesh.matrixAutoUpdate = false;
       mesh.frustumCulled = false;
       scene.add(mesh);

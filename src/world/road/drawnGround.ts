@@ -2,7 +2,7 @@
 import type { MapSection, TileData } from '../../map/MapSection';
 
 /** Returns a height lookup in map coordinates, or null where the finest terrain is not loaded. */
-export function drawnGround(section: MapSection): (x: number, z: number) => number | null {
+export function drawnGround(section: Pick<MapSection, 'manifest' | 'tile'>): (x: number, z: number) => number | null {
   const { cells } = section.manifest.terrain;
   const stride = cells + 3; // the stored grid has a one-sample border
   let tile: TileData | undefined;

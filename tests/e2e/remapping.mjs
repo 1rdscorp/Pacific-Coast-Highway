@@ -95,7 +95,7 @@ for (const from of ['shiftDown', 'viewChase']) {
   await hold('ArrowUp', 16);
   walked.push((await now()).focus);
 }
-is('the arrow keys stop at the end of a list and do not run into the sliders', [walked, await dial('keySteering'), await dial('keyPedals')], [['Accelerate, key: W', 'Next view, key: C'], 1, 1]);
+is('the arrow keys stop at the end of a list and do not run into the sliders', [walked, await dial('keySteering'), await dial('keyPedals')], [['Accelerate, key: W', 'Drive: 2H, 4H, 4L, key: V'], 1, 1]);
 await slot('camera').click();
 await press('Slash');
 const steering = page.locator('[data-page=Keyboard]').getByLabel('Steering', { exact: true });
@@ -218,10 +218,29 @@ const does = [did, await text('[data-page=Gamepad] .doing')];
 await settings("controls.reset('pad');");
 await frames(1);
 is('beside the drawing stands what a button does now, not what it did when it was last pressed', [...does, await text('[data-page=Gamepad] .doing')], ['X buttonXShift down, or Fly down', 'X buttonXNext view', '']);
+// a pair: one is held, and the other pressed
+await slot('fly').click();
+await move(page, 0, { b4: 1 });
+await frames(3);
+const stays = [await asks(), await keysOf('fly', 'pad')];
+await move(page, 0, { b4: 1, b3: 1 });
+await frames(3);
+await move(page, 0, { b4: 0, b3: 0 });
+await frames(3);
+is('the left bumper begins pairs, so the question waits: with Y both together are the answer. Y alone stays what it was, and the bumper alone can be the engine brake no more',
+  [...stays, await asks(), await keysOf('fly', 'pad'), await keysOf('reset', 'pad'), await keysOf('engineBrake', 'pad'), await text('[data-page=Gamepad] [data-action=fly] kbd')], [true, [], false, ['b4&b3'], ['b3'], [], 'left bumperLB']);
+await slot('horn').click();
+await move(page, 0, { b4: 1 });
+await frames(3);
+await move(page, 0, { b4: 0 });
+await frames(3);
+is('let go again, the bumper alone is the answer, and the line says what has lost it', [await asks(), await keysOf('horn', 'pad'), await keysOf('fly', 'pad'), await keysOf('lockers', 'pad')], [false, ['b4'], [], []]);
+await settings("controls.reset('pad');");
+await frames(1);
 shown = await list('.help');
 is('in the truck another button is for the mirrors, so the help names a key for the anti-lock brakes',
-  ['Stability control (car)', 'Mirrors', 'Anti-lock and traction control'].map((does) => shown.find((row) => row.startsWith(`${does}: `))),
-  ['Stability control (car): direction pad down', 'Mirrors: direction pad down', 'Anti-lock and traction control: Key X']);
+  ['Stability control (car, 4x4)', 'Mirrors', 'Anti-lock and traction control'].map((does) => shown.find((row) => row.startsWith(`${does}: `))),
+  ['Stability control (car, 4x4): direction pad down', 'Mirrors: direction pad down', 'Anti-lock and traction control: Key X']);
 await press('Escape');
 await unplug(page, 0);
 await frames(1);

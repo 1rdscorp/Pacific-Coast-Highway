@@ -15,24 +15,25 @@ export class CabGlass {
   /** One for every side that has windows. */
   readonly panes: readonly Pane[];
   readonly wipers: Wipers | null;
-  /** The eight corners of a box around all windows. */
+  /** The eight corners of a box around all windows, and in a cabin that is open to the sky around all of that as well. */
   readonly box: readonly THREE.Vector3[];
-  /** A place is inside if it is behind all of these: the way out of each, and how far out it stands. */
+  /** A place is inside if it is behind all of these: the way out of each, and how far out it stands. None if the cabin is open: the rain falls into it. */
   readonly walls: readonly THREE.Vector4[];
 
-  static of(model: THREE.Object3D, cabin: THREE.Object3D, eyes: THREE.Vector3, wipers?: WiperSettings): CabGlass | null {
+  static of(model: THREE.Object3D, cabin: THREE.Object3D, eyes: THREE.Vector3, wipers?: WiperSettings, open = false): CabGlass | null {
     const corners = windowsOf(model, cabin);
-    return corners.length ? new CabGlass(model, cabin, corners, eyes, wipers) : null;
+    return corners.length ? new CabGlass(model, cabin, corners, eyes, open, wipers) : null;
   }
 
   private constructor(
-    readonly model: THREE.Object3D, cabin: THREE.Object3D, readonly corners: readonly THREE.Vector3[], eyes: THREE.Vector3, wipers?: WiperSettings,
+    readonly model: THREE.Object3D, cabin: THREE.Object3D, readonly corners: readonly THREE.Vector3[], eyes: THREE.Vector3, open: boolean, wipers?: WiperSettings,
   ) {
     this.panes = panesOf(corners, eyes);
     const windows = new THREE.Box3().setFromPoints(corners as THREE.Vector3[]);
-    this.box = cornersOf(windows);
-    const { min, max } = new THREE.Box3().setFromObject(cabin).applyMatrix4(new THREE.Matrix4().copy(model.matrixWorld).invert()).union(windows);
-    this.walls = [
+    const all = new THREE.Box3().setFromObject(cabin).applyMatrix4(new THREE.Matrix4().copy(model.matrixWorld).invert()).union(windows);
+    const { min, max } = all;
+    this.box = cornersOf(open ? all : windows);
+    this.walls = open ? [] : [
       new THREE.Vector4(1, 0, 0, max.x + CLEAR), new THREE.Vector4(0, 1, 0, max.y + CLEAR), new THREE.Vector4(0, 0, 1, max.z + CLEAR),
       new THREE.Vector4(-1, 0, 0, CLEAR - min.x), new THREE.Vector4(0, -1, 0, CLEAR - min.y), new THREE.Vector4(0, 0, -1, CLEAR - min.z),
       ...this.panes.filter(({ area }) => area > SMALL).map(({ out, middle, bulge }) => new THREE.Vector4(out.x, out.y, out.z, out.dot(middle) + bulge[1] + CLEAR)),

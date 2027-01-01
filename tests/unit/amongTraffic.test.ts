@@ -22,7 +22,7 @@ function land(high = 0, from = 0, to = 0): Ground {
     return z >= from && z <= to ? high : 0;
   });
   const tile = { level: 0, x0: -half, z0: -half, size: 2 * half, spacing, heights };
-  return new Ground({ manifest: { terrain: { cells } }, finestTile: (x: number, z: number) => (Math.max(Math.abs(x), Math.abs(z)) < half ? tile : undefined) } as unknown as MapSection);
+  return new Ground({ creeks: [], manifest: { terrain: { cells } }, finestTile: (x: number, z: number) => (Math.max(Math.abs(x), Math.abs(z)) < half ? tile : undefined) } as unknown as MapSection);
 }
 const FLAT = land();
 const HILL = land(3, 60, 80);

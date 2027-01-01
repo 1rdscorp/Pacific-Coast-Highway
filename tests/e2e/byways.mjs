@@ -26,7 +26,7 @@ const begin = async (name, south = true) => {
 const menu = async () => { await page.keyboard.press('Escape'); await frames(3); };
 
 await frames(3);
-check('the start screen offers three smaller roads', (await page.locator('.side-roads label').allTextContents()).join() === 'Lighthouse road,Old Coast Road,Palo Colorado');
+check('the start screen offers three smaller roads and three trails', (await page.locator('.side-roads label').allTextContents()).join() === 'Lighthouse road,Old Coast Road,Palo Colorado,Fog Meadow,Steelhead,Condor Ladder');
 let at = await begin('Lighthouse road');
 check('one of them is where the drive begins, on its asphalt', at.id === 'point-sur' && at.s < 30 && Math.abs(at.d) < 0.3 && at.wheels === 4, at);
 check('the display has its name and its speed limit, and no postmile', /Point Sur Light Station Road/.test(at.spot) && /\b15\b/.test(at.limit) && await page.locator('.display .paddle').isHidden(), at);

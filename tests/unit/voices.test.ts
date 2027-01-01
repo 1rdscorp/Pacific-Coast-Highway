@@ -1,10 +1,9 @@
 /** The voices around the driver, without a browser: what they start, when, and how loud they say they are. */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { SHELL, STORED } from '../../src/config/sound';
 import { CRASHES, HORNS, JOINTS, LOUDEST, STRIP } from '../../src/config/voices';
-import { Desk } from '../../src/sound/Desk';
 import { Ear, heard as played, insideTyres, together, used } from '../../src/sound/hearing';
 import type { Heard, Voice, VoiceContext } from '../../src/sound/types';
 import { AirBrakeSounds } from '../../src/sound/voices/AirBrakeSounds';
@@ -19,83 +18,11 @@ import { Signals } from '../../src/sound/voices/Signals';
 import { Tyres } from '../../src/sound/voices/Tyres';
 import { Wind } from '../../src/sound/voices/Wind';
 import { WiperBlades } from '../../src/sound/voices/WiperBlades';
-import type { RoadPath } from '../../src/map/RoadPath';
 import type { Noise, TyreContact } from '../../src/vehicles/Vehicle';
 import { LOOK } from '../../src/world/road/roadLook';
-import { features, loadRoad } from './helpers';
-import { everyRecording, pretendAudio, PretendedContext, type Started } from './pretendedAudio';
-
-const MPH = 0.44704;
-let road: RoadPath;
-beforeAll(async () => {
-  pretendAudio();
-  road = await loadRoad();
-});
-
-type Changing<T> = { -readonly [K in keyof T]: T[K] };
-interface Stage { heard: Changing<Heard>; context: PretendedContext; started: Started[]; tyres: TyreContact[]; voice: Voice; ear: Ear; frame(dt?: number): number; run(seconds: number, each?: (t: number) => void): number; /** Everything else that is heard, dBA. */ total: number }
-
-/** A vehicle in the lane at `s`, with somebody in the driver's seat, and one voice that listens to it. */
-function stage(make: (context: VoiceContext) => Voice, { truck = false, s = 4600, mph = 0 } = {}): Stage {
-  const context = new PretendedContext();
-  const desk = new Desk(context as unknown as BaseAudioContext, {} as AudioNode);
-  const axles = truck ? [3.5, -1.9, -3.2, -14, -15.2] : [1.4, -1.4];
-  const tyres: TyreContact[] = axles.flatMap(() => [-0.8, 0.8].map(() => ({ touching: true, x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, surface: 'asphalt' as const, width: 0.22, load: 4000, speed: 0, slide: 0, wet: 0, water: 0 })));
-  desk.show(true);
-  const vehicle = {
-    speed: mph * MPH, tyres, rolling: tyres, noises: [], glass: null, engineNote: { rpm: 700, load: 0, brake: 0, boost: 0 }, object: { quaternion: { x: 0, y: 0, z: 0, w: 1 } },
-    outside: { headlights: 'off', wipers: 0, signal: 'off', flash: false, horn: false }, dash: { selector: 'D', lamps: { lowAir: false }, ...(truck ? { truck: { trailer: 'on' } } : {}) },
-  };
-  const now = { rain: 0, wind: [0, 0], sea: 1 };
-  const heard = {
-    view: 'seat', enclosed: 1, away: 1, section: { road, features: features(), shoreDistance: () => -150 }, conditions: { now, lux: () => 50000 }, vehicle, traffic: [], crashes: [], otherBlows: [], scraping: { force: 0, speed: 0 },
-    ear: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, rightX: 1, rightZ: 0 }, body: { x: 0, y: 0, z: 0, aheadX: 0, aheadY: 0, aheadZ: 1, vx: 0, vy: 0, vz: 0 },
-  } as unknown as Changing<Heard>;
-  const voice = make({ desk, recordings: everyRecording });
-  const ear = new Ear();
-  let at = s;
-  const place = (): void => {
-    const p = road.at(at);
-    const { x, y, z } = road.offset(at, 1.8);
-    Object.assign(heard.body, { x, y, z, aheadX: p.tx, aheadZ: p.tz });
-    Object.assign(heard.ear, { x, y: y + 1.2, z, rightX: -p.tz, rightZ: p.tx });
-    axles.forEach((ahead, k) => [-0.8, 0.8].forEach((side, i) => {
-      const q = road.offset(at + ahead, 1.8 + side);
-      Object.assign(tyres[k * 2 + i]!, { x: q.x, y: q.y, z: q.z, speed: vehicle.speed });
-    }));
-  };
-  place();
-  const all: Stage = {
-    heard, context, started: context.started, tyres, voice, ear, total: 55,
-    frame(dt = 1 / 60) {
-      context.currentTime += dt;
-      at += vehicle.speed * dt;
-      place();
-      const level = voice.listen(heard, dt);
-      expect(level, 'a loudness').not.toBeNaN();
-      voice.sound(ear, together([all.total, level])); // as in Mix.ts
-      vehicle.noises.length = 0;
-      (heard.crashes as unknown[]).length = (heard.otherBlows as unknown[]).length = 0;
-      return level;
-    },
-    run(seconds, each) {
-      let level = -Infinity;
-      for (let t = 0; t < seconds; t += 1 / 60) {
-        each?.(t);
-        level = all.frame();
-      }
-      return level;
-    },
-  };
-  return all;
-}
-const shots = (started: Started[]): Started[] => started.filter((q) => !q.loop);
-/** Gain behind a source, at the moment, or the most that it ever was. */
-const loudness = ({ node }: Started, when: 'to' | 'most' = 'to'): number => {
-  let gain = 1;
-  for (let n: { outs: unknown[]; gain?: { to: number; most: number }; frequency?: unknown } | undefined = node; n; n = n.outs?.[0] as typeof n) if (n.gain && !n.frequency) gain *= n.gain[when];
-  return gain;
-};
+import { features } from './helpers';
+import type { Started } from './pretendedAudio';
+import { loudness, MPH, road, shots, stage, type Stage } from './voiceStage';
 
 describe('tires', () => {
   const at = (mph: number, change?: (t: TyreContact) => void, options = {}): number => {
@@ -500,11 +427,11 @@ describe('crashes', () => {
   const slides = (force: number, speed: number, { drive = 63, truck = false, view = 'seat' as Heard['view'] } = {}): { lufs: number; over: number }[] => {
     const s = stage((c) => new CrashSounds(c), { truck });
     Object.assign(s.heard, { view, enclosed: view === 'seat' ? 1 : 0, away: 12 });
-    const usual = used(view, truck);
+    const usual = used(view, truck ? 'truck' : 'car');
     s.total = drive + usual;
     s.ear.jump(s.total, usual);
     s.frame();
-    s.heard.scraping = { force, speed };
+    s.heard.scraping = { force, speed, what: 'barrier' };
     return Array.from({ length: 90 }, () => {
       s.ear.follow(together([s.total, s.frame()]), usual, 1 / 60);
       const lufs = STORED + 20 * Math.log10(loudness(s.started[0]!));
@@ -531,11 +458,11 @@ describe('crashes', () => {
   it('scraping lasts as long as the bodywork slides', () => {
     const s = stage((c) => new CrashSounds(c), { mph: 20 });
     expect(s.run(0.2)).toBe(-Infinity);
-    s.heard.scraping = { force: 3000, speed: 9 };
+    s.heard.scraping = { force: 3000, speed: 9, what: 'barrier' };
     s.run(0.5);
     expect(s.started.map((q) => q.name)).toEqual(['scrape']);
     expect(loudness(s.started[0]!)).toBeGreaterThan(0);
-    s.heard.scraping = { force: 0, speed: 0 };
+    s.heard.scraping = { force: 0, speed: 0, what: 'barrier' };
     s.run(0.3);
     expect(loudness(s.started[0]!)).toBe(0);
   });
@@ -592,7 +519,7 @@ describe('the table in docs/SOUNDS.md', () => {
   /** What a player would call each noise of a vehicle. */
   const words: Record<Exclude<Noise, 'switch'>, RegExp> = {
     brakeAir: /foot brake/, parkingBrakeOn: /parking brake/, parkingBrakeOff: /parking brake/, airDryer: /air dryer/, lever: /gear lever/i, gear: /every gear/, coupled: /coupled|lock/,
-    uncoupled: /uncoupled|open/, sign: /road sign/, post: /marker post/, meshes: /coupled|lock/, rimHit: /rock|rim/,
+    uncoupled: /uncoupled|open/, sign: /road sign/, post: /marker post/, meshes: /transfer case|lock together/, rimHit: /rim through|rock/, bellyHit: /skid plate/, hook: /hook of the winch/,
   };
   it('names everything for which a file is used, so that nobody replaces one and hears the change somewhere else', () => {
     const wrong = new Set<string>();

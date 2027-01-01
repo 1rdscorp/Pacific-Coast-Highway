@@ -4,6 +4,7 @@
 Steps, in order: fetch route features terrain validate   (default: all)
 For changes of the settings `towns` and `rock_kinds` alone there is the quick step: about
 For changes of `side_roads` alone: side_roads
+For changes of <id>.trails.json alone: trails
 """
 import sys
 import time
@@ -13,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pch_map import config  # noqa: E402
 
 STEPS = ["fetch", "route", "features", "terrain", "validate"]
-QUICK = ["about", "side_roads"]    # parts of terrain
+QUICK = ["about", "side_roads", "trails"]    # parts of terrain
 
 
 def main():
@@ -35,10 +36,10 @@ def main():
         elif s == "features":
             from pch_map import features
             features.build(sec)
-        elif s == "terrain":
+        elif s in ("terrain", "trails"):
             from pch_map import fetch, terrain
             fetch.naip_squares(sec, "road05", fetch.road_squares(sec))
-            terrain.build(sec)
+            terrain.build(sec, everything=s == "terrain")
         elif s == "validate":
             from pch_map import validate
             validate.run(sec)

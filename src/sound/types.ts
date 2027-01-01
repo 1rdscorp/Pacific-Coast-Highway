@@ -2,7 +2,7 @@
 import type { CameraMode } from '../cameras/CameraRig';
 import type { Conditions } from '../conditions/Conditions';
 import type { MapSection } from '../map/MapSection';
-import type { Crash } from '../physics/Crashes';
+import type { Crash, Struck } from '../physics/Crashes';
 import type { OtherBlow } from '../physics/OtherBlows';
 import type { TrafficVehicle } from '../traffic/types';
 import type { Vehicle } from '../vehicles/Vehicle';
@@ -14,6 +14,8 @@ export interface Heard {
   view: CameraMode;
   /** 1 in a closed cabin, 0 in the open, and between them over the hood and with the head out of the window. */
   enclosed: number;
+  /** 1 where the driver sits, 0 outside, and between them over the hood: so much of the vehicle itself is heard as the driver hears it. In a closed cabin that is the same as `enclosed`. */
+  aboard: number;
   /** The camera: where it is, how it moves, and which way is right, one metre long. */
   ear: { x: number; y: number; z: number; vx: number; vy: number; vz: number; rightX: number; rightZ: number };
   section: MapSection;
@@ -24,9 +26,9 @@ export interface Heard {
   /** Its centre of mass, which way it points, one metre long, and how it moves. */
   body: { x: number; y: number; z: number; aheadX: number; aheadY: number; aheadZ: number; vx: number; vy: number; vz: number };
   traffic: readonly TrafficVehicle[];
-  /** Blows since the last frame, and how hard the bodywork is pressed against something (N) while it slides along that (m/s). */
+  /** Blows since the last frame, and how hard the bodywork is pressed against something (N) while it slides along that (m/s), and what that is. */
   crashes: readonly Crash[];
-  scraping: { force: number; speed: number };
+  scraping: { force: number; speed: number; what: Struck };
   /** Blows among the traffic since the last frame, without the player. */
   otherBlows: readonly OtherBlow[];
 }

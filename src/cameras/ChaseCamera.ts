@@ -4,7 +4,7 @@
  * It works in MAP coordinates, so origin jumps pass unnoticed.
  */
 import * as THREE from 'three';
-import { clamp, damp, lerp, wrapAngle } from '../core/math';
+import { clamp, damp, lerp, smoothstep, wrapAngle } from '../core/math';
 import type { FloatingOrigin } from '../core/origin';
 import type { Ground } from '../map/Ground';
 import type { Vehicle } from '../vehicles/Vehicle';
@@ -14,6 +14,8 @@ import type { Wish } from './Wish';
 
 /** Half-lives in seconds: smaller follows more tightly. */
 const EASE = { swing: 0.11, height: 0.06, tilt: 0.3, stretch: 0.4, bend: 0.25, shorten: 0.04, lengthen: 0.5 };
+/** The same for a 4x4 that crawls over rocks: it pitches and sways at every one of them, and a boom that did so too would shake the whole world. It is all so below the first speed and nothing of it from the second one on, m/s. */
+const ROCKS = { swing: 0.2, height: 0.16, tilt: 0.9, bend: 0.6, speeds: [4, 11] } as const;
 /** The boom is this much longer at 30 m/s than standing still, metres. */
 const STRETCH = 1.3;
 /** Looks this many seconds of turning ahead in bends, up to a limit in radians. */
@@ -50,8 +52,9 @@ export class ChaseCamera {
   constructor(private readonly origin: FloatingOrigin, private readonly ground: Ground) {}
 
   update(camera: THREE.PerspectiveCamera, dt: number, vehicle: Vehicle, wish: Wish, jump: boolean): void {
-    const { object, views, speed } = vehicle;
+    const { object, views, speed, dash } = vehicle;
     const ease = (halfLife: number) => (jump ? 1 : damp(halfLife, dt));
+    const crawls = dash.offroad ? 1 - smoothstep(ROCKS.speeds[0], ROCKS.speeds[1], Math.abs(speed)) : 0;
     const flip = jump || wish.back !== this.back; // looking back and ahead again is a cut
     this.back = wish.back;
     forward.set(0, 0, 1).applyQuaternion(object.quaternion);
@@ -63,16 +66,16 @@ export class ChaseCamera {
     this.look.update(dt, wish, speed);
     this.glance.update(dt, wish, jump);
     const aside = this.look.yaw + this.glance.yaw(GLANCE.aside);
-    this.yaw = jump ? carYaw : this.yaw + clamp(wrapAngle(carYaw - this.yaw) * ease(EASE.swing), -FASTEST * dt, FASTEST * dt);
-    this.tilt += ((upright ? Math.asin(forward.y) : 0) - this.tilt) * ease(EASE.tilt);
+    this.yaw = jump ? carYaw : this.yaw + clamp(wrapAngle(carYaw - this.yaw) * ease(lerp(EASE.swing, ROCKS.swing, crawls)), -FASTEST * dt, FASTEST * dt);
+    this.tilt += ((upright ? Math.asin(forward.y) : 0) - this.tilt) * ease(lerp(EASE.tilt, ROCKS.tilt, crawls));
     this.stretch += (clamp(Math.abs(speed) / 30, 0, 1) * STRETCH - this.stretch) * ease(EASE.stretch);
-    this.bend += (clamp(turning * BEND_LOOK.seconds, -BEND_LOOK.most, BEND_LOOK.most) - this.bend) * ease(EASE.bend);
+    this.bend += (clamp(turning * BEND_LOOK.seconds, -BEND_LOOK.most, BEND_LOOK.most) - this.bend) * ease(lerp(EASE.bend, ROCKS.bend, crawls));
 
     // the point the boom is fixed to; only its height is smoothed, to take out the suspension's shake
     const t = views.chaseTarget;
     const x = this.origin.toMapX(object.position.x) + Math.sin(carYaw) * t.z;
     const z = this.origin.toMapZ(object.position.z) + Math.cos(carYaw) * t.z;
-    this.height = jump ? object.position.y + t.y : this.height + (object.position.y + t.y - this.height) * ease(EASE.height);
+    this.height = jump ? object.position.y + t.y : this.height + (object.position.y + t.y - this.height) * ease(lerp(EASE.height, ROCKS.height, crawls));
 
     const round = aside + (this.back ? Math.PI : 0);
     const yaw = this.yaw + round;

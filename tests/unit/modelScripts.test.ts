@@ -24,7 +24,7 @@ beforeAll(() => { vi.stubEnv('PATH', ''); });
 afterAll(() => { vi.unstubAllEnvs(); });
 
 // the vehicles take minutes, the bridges need the map, and the rocks a download
-it.each(['buildings', 'guardrail', 'lighthouse', 'plants', 'roadside', 'signs'])('%s come out of their script as they are in the game, with nothing but Node', async (part) => {
+it.each(['buildings', 'guardrail', 'lighthouse', 'plants', 'roadside', 'signs', 'trail'])('%s come out of their script as they are in the game, with nothing but Node', async (part) => {
   const { make } = await script<{ make(entry: Entry): Promise<{ doc: Document }> }>('make');
   const { default: entries } = await script<{ default: Entry[] }>(`parts/${part}`);
   expect(entries.length).toBeGreaterThan(0);

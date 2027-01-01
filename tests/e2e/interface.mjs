@@ -67,7 +67,7 @@ const cutOff = (where) => page.evaluate((where) => {
 }, where);
 /** How many of the sample plates in the help can be seen, and what of them lies beyond their edge: nobody sees that, because a plate has the same size whatever is on it. */
 const samplePlates = () => page.evaluate(() => {
-  const plates = [...document.querySelectorAll('.help :is(.dials, .truck)')].filter((n) => n.checkVisibility({ visibilityProperty: true }));
+  const plates = [...document.querySelectorAll('.help :is(.dials, .truck, .offroad)')].filter((n) => n.checkVisibility({ visibilityProperty: true }));
   const beyond = plates.flatMap((plate) => {
     const edge = plate.getBoundingClientRect();
     return [...plate.querySelectorAll('*')].map((n) => ({ what: `${n.tagName} ${n.textContent}`, r: n.getBoundingClientRect() }))
@@ -111,12 +111,15 @@ const tooLarge = () => page.evaluate(() => { const { root } = window.pch.ui.buil
 const LAPTOPS = [[1280, 650], [1366, 650], [1536, 730], [1440, 789], [1536, 864]];
 /** More of them for the menu. 1366 by 590 is what a page inside another one leaves on a laptop. */
 const MENU_WINDOWS = [...WINDOWS, ...LAPTOPS, [1366, 590], [2560, 1440], [700, 420], [1280, 720, 24]];
-/** The keys that nobody can do without. All of them have to be there on every laptop, and the others as soon as there is room. */
-const needed = (vehicle, height) => ['Accelerate', 'Brake', 'Steer', 'Reverse', ...(vehicle === 'truck' ? ['Engine brake'] : []), 'Change view', 'Back on the road', 'Auto-drive',
-  ...(height >= 720 ? ['Turn signals'] : []), ...(height >= 900 ? ['Horn'] : [])];
+/** The keys that nobody can do without. All of them have to be there on every laptop, and the others as soon as there is room. On a trail the switches of a 4x4 come first. */
+const needed = (vehicle, height) => (vehicle === 'trail' ? ['Accelerate', 'Brake', 'Steer', 'Reverse', 'Drive: 2H', 'Lockers', 'Hill descent control', ...(height >= 720 ? ['Tire pressure', 'Winch'] : []),
+  ...(height >= 900 ? ['Back on the trail'] : [])]
+  : ['Accelerate', 'Brake', 'Steer', 'Reverse', ...(vehicle === 'truck' ? ['Engine brake'] : vehicle === '4x4' ? ['Drive: 2H'] : []), 'Change view', 'Back on the road', 'Auto-drive',
+    ...(height >= 720 ? ['Turn signals'] : []), ...(height >= 900 ? ['Horn'] : [])]);
 /**
  * Checks the start screen or the pause menu in each of them. A narrow one shows a single column, which scrolls. A very low one and one with large text may
- * scroll as well, but the plates on the right are never longer than the sign on the left, and the way to drive stays in sight.
+ * scroll as well, but the plates on the right are never longer than the sign on the left, the way to drive stays in sight, and nothing lies above the
+ * upper end, where nobody can scroll to.
  */
 const menuFits = async (what, name, vehicle) => {
   for (const [width, height, text = 16] of MENU_WINDOWS) {
@@ -130,12 +133,13 @@ const menuFits = async (what, name, vehicle) => {
     const seen = {
       scrolls, slides, crowded: await crowded('.journey', '.conditions', '.setup', '.start footer'), cutOff: await cutOff('.start'), keys: await keysShown(),
       longer: ends[1] - ends[0], drive: ends[2] > 0 && ends[2] <= height,
+      above: await page.evaluate(() => { const start = document.querySelector('.start'); return Math.max(0, ...['.journey', '.beside'].map((q) => Math.round(-start.scrollTop - document.querySelector(q).getBoundingClientRect().top))); }),
     };
     const { keys } = seen;
     const lacks = height < 650 || text > 16 ? [] : needed(vehicle, height).filter((key) => !keys.names.includes(key));
     const wholeKeys = keys.cut === 0 && !keys.over && lacks.length === 0 && (narrow ? keys.seen === keys.all : keys.seen >= (low ? 3 : 7));
     const fits = narrow ? scrolls > 0 : low ? seen.longer === 0 && seen.drive : scrolls === 0 && seen.crowded.length === 0;
-    check(`${what} fits a window of ${width} by ${height}${largeText(text)}${narrow ? ', where it scrolls' : low ? ', where it may scroll' : ''}`, fits && slides === 0 && wholeKeys && seen.cutOff.length === 0, { ...seen, lacks });
+    check(`${what} fits a window of ${width} by ${height}${largeText(text)}${narrow ? ', where it scrolls' : low ? ', where it may scroll' : ''}`, fits && slides === 0 && wholeKeys && seen.cutOff.length === 0 && seen.above === 0, { ...seen, lacks });
   }
   await textSize(16);
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -186,6 +190,24 @@ check('driving is off behind the start screen', u.blocking && u.screen === 'star
 check('the driving display is hidden behind it', await page.locator('.display').isHidden());
 check('the map credit is on it', await page.getByRole('link', { name: 'OpenStreetMap contributors' }).first().isVisible());
 await menuFits('the start screen', 'start', 'car');
+/** The same with a 4x4, and with the trails in the mode that is called Off-Road. Afterward all is as it was. */
+const menuFitsOffroad = async (what, name) => {
+  const pick = (group, value) => page.evaluate(([group, value]) => document.querySelector(`input[name=${group}][value=${value}]`).click(), [group, value]);
+  const [vehicle] = await page.evaluate(() => [document.querySelector('input[name=vehicle]:checked').value]);
+  await pick('vehicle', 'open4x4');
+  await menuFits(`${what} with a 4x4`, `${name}-4x4`, '4x4');
+  await pick('mode', 'offroad');
+  await menuFits(`${what} in Off-Road`, `${name}-offroad`, 'trail');
+  const trails = await page.evaluate(() => [...document.querySelectorAll('.trails .task')].filter((n) => n.checkVisibility()).map((n) => [n.querySelector('b').textContent, n.querySelector('.difficulty').getAttribute('aria-label')].join()).join('|'));
+  check(`${what} in Off-Road shows three trails and how difficult they are`, trails === 'Fog Meadow Trail,Easy|Steelhead Crossing Trail,Medium|Condor Ladder Trail,Difficult', trails);
+  const cards = await page.evaluate(() => [...document.querySelectorAll('.vehicles input')].filter((n) => n.parentElement.checkVisibility()).map((n) => n.value).join());
+  check('and only the two 4x4s', cards === 'suv,open4x4', cards);
+  await pick('mode', 'free');
+  await pick('vehicle', vehicle);
+  await page.waitForFunction(() => !document.querySelector('.vehicles .coming'));
+  await orders();
+};
+await menuFitsOffroad('the start screen', 'start');
 await staysWithPad('the start screen');
 await page.locator('.go .button').first().focus();
 await press('Escape');
@@ -375,7 +397,7 @@ check('arrow keys pick a landmark', (await now()).focus === 'INPUT:bixby', (awai
 // ---------------------------------------------------------------- choosing a vehicle
 // The models of the vehicles pass a gate, so the test decides how long one is on its way.
 await page.evaluate(() => {
-  const { garage } = window.pch;
+  const { garage: { models: garage } } = window.pch;
   const get = garage.get.bind(garage);
   let gate = Promise.resolve();
   window.closeGate = () => { gate = new Promise((open) => { window.openGate = open; }); };
@@ -405,7 +427,10 @@ v = await garage();
 check('the supercar stands beside the car, and has its keys', v.chosen === 'supercar' && v.loading === 'SupercarLoading' && v.keys.includes('Stability control') && !v.keys.includes('Engine brake'), v);
 await press('ArrowRight');
 v = await garage();
-check('choosing the truck takes effect at once', JSON.stringify(await orders()) === '[["setVehicle","supercar"],["setVehicle","truck-empty"]]' && v.chosen === 'truck-empty', v);
+check('then come the 4x4s, whose drive is one of the first keys', v.chosen === 'suv' && v.loading === 'SUVLoading' && v.keys[4] === 'Drive: 2H, 4H, 4L' && v.keys.includes('Winch') && v.keys.includes('Stability control') && !v.keys.includes('Engine brake'), v);
+await press('ArrowRight', 'ArrowRight');
+v = await garage();
+check('choosing the truck takes effect at once', JSON.stringify(await orders()) === '[["setVehicle","supercar"],["setVehicle","suv"],["setVehicle","open4x4"],["setVehicle","truck-empty"]]' && v.chosen === 'truck-empty', v);
 check('its card says that it is loading while the car is still there', v.loading === 'Truck, emptyLoading' && v.parked === 'sedan', v);
 check('and the keys are those of the truck', ['Engine brake', 'Uncouple the trailer', 'Mirrors'].every((k) => v.keys.includes(k)) && !v.keys.includes('Stability control'), v);
 const laptops = [];
@@ -471,6 +496,7 @@ await press('Escape');
 await frames(1);
 await menuFits('the pause menu', 'paused', 'truck');
 await staysWithPad('the pause menu of the truck');
+await menuFitsOffroad('the pause menu', 'paused');
 await page.locator('.journey > .button').focus();
 const stood = (await now()).s;
 await closeGate();
@@ -509,7 +535,7 @@ check('and the supercar that arrives too late is sent away', v.parked === 'sedan
 const LOST = '**/models/vehicles/{tractor,trailer}.glb';
 await page.route(LOST, (route) => route.abort());
 await page.evaluate(() => {
-  window.pch.garage.cache.clear();
+  window.pch.garage.models.cache.clear();
   const { setTimeout } = window;
   window.setTimeout = (run, ms, ...more) => setTimeout(run, ms / 100, ...more); // the game waits longer and longer between its attempts
   window.patience = () => { window.setTimeout = setTimeout; };
@@ -543,18 +569,23 @@ const LAMPS = {
 };
 /** Those of the turn signals have places of their own. */
 const ARROWS = ['leftArrow', 'rightArrow'];
-/** What can be lit at once in the car, and in the truck. */
+/** What can be lit at once in the car, in a 4x4, and in the truck. */
 const LIT = {
-  car: ['lowBeams', 'parkingBrake', 'abs', 'stability', 'stabilityOff'], truck: ['highBeams', 'parkingBrake', 'abs', 'stability', 'antiLockOff', 'lowAir', 'hotBrakes'],
+  car: ['lowBeams', 'parkingBrake', 'abs', 'stability', 'stabilityOff'], '4x4': ['lowBeams', 'parkingBrake', 'abs', 'stability', 'stabilityOff'], truck: ['highBeams', 'parkingBrake', 'abs', 'stability', 'antiLockOff', 'lowAir', 'hotBrakes'],
 };
 /** The dashboard of a truck that rolls along with nothing amiss. */
 const ROLLING = { air: { front: 121, rear: 112, applied: 0 }, lowAir: 60, mostAir: 150, drum: 203, fades: 500, half: 800, engineBrake: 0, engineBrakeSteps: 3, retarding: false, trailer: 'on' };
-/** Readings for the display. `lit` names the lamps, `truck` holds what only a truck has. */
-const readings = (selector, gear, rpm, lit = [], truck) => ({
-  selector, gear, rpm, redline: 6500, maxRpm: 7000, lamps: Object.fromEntries([...Object.keys(LAMPS), ...ARROWS].map((name) => [name, lit.includes(name)])), truck,
+/** A 4x4 that hangs on a slope with everything switched on, and the longest words on its plate. */
+const CRAWLING = {
+  shape: 'open', drive: '4L', shifting: false, rearLocked: true, frontLocked: true, locking: false, descent: { on: true, holds: true, mph: 3 }, tires: { set: 'trail', psi: 22, changing: false }, swayBar: false,
+  winch: { hooked: true, feet: 62, turns: 'in', load: 0.5 }, pitch: 0.36, roll: 0.42, marks: { pitch: [0.44, 0.61], roll: [0.44, 0.56] },
+};
+/** Readings for the display. `lit` names the lamps, `truck` and `offroad` hold what only a truck or a 4x4 has. */
+const readings = (selector, gear, rpm, lit = [], truck, offroad) => ({
+  selector, gear, rpm, redline: 6500, maxRpm: 7000, lamps: Object.fromEntries([...Object.keys(LAMPS), ...ARROWS].map((name) => [name, lit.includes(name)])), truck, offroad,
 });
 /** Lets the display follow made-up readings for a while and tells what it then shows. Boxes are [left, top, right, bottom]. */
-const gauges = (mph, selector, gear, rpm, { lit, seconds = 1, truck } = {}) => page.evaluate(([mph, dash, seconds]) => {
+const gauges = (mph, selector, gear, rpm, { lit, seconds = 1, truck, offroad } = {}) => page.evaluate(([mph, dash, seconds]) => {
   for (let k = 0; k < seconds * 60; k++) window.pch.ui.gauges(1 / 60, mph, dash);
   const display = document.querySelector('.display');
   const box = (node) => { const r = node.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map((v) => Math.round(v * 10) / 10); };
@@ -584,7 +615,7 @@ const gauges = (mph, selector, gear, rpm, { lit, seconds = 1, truck } = {}) => p
       })),
     },
   };
-}, [mph, readings(selector, gear, rpm, lit, truck), seconds]);
+}, [mph, readings(selector, gear, rpm, lit, truck, offroad), seconds]);
 
 await page.keyboard.down('KeyW');
 let g = await page.evaluate(async () => {
@@ -707,6 +738,57 @@ const touched = await page.evaluate((dash) => {
 }, readings('D', 5, 1500, [], ROLLING));
 check('readings that tremble leave the page alone', touched === 0, touched);
 
+// ---------------------------------------------------------------- the gauges of a 4x4
+/** Each row of its plate, and how the two small pictures stand. */
+const four = async (other = {}, seconds = 0.1) => {
+  await gauges(3, 'D', 1, 1500, { seconds, offroad: { ...CRAWLING, ...other } });
+  return page.evaluate(() => {
+    const plate = document.querySelector('.display .offroad');
+    if (!plate.checkVisibility()) return null;
+    const colour = (node) => window.rgb(getComputedStyle(node).color).join();
+    const row = (name) => [...plate.querySelectorAll(`.switches .${name} b`)].filter((n) => n.checkVisibility());
+    const tilt = (name) => { const p = plate.querySelector(`.tilt.${name}`); const { a, b } = new DOMMatrix(getComputedStyle(p.querySelector('i')).transform); return { says: p.querySelector('b').textContent, colour: colour(p.querySelector('b')), turned: Math.round((Math.atan2(b, a) * 180) / Math.PI) }; };
+    return {
+      on: [...row('drive'), ...row('lockers')].filter((n) => n.classList.contains('on')).map((n) => n.textContent).join(), lockers: row('lockers').map((n) => n.textContent).join(),
+      ...Object.fromEntries(['descent', 'tires', 'winch'].map((name) => { const [b] = row(name); return [name, `${b.textContent}${{ '252,204,45': ' yellow', '111,224,172': ' green' }[colour(b)] ?? ''}`]; })), pitch: tilt('pitch'), roll: tilt('roll'),
+    };
+  });
+};
+let f = await four();
+check('the plate of a 4x4 says what is switched on', f.on === '4L,Rear,Front' && f.descent === '3 mph green' && f.tires === '22 psi' && f.winch === '62 ft yellow', f);
+check('its pictures lean as it does: the nose up to the right, and over to the right', f.pitch.says === '21°' && f.pitch.turned === -21 && f.roll.says === '24°' && f.roll.turned === 24 && f.pitch.colour === WHITE, f);
+f = await four({ roll: -0.5, pitch: -0.65 });
+check('yellow from the first mark on, red from the second', f.roll.says === '29°' && f.roll.turned === -29 && f.roll.colour === YELLOW && f.pitch.turned === 37 && f.pitch.colour === RED, f);
+f = await four({ shape: 'suv', drive: '2H', rearLocked: false, frontLocked: null, descent: { on: false, holds: false, mph: 0 }, tires: { set: 'sand', psi: 18.2, changing: true }, winch: { hooked: false, feet: 0, turns: null, load: 0 } });
+check('the SUV has no locker in front, and while air goes out its figure is yellow', f.on === '2H' && f.lockers === 'Rear' && f.descent === 'Off' && f.tires === '18 psi yellow' && f.winch === 'Off', f);
+check('a car has none of it', (await gauges(50, 'D', 5, 1500)) && await page.evaluate(() => !document.querySelector('.display .offroad').checkVisibility()));
+await four();
+const rocks = await page.evaluate((dash) => {
+  const { ui } = window.pch;
+  for (let k = 0; k < 60; k++) ui.gauges(1 / 60, 3, dash);
+  const watcher = new MutationObserver(() => {});
+  watcher.observe(document.querySelector('.display .offroad'), { subtree: true, childList: true, characterData: true, attributes: true });
+  for (let k = 0; k < 600; k++) ui.gauges(1 / 60, 3, { ...dash, offroad: { ...dash.offroad, pitch: dash.offroad.pitch + 0.001 * Math.sin(k), roll: dash.offroad.roll + 0.001 * Math.cos(k), tires: { ...dash.offroad.tires, psi: 22 + 0.1 * Math.sin(k) } } });
+  return watcher.takeRecords().length;
+}, readings('D', 1, 1500, [], undefined, CRAWLING));
+check('and one that only trembles leaves the page alone', rocks === 0, rocks);
+await picture('offroad');
+await pads(page);
+await plug(page, 0, XBOX);
+await frames(1);
+for (const b13 of [1, 0]) { await move(page, 0, { b13 }); await frames(1); }
+await page.evaluate(() => Object.defineProperty(window.pch.ui.input, 'asks', { configurable: true, get: () => true })); // as while the left bumper is held: tests/unit/pairs.test.ts
+await four();
+const held = await page.evaluate(() => [...document.querySelectorAll('.display .offroad .switches p')].map((row) => [row.querySelector('.name').checkVisibility(), row.querySelector('.by kbd').checkVisibility(), row.querySelector('.by .visually-hidden').textContent].join(' ')).join());
+check('while the left bumper is held, each row shows its button instead of its name',
+  held === 'false true direction pad up,false true direction pad right,false true direction pad down,false true direction pad left,false true A button', held);
+await picture('offroad-held');
+await page.evaluate(() => { delete window.pch.ui.input.asks; });
+await press('KeyA'); // the keys are in hand again, or the game would pause when the gamepad goes
+await frames(1);
+await unplug(page, 0);
+await frames(1);
+
 /** The colours of the speed and of the speed limit sign. */
 const fast = (tooFast) => page.evaluate((tooFast) => {
   const { ui } = window.pch;
@@ -719,26 +801,33 @@ const paint = [await fast(false), await fast(true), await fast(false)];
 check('faster than allowed, the speed and the sign with the limit turn yellow together',
   paint[1].every((c) => c === YELLOW) && paint[0].every((c) => c !== YELLOW) && String(paint[2]) === String(paint[0]), paint);
 
+/** A run on a trail, with the longest words that there can be on the sign at the top. */
+const RUN = { next: 'Steelhead Crossing Trail', metres: 320, left: null, score: 100, hint: null, goal: { x: 0, z: 0 }, trail: { difficulty: 'medium', runs: true, at: 2, of: 7, seconds: 766, best: 702 } };
+const plateSizes = [];
 for (const [width, height, text = 16] of [...WINDOWS, [1080, 720], [760, 560], [681, 600], [400, 800], [320, 568], ...LARGE, [640, 360]]) {
   await page.setViewportSize({ width, height });
   await textSize(text);
   await frames(1); // the picture follows the window
-  for (const [vehicle, own] of [['car', undefined], ['truck', { ...ROLLING, engineBrake: 3, retarding: true, drum: 1230 }]]) {
-    await gauges(104, 'M', 8, 6700, { lit: LIT[vehicle], truck: own });
-    const said = await page.evaluate(() => {
+  for (const [vehicle, own, task = null] of [['car', {}], ['truck', { truck: { ...ROLLING, engineBrake: 3, retarding: true, drum: 1230 } }], ['4x4', { offroad: CRAWLING }], ['4x4', { offroad: CRAWLING }, RUN]]) {
+    await gauges(104, 'M', 8, 6700, { lit: LIT[vehicle], ...own });
+    const said = await page.evaluate((task) => {
       const { ui } = window.pch;
-      ui.hud({ ...ui.last, autodrive: true, place: 'Near Garrapata State Park', hint: 'Kingpin 28 in back, 11 in to the right. Slower!' });
+      ui.hud(task ? { ...ui.last, autodrive: false, task, limitMph: null, place: task.next, postmile: NaN, hint: 'You have missed the checkpoint. It is 450 ft behind you.' }
+        : { ...ui.last, autodrive: true, task: null, limitMph: 45, postmile: 60.3, place: 'Near Garrapata State Park', hint: 'Kingpin 28 in back, 11 in to the right. Slower!' });
       ui.toast('Manual shifting: {shiftUp} up, {shiftDown} down');
       for (const change of document.querySelector('.toast').getAnimations()) change.finish();
       return document.querySelector('.hint').textContent;
-    });
-    const signs = ['.next', '.tools', '.hint', '.auto', '.truck', '.dials', '.limit', '.lamps li', '.paddle', '.spot'];
+    }, task);
+    const signs = ['.next', '.tools', '.hint', '.auto', '.truck', '.offroad', '.dials', '.limit', '.lamps li', '.paddle', '.spot'];
     const full = await crowded('.toast', ...signs.map((q) => `.display ${q}`));
     const cut = await cutOff('.display');
-    check(`${vehicle}: everything has its own place in a window of ${width} by ${height}${largeText(text)}`, said.length > 20 && full.length === 0 && cut.length === 0, { full, cut });
-    await picture(`${vehicle}-${width}-${text}`);
+    check(`${vehicle}${task ? ' on a trail' : ''}: everything has its own place in a window of ${width} by ${height}${largeText(text)}`, said.length > 20 && full.length === 0 && cut.length === 0, { full, cut });
+    if (vehicle === '4x4') plateSizes.push(await page.evaluate(() => ['.dials', '.offroad'].map((q) => Math.round(document.querySelector(`.display ${q}`).getBoundingClientRect().width)).join()));
+    await picture(`${vehicle}${task ? '-trail' : ''}-${width}-${text}`);
   }
 }
+check('on a trail, where no speed limit stands, the plates are as large as elsewhere', plateSizes.length > 20 && plateSizes.every((size, k) => k % 2 === 0 || size === plateSizes[k - 1]), plateSizes);
+await page.evaluate(() => { const { ui } = window.pch; ui.hud({ ...ui.last, task: null, limitMph: 45, postmile: 60.3 }); });
 await textSize(16);
 await page.setViewportSize({ width: 1280, height: 720 });
 await frames(1);
@@ -838,7 +927,7 @@ const sky = () => page.evaluate(() => {
   const [note, message] = ['.soon', '.toast.shown'].map((q) => document.querySelector(q)).map((n) => (n?.checkVisibility() ? n.textContent : null));
   return { weather, coming, rain: +now.rain.toFixed(3), fog: +now.fog.toFixed(5), wet: +wet.toFixed(3), clock, ...vehicle.outside, note, message };
 });
-const choose = (name) => page.getByRole('radio', { name }).click();
+const choose = (name) => page.locator('.conditions').getByRole('radio', { name }).click(); // on the other sign there is a Fog Meadow
 await press('Escape');
 let w = [await sky()];
 check('in the pause menu nothing is said about the weather as long as it is the one outside', w[0].note === '' && !w[0].coming, w);
@@ -948,6 +1037,20 @@ await page.getByRole('button', { name: 'Rocky Creek Bridge' }).click();
 told = await orders();
 check('a name on the map drives there', told[0]?.[0] === 'start' && told[0][1].landmark === 'rocky-creek', told);
 await clear();
+await press('KeyM');
+await page.waitForTimeout(100);
+const trailSigns = await page.evaluate(() => {
+  const land = document.querySelector('.map-land').getBoundingClientRect();
+  return [...document.querySelectorAll('.map-trails button')].map((n) => { const r = n.getBoundingClientRect(); return { says: n.textContent, level: n.querySelector('.difficulty').getAttribute('aria-label'), inside: r.left > land.left && r.right < land.right && r.top > land.top && r.bottom < land.bottom }; });
+});
+check('the map shows the trails by their names and how difficult they are', trailSigns.map(({ says, level, inside }) => [says, level, inside]).join('|') === 'Fog Meadow,Easy,true|Steelhead,Medium,true|Condor Ladder,Difficult,true', trailSigns);
+await page.locator('.map-trails button', { hasText: 'Fog Meadow' }).hover();
+const reads = await page.locator('.map-readout').textContent();
+check('and tells more about the one under the mouse', /Click to drive there.*Fog Meadow Trail.*Easy trail, 1\.5 mi, up to \d+ ft above the sea/.test(reads), reads);
+await page.locator('.map-trails button', { hasText: 'Fog Meadow' }).click();
+told = await orders();
+check('a click goes there', told[0]?.[0] === 'start' && told[0][1].landmark === 'fog-meadow', told);
+await clear();
 
 // ---------------------------------------------------------------- controls panel and quality
 await press('Escape', 'Tab');
@@ -961,9 +1064,9 @@ for (const [width, height, text = 16] of [...WINDOWS, [320, 568], ...LARGE]) {
   await page.setViewportSize({ width, height });
   await textSize(text);
   const seen = [];
-  for (let k = 0; k < 6; k++) {
+  for (let k = 0; k < 7; k++) {
     await picture(`help-${k}-${width}-${text}`);
-    if ([2, 3, 4].includes(k) && width === 1280 && text === 16) help.push(await helpPage());
+    if ([2, 3, 4, 5].includes(k) && width === 1280 && text === 16) help.push(await helpPage());
     const { sideways, down } = await page.evaluate(() => {
       const sheet = document.querySelector('.pages');
       return { sideways: sheet.scrollWidth - sheet.clientWidth, down: sheet.scrollHeight - sheet.clientHeight };
@@ -974,19 +1077,23 @@ for (const [width, height, text = 16] of [...WINDOWS, [320, 568], ...LARGE]) {
     await press('ArrowRight');
   }
   if (width === 1280 && text === 16) help.push(await helpPage());
-  await press('ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft');
+  await press(...Array(7).fill('ArrowLeft'));
   const narrow = width <= 680 || text > 16;
   const fits = seen.every((q) => q.sideways === 0 && (narrow || q.down === 0) && q.outside.length === 0 && q.cutOff.length === 0);
   check(`the help pages fit a window of ${width} by ${height}${largeText(text)}${narrow ? ', where they scroll' : ''}`, fits, seen);
 }
-check('the samples of the car\'s and of the truck\'s gauges are there in all of them, with every row', samples.length === WINDOWS.length + 1 + LARGE.length && samples.every((q) => q.plates === 2 && !q.beyond.length), samples);
+check('the samples of the car\'s and of the truck\'s gauges are there in all of them, and on another page those of a 4x4, with every row',
+  samples.map((q) => q.plates).join('') === '21'.repeat(WINDOWS.length + 1 + LARGE.length) && samples.every((q) => !q.beyond.length), samples);
 await textSize(16);
 await page.setViewportSize({ width: 1280, height: 720 });
 await page.getByRole('tab', { name: 'Dashboard' }).click();
 const tab = await page.getByRole('tab', { name: 'Dashboard' }).evaluate((n) => { const { color, backgroundColor } = getComputedStyle(n); return `${window.rgb(color)} on ${window.rgb(backgroundColor)}`; });
 check('the name of the chosen page can be read while the mouse is on it', tab === `${WHITE} on 20,25,27`, tab);
 help.splice(1, 0, await helpPage());
-check('it has six pages, for arrow keys and for the mouse', help.map((p) => `${p.pages} ${p.tab}`).join() === '1 Controls,1 Dashboard,1 Truck,1 Modes,1 Weather,1 Traffic', help);
+check('it has seven pages, for arrow keys and for the mouse', help.map((p) => `${p.pages} ${p.tab}`).join() === '1 Controls,1 Dashboard,1 Truck,1 Off-Road,1 Modes,1 Weather,1 Traffic', help);
+const offroad = help.splice(3, 1)[0];
+check('one of them is about the 4x4s: their keys, the trails, what helps where, water, the winch, the plate, and what to do when stuck',
+  offroad.parts === 'Keys,The trails,Before you turn off,Rocks and ledges,Steep hills,Water,The winch,How it stands,Stuck', offroad);
 check('they explain the gauges, also those in the cabin, bends, going downhill, coupling and backing up',
   /In the driver's seat.*Truck gauges/.test(help[1].parts) && help[2].parts === 'Taking bends,Going downhill,Uncoupling the trailer,Backing up,Coupling the trailer', help);
 check('and how to drive on wet roads, in fog and in the dark', help[4].parts === 'Time and weather,Wet roads,Deep puddles,The truck in the rain,Fog and darkness,Lights and wipers', help[4]);
@@ -1122,7 +1229,7 @@ check('R goes to the nearest road from there', Math.abs(u.s - far.s) < 30 && u.s
 
 // ---------------------------------------------------------------- the next visit
 await press('Escape');
-await page.getByRole('radio', { name: 'Fog' }).click();
+await choose('Fog');
 await page.getByRole('radio', { name: 'The clock stands still' }).click();
 await slider.fill(String(22.5 * 60));
 await page.reload({ waitUntil: 'domcontentloaded' });

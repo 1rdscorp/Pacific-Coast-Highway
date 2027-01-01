@@ -18,7 +18,7 @@ describe('decibels', () => {
     expect(heard(EAR.at + 10) - heard(EAR.at)).toBeCloseTo(10 * EAR.share, 5);
     expect(heard(0)).toBe(EAR.least);
     expect(heard(140)).toBe(EAR.most);
-    expect(heard(EAR.at + VIEWS.chase, used('chase', false))).toBeCloseTo(EAR.gives, 5);
+    expect(heard(EAR.at + VIEWS.chase, used('chase', 'car'))).toBeCloseTo(EAR.gives, 5);
   });
 });
 

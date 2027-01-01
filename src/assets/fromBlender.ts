@@ -12,8 +12,8 @@ const HOLE = 0.02;
 /** A name as the game spells it. Blender calls the second thing of a name `gauge.001`, and some people write `Wheel FL`. */
 export const plainName = (name: string): string => name.trim().replace(/\.\d{3,}$/, '').replace(/[\s.-]+/g, '_').toLowerCase();
 
-/** Of these there may be any number, and what stands behind the first word is up to whoever made the model: `wiper_left`, `wiper_middle`. */
-const FREE = /^wiper_./;
+/** Of these there may be any number, and what stands behind the first word is up to whoever made the model: `wiper_left`, `wiper_middle`, `link_shaft`. */
+const FREE = /^(wiper|link|arm)_./;
 
 /** What an object is called in Blender, which the loader notes in userData. The pieces of an object with several materials have no such name. */
 export const nameInBlender = (o: THREE.Object3D): string | undefined => o.userData.name as string | undefined;
@@ -35,7 +35,8 @@ export function putRight(model: THREE.Object3D, wanted: readonly string[]): stri
   const free = objects.filter((o) => FREE.test(plainName(nameInBlender(o)!)));
   for (const o of free) o.name = plainName(nameInBlender(o)!);
   return wanted.filter((name) => {
-    if (FREE.test(name)) return !free.length;
+    const kind = FREE.exec(name)?.[1];
+    if (kind) return !free.some((o) => o.name.startsWith(`${kind}_`));
     const meant = objects.find((o) => nameInBlender(o) === name) ?? objects.find((o) => plainName(nameInBlender(o)!) === name);
     if (meant) meant.name = name;
     return !meant;

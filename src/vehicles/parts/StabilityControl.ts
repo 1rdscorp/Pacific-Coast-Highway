@@ -38,6 +38,10 @@ const LIT = 0.4;
 export class StabilityControl {
   /** Switched off by the driver. */
   off = false;
+  /** The low range of a 4x4 is in: then neither part of it is of any use. */
+  rests = false;
+  /** All four wheels pull at a slow pace: then wheels that spin are left to CrawlTraction.ts, which does not take the engine back. */
+  crawls = false;
   /** Working right now. */
   active = false;
   /** What it asks of the brakes at each wheel. */
@@ -91,7 +95,7 @@ export class StabilityControl {
     share.fill(1);
     this.lit = Math.max(0, this.lit - dt);
     this.expected += (asked - this.expected) * damp(n.answer, dt);
-    if (this.off) {
+    if (this.off || this.rests) {
       this.traction.reset();
       this.active = false;
       return;
@@ -113,7 +117,7 @@ export class StabilityControl {
       if (beyond > 0) this.lit = LIT;
     }
 
-    const excess = this.traction.watch(dt, wheels, pulling && !braking, add);
+    const excess = this.traction.watch(dt, wheels, pulling && !braking && !this.crawls, add);
     if (excess > 0.3) this.lit = LIT;
     this.active = this.lit > 0;
   }

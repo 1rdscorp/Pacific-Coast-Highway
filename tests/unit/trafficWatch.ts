@@ -23,7 +23,7 @@ export async function landBeside(road: RoadPath): Promise<Ground> {
     const tile = land.tile(0, Math.floor(x / cells), Math.floor(z / cells));
     return tile && Object.assign(tile, { size: cells });
   };
-  return new Ground({ manifest: land.manifest, road, byways: await loadByways(), features: features(), finestTile } as unknown as MapSection);
+  return new Ground({ manifest: land.manifest, road, byways: await loadByways(), features: features(), creeks: [], finestTile } as unknown as MapSection);
 }
 
 /** Something that stands on the road for good, such as a wreck: from where to where along the route and across it. */
