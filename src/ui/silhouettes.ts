@@ -4,6 +4,7 @@
  */
 import { isTruck, type VehicleId } from '../vehicles/catalog';
 import { drawing } from './dom';
+import { latch } from './steady';
 
 const tyres = (radius: number, y: number, ...places: number[]): string => places.map((x) =>
   `<circle cx="${x}" cy="${y}" r="${radius * 0.68}" fill="none" stroke="currentColor" stroke-width="${radius * 0.64}"/>`).join('');
@@ -56,7 +57,10 @@ export const STANDS = {
     behind: `${TYRES}<path fill-rule="evenodd" d="M2 10.4V3.8h1.8L4.6-4.4h12.8l.8 8.2H20v6.6zM5.6 3.8h10.8l-.6-6.6H6.2z"/><circle cx="11" cy="6.4" r="3.6"/>`,
   },
 };
-/** On the screen each turns about the middle of its wheels. */
+/** Whoever has rolled past his side has his wheels up as seen from the side, too. Around it, a little this way or that way changes nothing. `up` is whether they were up so far. */
+const PAST = { on: 1.05, off: 0.95 };
+export const wheelsUp = (roll: number, up: boolean): boolean => latch(Math.abs(roll) / (Math.PI / 2), up, PAST);
+/** On the screen each turns about its own middle. */
 const standing = (box: string, parts: string): string => `<svg viewBox="${box}" aria-hidden="true">${parts}</svg>`;
 export const BESIDE = { suv: standing('0 -5 47 20', STANDS.suv.beside), open: standing('0 -5 47 20', STANDS.open.beside) };
 export const BEHIND = { suv: standing('-4 -5.4 30 20.4', STANDS.suv.behind), open: standing('-4 -5.4 30 20.4', STANDS.open.behind) };

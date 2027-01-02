@@ -1,10 +1,17 @@
 /** "Stop, then hold the brake" backs a vehicle up, says the list of keys. In the low range a 4x4 creeps off between the two, and it means the same there; but not for somebody who only holds it on a hill, or who comes down one on the brakes. */
+import RAPIER from '@dimforge/rapier3d-compat';
 import { describe, expect, it } from 'vitest';
+import { PHYSICS } from '../../src/config/physics';
+import type { DriveInput } from '../../src/input/Input';
 import type { CarKind } from '../../src/vehicles/Car';
 import { OPEN_4X4 } from '../../src/vehicles/Open4x4';
+import type { Chassis } from '../../src/vehicles/parts/Chassis';
+import { Feet, type Selector } from '../../src/vehicles/parts/Feet';
 import { SUV } from '../../src/vehicles/Suv';
 import type { Drive } from '../../src/vehicles/Vehicle';
 import { KEYS, REAL, TestTrack } from '../../tools/car/TestTrack';
+import { Bench } from '../../tools/offroad/Bench';
+import { fixed, net, range } from '../../tools/offroad/shapes';
 
 const KINDS = [['SUV', SUV], ['open 4x4', OPEN_4X4]] as const;
 /** What is under the foot or the finger that brakes, and how far down it goes. A key has only one way to be down. */
@@ -122,5 +129,63 @@ describe.each(KINDS)('the brake of the %s', (_, kind) => {
       t.run(0.5);
       expect(reversed(t, UNDER[under].down)).toBe(Infinity);
     }
+  });
+
+  it('backs it up in 4L at the first press when it hangs with its belly on a rock and its wheels still spin', async () => {
+    const b = await Bench.create(kind, { build: (p) => { net(p, range(-4, 4), range(-8, 8), () => 0); fixed(p, RAPIER.ColliderDesc.cuboid(0.4, 0.3, 0.8).setTranslation(0, 0.3, 0)); } });
+    b.physics.step();
+    const { chassis, gearbox } = b.car;
+    for (const under of ['keys', 'gamepad', 'pedals'] as const) for (const gap of [0.05, 0.3, 1]) {
+      const which = `${under}, let go for ${gap} s`;
+      const { down, ...how } = UNDER[under];
+      b.put(0, 0);
+      Object.assign(b.input, how, { reverse: 'brake', throttle: 1 });
+      b.run(3);
+      expect(Math.abs(b.car.speed), which).toBeLessThan(0.1);
+      b.input.throttle = 0;
+      b.run(gap);
+      expect(Math.max(...chassis.wheels.map((w) => Math.abs(w.spin))), `${which}: a wheel still turns`).toBeGreaterThan(0.4);
+      b.input.brake = down;
+      expect(b.run(2, () => gearbox.selector === 'R'), which).toBe(true); // all four have to come to rest in the air first
+    }
+  });
+});
+
+describe('a wheel that goes on turning', () => {
+  type Move = readonly [seconds: number, speed: number, pedals: Partial<DriveInput>];
+  /** A 4x4 in 4L that moves like that for so many seconds each, with one wheel in the air that turns all the time until the brake holds it. Tells whether the last press of the brake has put it into reverse. */
+  const after = (...moves: readonly Move[]): boolean => {
+    const box = { selector: 'D' as Selector, select(s: Selector) { box.selector = s; } };
+    const chassis = { forward: 0, leftward: 0, slope: 0, passing: () => chassis.forward, wheels: [0, 1, 2, 3].map(() => ({ spin: 0, spec: { radius: 0.4 } })) };
+    const feet = new Feet(PHYSICS.suv, box, chassis as unknown as Chassis);
+    feet.creeps = true;
+    const dt = 1 / PHYSICS.world.ticksPerSecond;
+    for (const [seconds, speed, pedals] of moves) for (let t = 0; t < seconds; t += dt) {
+      chassis.forward = speed;
+      chassis.wheels.forEach((w, k) => { w.spin = (speed + (k === 0 && !pedals.brake ? 2 : 0)) / 0.4; });
+      feet.move(dt, { ...KEYS, throttle: 0, brake: 0, steer: 0, handbrake: false, ...pedals });
+    }
+    return box.selector === 'R';
+  };
+  const gas = { throttle: 1 }, brake = { brake: 1 };
+
+  it('does not keep anybody from backing up who has got nowhere for two seconds, also if it rocks a little', () => {
+    expect(after([3, 1, gas], [2.5, 0.02, gas], [0.2, 0.02, {}], [1, 0, brake])).toBe(true);
+    expect(after([3, 1, gas], ...Array.from({ length: 8 }, (_, k): Move => [0.3, k % 2 ? 0.3 : -0.3, gas]), [0.2, 0.2, {}], [0.2, 0.2, brake], [1, 0, brake])).toBe(true);
+    // with open axles, half a metre to and fro is usual
+    expect(after([3, 1, gas], ...Array.from({ length: 6 }, (_, k): Move => [0.9, k % 2 ? 0.45 : -0.45, gas]), [0.2, 0.2, {}], [0.2, 0.2, brake], [1, 0, brake])).toBe(true);
+  });
+
+  it('is caught by whoever brakes against the throttle with the other foot, and then the brake holds the vehicle until it is pressed again', () => {
+    const foot = { ...REAL, brake: 0.6 }, both = { ...foot, throttle: 1 };
+    const hangs = [[3, 1, gas], [2.5, 0.02, gas]] as const;
+    expect(after(...hangs, [0.5, 0, both], [2, 0, foot])).toBe(false);
+    expect(after(...hangs, [0.5, 0, both], [2, 0, foot], [0.3, 0.02, {}], [1, 0, foot])).toBe(true);
+    expect(after(...hangs, [0.1, 0, both], [1, 0, foot]), 'one foot is a little earlier than the other').toBe(true);
+  });
+
+  it('is no stop on the way over a rock, where it stands for a moment, and the brake that stops it after that only holds it', () => {
+    expect(after([3, 1, gas], [1, 0.02, gas], [0.1, 0.02, {}], [2, 0, brake])).toBe(false);
+    expect(after([3, 1, gas], [2.5, 0.02, gas], [1, 0.6, gas], [0.2, 0.4, {}], [2, 0, brake])).toBe(false);
   });
 });

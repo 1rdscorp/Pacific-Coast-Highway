@@ -33,7 +33,7 @@ const IN_VAIN = 1.5;
 /** Below the first height of its own "up" a vehicle lies on its side or roof, and above the second one it comes down on its wheels by itself. */
 const LIES = 0.4;
 /** To turn it over takes up to so much cable, metres, from its side and from its roof: what is nearer is of no use then. */
-const TURNS = { side: 3.5, roof: 5 } as const;
+const TURNS = { side: 3.5, roof: 6 } as const;
 const STANDS = 0.75;
 /** It lies on its side as soon as its left is turned so far up or down, and on its roof when it is less than that again, 0 to 1. */
 const ON_SIDE = [0.45, 0.6] as const;
@@ -93,12 +93,9 @@ export class Winch {
       return 'The winch is off';
     }
     if (Math.abs(speed) > N.hooksBelow) return 'Stop first, then hook on the winch: {winch}';
-    turn.copy(this.body.rotation());
     const { from, tried, place } = this;
-    const { y } = up.set(0, 1, 0).applyQuaternion(turn);
-    this.rights = y < LIES;
-    this.edge.copy(this.mouth);
-    this.look();
+    this.rights = this.lies();
+    this.begin();
     if (Math.hypot(from.x - place.x, from.z - place.z) > SAME_PLACE) tried.length = 0;
     Object.assign(place, from);
     let found = this.choose();
@@ -117,6 +114,18 @@ export class Winch {
     this.noises.push({ what: 'hook', strength: 1 });
     this.show(null);
     return `Hooked on to ${CALLED[found.what]}, ${Math.round(this.out * M_TO_FT)} ft. Hold {cableIn} to pull ${this.rights ? 'it back onto its wheels' : 'in'}.`;
+  }
+
+  /** It lies on its side or roof. One that hangs in the cable half way up does so as well, and falls back as soon as it is let go. */
+  private lies(): boolean {
+    return up.set(0, 1, 0).applyQuaternion(turn.copy(this.body.rotation())).y < (this.rights ? STANDS : LIES);
+  }
+
+  /** Where the way of the cable begins for whoever looks for something: at the bumper, and if it lies on its side or roof in the middle of the frame, because it is led over that. */
+  private begin(): void {
+    this.edge.copy(this.mouth);
+    if (this.rights) this.edge.z = 0;
+    this.look();
   }
 
   /** Leads the cable over the edge of the frame that gives it the longest lever: on the roof the one on the side of the anchor, on its side the upper one. Tells whether that is another one than before. */
@@ -154,6 +163,11 @@ export class Winch {
     return wheels.reduce((sum, w) => sum + w.fx, 0) * this.way.dot(ahead) < 0;
   }
 
+  /** It is hooked on to put the vehicle back onto its wheels. When they carry it again it lets go by itself. */
+  get righting(): boolean {
+    return this.anchor !== null && this.rights;
+  }
+
   /** Once per tick, before the small steps. `cable`: 1 pulls in, -1 lets out. */
   tick(dt: number, cable: number): void {
     const { anchor, line, from, way } = this;
@@ -184,7 +198,7 @@ export class Winch {
     }
     if (cable > 0 && !wanted && !this.there) {
       this.there = true;
-      this.ctx.say?.('That is all of the cable. {winch} lets go.');
+      this.ctx.say?.('All of the cable is in. {winch} lets go, and {winch} again takes the next tree or post.');
     }
     this.vain = wanted > 0 && able < 0.5 ? this.vain + dt : cable > 0 ? this.vain : 0;
     if (this.vain > IN_VAIN) {
@@ -255,9 +269,8 @@ export class Winch {
     if (this.anchor) return true;
     const { rights, edge } = this;
     was.copy(edge);
-    this.rights = up.set(0, 1, 0).applyQuaternion(turn.copy(this.body.rotation())).y < LIES;
-    edge.copy(this.mouth);
-    this.look();
+    this.rights = this.lies();
+    this.begin();
     const found = this.choose([]) !== null;
     this.rights = rights;
     edge.copy(was);

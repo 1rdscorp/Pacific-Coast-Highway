@@ -24,9 +24,12 @@ Whoever lets the brake go in 4L creeps off, at 1.8 mph in the SUV and 0.9 in the
 on the level as up a ledge. So with the keys it is enough to hold the throttle key down: for the first four seconds the vehicle only crawls, and then it gets faster. Where it would roll back the brakes hold it until
 the engine pulls hard enough.
 
-To back up, stop, then press the brake again and hold it, as everywhere else (with a steering wheel: the left paddle, then gas).
-That the vehicle creeps off between the two does not matter, as long as it does not take more than two seconds: the brake stops it again, and then it
-goes backward. A brake that has not been let go since the stop only holds the vehicle, however hard you press it.
+To back up, stop, then press the brake again and hold it, as everywhere else. That the vehicle creeps off between the two does not matter, as long as it does not take more than two seconds: the brake stops it again, and
+then it goes backward. A brake that has not been let go since the stop only holds the vehicle, however hard you press it. With a steering wheel, stop and pull the left paddle, then give gas (unless **Reverse with the
+brake** is switched on, see [CONTROLS.md](CONTROLS.md)).
+
+A vehicle that hangs on the rocks for two seconds has stopped as well, even if a wheel goes on turning in the air: let the gas go, then press the brake once and hold it, or pull the left paddle. Whoever presses the brake
+with the other foot while the gas is still down, to catch a wheel that spins, is only held there.
 
 Down a hill steeper than 10%, and anywhere with hill descent control on, the brake only stops and holds a vehicle that has rolled, however little. So you can come down bit by bit: brake, let it roll, brake again. To back up there,
 stop and press Q with the brake still down (X on a gamepad, the left paddle of a steering wheel), which selects reverse. Then give gas, and the brakes let go when the engine pulls.
@@ -81,7 +84,8 @@ What a car does has its files in `src/vehicles/parts/`, what only a 4x4 has in `
 - **Put back on a trail: `standUp.ts`.** All four wheels are let down from above until they touch something, and the body is turned to fit.
 - **Lying on its side: `parts/Chassis.ts` (`LYING`), `Car.ts` (`LIES`).** The side walls of the tires carry it there. They swallow more than upright, and after two seconds without real movement it lies still, where a
   hard body on a few corners would rock for minutes.
-- **Advice: `Advice.ts`.** When something has gone on for a while that a switch would help with, the game says so, once in some minutes.
+- **Advice: `Advice.ts`.** When something has gone on for a while that a switch would help with, the game says so, once in some minutes, and again when you are stuck anew after the winch or R. On a trail a line stays as
+  long as you are stuck (`src/game/Trailside.ts`). It names what helps next: 4H, 4L, the lockers, and when all of that is switched on, backing up, the winch and R.
 - **The steering wheel: `parts/SteeringFeel.ts`.** A rock seldom pushes straight through the middle of a tire, so it kicks the wheel round, and a rut that a tire wants to climb out of pulls at it. That never gets
   harder than 5 N m. On asphalt there is nothing of it, and on level dirt next to nothing. At the pace of 4L the wheel still comes back by itself.
 - **The gamepad: `Landings.ts`.** A wheel that comes down off a rock or a ledge is heard, and by the same rule it is felt in a gamepad, at most twice a second.
@@ -116,14 +120,16 @@ Both 4x4s have one in the front bumper: electric, for 10,000 lb, with 90 ft of s
 on its side.
 
 **Using it.** \\ hooks it on to the best thing ahead, and the game says what that is and how far away. Hold ] and give a little gas: the wheels do most of the work, the cable the rest. [ lets cable
-out again. \\ once more lets go. Press it again at the same place and it takes another tree, for whoever wants to be pulled to the other side.
+out again. \\ once more lets go. Press it again at the same place and it takes another tree, for whoever wants to be pulled to the other side. When all of the cable is in, press \\ twice: it lets go and hooks on again.
 
 - It holds on to **trees** with a real trunk, **boulders** more than 3 ft across, and the **winch posts** with a yellow band that stand beside the trails where neither is near.
 - Whoever has tipped over can also use the **stake** that both carry: a steel bar with a blade, which digs itself into the ground the harder it is pulled. Real ones are called land anchors. It goes into earth,
   grass and gravel, not into rock or asphalt.
 - It looks for them from 8 to 89 ft ahead, and up to 51 degrees to either side of straight ahead. Somebody who stands in front of the vehicle must be able to see it: not behind a hill, another tree or a house.
+- The best one is that which pulls the vehicle 26 ft along the trail. One that stands beside the front wheels, so that all of the cable would be in before that, or so far to the side that the cable would drag the
+  vehicle off the trail, is taken only if there is none better.
 - Nobody has to think of neutral. While it pulls, the holding brakes and the lock of P let go, and when it stops they hold again. Only the parking brake stays on if the player has it on.
-- **On its side or roof** the cable is led over the edge of the frame, and it needs something on the side to which the wheels shall come down. A tree or post there counts from 11 ft on, or 16 if it lies on its roof:
+- **On its side or roof** the cable is led over the edge of the frame, and it needs something on the side to which the wheels shall come down. A tree or post there counts from 11 ft on, or 20 if it lies on its roof:
   closer, all of the cable would be in before the vehicle is up. Where none stands the stake is driven in, 11 to 36 ft away, where the ground is most level. On its side it takes 10 to 26 seconds, on its roof 30 to 60.
 - It works in every drive mode. It lets go by itself when the vehicle is put back on the trail, when it stands on its wheels again, and when somebody drives off with it and tears at it.
 - Whoever drives past the tree with his hook still on it is held by the cable, and the game tells him so.

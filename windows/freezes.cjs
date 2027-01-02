@@ -1,6 +1,6 @@
 // Looks for moments in which the picture stands still, and for what the computer does meanwhile. Not part of the installed program: main.cjs starts it with PCH_FREEZES=<report.json>, and freezes.mjs judges.
 // It drives through the finished game as a player would, on Windows with Direct3D, which translates every shader a second time and can do so in the middle of a drive.
-// PCH_WAY=off-road takes the other way in: from the start screen to a trail in the mode Off-Road.
+// PCH_WAY says which way: `highway`, `trails`, which begins on the highway too, or `off-road`, from the start screen to a trail in the mode Off-Road.
 const { app, contentTracing } = require('electron');
 const { copyFileSync, writeFileSync } = require('node:fs');
 
@@ -77,8 +77,8 @@ const views = (where, seconds) => ['seat', 'hood', 'orbit', 'chase'].map((view) 
 const vehicle = (name, id) => step(name, 10, `await g.setVehicle("${id}")`, { until: `g.there === "${id}" && arrived()`, changes: true });
 const begin = step('start', 0, 'document.querySelector(".start .go .button").click()', { until: 'arrived()', changes: true });
 
-/** The highway first, as most players do. Then both 4x4s, the trails, the winch and a river. */
-const DRIVE = [
+/** What most players do first. */
+const HIGHWAY = [
   begin,
   step('auto-drive', 25, 'g.setAutodrive(true)'),
   // off the road, where the tires raise dust
@@ -94,6 +94,10 @@ const DRIVE = [
   step('day', 10, 'g.conditions.setTime(13)'),
   step('bridge', 15, 'g.goTo(8793, 1)', { until: 'arrived()' }),
   vehicle('supercar', 'supercar'),
+];
+/** From the highway to both 4x4s, the trails, the winch and a river. */
+const TRAILS = [
+  begin,
   vehicle('open 4x4', 'open4x4'),
   step('difficult trail', 2, 'trail("condor-ladder", 686)', { until: 'arrived() && standing()' }), // the winch wants it to stand
   step('winch', 4, 'key("Backslash", "keydown", "keyup")', { until: 'had.cable', or: 'the winch has not been hooked on' }),
@@ -131,7 +135,7 @@ const OFF_ROAD = [
 
 exports.freezes = async (window, file, home) => {
   const page = window.webContents;
-  const steps = process.env.PCH_WAY === 'off-road' ? OFF_ROAD : DRIVE;
+  const steps = { highway: HIGHWAY, trails: TRAILS, 'off-road': OFF_ROAD }[process.env.PCH_WAY ?? 'highway'];
   const said = [];
   const report = { said, steps: [], never: [], changes: ['loading', ...steps.filter((s) => s.changes).map((s) => s.name)] };
   const finish = () => writeFileSync(file, JSON.stringify(report));

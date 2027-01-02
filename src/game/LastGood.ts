@@ -4,7 +4,7 @@
  */
 import { Quaternion, Vector3 } from 'three';
 
-/** So many places are remembered, one every so many metres: that is further than most want to go back. */
+/** So many places are remembered, one every so many metres: that is further than most want to go back. And at least so much further back he gets every time. */
 const PLACES = 24;
 const EVERY = 2.5;
 /** Nobody is put back right in front of what has stopped him, metres; and whoever asks again soon goes further back by so much every time. */
@@ -22,7 +22,8 @@ export class LastGood {
   /** How many there are, and where the next one goes. */
   private count = 0;
   private next = 0;
-  private asked: { s: number; times: number; given: Pose | null } | null = null;
+  /** Where and on which way he has asked first, how often since then, and where he has been put last, metres along the trail. */
+  private asked: { s: number; way: 1 | -1; times: number; given: number } | null = null;
 
   /** Another road, or a new drive. */
   forget(): void {
@@ -42,26 +43,27 @@ export class LastGood {
   }
 
   /**
-   * Where to go back to from `s`, for whoever was on his way along the trail or back, `way`. What lies after that place is forgotten. The oldest place may be closer than it should be: it is given once,
-   * and after that the middle of the trail has to do. So whoever asks goes back every time, and nobody stays where he cannot get away.
+   * Where to go back to from `s`, for whoever was on his way along the trail or back, `way`. A place where he has faced the other way is none, and what lies after the one that he gets is forgotten. The oldest
+   * place may be closer than it should be, if only it is further back than the last one that he got. Where none is left the middle of the trail has to do. So whoever asks goes back every time, and nobody
+   * stays where he cannot get away.
    */
   take(s: number, way: 1 | -1): Place {
     const { asked } = this;
-    const past = asked ? (s - asked.s) * way : NaN;
-    const again = past < SAME && past > -SAME - asked!.times * FURTHER ? asked : null;
-    const now = (this.asked = { s: again?.s ?? s, times: again ? again.times + 1 : 0, given: again?.given ?? null });
+    const past = asked?.way === way ? (s - asked.s) * way : NaN;
+    const again = past < SAME && past > -SAME - asked!.times * FURTHER;
+    const now = (this.asked = again ? { ...asked!, times: asked!.times + 1 } : { s, way, times: 0, given: s });
     const back = BEFORE + now.times * FURTHER;
     while (this.count) {
       const pose = this.ring[(this.next + PLACES - 1) % PLACES]!;
-      const before = (now.s - pose.s) * pose.way;
-      if (before >= back || (this.count === 1 && before > 0 && pose !== now.given)) {
-        now.given = pose;
-        return { s: pose.s, way: pose.way, pose };
+      if (pose.way === way && ((now.s - pose.s) * way >= back || (this.count === 1 && (now.given - pose.s) * way >= EVERY))) {
+        now.given = pose.s;
+        return { s: pose.s, way, pose };
       }
       this.next = (this.next + PLACES - 1) % PLACES;
       this.count--;
     }
-    return { s: now.s - way * back, way };
+    now.given = now.s - way * back;
+    return { s: now.given, way };
   }
 }
 

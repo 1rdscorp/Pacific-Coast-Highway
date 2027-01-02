@@ -44,7 +44,8 @@ menu. START counts all across the trailhead. If you go around it even further ou
 **In Free Drive** the same clock starts by itself when you drive past START in a 4x4. It never stands in your way: turn around, leave the trail or switch on auto-drive, and it is gone without a word.
 
 **Back on the trail (R)** puts you where you last stood well, a little before the place that has stopped you, or where you have left the trail, just as you stood there. It does not matter how far you have fallen, or
-whether another bend of the trail is closer: only when you have driven on from there for some 100 feet does that count as your place. Ask again at the same place and you go further back every time. What you have
+whether another bend of the trail is closer: only when you have driven on from there for some 100 feet does that count as your place. You face the way you were driving along the trail, no matter how a slide or a
+spin has turned you. Only when you turn around on it yourself and drive back for some 50 feet do you face the other way. Ask again at the same place and you go further back every time. What you have
 switched stays: 4L, lockers, and the air in the tires. Against the clock it costs 20 seconds. When you do not get any further for some seconds, lie on your side, or stand beside the trail, the game tells you about
 this key, and about the winch if that reaches anything. Without a run going on, the trail is behind you as soon as you are on another road: then R puts you into your lane there.
 

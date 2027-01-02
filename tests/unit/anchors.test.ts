@@ -1,4 +1,4 @@
-/** What a winch finds along the trails of the map, from the places where somebody gets stuck: a post or a boulder ahead, in sight and far enough to pull at. */
+/** What a winch finds along the trails of the map, from the places where somebody gets stuck: a post or a boulder ahead, in sight and far enough to pull at, and none beside the front wheel if there is a better one. */
 import { Vector3 } from 'three';
 import { beforeAll, expect, it } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
@@ -35,14 +35,17 @@ beforeAll(async () => {
   }
 }, 120000);
 
-/** What the hook of an SUV goes to that stands with its front axle at this place. */
-function found(trail: Byway, holds: Parameters<typeof anchorsNear>[0], s: number): WinchAnchor | null {
+/** What the hook of an SUV goes to that stands with its front axle at this place: how far away that is, metres, and how far to the side, radians. Without the one that it has `tried`. */
+function found(trail: Byway, holds: Parameters<typeof anchorsNear>[0], s: number, tried: WinchAnchor[] = []): { anchor: WinchAnchor; far: number; aside: number } | null {
   const { ahead, up } = PHYSICS.suv.offroad.fairlead;
   const p = trail.at(s - PHYSICS.suv.wheelbase / 2);
   const from = { x: p.x + p.tx * ahead, y: 0, z: p.z + p.tz * ahead };
   from.y = ground.height(from.x, from.z, p.y + 3) + up;
   const ctx = { ground, anchors: (x, z, reach) => anchorsNear(holds, x, z, reach) } as Partial<VehicleContext> as VehicleContext;
-  return findAnchor(EMPTY, ctx, from, new Vector3(p.tx, 0, p.tz), false, []);
+  const forward = new Vector3(p.tx, 0, p.tz);
+  const anchor = findAnchor(EMPTY, ctx, from, forward, false, tried);
+  const to = anchor && new Vector3(anchor.x - from.x, anchor.y - from.y, anchor.z - from.z);
+  return anchor && { anchor, far: to!.length() - anchor.radius - PHYSICS.winch.strap, aside: to!.setY(0).angleTo(forward) };
 }
 
 it.each(['condor-ladder', 'steelhead-crossing'])('there is something at every hard place of %s', (id) => {
@@ -59,6 +62,7 @@ it.each(['condor-ladder', 'steelhead-crossing'])('there is something at every ha
   };
   const [from, to] = WOODS[id] ?? [0, 0];
   const without: string[] = [];
+  const beside: string[] = [];
   let before = true;
   let places = 0;
   for (const o of obstacles) {
@@ -66,11 +70,16 @@ it.each(['condor-ladder', 'steelhead-crossing'])('there is something at every ha
     for (let s = o.from; s <= o.to; s += 2) {
       if (s >= from && s <= to) continue;
       places++;
-      const held = found(trail, holds, s) !== null;
+      const best = found(trail, holds, s);
+      const held = best !== null;
+      const other = held && best.far < 7 ? found(trail, holds, s, [best.anchor]) : null;
+      if (other && other.far > 7 && other.aside < 0.4) beside.push(`${o.kind} ${s}`);
       if (!held && !before) without.push(`${o.kind} ${s}`); // one place alone does not matter: two metres on or back there is something
       before = held;
     }
   }
   expect(places).toBeGreaterThan(60);
+  expect(beside, 'places where it takes something beside the front wheel, and there is another one further ahead').toEqual([]);
+  if (id === 'condor-ladder') expect(found(trail, holds, 289)!.far, 'from the first deep holes of the climb it pulls along the trail, and not to its edge').toBeGreaterThan(12);
   expect(without, 'places without an anchor: a post a little further on helps, in trails.json').toEqual([]);
 }, 120000);

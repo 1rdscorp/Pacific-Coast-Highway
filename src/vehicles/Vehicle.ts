@@ -138,7 +138,7 @@ export interface OffroadDash {
   swayBar: boolean | null;
   /** The winch: the hook is on something, feet of cable that are out, which way it turns now, and how hard it pulls, as a share of the most that it can, 0 to 1. */
   winch: { hooked: boolean; feet: number; turns: 'in' | 'out' | null; load: number };
-  /** Nose up, and leaning to the right. From the first of the two marks on it is close to the limit, and from the second one on about to tip over. */
+  /** Nose up, and leaning to the right, radians: a quarter of a turn on its side, half a turn on its roof. From the first of the two marks on it is close to the limit, and from the second one on about to tip over. */
   pitch: number;
   roll: number;
   marks: Readonly<Record<'pitch' | 'roll', readonly [close: number, tips: number]>>;
@@ -389,5 +389,7 @@ export interface Vehicle {
   winchReaches?(): boolean;
   /** And whether a forgotten cable holds it back. */
   winchHolds?(): boolean;
+  /** And whether its winch is hooked on to put it back onto its wheels, and has not let go yet. */
+  winchRights?(): boolean;
   dispose(): void;
 }

@@ -3,7 +3,7 @@
  * leans, with two small pictures of it that do the same; and what the driver has switched: drive, lockers, tires, hill descent and winch. Below that are warning lamps, miles or a warning, as in every vehicle.
  */
 import { timeToShift } from '../../ui/shiftLight';
-import { STANDS } from '../../ui/silhouettes';
+import { STANDS, wheelsUp } from '../../ui/silhouettes';
 import { latch, steady } from '../../ui/steady';
 import type { Dash, Drive, OffroadDash } from '../Vehicle';
 import { Arrows } from './Arrows';
@@ -17,10 +17,10 @@ const SIZE = { width: 100, height: 66 };
 const ARROW = { edge: 7.5, y: 9.5 };
 const GEAR = [15, 34.5] as const;
 const SPEED = 70;
-/** The two pictures: the middle of each, how high the middle of its wheels is, the length of a tenth of a metre, and how high its degrees stand. */
-const PITCH = { x: 11.5, scale: 0.43, middle: [23.5, 9.8] } as const;
-const ROLL = { x: 32.5, scale: 0.6, middle: [11, 9.7] } as const;
-const TILT = { y: 29.5, ground: 2.2, half: 9.5, degrees: 43.5, high: 8.5 };
+/** The two pictures turn about their middle: where that is on the display, the length of a tenth of a metre, and where it is in the drawing. Then the line of the ground, half its length, and where the degrees stand. */
+const PITCH = { x: 11.5, y: 27.4, scale: 0.43, middle: [23.5, 5] } as const;
+const ROLL = { x: 32.5, y: 26.8, scale: 0.6, middle: [11, 5.2] } as const;
+const TILT = { ground: 31.7, half: 9.5, degrees: 43.5, high: 8.5 };
 /** What is switched stands in three rows from here to there, at these heights, each so high. */
 const SWITCHES = { from: 45, to: 98, rows: [24, 34, 44], high: 8.8, letters: 6.8, gap: 1.5 } as const;
 /** In the last row are two symbols with a number, and a unit in smaller letters: where each begins. Hill descent control keeps 8 mph at most, so its number has one digit. */
@@ -47,7 +47,8 @@ class Angle {
   private tips = false;
 
   read(radians: number, [close, tips]: readonly [number, number]): void {
-    this.degrees = steady(radians * DEGREES, this.degrees);
+    const degrees = steady(radians * DEGREES, this.degrees);
+    this.degrees = degrees === -180 ? 180 : degrees; // on its roof that is the same
     this.close = latch(Math.abs(radians) / close, this.close, LEVEL);
     this.tips = latch(Math.abs(radians) / tips, this.tips, LEVEL);
   }
@@ -64,6 +65,8 @@ export class TrailDisplay implements Picture {
   private readonly bottom = new BottomLine();
   private readonly pitch = new Angle();
   private readonly roll = new Angle();
+  /** It has rolled so far that its wheels are up. */
+  private over = false;
   /** Seconds until the angles are read again. */
   private rest = 0;
   private selector: Dash['selector'] = 'P';
@@ -85,6 +88,7 @@ export class TrailDisplay implements Picture {
       this.rest = AGAIN;
       this.pitch.read(now.pitch, now.marks.pitch);
       this.roll.read(now.roll, now.marks.roll);
+      this.over = wheelsUp(now.roll, this.over);
     }
     const { figures } = this;
     figures.psi = steady(now.tires.psi, figures.psi);
@@ -95,7 +99,7 @@ export class TrailDisplay implements Picture {
   looks(): string {
     const { pitch, roll, figures, offroad: now } = this;
     return [
-      this.selector, this.gear, this.shift, this.mph, this.tooFast, pitch.degrees, pitch.colour, roll.degrees, roll.colour,
+      this.selector, this.gear, this.shift, this.mph, this.tooFast, pitch.degrees, pitch.colour, roll.degrees, roll.colour, this.over,
       now && [now.shape, now.drive, now.shifting, now.rearLocked, now.frontLocked, now.locking, figures.psi, now.tires.changing],
       now?.descent.on && [figures.descent, now.descent.holds], now?.winch.hooked && [figures.feet, now.winch.turns], this.arrows.looks(), this.bottom.looks(),
     ].join(' ');
@@ -111,7 +115,7 @@ export class TrailDisplay implements Picture {
     write(pen, 'mph', SPEED + 1.5, ARROW.y + 4.2, 5, { weight: 600, colour: INK.faint });
     if (this.offroad) {
       const { beside, behind } = STANDS[this.offroad.shape];
-      drawTilt(pen, this.pitch, -1, beside, PITCH); // its nose points to the right
+      drawTilt(pen, this.pitch, -1, beside, PITCH, this.over); // its nose points to the right
       drawTilt(pen, this.roll, 1, behind, ROLL);
       this.drawSwitches(pen, this.offroad);
     }
@@ -157,14 +161,15 @@ function field(pen: Pen, word: string, x: number, y: number, wide: number, on: b
   write(pen, word, x + wide / 2, y, letters, { colour: on ? INK.ground : INK.faint, align: 'center', most: wide - 2 });
 }
 
-/** The vehicle as it stands, over level ground, and below it the angle. `way` is 1 if it turns clockwise for an angle above 0. */
-function drawTilt(pen: Pen, angle: Angle, way: 1 | -1, picture: string, { x, scale, middle: [a, b] }: typeof PITCH | typeof ROLL): void {
-  const { y, ground, half, degrees, high } = TILT;
+/** The vehicle as it stands, over level ground, and below it the angle. `way` is 1 if it turns clockwise for an angle above 0. `over`: with the wheels up. */
+function drawTilt(pen: Pen, angle: Angle, way: 1 | -1, picture: string, { x, y, scale, middle: [a, b] }: typeof PITCH | typeof ROLL, over = false): void {
+  const { ground, half, degrees, high } = TILT;
   pen.fillStyle = INK.block;
-  pen.fillRect(x - half, y + ground, 2 * half, 0.9);
+  pen.fillRect(x - half, ground, 2 * half, 0.9);
   pen.save();
   pen.translate(x, y);
   pen.rotate((way * angle.degrees) / DEGREES);
+  if (over) pen.scale(1, -1);
   symbol(pen, picture, -a * scale, -b * scale, scale, angle.colour);
   pen.restore();
   write(pen, `${Math.abs(angle.degrees)}°`, x + 1, degrees, high, { colour: angle.colour, align: 'center', most: 2 * half + 1 });

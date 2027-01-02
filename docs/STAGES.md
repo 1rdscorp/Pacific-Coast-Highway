@@ -34,7 +34,7 @@ looks after settings and results of an older version. The pictures of the trails
 
 - **A real graphics card.** How many frames a second come on a trail nobody knows. On the highway a player has measured version 1.3.1: [GRAPHICS.md](GRAPHICS.md#measured-on-a-players-computer).
 - **Hands.** No person has driven a 4x4 or a trail yet, neither with keys nor with a gamepad nor with a real steering wheel. The feedback of rocks and ruts was only tried with a pretended wheel. What a
-  good time is, only a pretended driver has tried, who knows where the middle of the trail is: about 4 minutes, 6 minutes and 15 minutes for the three trails.
+  good time is, only pretended drivers have tried, who know where the middle of the trail is: about 4 minutes, 6 minutes and 15 minutes for the three trails. Careful ones needed 6, 10 and 15 to 16 minutes the first time.
 - **Ears.** Nobody has listened to the new sounds: the two engines, the winch, the creeks, tires on dirt and rock.
 - **Firefox and Safari.** Every test of this stage ran in Chromium.
 - **The shapes.** Both 4x4s stay away from what makes the Jeep, the 4Runner, the Bronco and others recognizable: [notes/names.md](notes/names.md#the-shapes-of-the-two-4x4s) has the list. That was compared from memory. Nobody
@@ -43,7 +43,8 @@ looks after settings and results of an older version. The pictures of the trails
 
 **What to look at yourself:**
 
-1. Drive all three trails, each with both 4x4s. Is the easy one easy, and does the difficult one really ask for 4L and the lockers? Does **Back on the trail** (R) always get you out?
+1. Drive all three trails, each with both 4x4s. Is the easy one easy, and does the difficult one really ask for 4L and the lockers? Does **Back on the trail** (R) always get you out? A careful first run takes about 6 minutes
+   on the easy trail, 10 on the medium one and 16 on the difficult one, and longer if you have to look for your way. A good time is about 4, 6 and 15 minutes.
 2. With a steering wheel, first put the switches on buttons: [WINDOWS.md](WINDOWS.md#the-switches-of-the-4x4s-on-the-wheel). Do rocks kick too hard, or too little? Is it still quiet on asphalt?
 3. Press F3 on a trail, on High, by day and at night in the rain, and write down the first two lines.
 4. Listen: are engine, winch and water too loud or too soft beside each other?

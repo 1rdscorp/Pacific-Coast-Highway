@@ -70,6 +70,13 @@ describe("the driver's display of a 4x4", () => {
     expect(colours([tips + 0.02, -roll[0] - 0.02])).toEqual([INK.red, INK.yellow]);
   });
 
+  it('lies on its side and on its roof as the vehicle does, in red, and from there both pictures have their wheels up', () => {
+    const turned = (degrees: number) => { const now = shown(dash({ roll: degrees * RADIANS })); return [now.says(`${Math.abs(degrees)}°`), Math.round(now.turns[1]! / RADIANS), now.flips]; };
+    expect([90, -90, 120, -150, 180, -180].map(turned)).toEqual([[INK.red, 90, 0], [INK.red, -90, 0], [INK.red, 120, 1], [INK.red, -150, 1], [INK.red, 180, 1], [INK.red, 180, 1]]);
+    expect(drawings(new TrailDisplay(), 10, (t) => [0, dash({ roll: (180 - 0.3 * Math.abs(Math.sin(5 * t))) * (Math.sin(5 * t) < 0 ? -1 : 1) * RADIANS })]), 'on its roof it does not flicker').toBe(1);
+    expect(drawings(new TrailDisplay(), 10, (t) => [0, dash({ roll: (92 + 0.3 * Math.sin(5 * t)) * RADIANS })]), 'nor on its side').toBe(1);
+  });
+
   it('shows the air in the tires, in yellow while it changes', () => {
     expect(shown(dash()).says('37')).toBe(INK.text);
     expect(shown(dash({ tires: { set: 'sand', psi: 21.6, changing: true } })).says('22')).toBe(INK.yellow);

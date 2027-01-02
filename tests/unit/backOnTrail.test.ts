@@ -107,7 +107,8 @@ it.each([
     if (Number.isNaN(left) && distance > trail.edge(s, d) + 0.5) left = s;
   }
   const rests = trail.nearest(rig.x, rig.z);
-  const { s, pose } = mind.back()!;
+  const { s, way, pose } = mind.back()!;
+  expect(way, 'however it has turned on its way down').toBe(1);
   report(`${id}: left at ${left.toFixed(0)} m, came to rest ${rests.distance.toFixed(0)} m beside ${rests.s.toFixed(0)} m, and is back at ${s.toFixed(0)} m`);
   expect(rests.distance, 'he has got far away').toBeGreaterThan(20);
   expect(left - s, 'before the place where he has left the trail').toBeGreaterThan(2);
@@ -123,4 +124,12 @@ it.each([
   rig.run(3, idle());
   expect([rig.car.upset, rig.car.wheelsDown > 2]).toEqual([false, true]);
   expect(Math.hypot(rig.x - pose!.x, rig.z - pose!.z)).toBeLessThan(0.25);
+  let last = s;
+  for (let k = 0; k < 8; k++) { // and nothing is remembered any more in the end
+    mind.again();
+    const further = mind.back()!;
+    expect(further.way).toBe(1);
+    expect(further.s).toBeLessThan(last - 2);
+    last = further.s;
+  }
 }, LONG_MS);

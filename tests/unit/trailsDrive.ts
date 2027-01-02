@@ -1,4 +1,7 @@
-/** A patient driver who takes a 4x4 along a trail, and what the ride was like: where it got stuck, how far it leaned, how long it took. He goes at a walk, gives more gas when nothing moves, and keeps to one line beside the middle. */
+/**
+ * A patient driver who takes a 4x4 along a trail, and what the ride was like: where it got stuck, how far it leaned, how long it took. He goes at a walk, gives more gas when nothing moves, and keeps to one line beside the
+ * middle. With keys he can only press them and let them go again, and sees what comes of it a little late.
+ */
 import { clamp } from '../../src/core/math';
 import type { MapSection } from '../../src/map/MapSection';
 import type { PhysicsWorld } from '../../src/physics/PhysicsWorld';
@@ -20,6 +23,8 @@ export interface Plan {
   way?: 1 | -1;
   /** He gives up after so many seconds without getting half a metre further. */
   patience?: number;
+  /** He has only keys. */
+  keys?: boolean;
   /** Told about every sixth of a second of it. */
   look?: (at: { s: number; d: number; speed: number; throttle: number; pitch: number; roll: number; wheels: number; rig: Rig }) => void;
 }
@@ -41,10 +46,14 @@ export interface Ride {
 }
 
 const DEGREES = 180 / Math.PI;
+/** He steers towards a place on his line so far ahead, metres. */
+const AHEAD = { wheel: 3.6, keys: 6 };
+/** With keys: he looks so many times a second, and what he sees is so old, seconds. He presses the gas when it is so much slower than he wants, lets it go when it is so much faster, m/s, and steers when it points so far past his line, radians. */
+const KEYS = { looks: 10, late: 0.2, slower: 0.25, faster: 0.15, off: 0.07 };
 
 export async function driveTrail(section: TestSection, id: string, make: (physics: PhysicsWorld, ctx: WorldContext) => Promise<Vehicle> | Vehicle, plan: Plan = {}): Promise<Ride> {
   const trail = section.byways.find((b) => b.id === id)!;
-  const { drive = '4L', lockers = false, soft = false, patience = 12, line = 0, pace = 1.3, way = 1 } = plan;
+  const { drive = '4L', lockers = false, soft = false, patience = 12, line = 0, pace = 1.3, way = 1, keys = false } = plan;
   const ends = [Math.max(6, plan.from ?? 6), Math.min(trail.length - 4, plan.to ?? Infinity)] as const;
   const [from, to] = way > 0 ? ends : [ends[1], ends[0]];
   const begin = trail.offset(from, line);
@@ -54,7 +63,7 @@ export async function driveTrail(section: TestSection, id: string, make: (physic
   const put = (speed: number): unknown => rig.putAt(begin.x, rig.ctx.ground.height(begin.x, begin.z) + 0.25, begin.z, trail.at(from).heading + (way > 0 ? 0 : Math.PI), speed);
   put(0);
   car.setUp?.(drive);
-  const input = idle();
+  const input = { ...idle(), ...(keys ? { steering: 'keys', pedals: 'keys' } as const : {}) };
   input.brake = 0.5;
   rig.run(0.5, input);
   if (lockers) for (let k = 0; k < (car.dash.offroad!.frontLocked === null ? 1 : 2); k++) { car.command('lockers'); rig.run(1, input); }
@@ -65,17 +74,24 @@ export async function driveTrail(section: TestSection, id: string, make: (physic
   const ride: Ride = { end: from, arrived: false, seconds: 0, roll: 0, rollAt: 0, pitch: 0, pitchAt: 0, hanging: 0, hard: 0, aside: 0, asideAt: 0, slow: [], upset: false };
   const dt = 1 / 60;
   let gas = 0, best = from, since = 0;
+  const seen: { speed: number; turn: number }[] = [];
   for (let k = 0; ride.seconds < 3600; k++, ride.seconds += dt) {
     const at = trail.nearest(rig.x, rig.z);
     const { s } = at;
     const { heading } = rig;
-    // towards a place on his line a little way ahead
-    const ahead = trail.offset(clamp(s + way * 3.6, 0, trail.length), line);
+    const ahead = trail.offset(clamp(s + way * (keys ? AHEAD.keys : AHEAD.wheel), 0, trail.length), line);
     const off = Math.atan2(ahead.x - rig.x, -(ahead.z - rig.z)) - heading;
     const turn = Math.atan2(Math.sin(off), Math.cos(off));
-    input.steer = clamp(car.handling.steerFor((2 * Math.sin(turn)) / 3.6, 0), -1, 1);
+    if (!keys) input.steer = clamp(car.handling.steerFor((2 * Math.sin(turn)) / AHEAD.wheel, 0), -1, 1);
     const slower = pace - car.speed;
-    if (way > 0) {
+    if (keys) {
+      if (k % (60 / KEYS.looks) === 0) {
+        seen.push({ speed: car.speed, turn });
+        const was = seen.length > KEYS.late * KEYS.looks ? seen.shift()! : seen[0]!;
+        input.steer = Math.abs(was.turn) > KEYS.off ? Math.sign(was.turn) : 0;
+        input.throttle = was.speed < pace + (input.throttle ? KEYS.faster : -KEYS.slower) ? 1 : 0;
+      }
+    } else if (way > 0) {
       gas = clamp(gas + slower * dt * 0.5, 0, 1);
       input.throttle = clamp(gas + 0.12 * slower, 0, 1);
       input.brake = car.speed > pace + 0.5 ? clamp((car.speed - pace - 0.5) * 0.4, 0, 0.6) : 0;

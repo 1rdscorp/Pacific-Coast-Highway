@@ -78,9 +78,7 @@ export class Whereabouts {
   }
 
   private facing(road: RoadPath, s: number): 1 | -1 {
-    const p = road.at(s);
-    forward.set(0, 0, 1).applyQuaternion(this.game.vehicle!.object.quaternion);
-    return forward.x * p.tx + forward.z * p.tz >= 0 ? 1 : -1;
+    return ahead(road, s, this.game.vehicle!.object.quaternion) >= 0 ? 1 : -1;
   }
 
   /**
@@ -124,3 +122,9 @@ export class Whereabouts {
 }
 
 const forward = new Vector3();
+/** How much a vehicle that stands like that faces along a road: 1 along it, -1 back, and 0 across it. */
+export function ahead(road: RoadPath, s: number, turn: Quaternion): number {
+  const { tx, tz } = road.at(s);
+  forward.set(0, 0, 1).applyQuaternion(turn);
+  return forward.x * tx + forward.z * tz;
+}

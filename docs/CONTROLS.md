@@ -54,7 +54,7 @@ only speak up when the winch is not hooked on:
 - **Lockers, G:** both wheels of an axle turn as one, so that a wheel in the air does not take all the power. Only in 4L, at the speed of a walk. Leaving 4L opens them.
 - **Hill descent control, Z:** let go of both pedals, and it keeps the speed that you have. Gas makes it faster, the brake slower. Only in 4L.
 - **Tire pressure, ':** softer tires hold better on rock and sink less into sand. It changes little by little, while you go slower than 5 mph. Fill them again before you go back to the highway.
-- **Winch, \\:** takes the best tree, rock or winch post ahead. Hold ] to pull, and give a little gas. Press \\ again at the same place, and it lets go; once more, and it takes another one.
+- **Winch, \\:** takes the best tree, rock or winch post ahead. Hold ] to pull, and give a little gas. Press \\ again at the same place, and it lets go; once more, and it takes another one. That also helps when all of the cable is in.
 
 What is on and how far the vehicle leans stands on a plate beside the speed, and from the driver's seat on the display between the dials. What helps where: [OFFROAD.md](OFFROAD.md).
 

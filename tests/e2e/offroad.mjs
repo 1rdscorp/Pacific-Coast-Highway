@@ -243,6 +243,14 @@ await arrive();
 await go(1);
 const up = await now();
 check('R brings it back to where it has left the trail, for 20 seconds', up.road === 'condor-ladder' && up.s > edge - 20 && up.s < edge + 1 && up.wheels === 4 && !up.upset && Math.abs(up.live.trail.seconds - q.live.trail.seconds - 21) < 1 && !/trail/.test(up.hint), { edge, up });
+const further = [up];
+for (let k = 0; k < 4; k++) {
+  await page.keyboard.press('KeyR');
+  await arrive();
+  await go(1);
+  further.push(await now());
+}
+check('pressed again it goes further back every time, and always faces up the trail', further.every(({ s, way, road }, k) => way === 1 && road === 'condor-ladder' && (!k || s < further[k - 1].s - 2.4)), further.map(({ s, d, way }) => ({ s, d, way })));
 
 // ---------------------------------------------------------------- Free Drive
 await page.keyboard.press('Escape');

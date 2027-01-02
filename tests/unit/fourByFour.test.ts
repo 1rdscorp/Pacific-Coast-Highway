@@ -1,4 +1,5 @@
 /** What the driver of a 4x4 can switch: what each key does, when it refuses and what it says, and what the display shows meanwhile. Then the steel underneath, and how a 4x4 is put down. */
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
 import { smoothstep } from '../../src/core/math';
@@ -20,6 +21,7 @@ import { COURSE } from './helpers';
 import { MPH } from './physicsRig';
 
 const G = PHYSICS.world.gravity;
+const DEGREES = 180 / Math.PI;
 const BOTH = [SUV, OPEN_4X4];
 /** On a dirt road, with real pedals. */
 async function drive(kind: CarKind, options = {}) {
@@ -379,6 +381,27 @@ it('the display tells how it stands: nose up, and leaning to the right', async (
   }
 });
 
+it('and how far it has rolled: a quarter of a turn on its side and half a turn on its roof, also up a hill, and from there the short way on to its other side', async () => {
+  const { t, dash } = await drive(OPEN_4X4);
+  const { Quaternion, Vector3 } = THREE;
+  for (const nose of [0, 23, -35]) {
+    const stands = (degrees: number, seconds: number, each?: () => void): void => t.run(seconds, () => { // held in the air
+      const rolled = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), degrees / DEGREES);
+      t.body.setRotation(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -nose / DEGREES).multiply(rolled), true);
+      t.body.setTranslation({ x: 0, y: 9, z: 0 }, true);
+      each?.();
+    });
+    for (let degrees = 0; degrees <= 350; degrees += 10) {
+      stands(degrees, 0.7);
+      expect(dash.roll * DEGREES, `${degrees} degrees, nose ${nose}`).toBeCloseTo(degrees <= 180 ? degrees : degrees - 360, 0);
+      expect(dash.pitch * DEGREES).toBeCloseTo(nose, 0);
+    }
+    stands(170, 0.7);
+    stands(190, 0.7, () => expect(Math.abs(dash.roll) * DEGREES, 'not by way of its wheels').toBeGreaterThan(169));
+    stands(0, 0.7);
+  }
+});
+
 it('a car and the keys of a truck: nobody understands what is not meant for him', async () => {
   const sedan = await TestTrack.create({ kind: SEDAN });
   for (const what of ['driveMode', 'lockers', 'hillDescent', 'tirePressure', 'winch'] as const) expect(sedan.car.command(what)).toBe('Only the 4x4s have that');
@@ -522,7 +545,7 @@ it('is put down in a field of rocks with all four wheels on them and none inside
 });
 
 describe('advice', () => {
-  const calm: OffroadState = { byHand: true, drive: '2H', lockers: 0, descent: false, tires: 'road', speed: 3, slope: 0, throttle: 0.3, brake: 0, paved: false, slides: 0, reined: false, held: false };
+  const calm: OffroadState = { byHand: true, drive: '2H', lockers: 0, descent: false, tires: 'road', speed: 3, slope: 0, throttle: 0.3, brake: 0, paved: false, slides: 0, reined: false, held: false, hooked: false, righting: false };
   const hears = (now: Partial<OffroadState>, seconds: number): string[] => {
     const said: string[] = [];
     const advice = new OffroadAdvice((text) => said.push(text));
@@ -572,5 +595,22 @@ describe('advice', () => {
     expect(hears({ drive: '4L', brake: 0.3, slope: -0.3, throttle: 0, descent: true }, 60)).toEqual([]);
     expect(hears({ drive: '4H', slides: 3, speed: 5 }, 60)).toEqual([]);
     expect(hears({ drive: '4L', reined: true, speed: 1.5, throttle: 0.5 }, 60)).toEqual([]); // it gets ahead
+  });
+
+  it('comes again for whoever is stuck anew after he has been put back or has used the winch, and is silent while that puts the vehicle back onto its wheels', () => {
+    const said: string[] = [];
+    const advice = new OffroadAdvice((text) => said.push(text));
+    const sticks = (seconds: number, more: Partial<OffroadState> = {}): number => {
+      for (let t = 0; t < seconds; t += 1 / 120) advice.tick(1 / 120, { ...calm, drive: '4H', throttle: 0.8, speed: 0.2, reined: true, ...more });
+      return said.length;
+    };
+    expect(sticks(60), 'once').toBe(1);
+    advice.placed();
+    expect(sticks(60), 'and again after R').toBe(2);
+    expect(sticks(5, { hooked: true, throttle: 0 })).toBe(2);
+    expect(sticks(60), 'and after the winch').toBe(3);
+    expect(new Set(said).size).toBe(1);
+    advice.placed();
+    expect(sticks(60, { hooked: true, righting: true, held: true }), 'on its side no gear helps, and nobody shall let go of the cable').toBe(3);
   });
 });

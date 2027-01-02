@@ -410,6 +410,10 @@ export class Car implements Vehicle {
     return this.offroad?.winch.holds ?? false;
   }
 
+  winchRights(): boolean {
+    return this.offroad?.winch.righting ?? false;
+  }
+
   dispose(): void {
     this.cockpit?.dispose();
     this.offroad?.dispose();

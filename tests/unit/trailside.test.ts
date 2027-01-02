@@ -2,7 +2,7 @@
 import { Quaternion, Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Trailside } from '../../src/game/Trailside';
-import { Whereabouts } from '../../src/game/Whereabouts';
+import { ahead, Whereabouts } from '../../src/game/Whereabouts';
 import type { Byway } from '../../src/map/Byway';
 import { MapSection } from '../../src/map/MapSection';
 import type { RoadPath } from '../../src/map/RoadPath';
@@ -16,11 +16,11 @@ let section: Pick<MapSection, 'road' | 'byways' | 'roadAt'>;
 beforeAll(async () => { section = { road: await loadRoad(), byways: await loadByways(), roadAt: MapSection.prototype.roadAt }; });
 const trail = (id: string): Byway => section.byways.find((b) => b.id === id)!;
 
-interface Stands { d?: number; way?: 1 | -1; speed?: number; upset?: boolean; lower?: number; wheels?: number }
-/** A 4x4 that stands or drives `d` metres beside the middle of a road, or so much lower than that. */
-function at(road: RoadPath, s: number, { d = 0, way = 1, speed = 0, upset = false, lower = 0, wheels = 4 }: Stands = {}) {
+interface Stands { d?: number; way?: 1 | -1; turned?: number; speed?: number; upset?: boolean; lower?: number; wheels?: number }
+/** A 4x4 that stands or drives `d` metres beside the middle of a road, or so much lower than that, and faces along it or back, or is turned aside by so many degrees. */
+function at(road: RoadPath, s: number, { d = 0, way = 1, turned = 0, speed = 0, upset = false, lower = 0, wheels = 4 }: Stands = {}) {
   const p = road.offset(s, d);
-  const heading = road.at(s).heading + (way > 0 ? 0 : Math.PI);
+  const heading = road.at(s).heading + (way > 0 ? 0 : Math.PI) + (turned * Math.PI) / 180;
   return {
     object: { position: new Vector3(p.x, p.y + 0.7 - lower, p.z), quaternion: new Quaternion().setFromAxisAngle(UP, Math.PI - heading) }, speed, upset, wheelsDown: wheels,
     tyres: Array.from({ length: 4 }, () => ({ touching: true, slide: 0, surface: 'dirt', water: 0 })), dash: { offroad: { winch: { hooked: false, turns: null } } }, winchReaches: () => false,
@@ -57,6 +57,16 @@ class Trip {
   rests(road: RoadPath, s: number, stands: Stands = {}, seconds = 5): this {
     for (let t = 0; t < seconds; t += DT) this.is(road, s, stands);
     return this;
+  }
+
+  /** Presses R, and stands there for a while: as in the game, which keeps a little way off the ends of a trail. Where that is, metres along the trail, and which way he faces. */
+  presses(): { s: number; way: 1 | -1 } {
+    const { trail, s: to, way, pose } = this.side.back()!;
+    this.side.again();
+    const s = pose ? to : Math.min(Math.max(to, 10.2), trail.length - 10.2);
+    if (pose) expect(ahead(trail, s, pose.turn) * way, 'as he has stood there, along the trail').toBeGreaterThan(0.75);
+    this.rests(trail, s, { way });
+    return { s, way };
   }
 }
 
@@ -135,6 +145,103 @@ describe('whoever has left the trail', () => {
     expect(turns.side.back(), 'also where he has not stood well anywhere').toMatchObject({ way: -1, s: expect.closeTo(226, 0) });
     const rolls = new Trip().drives(road, 200, 260, { wheels: 3 }).drives(road, 260, 258, { upset: true });
     expect(rolls.side.back(), 'and whoever slides on his roof has not turned around').toMatchObject({ way: 1, s: expect.closeTo(254, 0) });
+  });
+});
+
+/** What may be remembered when it happens, `way` up the trail or back down: the whole way there, one or two places just before it, or none because he has not stood on all wheels. */
+const KNOWS: Record<string, (trip: Trip, road: Byway, s: number, way: 1 | -1) => Trip> = {
+  'many places': (trip, road, s, way) => trip.drives(road, s - 60 * way, s),
+  'one place': (trip, road, s, way) => { trip.side.begin(road, s - 4 * way, way); return trip.drives(road, s - 4 * way, s); },
+  'no place': (trip, road, s, way) => { trip.side.begin(road, s - 60 * way, way); return trip.drives(road, s - 60 * way, s, { wheels: 3 }); },
+};
+/** What happens to him at `s`, and how many metres before that he belongs then. */
+const HAPPENS: Record<string, (trip: Trip, road: Byway, s: number, way: 1 | -1) => number> = {
+  'gets stuck': (trip, road, s, way) => { trip.rests(road, s, { way }, 8); return 0; },
+  'stands across it': (trip, road, s, way) => { for (let a = 0; a <= 90; a += 5) trip.is(road, s, { way, turned: a, speed: 1.5 }); trip.rests(road, s, { way, turned: 90 }, 20); return 0; },
+  'spins, slides on, and rolls a few metres the way it faces then': (trip, road, s, way) => {
+    for (let k = 0; k <= 18; k++) trip.is(road, s + 0.3 * k * way, { way, turned: 10 * k, speed: 4 * Math.cos(k / 5.7) });
+    for (let m = 0; m <= 8; m += 0.25) trip.is(road, s + (5.4 - m) * way, { way: way > 0 ? -1 : 1, speed: 2.5 });
+    trip.rests(road, s - 2.6 * way, { way: way > 0 ? -1 : 1 });
+    return 2.6;
+  },
+  'rolls back a little': (trip, road, s, way) => { for (let m = 0; m <= 12; m += 0.3) trip.is(road, s - m * way, { way, speed: -3 }); return 12; },
+  'leaves it, turns round and is far down the hill for minutes': (trip, road, s, way) => {
+    for (let k = 0; k <= 60; k++) trip.is(road, s - 0.5 * k * way, { way, d: -0.6 * k, turned: Math.min(170, 9 * k), speed: 6 });
+    trip.rests(road, s - 30 * way, { way: way > 0 ? -1 : 1, d: -36, turned: 10 }, 180);
+    return 0;
+  },
+  'leaves it and lies on his roof': (trip, road, s, way) => { for (let k = 0; k <= 20; k++) trip.is(road, s, { way, d: -0.5 * k, turned: 9 * k, upset: k > 8, speed: 3 }); trip.rests(road, s, { way, d: -10, turned: 180, upset: true }, 8); return 0; },
+  'drives on close beside it, and leaves it back down the hill there': (trip, road, s, way) => {
+    const d = -(road.edge(s, -1) + 2.4);
+    trip.drives(road, s, s + 45 * way, { d });
+    for (let k = 0; k <= 60; k++) trip.is(road, s + (45 - 0.7 * k) * way, { way, d: d - 0.5 * k, turned: Math.min(180, 20 * k), speed: 8 });
+    return -45;
+  },
+};
+
+describe('back on the trail is before the place where he was, the way that he was driving, and further back every time', () => {
+  const cases = [['fog-meadow', 300], ['fog-meadow', 2300], ['steelhead-crossing', 650], ['condor-ladder', 150], ['condor-ladder', 700]] as const;
+  for (const [id, s] of cases) for (const [knows, comes] of Object.entries(KNOWS)) for (const [what, happens] of Object.entries(HAPPENS)) {
+    it(`for whoever ${what}, at ${s} m of ${id}, with ${knows} to remember`, () => {
+      const road = trail(id);
+      for (const way of [1, -1] as const) {
+        const trip = comes(new Trip(road), road, s, way);
+        let last = s - happens(trip, road, s, way) * way;
+        for (const time of [1, 2, 3, 4, 5]) {
+          const back = trip.presses();
+          expect(back.way, `time ${time}, on the way ${way}`).toBe(way);
+          const further = (last - back.s) * way;
+          expect(further, `time ${time}, on the way ${way}`).toBeGreaterThan(2);
+          expect(further, `time ${time}, on the way ${way}`).toBeLessThan(21);
+          last = back.s;
+        }
+      }
+    });
+  }
+
+  it('whoever has turned round on it and driven back a good piece faces that way, and before that he has not', () => {
+    for (const [id, s] of cases) {
+      const road = trail(id);
+      for (const way of [1, -1] as const) for (const [metres, faces] of [[10, way], [25, way > 0 ? -1 : 1]] as const) {
+        const trip = new Trip(road).drives(road, s - 60 * way, s).drives(road, s, s - metres * way);
+        const back = trip.presses();
+        expect(back.way, `after ${metres} m`).toBe(faces);
+        expect((s - metres * way - back.s) * faces, 'a little before where he is').toBeGreaterThan(5);
+        expect((back.s - trip.presses().s) * faces, 'and then further back').toBeGreaterThan(5);
+      }
+    }
+  });
+
+  it('at the end of a trail nobody has to drive that far back: there he can do nothing but turn round', () => {
+    for (const id of ['condor-ladder', 'steelhead-crossing']) {
+      const road = trail(id);
+      const top = road.length - 4;
+      expect(new Trip(road).drives(road, top - 60, top).presses()).toMatchObject({ way: 1 });
+      expect(new Trip(road).drives(road, top - 60, top).drives(road, top, top - 6).presses()).toMatchObject({ way: -1 });
+    }
+  });
+
+  it('behind either end of a trail, out on the highway: a little before that end, facing out, and then further in', () => {
+    const road = trail('fog-meadow');
+    for (const way of [1, -1] as const) {
+      const end = way > 0 ? road.length : 0;
+      const mouth = section.road.nearest(road.at(end).x, road.at(end).z).s;
+      const trip = new Trip(road).drives(road, end - 80 * way, end - way).drives(section.road, mouth, mouth + 200, { d: 1.8 });
+      let last = end;
+      for (let k = 0; k < 4; k++) {
+        const back = trip.presses();
+        expect(back.way).toBe(way);
+        expect((last - back.s) * way).toBeGreaterThan(4);
+        last = back.s;
+      }
+    }
+  });
+
+  it('whoever has come in around the corner, at any angle, is on his way in', () => {
+    const road = trail('condor-ladder');
+    const trip = new Trip().drives(section.road, 6900, 6950, { d: 1.8 });
+    for (let k = 0; k <= 12; k++) trip.is(road, 6 + 0.5 * k, { turned: 120 - 10 * k, speed: 4 });
+    expect(trip.presses()).toMatchObject({ way: 1 });
   });
 });
 

@@ -10,15 +10,16 @@ export interface Drawing {
   words: { text: string; x: number; y: number; long: number; most: number; align: CanvasTextAlign; colour: string }[];
   fields: { x: number; y: number; width: number; height: number; colour: string }[];
   symbols: { x: number; y: number }[];
-  /** How far something is turned, radians clockwise. */
+  /** How far something is turned, radians clockwise, and how many are upside down. */
   turns: number[];
+  flips: number;
 }
 /** Draws a picture `wide` millimetres wide with a pen that only takes notes. */
 export function drawing(picture: Picture, wide: number, high = 66): Drawing {
   // there is no page here to read symbols with
   vi.stubGlobal('document', { createElement: () => ({ content: { firstElementChild: { children: [] } } }) });
   vi.stubGlobal('Path2D', class {});
-  const out: Drawing = { words: [], fields: [], symbols: [], turns: [] };
+  const out: Drawing = { words: [], fields: [], symbols: [], turns: [], flips: 0 };
   const own = {
     font: '', fillStyle: '', textAlign: 'left' as CanvasTextAlign,
     measureText: (text: string) => ({ width: text.length * Number(/([\d.]+)px/.exec(own.font)![1]) * 0.6 }), // as wide as the real letters, more or less
@@ -26,6 +27,7 @@ export function drawing(picture: Picture, wide: number, high = 66): Drawing {
     roundRect: (x: number, y: number, width: number, height: number) => out.fields.push({ x, y, width, height, colour: own.fillStyle }),
     translate: (x: number, y: number) => out.symbols.push({ x, y }),
     rotate: (angle: number) => out.turns.push(angle),
+    scale: (_: number, y: number) => { if (y < 0) out.flips++; },
   };
   picture.draw(new Proxy(own, { get: (pen, name) => Reflect.get(pen, name) ?? (() => {}) }) as unknown as Pen, wide, high);
   return out;

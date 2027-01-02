@@ -12,10 +12,15 @@ import type { VehicleContext, WinchAnchor } from '../Vehicle';
 import type { Point } from './CableLine';
 
 const { winch: N } = PHYSICS;
-/** One straight ahead is better than one that lies to the side, metres for a full turn of one radian; and one so near that there is little to pull is worse, for every metre below `ROOM`. */
+/** One straight ahead is better than one that lies to the side, metres for a full turn of one radian. */
 const STRAIGHT = 12;
-const ROOM = 9;
-const NEAR = 1.2;
+/** For a vehicle that lies on its side or roof, one so near that there is little to pull is worse, for every metre below `room`. */
+const TIPPED = { room: 9, near: 1.2 } as const;
+/**
+ * A vehicle that stands on its wheels shall be pulled along the trail for so many metres, until it is out of its hole. Each of them for which there is no cable left is as bad as an anchor that is so many metres further
+ * away, and one on which the cable drags it off the trail is nearly as bad, by this share. So a post beside the front wheel is the last resort.
+ */
+const PULL = { metres: 8, lost: 12, off: 0.9 } as const;
 /** His eyes are so far above the bumper, and where he puts it around something he stands so high above that, metres. In between he looks over the ground at every so many metres. */
 const EYES = { here: 0.9, there: 0.7, every: 1 } as const;
 /**
@@ -30,10 +35,10 @@ const BESIDE = 0.3;
 
 /**
  * `from` is where the cable leaves the vehicle, on the map, and `ahead` the way to look, level and one metre long. `bothWays`: behind him is as good. What is in `tried` he leaves out. Distances count along the
- * cable, without the strap, and nothing counts that is nearer than `least`.
+ * cable, without the strap. To turn over a vehicle that lies on its side or roof it has to be `turns` away at the least.
  */
-export function findAnchor(physics: PhysicsWorld, ctx: VehicleContext, from: Point, ahead: Vector3, bothWays: boolean, tried: readonly WinchAnchor[], least = N.reach[0]): WinchAnchor | null {
-  const [, most] = N.reach;
+export function findAnchor(physics: PhysicsWorld, ctx: VehicleContext, from: Point, ahead: Vector3, bothWays: boolean, tried: readonly WinchAnchor[], turns?: number): WinchAnchor | null {
+  const [least, most] = N.reach;
   const rated: { anchor: WinchAnchor; cost: number }[] = [];
   for (const anchor of ctx.anchors?.(from.x, from.z, most + 2) ?? []) {
     if (tried.some((t) => t.x === anchor.x && t.z === anchor.z)) continue;
@@ -41,11 +46,18 @@ export function findAnchor(physics: PhysicsWorld, ctx: VehicleContext, from: Poi
     const far = to.length() - anchor.radius - N.strap;
     const along = to.setY(0).normalize().dot(ahead);
     const aside = Math.acos(clamp(bothWays ? Math.abs(along) : along, -1, 1));
-    if (far < least || far > most || aside > N.aside) continue;
-    rated.push({ anchor, cost: far + STRAIGHT * aside ** 2 + NEAR * Math.max(0, ROOM - far) });
+    if (far < (turns ?? least) || far > most || aside > N.aside) continue;
+    rated.push({ anchor, cost: far + STRAIGHT * aside ** 2 + (turns ? TIPPED.near * Math.max(0, TIPPED.room - far) : PULL.lost * lost(ctx, from, far)) });
   }
   rated.sort((a, b) => a.cost - b.cost);
   return rated.find(({ anchor }) => sees(physics, ctx, from, anchor))?.anchor ?? null;
+}
+
+/** How many of the metres that it shall be pulled towards `to` are of no use. `far` is the cable that there is. */
+function lost({ ground }: VehicleContext, { x, y, z }: Point, far: number): number {
+  let sum = 0;
+  for (let m = 1; m <= PULL.metres; m++) sum += m > far - N.nearest ? 1 : ground.sample(x + to.x * m, z + to.z * m, y + 1)?.onRoad ? 0 : PULL.off;
+  return sum;
 }
 
 /**

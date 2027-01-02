@@ -40,6 +40,13 @@ const ROCKING = 0.5;
 const SAME_STOP = 2.3;
 /** But not where the nose points down by more than this, metres per metre: brake, roll a little and brake again is how one comes down a steep hill, and nobody wants to go back up it. */
 const STEEP = 0.1;
+/**
+ * Who hangs on rocks has stopped as well, though a wheel in the air may go on turning, and the body may rock. So it is in the low range when the vehicle has got no further than this for so many seconds, metres, and the
+ * throttle has turned a wheel so much faster than the ground passes under it, m/s.
+ */
+const HANGS = { within: 0.5, seconds: 2, spins: 0.25 };
+/** Whoever drives over rocks with two feet presses the brake against the throttle, to catch a wheel that spins. When both have been down for longer than this, seconds, he wants to be held there, and not to go backwards. */
+const BOTH = 0.3;
 /** In the low range a foot on the brake often holds the vehicle on a hill, harder now and softer then. Only further up than this it has been let go. */
 const LET_GO = 0.05;
 
@@ -57,8 +64,12 @@ export class Feet {
   /** The brake has been let go since the vehicle stopped. Pressing it again then means: go backwards. For how long it has been, seconds. */
   private released = true;
   private pressed = 0;
+  /** The place from which the vehicle does not get away: how far ahead of it it is, metres, for how long it has been there, seconds, and whether the throttle has made a wheel spin there. */
+  private readonly spot = { ahead: 0, seconds: 0, spins: false };
   /** For how long the vehicle has been creeping off since it stood, without a foot on the brake, seconds. */
   private crept = 0;
+  /** For how long both pedals have been down, seconds. */
+  private both = 0;
   /** Reverse was selected by hand. */
   private byHand = false;
   /** The throttle has backed the vehicle up to where it is parked now. It has to be let go once before it means: go forward. */
@@ -68,8 +79,8 @@ export class Feet {
 
   /** A brake key still held down from before must not mean: go backwards. */
   reset(): void {
-    this.throttle = this.brake = this.pressed = 0;
-    this.holding = this.standing = this.released = this.byHand = this.backedUp = false;
+    this.throttle = this.brake = this.pressed = this.both = this.spot.ahead = this.spot.seconds = 0;
+    this.holding = this.standing = this.released = this.byHand = this.backedUp = this.spot.spins = false;
   }
 
   /** Parks the vehicle, whatever the driver is doing at the moment. Going on in either direction takes a pedal that is pressed anew. */
@@ -132,6 +143,19 @@ export class Feet {
     return this.byHand || input.reverse === 'selector';
   }
 
+  /** It hangs, and its driver has tried to get on. */
+  private hangs(dt: number, go: boolean): boolean {
+    const { spot, chassis } = this;
+    spot.ahead += chassis.forward * dt;
+    spot.seconds += dt;
+    if (Math.abs(spot.ahead) > HANGS.within) {
+      spot.ahead = spot.seconds = 0;
+      spot.spins = false;
+    }
+    spot.spins ||= go && chassis.wheels.some((w) => Math.abs(w.spin) * w.spec.radius > Math.abs(chassis.passing(w)) + HANGS.spins);
+    return spot.spins && spot.seconds > HANGS.seconds;
+  }
+
   private choose(input: DriveInput, dt: number): void {
     const { box, chassis } = this;
     const straight = this.straight(input);
@@ -145,11 +169,14 @@ export class Feet {
     const held = this.holding || box.selector === 'P';
     if (pace < ROCKING && chassis.wheels.every((w) => Math.abs(w.spin) * w.spec.radius < STILL)) this.standing = true;
     else if (pace > ROCKING || !held) this.standing = false;
+    const stopped = this.standing || (this.creeps && this.hangs(dt, go) && pace < ROCKING);
     const firm = input.brake > this.n.reversePedal;
-    if (this.standing) this.crept = 0;
+    if (stopped) this.crept = 0;
     else if (!firm) this.crept += dt;
-    if (this.standing) this.released ||= this.creeps ? input.brake < LET_GO : !firm;
-    else this.released &&= this.creeps && !go && !this.descends && chassis.slope > -STEEP && this.crept < SAME_STOP; // it has crept off, and the brake only stops it again
+    if (stopped) this.released ||= this.creeps ? input.brake < LET_GO : !firm;
+    else if (!firm || go || pace > ROCKING) this.released &&= this.creeps && !go && !this.descends && chassis.slope > -STEEP && this.crept < SAME_STOP; // it has crept off, and the brake only stops it again
+    this.both = go && input.brake > LET_GO ? this.both + dt : 0;
+    if (this.creeps && this.both > BOTH) this.released = false;
     this.pressed = this.standing && firm && this.released ? this.pressed + dt : 0;
     if (!this.standing) return;
     if (go) {

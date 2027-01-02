@@ -106,16 +106,16 @@ The game writes down how it is doing: which graphics card it draws with, which g
 `%APPDATA%\Pacific Coast Highway`: press the Windows key and R, enter that, and there it is. Nothing of it leaves the computer unless you send it to somebody. It holds the names of the processor and of the graphics card,
 and what the game was doing; nothing about you.
 
-After every change of the game GitHub looks for such moments on two of its own Windows machines, one for Medium and one for High (**Actions**, **Freezes on Windows**). `windows/freezes.cjs` plays there by itself: from the
-start screen to a trail in the mode Off-Road, and then a long drive on the highway and the trails, in four vehicles, at every hour and in every weather, with the winch, a river, and a change of the picture quality. Each
-time the game is as on a computer that has never seen it. `windows/freezes.mjs` prints what happened at each step, and `windows/standstills.mjs` says what counts as a failure:
+After every change of the game GitHub looks for such moments on four of its own Windows machines, two for Medium and two for High (**Actions**, **Freezes on Windows**). `windows/freezes.cjs` plays there by itself. On one
+of the two it goes from the start screen to a trail in the mode Off-Road, and then on the highway at every hour and in every weather. On the other it goes from the highway to the trails with both 4x4s, with the winch, a
+river, and a change of the picture quality. Each time the game is as on a computer that has never seen it. `windows/freezes.mjs` prints what happened at each step, and `windows/standstills.mjs` says what counts as a failure:
 
 - The picture has stood still: for 40 seconds anywhere, or in the middle of the drive for five seconds longer than two pictures take there.
 - The game has asked for a shader in the middle of the drive. All of them have to be asked for at the start, or when there is another vehicle or another picture quality: there fog covers the page while one waits.
 - Direct3D has worked on shaders for more than three seconds in the middle of the drive.
 - Something has not been seen at all: dust, stones that the tires throw up, the winch hooked on, the vehicle in the water of the river. Or Windows has not written down what Direct3D did, from the first step to the last.
 
-These machines have no graphics card. A picture takes half a second there on Medium and two seconds on High, so this tells what happens, and nothing about how fast the game is. Both are done after about half an hour.
+These machines have no graphics card. A picture takes half a second there on Medium and two seconds on High, so this tells what happens, and nothing about how fast the game is. All four are done after about twenty minutes.
 
 ## Building it
 

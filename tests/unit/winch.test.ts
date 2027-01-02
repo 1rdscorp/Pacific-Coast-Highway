@@ -45,6 +45,18 @@ describe('hooking it on', () => {
     expect(t.car.dash.offroad!.winch.feet).toBeCloseTo((16 - w.line.points[0]!.z - 0.2 - N.strap) * 3.28, 0);
   });
 
+  it('leaves what stands beside its front wheel, or so far to the side that it would be dragged off the trail, for when there is nothing else', async () => {
+    const [beside, aside, ahead] = [tree(2.6, 6.2), tree(7, 11.5), tree(-2, 25)];
+    for (const [anchors, takes] of [[[beside, aside, ahead], ahead], [[beside, ahead], ahead], [[aside, ahead], ahead], [[aside], aside], [[beside], beside]] as const) {
+      const { t, w } = await standing(SUV, { anchors: [...anchors] });
+      const { ground } = (t.car as unknown as { ctx: { ground: { sample: (x: number, z: number) => object } } }).ctx;
+      const { sample } = ground;
+      ground.sample = (x, z) => ({ ...sample(x, z), onRoad: Math.abs(x) < 1.8 });
+      t.car.command('winch');
+      expect(w.anchor).toEqual(takes);
+    }
+  });
+
   it('lets go at the second press, and then takes another one, until the vehicle has moved', async () => {
     const options = { anchors: [tree(0, 15), tree(3, 16)] };
     const { t, w } = await standing(SUV, options);
@@ -219,7 +231,8 @@ describe('pulling', () => {
     expect(t.heading * 57.3, 'it has turned towards the tree').toBeGreaterThan(20);
     expect(w.out).toBeLessThan(N.nearest + 0.05);
     expect(t.car.dash.offroad!.winch.turns).toBeNull();
-    expect(t.said.filter((said) => said.startsWith('That is all of the cable'))).toHaveLength(1);
+    expect(t.said.filter((said) => said.startsWith('All of the cable is in'))).toHaveLength(1);
+    expect(t.car.dash.offroad!.winch.feet, 'from which Trailside.ts knows it, too').toBeLessThan(2.1);
   });
 });
 
@@ -360,6 +373,39 @@ describe('a vehicle on its side or roof', () => {
       t.run(3);
       expect(t.car.upset).toBe(false);
       expect(t.car.wheelsDown).toBe(4);
+    }
+  }, 60000);
+
+  it('a post beside its middle counts from there, and not from the bumper: what is too near to turn it over from its roof is left alone', async () => {
+    for (const [, kind] of KINDS) for (const [x, what] of [[-5, 'stake'], [-7, 'tree']] as const) {
+      const { t, w } = await standing(kind, { anchors: [tree(x, -1.5)] });
+      lay(t, Math.PI);
+      t.car.command('winch');
+      expect(w.anchor!.what).toBe(what);
+      t.input.cable = 1;
+      t.until(() => !w.anchor, 60);
+      expect(t.said.at(-1), `${what} ${x}`).toMatch(/^Back on its wheels/);
+    }
+  }, 60000);
+
+  it('half way up the key twice in a row hooks it on again to be turned over, and not to be pulled ahead', async () => {
+    for (const [, kind] of KINDS) {
+      const { t, w } = await standing(kind, { anchors: [tree(0, 14)] });
+      lay(t, -Math.PI / 2);
+      t.car.command('winch');
+      t.input.cable = 1;
+      const up = (): number => new THREE.Vector3(0, 1, 0).applyQuaternion(new THREE.Quaternion().copy(t.body.rotation() as THREE.Quaternion)).y;
+      t.until(() => up() > 0.55, 60);
+      t.input.cable = 0;
+      expect(t.car.command('winch')).toBe('The winch is off');
+      t.run(0.1);
+      expect(up(), 'it has not fallen back yet').toBeGreaterThan(0.4);
+      expect(t.car.command('winch')).toMatch(/^Hooked on to a stake .* back onto its wheels\.$/);
+      t.input.cable = 1;
+      t.until(() => !w.anchor, 60);
+      t.run(2);
+      expect([t.car.upset, t.car.wheelsDown]).toEqual([false, 4]);
+      expect(t.car.command('winch'), 'on its wheels again').toMatch(/^Hooked on to a tree, .* to pull in\.$/);
     }
   }, 60000);
 

@@ -36,17 +36,20 @@ const held = async () => {
   const { usedSize, backingStorageSize = 0 } = await tools.send('Runtime.getHeapUsage'); // objects, and the long lists of numbers that belong to them
   const { textures, renderbuffers, buffers, counts } = await memory(page);
   const counted = await page.evaluate(() => {
-    const { renderer: { gl: { info: { memory: { geometries } } } }, physics: { world: { bodies, colliders } } } = window.pch;
+    const { renderer: { gl: { info: { memory: { geometries } } } }, physics: { world } } = window.pch;
+    // vehicles of the traffic wait switched off until another one of their kind comes near (SolidTraffic.ts), and one more is made whenever there are too few of a kind: that is chance
+    const solid = [], waiting = [];
+    world.bodies.forEach((body) => (body.userData?.state === 'off' ? waiting : solid).push(body));
     window.pch.setTraffic('busy');
-    return { geometries, bodies: bodies.len(), colliders: colliders.len() };
+    return { geometries, bodies: solid.length, colliders: solid.reduce((sum, body) => sum + body.numColliders(), 0), waiting: waiting.length };
   });
   return { heap: (usedSize + backingStorageSize) / 2 ** 20, pictures: textures + renderbuffers, corners: buffers, textures: counts[0], buffers: counts[1], ...counted, shaders: (await programs(page)).length };
 };
-const tell = (h) => `${h.heap.toFixed(0)} MB of memory, ${h.pictures.toFixed(0)} MB in ${h.textures} textures, ${h.corners.toFixed(0)} MB in ${h.buffers} buffers, ${h.geometries} geometries, ${h.shaders} shaders, ${h.bodies} solid bodies of ${h.colliders} pieces`;
+const tell = (h) => `${h.heap.toFixed(0)} MB of memory, ${h.pictures.toFixed(0)} MB in ${h.textures} textures, ${h.corners.toFixed(0)} MB in ${h.buffers} buffers, ${h.geometries} geometries, ${h.shaders} shaders, ${h.bodies} solid bodies of ${h.colliders} pieces and ${h.waiting} that wait`;
 const compare = (what, before, after) => {
   console.log(`before: ${tell(before)}\nafter:  ${tell(after)}`);
-  for (const [key, name, some] of [['heap', 'MB of memory', 6], ['pictures', 'MB of textures', 3], ['corners', 'MB of buffers', 4], ['textures', 'textures', 2], ['geometries', 'geometries', 6], ['shaders', 'shaders', 0], ['bodies', 'solid bodies', 0], ['colliders', 'pieces of them', 0]]) {
-    const most = before[key] * (['shaders', 'bodies', 'colliders'].includes(key) ? 1 : 1 + MORE) + some;
+  for (const [key, name, some] of [['heap', 'MB of memory', 6], ['pictures', 'MB of textures', 3], ['corners', 'MB of buffers', 4], ['textures', 'textures', 2], ['geometries', 'geometries', 6], ['shaders', 'shaders', 0], ['bodies', 'solid bodies', 0], ['colliders', 'pieces of them', 0], ['waiting', 'vehicles of the traffic waiting', 4]]) {
+    const most = before[key] * (['shaders', 'bodies', 'colliders', 'waiting'].includes(key) ? 1 : 1 + MORE) + some;
     check(`${what}: ${after[key].toFixed(0)} ${name}, ${before[key].toFixed(0)} before`, after[key] <= most);
   }
 };

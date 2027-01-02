@@ -539,8 +539,11 @@ export class Game {
     this.ui.toast(message);
   }
 
-  /** Puts the car in its lane at `s`. It is held still until the ground there has loaded. The view goes there too, unless it is to `stay`. */
-  goTo(s: number, direction: 1 | -1, stay = false, d?: number, byway: Byway | null = null, pose?: Pose, toward?: number): void {
+  /**
+   * Puts the car in its lane at `s`. It is held still until the ground there has loaded. The view goes there too, unless it is to `stay`. With a `pose` it goes on where it was, just as it stood there, and with
+   * null it is back on its trail, in the middle: both times Trailside.ts remembers what was before.
+   */
+  goTo(s: number, direction: 1 | -1, stay = false, d?: number, byway: Byway | null = null, pose?: Pose | null, toward?: number): void {
     const road = byway ?? this.section!.road;
     // the whole vehicle has to fit on the road, its trailer too
     const { room } = this.vehicle!;
@@ -548,7 +551,7 @@ export class Game {
     const [least, most] = direction > 0 ? [behind, road.length - ahead] : [ahead, road.length - behind];
     const { whereabouts } = this;
     whereabouts.arrive({ s: least < most ? clamp(s, least, most) : road.length / 2, direction, byway, ...(d === undefined ? {} : { d }), ...(toward === undefined ? {} : { toward }), ...(pose ? { pose } : {}) });
-    if (pose) this.trailside.again();
+    if (pose !== undefined) this.trailside.again();
     else this.trailside.begin(byway?.level ? byway : null, whereabouts.arrival.s, direction);
     this.autopilot = this.garage.pilotOf(road);
     this.standstill.begin();
@@ -602,7 +605,7 @@ export class Game {
     const trail = again ? null : this.trailside.back();
     const { byway, s, way } = this.whereabouts.home;
     if (again) this.goTo(again.s, again.direction, false, again.d, this.bywayOf(again.byway), undefined, again.toward);
-    else if (trail) this.goTo(trail.s, trail.way, false, undefined, trail.trail, trail.pose);
+    else if (trail) this.goTo(trail.s, trail.way, false, undefined, trail.trail, trail.pose ?? null);
     else if (byway) this.goTo(s, this.whereabouts.wayAlong(byway, way), false, undefined, byway);
     else this.goTo(this.where().s, this.whereabouts.course);
   }

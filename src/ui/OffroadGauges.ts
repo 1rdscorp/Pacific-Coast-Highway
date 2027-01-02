@@ -6,7 +6,7 @@ import type { Action } from '../config/controls';
 import type { Drive, OffroadDash } from '../vehicles/Vehicle';
 import { drawing, el, Live } from './dom';
 import { second } from './prompts';
-import { BEHIND, BESIDE } from './silhouettes';
+import { BEHIND, BESIDE, wheelsUp } from './silhouettes';
 import { latch, steady } from './steady';
 
 const DEGREES = 180 / Math.PI;
@@ -23,6 +23,7 @@ class Tilt {
   private readonly picture = el('i');
   private degrees = 0;
   private drawn = NaN;
+  private over = false;
   private close = false;
   private tips = false;
 
@@ -34,18 +35,21 @@ class Tilt {
     this.picture.replaceChildren(drawing(svg));
   }
 
-  /** `angle` as the picture turns, clockwise, and the marks, radians. */
-  show(angle: number, [close, tips]: readonly [close: number, tips: number]): void {
+  /** `angle` as the picture turns, clockwise, and the marks, radians. `over`: with the wheels up. */
+  show(angle: number, [close, tips]: readonly [close: number, tips: number], over = false): void {
     const now = angle * DEGREES;
     this.degrees = steady(Math.abs(now), this.degrees);
     this.figure.text(`${this.degrees}\u00b0`);
+    this.node.classList.toggle('long', this.degrees > 99);
     this.close = latch(Math.abs(angle) / close, this.close, LEVEL);
     this.tips = latch(Math.abs(angle) / tips, this.tips, LEVEL);
     this.node.classList.toggle('close', this.close);
     this.node.classList.toggle('tips', this.tips);
-    if (Math.abs(now - this.drawn) < STEP) return;
+    const moved = Math.abs(now - this.drawn);
+    if (over === this.over && Math.min(moved, 360 - moved) < STEP) return; // on the roof, half a turn to the left is half a turn to the right
     this.drawn = now;
-    this.picture.style.transform = `rotate(${now.toFixed(1)}deg)`;
+    this.over = over;
+    this.picture.style.transform = `rotate(${now.toFixed(1)}deg)${over ? ' scaleY(-1)' : ''}`;
   }
 }
 
@@ -59,6 +63,7 @@ export class OffroadGauges {
   private readonly tires = new Live(el('b', { class: 'word' }));
   private readonly winch = new Live(el('b', { class: 'word' }));
   private shape: OffroadDash['shape'] | null = null;
+  private over = false;
   private feet = 0;
   private psi = 0;
 
@@ -83,7 +88,8 @@ export class OffroadGauges {
       this.pitch.wear(BESIDE[now.shape]);
       this.roll.wear(BEHIND[now.shape]);
     }
-    this.pitch.show(-now.pitch, now.marks.pitch); // its nose points to the right
+    this.over = wheelsUp(now.roll, this.over);
+    this.pitch.show(-now.pitch, now.marks.pitch, this.over); // its nose points to the right
     this.roll.show(now.roll, now.marks.roll);
     for (const { name, node } of this.drives) node.classList.toggle('on', name === now.drive);
     this.lockers.rear.classList.toggle('on', now.rearLocked);

@@ -535,7 +535,7 @@ const WINDOWS = [
   [360, 640], [480, 800], [640, 360], [700, 420], [800, 600], [1024, 600], [1024, 768], [1280, 720], [1366, 650],
   [1920, 1080], [2560, 1080], [2560, 1440], [3440, 1440],
 ];
-const HINTS = { car: 'The road is closed here: turn around, or press {map} to go somewhere else.', open4x4: 'Stuck? Press {winch} for the winch, or {reset} to get back on the trail', suv: 'Stuck? Hold {cableIn} to pull, or press {reset} to get back on the trail', truck: 'Kingpin 28 in back, 11 in to the right. Slower!' };
+const HINTS = { car: 'The road is closed here: turn around, or press {map} to go somewhere else.', open4x4: 'Stuck? Press {lockers} to lock the front axle too, or {reset} to get back on the trail', suv: 'Stuck? Hold {cableIn} to pull, or press {reset} to get back on the trail', truck: 'Kingpin 28 in back, 11 in to the right. Slower!' };
 const LAMPS = {
   car: ['lowBeams', 'parkingBrake', 'stabilityOff', 'abs', 'stability'], open4x4: ['lowBeams', 'parkingBrake', 'stabilityOff', 'abs', 'stability'], suv: ['lowBeams', 'parkingBrake', 'stabilityOff', 'abs', 'stability'],
   truck: ['lowBeams', 'parkingBrake', 'antiLockOff', 'lowAir', 'hotBrakes', 'abs', 'stability'],

@@ -5,7 +5,7 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { type Camera, type Object3D, Vector3 } from 'three';
 import { PHYSICS } from '../../config/physics';
-import { clamp, damp } from '../../core/math';
+import { clamp, damp, wrapAngle } from '../../core/math';
 import type { PhysicsWorld } from '../../physics/PhysicsWorld';
 import type { CarNumbers } from '../carSpec';
 import type { Brakes } from '../parts/Brakes';
@@ -63,7 +63,7 @@ export class FourByFour {
   private readonly swayBar: SwayBar | null;
   private readonly traction: CrawlTraction;
   private readonly advice: OffroadAdvice;
-  private readonly now: OffroadState = { byHand: false, drive: '2H', lockers: 0, descent: false, tires: 'road', speed: 0, slope: 0, throttle: 0, brake: 0, paved: true, slides: 0, reined: false, held: false };
+  private readonly now: OffroadState = { byHand: false, drive: '2H', lockers: 0, descent: false, tires: 'road', speed: 0, slope: 0, throttle: 0, brake: 0, paved: true, slides: 0, reined: false, held: false, hooked: false, righting: false };
   /** One of its keys has been pressed since the last tick. */
   private pressed = false;
   /** Seconds since each rim was last on rock. */
@@ -197,13 +197,14 @@ export class FourByFour {
     this.plates.press(h);
   }
 
-  /** How the body stands against the horizon. */
+  /** How the body stands against the horizon: how far the way ahead points up, and how far it is turned around that, which is half a turn on its roof. */
   private tilt(dt: number): void {
     const { dash, body } = this;
     const { x, y, z, w } = body.rotation();
     const follows = damp(TILTS, dt);
-    dash.pitch += (Math.asin(clamp(2 * (y * z - w * x), -1, 1)) - dash.pitch) * follows; // how far the way ahead points up, and the way to the left
-    dash.roll += (Math.asin(clamp(2 * (x * y + w * z), -1, 1)) - dash.roll) * follows;
+    const roll = Math.atan2(2 * (x * y + w * z), 1 - 2 * (x * x + z * z)); // of its own left and its own up, how much points up
+    dash.pitch += (Math.asin(clamp(2 * (y * z - w * x), -1, 1)) - dash.pitch) * follows;
+    dash.roll = wrapAngle(dash.roll + wrapAngle(roll - dash.roll) * follows); // the short way, also past the roof
   }
 
   /** What is going on, for whoever gives advice. */
@@ -220,6 +221,8 @@ export class FourByFour {
     now.brake = feet.brake;
     now.reined = this.traction.engine < REINED;
     now.held = this.winch.holds;
+    now.hooked = this.winch.anchor !== null;
+    now.righting = this.winch.righting;
     now.paved = true;
     now.slides = 0;
     for (const w of chassis.wheels) {

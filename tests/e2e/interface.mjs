@@ -761,6 +761,17 @@ check('the plate of a 4x4 says what is switched on', f.on === '4L,Rear,Front' &&
 check('its pictures lean as it does: the nose up to the right, and over to the right', f.pitch.says === '21°' && f.pitch.turned === -21 && f.roll.says === '24°' && f.roll.turned === 24 && f.pitch.colour === WHITE, f);
 f = await four({ roll: -0.5, pitch: -0.65 });
 check('yellow from the first mark on, red from the second', f.roll.says === '29°' && f.roll.turned === -29 && f.roll.colour === YELLOW && f.pitch.turned === 37 && f.pitch.colour === RED, f);
+/** The plate, its column of pictures, and every word and picture in that: nothing may hang out of it. */
+const hangs = () => page.evaluate(() => {
+  const inside = document.querySelector('.display .offroad').getBoundingClientRect();
+  const next = document.querySelector('.display .offroad .switches').getBoundingClientRect().left;
+  return [...document.querySelectorAll('.display .tilt :is(b, svg path)')].map((n) => n.getBoundingClientRect()).filter((r) => r.right > next || r.left < inside.left || r.bottom > inside.bottom || r.top < inside.top).length;
+});
+for (const [roll, says, turned] of [[-1.6, '92°', -92], [2.41, '138°', 138], [Math.PI, '180°', 180]]) {
+  f = await four({ roll, pitch: 0.2 });
+  const upright = await page.evaluate(() => new DOMMatrix(getComputedStyle(document.querySelector('.display .tilt.pitch i')).transform).d > 0);
+  check(`rolled over by ${says} its picture lies there like that, in red, and nothing hangs out of the plate`, f.roll.says === says && (f.roll.turned - turned) % 360 === 0 && f.roll.colour === RED && upright === Math.abs(turned) < 100 && (await hangs()) === 0, { ...f, upright });
+}
 f = await four({ shape: 'suv', drive: '2H', rearLocked: false, frontLocked: null, descent: { on: false, holds: false, mph: 0 }, tires: { set: 'sand', psi: 18.2, changing: true }, winch: { hooked: false, feet: 0, turns: null, load: 0 } });
 check('the SUV has no locker in front, and while air goes out its figure is yellow', f.on === '2H' && f.lockers === 'Rear' && f.descent === 'Off' && f.tires === '18 psi yellow' && f.winch === 'Off', f);
 check('a car has none of it', (await gauges(50, 'D', 5, 1500)) && await page.evaluate(() => !document.querySelector('.display .offroad').checkVisibility()));
