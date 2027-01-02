@@ -195,6 +195,13 @@ export class Chassis {
     return speed.crossVectors(this.turning, p).add(this.velocity);
   }
 
+  /** How fast the ground passes under a wheel in the direction in which it rolls, m/s. Under one in the air it does so too, and that one shall come down turning as fast. */
+  passing(w: Wheel): number {
+    if (w.load > 0) return w.vx;
+    const over = this.speedAt(w.place);
+    return over.dot(this.ahead) * Math.cos(w.steer) + over.dot(this.left) * Math.sin(w.steer);
+  }
+
   /** Finds the ground under every wheel. Call it once per tick, before anything that wants to know speeds and loads. */
   feel(ground: Ground, wetness: Wetness = DRY): void {
     this.feelPull();

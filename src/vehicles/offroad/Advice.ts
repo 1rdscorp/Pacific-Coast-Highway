@@ -39,13 +39,18 @@ const READS = 7;
 /** The same again only after so many seconds. */
 const AGAIN = 240;
 
+/** Wheels that slide over the ground faster than this spin, m/s. But while the vehicle stands still, slower than the second number, traction control hardly lets them: then the third one counts. */
+const SPINS = { from: 1, standing: 0.5, held: 0.3 };
+const spins = ({ slides, speed }: OffroadState): boolean => slides > (Math.abs(speed) < SPINS.standing ? SPINS.held : SPINS.from);
+
 /** While the cable holds it, nothing else would help. */
 const HELD: Hint = { after: 1, when: (s) => s.held && s.throttle > 0.2 && Math.abs(s.speed) < 0.5, says: 'The cable of the winch holds it back. {winch} lets go.' };
 const HINTS: readonly Hint[] = [
   HELD,
-  { after: 1.5, when: (s) => s.drive === '2H' && !s.paved && s.slides > 1 && s.throttle > 0.2 && Math.abs(s.speed) < 12, says: 'The wheels are spinning. {driveMode} switches to 4H.' },
+  { after: 1.5, when: (s) => s.drive === '2H' && !s.paved && spins(s) && s.throttle > 0.2 && Math.abs(s.speed) < 12, says: 'The wheels are spinning. {driveMode} switches to 4H.' },
   { after: 2, when: (s) => s.drive === '4H' && !s.paved && s.throttle > 0.4 && Math.abs(s.speed) < 1.5 && (s.slope > 0.2 || s.slides > 1 || s.reined), says: 'Too steep or too rough for 4H? Stop, and {driveMode} switches to 4L.' },
-  { after: 2.5, when: (s) => s.drive === '4L' && !s.lockers && s.throttle > 0.25 && Math.abs(s.speed) < 0.4 && (s.slides > 0.5 || s.reined), says: 'A wheel has lost its grip. {lockers} locks the rear axle.' },
+  // whoever is stuck on a hill rocks back and forth there
+  { after: 2.5, when: (s) => s.drive === '4L' && !s.lockers && s.throttle > 0.25 && Math.abs(s.speed) < 1 && (s.slides > 0.5 || s.reined), says: 'A wheel has lost its grip. {lockers} locks the rear axle.' },
   { after: 4, when: (s) => s.drive === '4L' && !s.descent && s.brake > 0.05 && s.slope < -0.15 && s.speed > 0.3, says: '{hillDescent} switches on hill descent control: it holds your speed without the brake.' },
   { after: 3, when: (s) => s.drive === '4L' && s.speed > 25 / MPS_TO_MPH, says: 'Too fast for 4L. Stop, and {driveMode} switches to 2H.' },
   { after: 15, when: (s) => s.drive === '4H' && s.paved && s.speed > 30 / MPS_TO_MPH, says: '4H is not for pavement. {driveMode} switches to 2H.' },

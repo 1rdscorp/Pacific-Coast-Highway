@@ -12,6 +12,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { PHYSICS } from '../config/physics';
 import type { FloatingOrigin } from '../core/origin';
+import { answerWithSameObjects } from './sameObject';
 
 const GROUND = 1;
 const BARRIER = 2;
@@ -69,10 +70,13 @@ export class PhysicsWorld {
     // Nothing is held up in the middle of a tick because it is about to touch something fixed. That protects from next to nothing here, but a loaded truck whose bumper has dipped to a centimetre above the
     // road would now and then stop dead (docs/notes/rapier.md)
     this.world.maxCcdSubsteps = 0;
+    // After every step it goes through all bodies and shapes, to find those that the engine has made or removed on its own, and leaves 40 to 100 KB of garbage in a frame. Only soft bodies that tear do that,
+    // and here are none
+    this.world.mapNewSoftBodies = () => {};
   }
 
   static async create(origin: FloatingOrigin): Promise<PhysicsWorld> {
-    await (loading ??= RAPIER.init());
+    await (loading ??= RAPIER.init().then(answerWithSameObjects));
     const p = new PhysicsWorld(origin);
     p.world.step(); // the very first step is slow; take it while the loading screen is up
     return p;

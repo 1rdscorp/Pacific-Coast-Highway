@@ -123,6 +123,7 @@ async function begin(vehicle, system = '') {
   check('the screen is kept from going dark', await page.evaluate(() => window.locks.length === 1 && !window.locks[0].released));
 
   // round the bends by thumb: it looks at the middle of the lane a little ahead and pushes the stick there
+  await act(0, { b7: 0 }); // or it would drive on with nobody steering, for as long as the land there takes to arrive
   await arrive(12900);
   const ride = await page.evaluate(async () => {
     const g = window.pch;

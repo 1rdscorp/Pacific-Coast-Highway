@@ -98,8 +98,8 @@ export class Pane {
     const { list, columns, rows } = (this.heights ??= this.measure());
     const x = Math.min(Math.max((a - this.low.x + RIM) / STEP, 0), columns - 1.001);
     const y = Math.min(Math.max((b - this.low.y + RIM) / STEP, 0), rows - 1.001);
-    const [i, j] = [Math.floor(x), Math.floor(y)];
-    const [s, t, k] = [x - i, y - j, j * columns + i];
+    const i = Math.floor(x), j = Math.floor(y); // no lists of two: wipers ask for thousands of places in a frame
+    const s = x - i, t = y - j, k = j * columns + i;
     return (list[k]! * (1 - s) + list[k + 1]! * s) * (1 - t) + (list[k + columns]! * (1 - s) + list[k + columns + 1]! * s) * t;
   }
 

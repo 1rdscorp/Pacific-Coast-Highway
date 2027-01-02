@@ -390,6 +390,9 @@ How it works is told in `src/world/terrain/groundShader.ts`, `src/map/openness.t
   of ten. The eight directions that every vertex knows are too coarse close by: with the sun between two of them, a bank threw its shade onto a wall that the sun shines on.
 - The numbers that all shaders share (`src/render/sharedNumbers.ts`) go to the graphics card before anything is painted. A picture that is painted in the same frame, and the number that says how to
   read it, belong together. So that number has to be known before, or for one frame the old one goes with the new picture (`follow` in `LandShade.ts`).
+- That picture goes round after 512 m and is painted in strips, one in each frame, so what it shows is only right if every strip is painted again before the eye has come 41 m further. Where a test drives on
+  for a minute without painting and then paints five frames, two thirds of it were still the shade of hills a mile away: a black band lay across the meadow, and the highway behind it was dark. So how many
+  strips are due goes by the way of the eye since the last frame that was painted, and not by frames alone.
 - Where each triangle looks at the picture of rock along the axis that it faces most, the borders are ruled lines. On Low patches some yards wide go with one axis or the other, and only at the seams
   between them two pictures are read, of which the higher one shows (`rockGrain` in `groundShaderLow.ts`).
 - Scans of rock bring some shade along: their deepest cracks have a twelfth of the average brightness. Where the depth of a hollow and its shadow took light away once more, it was a black hole with hard

@@ -821,10 +821,10 @@ export const PHYSICS = {
      */
     steel: { spring: 2.5e6, hardens: 0.06, dead: 1.2, holds: 1.2e6, calms: 15000, dirt: { friction: 0.3, stiff: 0.06 } },
     /**
-     * Brakes a wheel that spins in 4H and 4L, CrawlTraction.ts: one that turns so much faster than the vehicle moves, m/s, and by this share of its speed. The brake comes on and goes off with so many
-     * N m per second, up to what `offroad.againstSpin` of the vehicle says. While no axle is locked it also takes the engine back, as the traction control of the road does: the share `cut` of its torque a
-     * second for every m/s that the fastest wheel is beyond that, down to `least`, and gives back so much a second once none spins. So nobody roars up through deep holes without lockers. All of it works
-     * only below the last speed, m/s.
+     * Brakes a wheel that spins in 4H and 4L, CrawlTraction.ts: one that turns so much faster than the ground passes under it, m/s, and by this share of that. The brake comes on and goes off with so
+     * many N m per second, up to what `offroad.againstSpin` of the vehicle says. While no axle is locked it also takes the engine back, as the traction control of the road does: the share `cut` of its
+     * torque a second for every m/s that the fastest wheel is beyond that, down to `least`, and gives back so much a second once none spins. So nobody roars up through deep holes without lockers. All of
+     * it works only below the last speed, m/s.
      */
     traction: { speed: 0.25, share: 0.1, rises: 6000, falls: 4000, cut: 2, least: 0.1, givesBack: 0.5, below: 8 },
   },

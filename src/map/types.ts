@@ -56,10 +56,10 @@ export interface RockStop {
 /** As on the signs: a green circle, a blue square, a black diamond. */
 export type Difficulty = 'easy' | 'medium' | 'difficult';
 
-/** What makes a trail out of a smooth path: trails.json has one for each, written by hand. trail/relief.ts makes the ground from it, and docs/MAP_FORMAT.md explains it. */
 /** A sign that shows the way to a trail: beside the highway, or beside the smaller road with that id. `face` is 1 if it is read by those who drive along that road, and -1 by those who come back. `turn`: which way it points. */
 export interface Turnoff { road?: string; s: number; d: number; face: 1 | -1; turn: Side }
 
+/** What makes a trail out of a smooth path: trails.json has one for each, written by hand. trail/relief.ts makes the ground from it, and docs/MAP_FORMAT.md explains it. */
 export interface TrailShape {
   /** Metres between the lowest and the highest spots of the plain trail. */
   rough: number;

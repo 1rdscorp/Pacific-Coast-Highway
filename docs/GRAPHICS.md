@@ -37,15 +37,15 @@ The first four rows were counted by `node tests/e2e/budget.mjs`.
 
 | | Low | Medium | High |
 |---|---|---|---|
-| Download until you can drive | 24 MB | 29 MB | 29 MB |
+| Download until you can drive | 25 MB | 30 MB | 30 MB |
 | Memory on the graphics card at 1920 x 1080 | 0.2 GB; 0.3 GB with smooth edges | 0.4 GB; 0.5 GB with smoother edges | 0.7 GB |
 | Things drawn in one frame, at most, without the mirrors | 180 | 370 | 440 |
 | Triangles in one frame, at most, without the mirrors | 0.7 million | 3.4 million | 5.9 million |
 | Computer it is made for | A laptop with Intel Iris Xe graphics, at 1366 x 768 | A gaming laptop, for example with an RTX 3060 or 4060, at 1920 x 1080 | GeForce RTX 4070 SUPER, at 1920 x 1080 |
 
-Cars and trucks of the traffic are not in the first row: they are downloaded one after the other when the first picture is there, 3 MB in all. On a slow connection the first of them may come a moment after you
-have set off: only vehicles whose models have arrived are on the road. The page that `npm run build:share` makes packs all models to less than half their size. The other rows are for a full road. How many
-vehicles there are hardly matters: all of them together are drawn in one go.
+The first row is for a car or a 4x4. With the truck it is 2 MB more. Cars and trucks of the traffic are not in it: they are downloaded one after the other when the first picture is there, 3 MB in all.
+On a slow connection the first of them may come a moment after you have set off: only vehicles whose models have arrived are on the road. The page that `npm run build:share` makes packs all models to
+less than half their size. The other rows are for a full road. How many vehicles there are hardly matters: all of them together are drawn in one go.
 
 ### Measured on a player's computer
 

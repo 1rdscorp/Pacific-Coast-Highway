@@ -366,6 +366,16 @@ What else came up:
 - script-src 'self' 'wasm-unsafe-eval' works: init about 50 ms, simulation and predicate rays fine.
 - It also works under default-src 'none' with no connect-src, because the WebAssembly is embedded in the script and nothing is fetched.
 
+## What the JavaScript around the engine leaves for the garbage collector
+
+Counted in Chromium, in a frame of two ticks, with a 4x4 on a trail.
+
+- `world.step()` ends with `mapNewSoftBodies()`, which asks for every body and every collider whether it is known, and for every known one whether it is still there. With some hundred of them that is 40 to
+  100 KB. Only soft bodies that tear make or remove bodies inside a step, and the game has none, so `PhysicsWorld.ts` replaces it with nothing. Whoever wants soft bodies has to take that out.
+- Every answer comes in an object of its own, which is registered with a FinalizationRegistry: `contactPair()` makes one for the pair and one for each manifold, and a mesh under a body has one manifold for
+  every triangle near it, touched or not. On rocks those were 1,000 objects, 110 KB and half a millisecond. `sameObject.ts` has the engine use one object for all of a kind, by replacing `__wrap`, which is not
+  public API: with another version of the engine look at `tests/unit/noWaste.test.ts` first.
+
 ## Traps
 
 - ENGINE BUG, do not use world.timestep = 0 plus one world.step() to refresh queries. If existing colliders were moved, that step can leave the ray-cast tree EMPTY, so every ray in the world misses until the next step (0 of 23 untouched chunks hit after moving 2 of 25). A second zero step or any normal step restores it. The same code path is unchanged on upstream master as of 10 Oct 2026.

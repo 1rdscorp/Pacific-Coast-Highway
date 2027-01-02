@@ -230,8 +230,11 @@ function openness(g: GridLayout, storeys: readonly Storey[] | null, parent: Pare
 const parentBefore = (r: number, c: number, m: number): number => (r >> 1) * m + (c >> 1) + (r & c & 1);
 const parentAfter = (r: number, c: number, m: number): number => ((r >> 1) + (r & 1)) * m + (c >> 1) + (~r & c & 1);
 
+/** Height of the land at a place, and its rise per metre to the east and to the south. */
+export interface Slope { height: number; gx: number; gz: number }
+
 /** Height and slope inside a tile from its bordered heights. u and v are in cells from the north-west corner. */
-export function sampleTile(cells: number, spacing: number, heights: Float32Array, u: number, v: number): { height: number; gx: number; gz: number } {
+export function sampleTile(cells: number, spacing: number, heights: Float32Array, u: number, v: number, out: Slope = { height: 0, gx: 0, gz: 0 }): Slope {
   const w = cells + 3;
   const c = Math.min(Math.max(Math.floor(u), 0), cells - 1);
   const r = Math.min(Math.max(Math.floor(v), 0), cells - 1);
@@ -242,6 +245,9 @@ export function sampleTile(cells: number, spacing: number, heights: Float32Array
   const ne = heights[k + 1]!;
   const sw = heights[k + w]!;
   const se = heights[k + w + 1]!;
-  if (fu + fv <= 1) return { height: nw + (ne - nw) * fu + (sw - nw) * fv, gx: (ne - nw) / spacing, gz: (sw - nw) / spacing };
-  return { height: se + (sw - se) * (1 - fu) + (ne - se) * (1 - fv), gx: (se - sw) / spacing, gz: (se - ne) / spacing };
+  const near = fu + fv <= 1;
+  out.height = near ? nw + (ne - nw) * fu + (sw - nw) * fv : se + (sw - se) * (1 - fu) + (ne - se) * (1 - fv);
+  out.gx = (near ? ne - nw : se - sw) / spacing;
+  out.gz = (near ? sw - nw : se - ne) / spacing;
+  return out;
 }

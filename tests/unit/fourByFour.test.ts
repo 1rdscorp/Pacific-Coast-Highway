@@ -1,6 +1,7 @@
 /** What the driver of a 4x4 can switch: what each key does, when it refuses and what it says, and what the display shows meanwhile. Then the steel underneath, and how a 4x4 is put down. */
 import { describe, expect, it } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
+import { smoothstep } from '../../src/core/math';
 import { ScoreCard } from '../../src/modes/ScoreCard';
 import type { Moment } from '../../src/modes/types';
 import { Damage, RULES } from '../../src/modes/watchers';
@@ -335,6 +336,23 @@ it('stability control rests in 4L, and its lamp says so', async () => {
   expect(car.dash.lamps.stabilityOff).toBe(false);
 });
 
+it('the stability key says what it does: in 2H and in a car nothing holds a wheel that spins any more, in 4H slow ones are still held', async () => {
+  for (const [kind, mode, says, held] of [
+    [SUV, '4H', 'Stability control off. In 4H, wheels that spin below 18 mph are still held back.', true],
+    [OPEN_4X4, '2H', 'Stability and traction control off', false], [SEDAN, '2H', 'Stability and traction control off', false],
+  ] as const) {
+    const t = await TestTrack.create({ kind, surface: 'sand', grade: 0.1 });
+    Object.assign(t.input, REAL);
+    t.car.setUp(mode);
+    expect(t.car.command('stability')).toBe(says);
+    t.input.throttle = 1;
+    let brakes = 0;
+    t.run(2, () => { brakes = Math.max(brakes, ...t.car.stability.help.add); });
+    expect(brakes > 0, kind.id).toBe(held);
+    expect(t.car.command('stability')).toBe('Stability and traction control on');
+  }
+});
+
 it('in a slide stability control brakes single wheels in 4H, and leaves the driver alone in 4L', async () => {
   const brakes = async (mode: '4H' | '4L'): Promise<number> => {
     const { t, car, at } = await drive(SUV, { surface: 'gravel' });
@@ -514,9 +532,9 @@ describe('advice', () => {
   it('comes once, when something has gone on for a while, and names the key that helps', () => {
     expect(hears({}, 60)).toEqual([]);
     for (const [now, names] of [
-      [{ slides: 3 }, /\{driveMode\} switches to 4H/], [{ drive: '4H', throttle: 0.8, speed: 0.5, slope: 0.3 }, /\{driveMode\} switches to 4L/],
-      [{ drive: '4L', speed: 0, slides: 2, throttle: 0.5 }, /\{lockers\}/], [{ drive: '4L', speed: 0, reined: true, throttle: 0.5 }, /\{lockers\}/], [{ drive: '4L', brake: 0.3, slope: -0.3, throttle: 0 }, /\{hillDescent\}/],
-      [{ drive: '4L', speed: 13 }, /Too fast for 4L/], [{ drive: '4H', paved: true, speed: 20 }, /not for pavement/], [{ tires: 'sand', paved: true, speed: 25 }, /\{tirePressure\}/],
+      [{ slides: 3 }, /\{driveMode\} switches to 4H/], [{ slides: 0.6, speed: 0.1 }, /\{driveMode\} switches to 4H/], [{ drive: '4H', throttle: 0.8, speed: 0.5, slope: 0.3 }, /\{driveMode\} switches to 4L/],
+      [{ drive: '4L', speed: 0, slides: 2, throttle: 0.5 }, /\{lockers\}/], [{ drive: '4L', speed: 0, reined: true, throttle: 0.5 }, /\{lockers\}/], [{ drive: '4L', speed: -0.8, reined: true, throttle: 1 }, /\{lockers\}/],
+      [{ drive: '4L', brake: 0.3, slope: -0.3, throttle: 0 }, /\{hillDescent\}/], [{ drive: '4L', speed: 13 }, /Too fast for 4L/], [{ drive: '4H', paved: true, speed: 20 }, /not for pavement/], [{ tires: 'sand', paved: true, speed: 25 }, /\{tirePressure\}/],
     ] as const) {
       expect(hears(now, 60), String(names)).toHaveLength(1);
       expect(hears(now, 60)[0]).toMatch(names);
@@ -525,9 +543,34 @@ describe('advice', () => {
     }
   });
 
+  it('in 2H tells whoever stands in ruts with his wheels turned, though traction control hardly lets them spin; and nobody who pulls away', async () => {
+    for (const kind of BOTH) {
+      const middle = kind.numbers.track.front / 2;
+      const ruts = (x: number, z: number): number => 0.1 * z - 0.25 * (1 - smoothstep(0.2, 0.32, Math.abs(Math.abs(x) - middle)));
+      const b = await Bench.create(kind, { surface: 'grass', build: (p) => net(p, range(-6, 6, 0.1), range(-12, 12), ruts), height: ruts });
+      b.physics.step();
+      b.put(0, 0, { drive: '2H' });
+      Object.assign(b.input, KEYS, { throttle: 1, steer: 1 });
+      b.run(2);
+      const { x, z } = b;
+      let fastest = 0;
+      b.run(8, () => { fastest = Math.max(fastest, ...b.car.chassis.wheels.map((w) => w.slide)); });
+      expect(Math.hypot(b.x - x, b.z - z), kind.id).toBeLessThan(0.3);
+      expect(fastest, kind.id).toBeLessThan(1);
+      expect(b.said, kind.id).toEqual(['The wheels are spinning. {driveMode} switches to 4H.']);
+
+      const { t, car } = await drive(kind);
+      car.setUp('2H');
+      Object.assign(t.input, KEYS, { throttle: 1, brake: 0 });
+      t.run(8);
+      expect(t.said, kind.id).toEqual([]);
+    }
+  });
+
   it('does not tell anybody what he has done already', () => {
     expect(hears({ drive: '4L', speed: 0, slides: 2, throttle: 0.5, lockers: 1 }, 60)).toEqual([]);
     expect(hears({ drive: '4L', brake: 0.3, slope: -0.3, throttle: 0, descent: true }, 60)).toEqual([]);
     expect(hears({ drive: '4H', slides: 3, speed: 5 }, 60)).toEqual([]);
+    expect(hears({ drive: '4L', reined: true, speed: 1.5, throttle: 0.5 }, 60)).toEqual([]); // it gets ahead
   });
 });

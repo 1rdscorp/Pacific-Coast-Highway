@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { GAUGES, type GaugeSet } from '../config/gauges';
 import { PHYSICS } from '../config/physics';
 import { WIPERS } from '../config/wipers';
-import { clamp } from '../core/math';
+import { clamp, MPS_TO_MPH } from '../core/math';
 import type { DriveInput } from '../input/Input';
 import { COLLIDES, type PhysicsWorld } from '../physics/PhysicsWorld';
 import { Brakes } from './parts/Brakes';
@@ -27,7 +27,7 @@ import { CarModel, plainCar, WHEEL_NAMES } from './CarModel';
 import { axles, shell, slipAngle, tyresOf, understeer, wheelsOf, wheelSpecs, type CarNumbers, type Hull } from './carSpec';
 import type { ModelPlan } from './checkModel';
 import { Cockpit } from './Cockpit';
-import { FORESIGHT, moveSelector, moveTo, putDown, refusal, showSwitches, standsOn, touchDown } from './common';
+import { FORESIGHT, moveSelector, moveTo, putDown, refusal, showSwitches, type Span, standsOn, touchDown } from './common';
 import { HandNoises } from './HandNoises';
 import { FourByFour } from './offroad/FourByFour';
 import type { SkidPlates } from './offroad/SkidPlates';
@@ -238,6 +238,7 @@ export class Car implements Vehicle {
     if (what === 'stability') {
       if (stability.rests) return 'Stability control is always off in 4L';
       stability.off = !stability.off;
+      if (stability.off && this.driveline?.four) return `Stability control off. In 4H, wheels that spin below ${Math.round(PHYSICS.offroad.traction.below * MPS_TO_MPH)} mph are still held back.`;
       return stability.off ? 'Stability and traction control off' : 'Stability and traction control on';
     }
     if (what === 'automatic') {
@@ -369,9 +370,15 @@ export class Car implements Vehicle {
 
   place(x: number, y: number, z: number, heading: number, speed = 0, _behind?: unknown, stood?: THREE.Quaternion): void {
     const { body, physics } = this;
-    const g = putDown(body, physics, this.ctx.ground, { x, y, z, heading, speed }, this.n.centerOfMassHeight);
+    const { centerOfMassHeight, wheelbase, track } = this.n;
+    const put = (span?: Span) => putDown(body, physics, this.ctx.ground, { x, y, z, heading, speed }, centerOfMassHeight, span);
+    const g = put();
     if (stood) moveTo(body, { x: physics.toLocalX(x), y: y + LIFTED, z: physics.toLocalZ(z) }, stood, push.set(0, 0, 0));
-    const feet = this.offroad?.standUp(!stood) ?? null;
+    let feet = this.offroad?.standUp(!stood) ?? null;
+    if (this.offroad && !stood && !feet) { // so far over that its wheels find no ground: that very spot may be the side of a rut or the face of a ledge
+      put({ ahead: wheelbase / 2, aside: track.front / 2 });
+      feet = this.offroad.standUp(true);
+    }
     this.speed = speed;
     this.quiet = this.lampsLit = 0;
     this.upset = this.parking = false;

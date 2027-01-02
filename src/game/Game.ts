@@ -709,7 +709,7 @@ export class Game {
       this.autopilot.look(dt, this.conditions, v.object.position.y, v.speed, v.outside.headlights);
       this.autopilot.drive(x, z, Math.atan2(f.x, -f.z), v.speed, c);
       if (alone) Object.assign(c, { throttle: 0, retarder: 0, brake: v.handling.manner.alone });
-      else shiftFor(v, this.autopilot.road instanceof Byway ? this.autopilot.road : null, c);
+      else if (this.autopilot.shifts) shiftFor(v, this.autopilot.road instanceof Byway ? this.autopilot.road : null, c);
     }
     // at the end of a smaller road it goes on standing on the brakes, or an automatic car would creep on
     const ends = this.autodrive && Math.abs(v.speed) < STANDS && this.autopilot!.road instanceof Byway && this.autopilot!.arrived(x, z);

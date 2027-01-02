@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import type { MapSection, TileData } from '../../map/MapSection';
 import { Painter } from '../ocean/Painter';
 import { LAYERS, type Overhead, PERIOD, PLACE_GLSL } from './overhead';
+import { LAND_REACH } from './ShadeMap';
 import { Strips } from './Strips';
 
 /** Metres from one height to the next, and how many of them there are along each side. */
@@ -25,6 +26,8 @@ const ROWS = { frame: 16, metre: 20 };
 const goodFor = (row: number): number => 12 + 24 * ((row * 0.618) % 1);
 /** The picture is painted in so many strips, one for every frame. */
 const STRIPS = 16;
+/** It goes round after 512 m, and reaches so much further than anybody looks at it, metres. When the eye has come further than that, a strip that was painted before shows the shade of another place at its edge. */
+const SPARE = PERIOD.land / 2 - LAND_REACH;
 /** Further than this in one frame is a jump, metres. */
 const JUMP = 100;
 /** How a line of sight towards the sun is followed: from so many metres on, each step a little longer than the one before, to where the hills of ShadeMap.ts begin. */
@@ -90,6 +93,9 @@ export class LandShade {
   /** The next row whose turn it is. */
   private next = 0;
   private level = NaN;
+  /** Where the eye was when strips were painted last, and how many more of them have to be painted by now because it has come so far since. */
+  private readonly paintedAt = new THREE.Vector2(Infinity, 0);
+  private due = 0;
   /** Nothing of the picture is right any more. */
   private outdated = true;
   /** None of the heights that the graphics card has is right any more. */
@@ -118,20 +124,31 @@ export class LandShade {
     const climbed = !(Math.abs(ground - this.level) < LEVELS);
     if (climbed) this.level = Math.round(ground / LEVELS) * LEVELS;
     this.overhead.level = this.level;
-    this.outdated ||= jumped || climbed;
+    this.outdated ||= climbed;
     this.elsewhere ||= jumped;
   }
 
-  /** Paints the next strips, so `many` of them, or with Infinity all of it at once. After a jump, or when the level is another one, it is all of it anyway. */
+  /**
+   * Paints the next strips, so `many` of them, or with Infinity all of it at once. It is more of them if the eye has come so far that they would be too late: at high speed with few frames a second,
+   * or where the game went on without painting. After a jump, or when the level is another one, it is all of it anyway.
+   */
   paint(gl: THREE.WebGLRenderer, many: number): void {
-    const { overhead, painter, strips } = this;
+    const { overhead, painter, strips, eye, paintedAt } = this;
     const { middle, level } = painter.material.uniforms;
-    (middle!.value as THREE.Vector2).copy(this.eye).multiplyScalar(overhead.size / PERIOD.land);
+    (middle!.value as THREE.Vector2).copy(eye).multiplyScalar(overhead.size / PERIOD.land);
     level!.value = this.level;
     if (this.elsewhere) this.texture.clearUpdateRanges(); // all of them go to it, also if some more were looked up in frames that nobody painted
     this.elsewhere = false;
-    if (many === Infinity || this.outdated) strips.all(gl, painter, overhead.target, LAYERS.land);
-    else strips.paint(gl, painter, overhead.target, many, LAYERS.land);
+    this.due += (eye.distanceTo(paintedAt) / SPARE) * STRIPS;
+    paintedAt.copy(eye);
+    const now = Math.max(many, Math.floor(this.due));
+    if (this.outdated || !(now < STRIPS)) {
+      strips.all(gl, painter, overhead.target, LAYERS.land);
+      this.due = 0;
+    } else {
+      strips.paint(gl, painter, overhead.target, now, LAYERS.land);
+      this.due = Math.max(0, this.due - now);
+    }
     this.outdated = false;
   }
 

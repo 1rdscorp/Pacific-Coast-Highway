@@ -303,6 +303,10 @@ export class StartScreen {
     if (!this.rides) return;
     this.vehicles.show(this.rides);
     this.rides = this.ousted = null;
+    const { chosen } = this.modes;
+    if (!chosen) return;
+    this.turnTo(chosen.mode); // what he goes on with is what the menu shows when it opens again
+    this.actions.mode(chosen.mode);
   }
 
   /** The chosen vehicle is on its way: its card shows that until it is there. */

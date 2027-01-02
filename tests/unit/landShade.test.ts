@@ -7,7 +7,8 @@ import type { MapSection, TileData } from '../../src/map/MapSection';
 import type { RoadPath } from '../../src/map/RoadPath';
 import { sharedNumbers } from '../../src/render/sharedNumbers';
 import { LAND_SHADE_GLSL, LandShade } from '../../src/world/atmosphere/LandShade';
-import { Overhead } from '../../src/world/atmosphere/overhead';
+import { Overhead, PERIOD } from '../../src/world/atmosphere/overhead';
+import { LAND_REACH } from '../../src/world/atmosphere/ShadeMap';
 import { finestTerrain, hasMap, loadRoad, manifest, SPOT } from './helpers';
 import { functionsOf, type Value } from './runShader';
 
@@ -162,6 +163,35 @@ describe.skipIf(!hasMap)('the land beside the road', () => {
     const looks = vi.spyOn(shade, 'row' as never);
     for (let k = 0; k < 10; k++) shade.follow(road.at(2200));
     expect(looks).not.toHaveBeenCalled();
+    shade.dispose();
+  });
+
+  /** A card that notes for every row of the picture from where it has been painted last. */
+  const cardThatNotes = (shade: LandShade) => {
+    const { overhead: { target, size } } = shade as unknown as { overhead: Overhead };
+    const from = Array.from({ length: size }, () => new THREE.Vector2(Infinity, 0));
+    const gl = {
+      getRenderTarget: () => null, setRenderTarget: () => {},
+      render: (scene: THREE.Scene) => {
+        const { material } = scene.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+        const at = (material.uniforms.middle!.value as THREE.Vector2).clone().multiplyScalar(PERIOD.land / size);
+        const [first, rows] = target.scissorTest ? [target.scissor.y, target.scissor.w] : [0, size];
+        for (let k = first; k < first + rows; k++) from[k] = at;
+      },
+    } as unknown as THREE.WebGLRenderer;
+    return { gl, off: ({ x, z }: { x: number; z: number }) => Math.max(...from.map((at) => Math.max(Math.abs(at.x - x), Math.abs(at.y - z)))) };
+  };
+
+  it.each([['60 frames a second', 60, 0], ['8 frames a second', 8, 0], ['60 frames a second, of which none is painted for 20 seconds', 60, 1200]])('shows nowhere the shade of another place at 110 mph and %s', (_, frames, unpainted) => {
+    const { shade } = pictureOf(tile, road.at(1000));
+    const { gl, off } = cardThatNotes(shade);
+    for (let k = 0, s = 1000; s < 2800; k++, s += 49 / frames) {
+      shade.follow(road.at(s));
+      if (k > 300 && k < 300 + unpainted) continue;
+      shade.paint(gl, k % 4 ? 0 : 4); // as the atmosphere asks for it
+      // the picture goes round: what is in it for a place at the edge of its reach stands for that place only as long as the eye has not come further than this
+      expect(off(road.at(s)), `at ${s.toFixed(0)} m`).toBeLessThan(PERIOD.land / 2 - LAND_REACH + 49 / frames);
+    }
     shade.dispose();
   });
 

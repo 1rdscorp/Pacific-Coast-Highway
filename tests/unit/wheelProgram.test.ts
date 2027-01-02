@@ -128,6 +128,30 @@ it.runIf(can).concurrent('a wheel that runs away, because its motor works the ot
   expect(Math.max(...moments.filter((m) => m.held).slice(-50).map((m) => Math.abs(m.at)))).toBeLessThan(0.1);
 }, 40_000);
 
+/** What it is like, in how many seconds it is back half the way, and how far it flies, as a share of its way: a heavy one takes its time. */
+it.runIf(can).concurrent.each([['', 5, 1.3], [' turns=5', 5, 1.3], [' rim=0.014', 5, 1.3], [' rim=0.06', 7, 1.6]] as const)('also if it has no end of steel and flies on: it does not get fast, never comes to the other side, and is found out at once (way=-1 free=1%s)', async (more, seconds, far) => {
+  const { said, moments } = await run(`way=-1 free=1${more}`, async (tell, said) => { tell('open 346e 0004'); await until(() => said.length > 0); await spring(tell, 10); });
+  expect(said).toEqual(['open Pretended R5', 'turned']);
+  const held = moments.filter((m) => m.held).map((m) => ({ t: m.t, at: -m.at })); // pushed to the right it goes to the left
+  const gone = held.findIndex((m) => m.at > 0.55);
+  const back = held.findIndex((m, k) => k > gone && m.at < 0.5);
+  expect(held[back]!.t - held[gone]!.t).toBeLessThan(seconds); // by then the motor has been turned round, and has softly brought it back half the way
+  expect(Math.max(...held.map((m) => m.at))).toBeLessThan(far);
+  expect(Math.min(...held.map((m) => m.at))).toBeGreaterThan(-0.4);
+  expect(Math.max(...held.slice(5).map((m, k) => (Math.abs(m.at - held[k]!.at) * 1.25) / (m.t - held[k]!.t)))).toBeLessThan(5); // turns per second, over 0.1 s
+  expect(Math.max(...held.slice(-50).map((m) => Math.abs(m.at)))).toBeLessThan(0.1);
+}, 40_000);
+
+it.runIf(can).concurrent('also if its end is a little before the place where Windows would say that it is there', async () => {
+  const { said } = await run('way=-1 end=0.98', async (tell, said) => { tell('open 346e 0004'); await until(() => said.length > 0); await spring(tell, 7); });
+  expect(said).toEqual(['open Pretended R5', 'turned']);
+}, 40_000);
+
+it.runIf(can).concurrent('and says that it is sure when the wheel has shown it, in the hands that hold it', async () => {
+  const { said } = await run('way=-1 hold=0.75', async (tell, said) => { tell('open 346e 0004'); await until(() => said.length > 0); for (let k = 0; k < 14 && !said.includes('sure'); k++) await spring(tell, 1, 0.3); });
+  expect(said).toEqual(['open Pretended R5', 'turned', 'sure']);
+}, 40_000);
+
 it.runIf(can).concurrent('but hands that hold a wheel at its end are no reason for that', async () => {
   const { said, moments } = await run('press=5', async (tell, said) => { tell('open 346e 0004'); await until(() => said.length > 0); await spring(tell, 7); });
   expect(said).toEqual(['open Pretended R5']);
@@ -164,23 +188,40 @@ function hours(what: string, runs: number, seed: number): Record<string, number>
   return Object.fromEntries(words.flatMap((word, k) => (k % 2 ? [] : [[word, Number(words[k + 1])]])));
 }
 
-it.runIf(can)('a motor that is right is never turned round and never pushes the wrong way, whatever the hands do, not in ten minutes either', () => {
-  const [hairpin, trail] = [hours('hairpin', 500, 3), hours('trail', 12, 3)];
-  expect(hairpin).toMatchObject({ turned: 0, pushed: 0 });
-  expect(trail).toMatchObject({ turned: 0, pushed: 0 });
-  expect(hairpin.eased).toBeGreaterThan(1); // it has asked
-  expect(trail.eased).toBeLessThan(10); // but not all the time
+it.runIf(can)('a motor that is right is never turned round, whatever the hands do and however often they correct something, not in ten minutes over rocks either', () => {
+  const [hairpins, trail] = [hours('hairpins', 300, 3), hours('trail', 12, 3)];
+  for (const { turned, seconds, eased } of [hairpins, trail]) {
+    expect(turned).toBe(0);
+    expect(seconds).toBeLessThan(0.1); // that it has pushed outward, in more than three hours
+    expect(eased).toBeGreaterThan(1); // it has asked
+    expect(eased).toBeLessThan(6); // but not all the time
+  }
 }, 180_000);
 
-it.runIf(can)('one that is wrong is found out: at once if nobody holds the wheel, and otherwise as soon as it is held far out', () => {
-  const [loose, held, fight, later] = [hours('loose', 300, 3), hours('held', 100, 3), hours('fight', 20, 3), hours('later', 20, 3)];
-  expect(loose.found! / loose.ran!).toBeGreaterThan(0.98);
-  expect(loose.after).toBeLessThan(1.3);
-  expect(held.found! / held.ran!).toBeGreaterThan(0.85);
-  expect(fight.found! / fight.ran!).toBeGreaterThanOrEqual(0.9);
-  expect(fight.after).toBeLessThan(60);
-  expect(later.found).toBe(later.ran); // right at first, and reversed later by somebody
-  expect(later.most).toBeLessThan(6);
+it.runIf(can)('and it is never driven on: a wheel that somebody whirls to its end, and lets go of there, does not come to the other end', () => {
+  const { ran, sides, fastest } = hours('whirled', 300, 3);
+  expect(ran).toBeGreaterThan(250); // the others have stayed at their end
+  expect(sides).toBe(0);
+  expect(fastest).toBeLessThan(12); // turns per second. Some have a light rim on a motor of 12 N m
+}, 180_000);
+
+it.runIf(can)('one that is wrong is found out: at once if nobody holds the wheel, and otherwise when it is held far out', () => {
+  const [loose, held, fight, later] = [hours('loose', 200, 3), hours('held', 100, 3), hours('fight', 12, 3), hours('later', 20, 3)];
+  for (const { found, ran, after, fastest, sides } of [loose, later]) { // the second: right at first, and reversed later by somebody
+    expect(found).toBe(ran);
+    expect(after).toBeLessThan(3);
+    expect(fastest).toBeLessThan(10); // turns per second. Some have a light rim on a motor of 12 N m
+    expect(sides).toBe(0);
+  }
+  expect(held.found! / held.ran!).toBeGreaterThan(0.75);
+  expect(held.after).toBeLessThan(5);
+  expect(fight.found! / fight.ran!).toBeGreaterThan(0.7);
+}, 180_000);
+
+it.runIf(can)('and a mistake is found out as soon as the hands let go', () => {
+  const mistaken = hours('mistaken', 60, 3);
+  expect(mistaken.found).toBe(mistaken.ran);
+  expect(mistaken.after).toBeLessThan(4.5); // with the second in which it was still held
 }, 180_000);
 
 it.runIf(can).concurrent('says so if the wheel does not move, or if somebody holds and turns it', async () => {

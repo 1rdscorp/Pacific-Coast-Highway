@@ -76,6 +76,8 @@ export class MapSection {
   /** Every tile that exists, loaded or not. */
   readonly refs = new Map<string, TileRef>();
   private readonly tiles = new Map<string, TileData>();
+  /** The finest tile that somebody asked for last. The next place is mostly on it as well, and the key of a tile is a new string every time. */
+  private last: TileData | null = null;
   private readonly packs: PackState[];
   private readonly workers: Worker[] = [];
   private readonly jobs = new Map<number, { worker: Worker; pack: PackState; resolve: (t: WorkerTile[]) => void; reject: (e: Error) => void }>();
@@ -170,11 +172,15 @@ export class MapSection {
 
   /** The most detailed loaded tile covering a map position. */
   finestTile(x: number, z: number, from = 0): TileData | undefined {
+    const { last } = this;
+    if (last && !from && x >= last.x0 && z >= last.z0 && x < last.x0 + last.size && z < last.z0 + last.size) return last;
     const { cells, levels } = this.manifest.terrain;
     for (let l = from; l < levels; l++) {
       const size = cells << l;
       const t = this.tiles.get(tileKey(l, Math.floor(x / size), Math.floor(z / size)));
-      if (t) return t;
+      if (!t) continue;
+      if (!l) this.last = t;
+      return t;
     }
     return undefined;
   }
@@ -321,6 +327,7 @@ export class MapSection {
       const t = this.tiles.get(key);
       if (!t) continue;
       this.tiles.delete(key);
+      if (t === this.last) this.last = null;
       this.events.emit('remove', t);
       t.photo?.close();
     }

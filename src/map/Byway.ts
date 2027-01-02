@@ -42,6 +42,8 @@ export class Byway extends RoadPath {
   net: TrailGrid | null = null;
   /** A square around it, and a little more, map metres. */
   private readonly box = { x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity };
+  /** Where on the other road a place lies: used again, because heights are asked for hundreds of times in a frame. */
+  private readonly there = { s: 0, d: 0, distance: 0 };
 
   constructor(info: BywayInfo, channels: Record<RoadChannel, Float32Array>, private readonly from: RoadPath, private readonly highway: RoadPath) {
     super(channels, info.road.spacing, info.road.verge);
@@ -74,7 +76,7 @@ export class Byway extends RoadPath {
     const other = this.other(s);
     if (!other) return own;
     const p = this.at(s, here);
-    const at = other.locate(p.x - p.tz * d, p.z + p.tx * d, 30);
+    const at = other.locate(p.x - p.tz * d, p.z + p.tx * d, 30, this.there);
     if (!at) return own;
     const across = Math.abs(at.d);
     const share = 1 - smoothstep(0, this.joins ? JOINS : FORKS, across - other.edge(at.s, at.d));

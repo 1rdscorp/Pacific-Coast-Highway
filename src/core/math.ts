@@ -11,6 +11,14 @@ export const MPS_TO_MPH = 2.2369362920544;
 export const M_TO_FT = 3.280839895;
 export const METRES_PER_MILE = 1609.344;
 
+/** The same as Math.hypot(a, b) to the last bit, where that is asked thousands of times in a frame: browsers make an object for each number that goes in or comes out there, and take longer. */
+export function hypot(a: number, b: number): number {
+  const most = Math.max(Math.abs(a), Math.abs(b));
+  if (!most) return 0;
+  const p = a / most, q = b / most;
+  return Math.sqrt(p * p + q * q) * most;
+}
+
 /** Small, fast, repeatable random numbers (Mulberry32 by Tommy Ettinger, public domain). For those that belong to a place or a thing see dice.ts. */
 export function random(seed: number): () => number {
   let a = seed >>> 0;

@@ -5,6 +5,8 @@
  * Each rigid part of the vehicle has a patch of its own, which bends with the ground. How dark it is where comes from a small
  * picture that softShade.ts works out once. Where the patches of a tractor and its trailer overlap, both arrive at the same
  * darkness, and each spot is painted only by the one whose body is nearer.
+ *
+ * The picture follows the vehicle in every frame. The patch under it lies still on the ground until the vehicle has moved a little, because it takes time to ask how high the ground is in so many places.
  */
 import * as THREE from 'three';
 import { clamp, lerp, smoothstep } from '../core/math';
@@ -32,6 +34,11 @@ const BENDS = { across: 5, along: 9, metres: 1.7 };
  * patch, bright and with sharp edges. To ask for the height of a place takes time, so everywhere else there are few.
  */
 const ON_TRAIL = { across: 13, along: 25, lift: 0.03 };
+/**
+ * The patches are laid anew when one end of a body has moved so far over the ground, or so far up or down, metres. Either makes a difference of a hundredth of the darkness: to the rim of the picture,
+ * which comes to lie beside the patch, or to all of it, which fades with the height. And they are laid anew after so many frames in any case, because finer land may have arrived.
+ */
+const LIES_STILL = { over: 0.05, up: 0.02, frames: 10 };
 /** One patch goes over into the other within this distance of where both bodies are equally far away, metres. */
 const MELTS = 0.15;
 /** A body that has tipped over lies flat on the ground, dark up to its edge. It counts as lying as its side points down this much, 1 being straight down. */
@@ -99,6 +106,8 @@ interface Patch {
   /** Height of the road that the body would stand or lie on, under its middle, and how that rises along it. */
   road: number;
   rise: number;
+  /** All of that as it was when it was spread over the ground. */
+  laid: { place: THREE.Vector4; road: number; rise: number };
   /** What it is spread out of: one with few places where it bends, and one with many, unless it belongs to a truck with a trailer. */
   coarse: Sheet;
   fine: Sheet | null;
@@ -107,6 +116,8 @@ interface Patch {
 
 export class SoftShadow {
   private readonly patches: Patch[];
+  /** Frames since they were laid. */
+  private age = 0;
 
   /** `strength` is how dark it is where no light gets to at all, 0 to 1. */
   constructor(
@@ -134,19 +145,24 @@ export class SoftShadow {
       mesh.matrixAutoUpdate = false;
       mesh.frustumCulled = false;
       scene.add(mesh);
-      return { body, picture, looks, road: 0, rise: 0, coarse, fine, mesh };
+      return { body, picture, looks, road: 0, rise: 0, laid: { place: new THREE.Vector4(Infinity), road: 0, rise: 0 }, coarse, fine, mesh };
     });
   }
 
   /** Once per frame, after the vehicle has been moved. */
   update(): void {
     this.patches.forEach(follow);
+    if (++this.age < LIES_STILL.frames && this.patches.every(liesStill)) return;
+    this.age = 0;
     this.patches.forEach((p, k) => this.lay(p, this.patches[k ? 0 : 1] ?? p));
   }
 
   /** Spreads a patch over the ground. */
   private lay(own: Patch, next: Patch): void {
-    const { mesh, road, rise } = own;
+    const { mesh, road, rise, laid } = own;
+    laid.place.copy(own.looks.place);
+    laid.road = road;
+    laid.rise = rise;
     const { x, y: z, z: east, w: south } = own.looks.place;
     const fine = own.fine && this.ground.onTrail(this.origin.toMapX(x), this.origin.toMapZ(z)) ? own.fine : null;
     const { geometry, flat } = fine ?? own.coarse;
@@ -156,8 +172,8 @@ export class SoftShadow {
     const near = geometry.getAttribute('near') as THREE.BufferAttribute;
     mesh.visible = false;
     for (let k = 0; k < corners.count; k++) {
-      const [left, ahead] = [flat.getX(k), flat.getZ(k)];
-      const [dx, dz] = [east * ahead + south * left, south * ahead - east * left];
+      const left = flat.getX(k), ahead = flat.getZ(k);
+      const dx = east * ahead + south * left, dz = south * ahead - east * left;
       const h = this.ground.height(this.origin.toMapX(x + dx), this.origin.toMapZ(z + dz), road + 1);
       corners.setXYZ(k, dx, Math.max(h - road, rise * ahead - GONE_AT) + lift, dz);
       near.setXY(k, reaches(own, x + dx, z + dz, h), reaches(next, x + dx, z + dz, h));
@@ -201,6 +217,12 @@ function follow(p: Patch): void {
   p.looks.lies = lies;
   p.looks.place.set(at.x, at.z, forward.x / level, forward.z / level);
   p.looks.size.z = lerp(width, height, lies) / 2;
+}
+
+/** Whether a body has hardly moved since its patch was laid. */
+function liesStill({ looks: { place, size }, road, rise, laid }: Patch): boolean {
+  const over = Math.abs(place.x - laid.place.x) + Math.abs(place.y - laid.place.y) + size.y * (Math.abs(place.z - laid.place.z) + Math.abs(place.w - laid.place.w));
+  return over < LIES_STILL.over && Math.abs(road - laid.road) + size.y * Math.abs(rise - laid.rise) < LIES_STILL.up;
 }
 
 /** 1 where the ground is as close to a body as a road, 0 where it is out of reach. */

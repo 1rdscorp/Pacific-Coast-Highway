@@ -3,7 +3,7 @@
  * lays a wire to it into the page, `window.pchDesktop`. Here the wishes of the vehicle become lines for that wire, one per frame.
  *
  * Which way a motor pushes is not the same for every wheel, and a wheel that is pushed the wrong way runs off by itself. So nothing is pushed until the game has tried it out once:
- * the button for that is on the page Wheel of the controls. What it has found is kept.
+ * the button for that is on the page Wheel of the controls. What it has found is kept. When that is no longer true the small program finds it out by itself, and that is kept as soon as it is sure.
  */
 import { PHYSICS } from '../config/physics';
 import { clamp } from '../core/math';
@@ -51,7 +51,10 @@ export class WheelForce {
   /** The wheel that is held, or looked for. */
   private id: string | null = null;
   private slack = true;
+  /** The program turns round by itself what it is told: what is kept has changed since it opened the wheel. */
   private turnedRound = false;
+  /** It has turned the motor round, and is not sure yet whether that was right. */
+  private unsure = false;
   /** What there is, and what is just being counted. */
   seen: readonly Seen[] = [];
   private counting: Seen[] = [];
@@ -86,7 +89,7 @@ export class WheelForce {
     if (numbers && wheel.id !== this.id) {
       this.id = wheel.id;
       this.motor = 'looking';
-      this.turnedRound = false;
+      this.turnedRound = this.unsure = false;
       this.trouble = null;
       wire.tell(`open ${numbers[1]} ${numbers[2]} ${this.controls.device(wheel.id).pushed ?? 0}`);
     }
@@ -120,18 +123,17 @@ export class WheelForce {
     this.ring = this.lasts = RIM.hit.seconds / 2;
   }
 
-  /** The motor pushes the other way round than was believed. */
+  /** The motor pushes the other way round than was believed: keeps that. */
   private flip(): void {
     const { way } = this;
     if (this.id && way) this.controls.setDevice(this.id, { motor: way === 1 ? -1 : 1 });
-    this.turnedRound = !this.turnedRound;
   }
 
   /** The player says so: for a wheel that runs away from the middle instead of coming back. */
   reverse(): void {
-    if (this.motor !== 'ready' || !this.id) return;
-    const { way } = this;
-    this.controls.setDevice(this.id, { motor: way === 1 ? -1 : 1 });
+    if (this.motor !== 'ready') return;
+    if (this.unsure) [this.unsure, this.turnedRound] = [false, !this.turnedRound]; // the program has just turned it round: that was the mistake, and what is kept was right
+    else this.flip();
   }
 
   /** Shakes the wheel for a moment, so that the player can feel that it works. */
@@ -143,7 +145,7 @@ export class WheelForce {
   tryOut(): void {
     if (!this.wire || this.motor === 'none' || this.motor === 'looking' || this.motor === 'trying') return;
     this.motor = 'trying';
-    this.turnedRound = false;
+    this.turnedRound = this.unsure = false;
     this.trouble = null;
     this.wire.tell('slack');
     this.slack = true;
@@ -182,8 +184,11 @@ export class WheelForce {
       if (this.id && (found === 1 || found === -1)) this.controls.setDevice(this.id, { motor: found, pushed: Number(rest[1]) || 0 });
       else this.trouble = rest[0] === 'busy' ? 'busy' : 'still';
       this.motor = this.way ? 'ready' : 'new';
-    } else if (word === 'turned') this.flip(); // the program has turned round by itself, and knows it until it opens the wheel anew
-    else if (word === 'error') {
+    } else if (word === 'turned') this.unsure = !this.unsure; // the program has turned it round by itself, or back again, and knows it until it opens the wheel anew
+    else if (word === 'sure' && this.unsure) {
+      [this.unsure, this.turnedRound] = [false, !this.turnedRound];
+      this.flip();
+    } else if (word === 'error') {
       if (TAKEN.includes(rest[0] ?? '')) this.trouble = 'taken';
       console.warn(`The steering wheel's motor: ${news}`);
     }

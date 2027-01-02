@@ -49,7 +49,7 @@ faster than you let go. So far all this has only been tried with a pretended whe
 | It does | What helps |
 |---|---|
 | nothing at all, though Forza Horizon can move the wheel | Turn off **Horizon compatibility mode** in MOZA Pit House. It is made for Forza, and keeps the force of all other games from the wheel |
-| run to one side by itself instead of coming back | Click **Reverse it** under **Change controls**, **Wheel and pedals**. Mostly the game notices that by itself, a second or two after the wheel has come to its end. It comes from a profile in Pit House that turns the force round |
+| run to one side by itself instead of coming back | Let go of it. The game notices that by itself, two or three seconds after the wheel has run away, and from then on it comes back. If it does not: **Reverse it** under **Change controls**, **Wheel and pedals**. It comes from a profile in Pit House that turns the force round |
 | nothing at all | Click **Feel it** in the menu: the wheel has to shake. Close other games: a motor belongs to one program alone. Look in the wheel's own software whether its strength is at 0 |
 | feel too light or too heavy | **Stiffness** under **Change controls**, **Wheel and pedals** |
 | hardly shake on the yellow line or on gravel | Raise **Road feel**, and in MOZA Pit House "Road Sensitivity" to 8 or more: with a low number it swallows what the game sends |
@@ -85,9 +85,18 @@ Drive, lockers, tire pressure and the winch are the ones you will miss first. Wh
 ### What keeps it safe
 
 The motor is driven by a small program beside the game, `wheel-feedback.exe`. It never pushes before the direction has been tried out. It begins softly, and no force changes suddenly. It goes slack within
-half a second when the game stops talking to it, whatever the reason, when you switch to another window, and at the end. A wheel that spins by itself is not driven any further, and one that has run to its end,
-because the force goes the wrong way round, is turned round by the program. To tell it from a wheel that you hold in a tight bend, the program lets go for about a tenth of a second the first few times that you
-do that: the wheel gets light for a moment, and that is no fault. Still: keep your thumbs out of the spokes, and children and loose sleeves away from a strong wheel.
+half a second when the game stops talking to it, whatever the reason, when you switch to another window, and at the end. A wheel that spins by itself is not driven any further, also when it spins outward because
+the force goes the wrong way round. Such a wheel hardly gets faster than four turns a second, and two or three seconds after it has run away the program turns the force round and brings it back.
+
+To tell such a wheel from one that you hold in a tight bend, the program asks the wheel, and that can be felt:
+
+- The first two or three times that you hold it still beyond about 250 degrees, it gets light for a tenth of a second.
+- If you press it against its very end, it pushes your way for a third of a second, twice at first and then every few seconds for as long as you press.
+- Once the program has turned the force round, it does the same in the next bends, also at small angles, until it is sure. Only then the game remembers it for the next time.
+
+That is no fault. If you hold on to a wheel with the force the wrong way round, it is found out in a tight bend, often within ten seconds; if your hands move a lot, or the wheel shakes in them, it can take
+much longer. Letting go is the quickest way. All this has only been tried with pretended wheels, thousands of them. Still: keep your thumbs out of the spokes, and children and loose sleeves away from a strong
+wheel.
 
 ## If the picture stands still
 

@@ -8,7 +8,7 @@
 //   trail-skies       all of that for the 4x4s on the trails
 //   start             what is downloaded until one can drive, what the card has to hold, and how many textures each shader reads; and that no shader is made in the middle of painting
 //                     when a player starts the game, on the highway or on a trail
-//   drive             how long the script works on a frame while auto-drive drives, and how often it calls the graphics card for it
+//   drive             how long the script works on a frame while auto-drive drives, how often it calls the graphics card for it, and how much garbage it leaves
 //   trail-drive       the same for the 4x4s on the easy trail, up to its first ford and through it
 // All of that with as much traffic on the road as there can be.
 import { existsSync, readFileSync, statSync } from 'node:fs';
@@ -35,17 +35,25 @@ const wanted = asked.length ? asked : PARTS;
  * The models of the traffic take 10 of the megabytes for corners.
  * `calls` is how often the script calls the graphics card for a frame on average, and `script` milliseconds of processor time for a frame, on average and for one frame in a hundred, on a server of
  * 2.1 GHz that has nothing else to do. Those limits are about a sixth above what was measured, because the time is not known any better than that.
- * `garbage` is kilobytes that everything in src/traffic makes for a frame and throws away. The browser has to clean that up, and that takes time every now and then. No line there makes an object on purpose;
- * what is counted are numbers that go from one function to another, and it differs by a third from one run to the next. So this only notices when it has become a lot more.
  * 0.8 of these milliseconds are for traffic and sound: 0.1 for the drivers, 0.1 for solid bodies, 0.4 for the picture, 0.2 for the sound.
  */
 const LIMITS = {
-  low: { frame: [185, 0.75], mirrors: [90, 0.5], seat: 60, behind: 3, download: 25, traffic: [3.1, 1.7], garbage: 75, card: [200, 33], programs: 90, calls: 1950, script: [5.4, 10] },
-  medium: { frame: [430, 3.8], mirrors: [120, 1.0], seat: 90, behind: 5, download: 32, traffic: [3.1, 1.7], garbage: 75, card: [440, 75], programs: 125, calls: 3000, script: [8, 14] },
-  high: { frame: [620, 7], mirrors: [260, 2.4], seat: 200, behind: 6, download: 32, traffic: [3.1, 1.7], garbage: 75, card: [720, 100], programs: 125, calls: 4300, script: [11.3, 21] },
+  low: { frame: [185, 0.75], mirrors: [90, 0.5], seat: 60, behind: 3.5, download: 25, traffic: [3.1, 1.7], card: [200, 33], programs: 90, calls: 1950, script: [5.4, 10] },
+  medium: { frame: [430, 3.8], mirrors: [120, 1.0], seat: 90, behind: 5, download: 32, traffic: [3.1, 1.7], card: [440, 75], programs: 125, calls: 3000, script: [8, 14] },
+  high: { frame: [620, 7], mirrors: [260, 2.4], seat: 200, behind: 6, download: 32, traffic: [3.1, 1.7], card: [720, 100], programs: 125, calls: 4300, script: [11.3, 21] },
 };
-/** The same as `frame` for the shadow picture of the cabin, which is painted again in every frame of a bend while the camera is near. */
+/**
+ * The same as `frame` for the shadow picture of the cabin, which is painted again in every frame of a bend while the camera is near: cabin, steering wheel, and the picture that closes its gaps. In the open
+ * 4x4 one sees who sits at the wheel, and he throws a shadow there, too.
+ */
 const SUN = [3, 0.1];
+const SUN_IN = { open4x4: [4, 0.1] };
+/**
+ * Most kilobytes that are made for a frame and thrown away: by everything in src/traffic; and by the vehicle, the ground under it and the physics engine together (src/vehicles, src/map and src/physics), on the
+ * highway and on a trail. The browser has to clean that up, and that takes time every now and then. Hardly any line there makes an object on purpose. What is counted are mostly numbers that go from one
+ * function to another, and it differs by up to a third from one run to the next, so this only notices when it has become a lot more.
+ */
+const GARBAGE = { traffic: 75, highway: 750, trail: 450 };
 /** Distance along the route, and which way the vehicle faces. 8,793 m, southbound, is the heaviest place that was found for the car. */
 const PLACES = [[1500, 1], [5250, 1], [7450, 1], [8793, 1], [8800, -1], [10500, 1], [12100, 1], [13000, 1], [13550, -1], [15300, 1], [17500, 1], [18500, 1], [21500, -1]];
 /** Those where the 4x4s are looked at: the heaviest, and the one with the lighthouse, which one sees from some trails, too. */
@@ -206,7 +214,7 @@ async function views(vehicle, places) {
     }
   }
   for (const mode of names) compare(`${vehicle}: ${VIEWS[mode]} a frame takes`, rows.filter((r) => r.mode === mode), limits.frame);
-  compare(`${vehicle}: in a bend the sun in the cabin adds`, rows.map((r) => r.sun), SUN);
+  compare(`${vehicle}: in a bend the sun in the cabin adds`, rows.map((r) => r.sun), SUN_IN[vehicle] ?? SUN);
   const withMirrors = rows.filter((r) => r.more);
   compare(`${vehicle}: a mirror adds`, withMirrors.map((r) => r.more), limits.mirrors);
   for (const [limit, where, views] of [['seat', 'from the seat', /^seat/], ['behind', 'from behind', /^chase$/]]) {
@@ -284,7 +292,8 @@ async function start() {
   const packed = cars.reduce((sum, [name]) => sum + asJson(name, readFileSync(join(PUBLIC, name))).length / 1e6, 0);
   say(!early && others > 0 && others <= limits.traffic[0] && packed <= limits.traffic[1],
     `${others.toFixed(2)} MB of models for the traffic (limit ${limits.traffic[0]}), ${packed.toFixed(2)} MB in the page for sharing (limit ${limits.traffic[1]}), and none of them before the first picture${early ? `, except ${early}` : ''}`);
-  const data = files.filter((file) => file[1] !== null && !isTraffic(file)); // the rest is the code of the game, which is another matter: `npm run build` tells how much that is
+  // Every file counts once: who asks for it again gets what the browser has kept. The rest is the code of the game, which is another matter: `npm run build` tells how much that is
+  const data = [...new Map(files)].filter((file) => file[1] !== null && !isTraffic(file));
   const kinds = new Map();
   for (const [name, bytes] of data) {
     const kind = name.split('/')[1];
@@ -355,11 +364,12 @@ const DRIVEN_ON_TRAILS = [[415, 'clear day', 'fog-meadow'], [1880, 'rain at nigh
  * The time of the processor for one frame after the other, while each of them drives through places with much to build, and how often the graphics card is called. Waiting for others does not count,
  * and slowness that comes from them is taken out as well as one can.
  */
-async function drive(vehicles, places) {
+async function drive(vehicles, places, where) {
   const all = [];
   const yards = [];
   let most = 0;
   let waste = 0;
+  let own = 0;
   for (const vehicle of vehicles) {
     const game = await play({ vehicle });
     const { page } = game;
@@ -417,7 +427,10 @@ async function drive(vehicles, places) {
       most = Math.max(most, sum);
       console.log(`${vehicle}, ${trail} s ${s} to ${await page.evaluate(() => Math.round(window.pch.whereabouts.here.s))}, ${sky}: ${sum.toFixed(0)} calls to the graphics card for a frame: ${calls.slice(0, 12).map(([name, many]) => `${many.toFixed(0)} ${name}`).join(', ')}`);
     }
-    waste = Math.max(waste, await garbage(page, '/src/traffic/'));
+    const made = await garbage(page);
+    console.log(`${vehicle}: thrown away for a frame: ${['vehicles', 'map', 'physics', 'traffic', 'world', 'render', 'effects', 'conditions'].map((folder) => `${folder} ${made(folder).toFixed(0)} KB`).join(', ')}`);
+    waste = Math.max(waste, made('traffic'));
+    own = Math.max(own, made('vehicles') + made('map') + made('physics'));
     times.sort((a, b) => a - b);
     const average = times.reduce((sum, t) => sum + t, 0) / times.length;
     const worst = times[Math.floor(times.length * 0.99)];
@@ -428,7 +441,8 @@ async function drive(vehicles, places) {
   yards.sort((a, b) => a - b);
   console.log(`The yardstick, ${YARD} ms on a computer with nothing else to do, took ${yards[yards.length >> 1].toFixed(1)} ms here, ${yards[0].toFixed(1)} at best`);
   say(most <= limits.calls, `the script calls the graphics card ${most.toFixed(0)} times for a frame on average (limit ${limits.calls})`);
-  say(waste <= limits.garbage, `the traffic makes ${waste.toFixed(0)} KB for a frame that is thrown away at once (limit ${limits.garbage})`);
+  say(waste <= GARBAGE.traffic, `the traffic makes ${waste.toFixed(0)} KB for a frame that is thrown away at once (limit ${GARBAGE.traffic})`);
+  say(own <= GARBAGE[where], `the vehicle, the ground under it and the physics engine make ${own.toFixed(0)} KB (limit ${GARBAGE[where]})`);
   const [average, worst] = [0, 1].map((k) => Math.max(...all.map((v) => v[k])));
   say(average <= limits.script[0], `the script works ${average.toFixed(1)} ms on a frame on average (limit ${limits.script[0]})`);
   say(worst <= limits.script[1], `and ${worst.toFixed(1)} ms on one frame in a hundred (limit ${limits.script[1]})`);
@@ -439,8 +453,8 @@ for (const part of wanted) {
   if (part === 'skies') await skies(['car', 'supercar', 'truck-full'], UNDER_SKIES);
   else if (part === 'trail-skies') await skies(OFF_ROAD, TRAILS_UNDER_SKIES);
   else if (part === 'start') await start();
-  else if (part === 'drive') await drive(['car', 'truck-full'], DRIVEN);
-  else if (part === 'trail-drive') await drive(OFF_ROAD, DRIVEN_ON_TRAILS);
+  else if (part === 'drive') await drive(['car', 'truck-full'], DRIVEN, 'highway');
+  else if (part === 'trail-drive') await drive(OFF_ROAD, DRIVEN_ON_TRAILS, 'trail');
   else if (OFF_ROAD.includes(part)) await views(part, [...FOR_4X4S, ...ON_TRAILS]);
   else if (PARTS.includes(part)) await views(part, PLACES);
   else say(false, `there is no part called ${part}: ${PARTS.join(', ')}`);

@@ -186,7 +186,7 @@ export function helpPages(attribution: string[], change: () => void): Page[] {
           steps('Stop, shift to 4L, then use the lockers.', 'Put a tire on the rock, not the middle of the vehicle.', 'Hold the gas steadily, slower than a walk. In 4L a light foot holds the speed by itself.')),
         section('Steep hills',
           el('p', {}, 'Go straight up and down. If you do not make it, do not turn around: back down in reverse.'),
-          el('p', {}, ...withKeys('Going down, {hillDescent} in 4L keeps your speed as soon as you let go of both pedals.'))),
+          el('p', {}, ...withKeys('Going down in 4L, {hillDescent} keeps your speed once you let go of both pedals. To back up there, stop, press {shiftDown}, then give gas.'))),
         section('Water',
           el('p', {}, 'Go through at a walk, without stopping. No creek here is too deep. Just after it the brakes are weak.')),
         section('The winch',

@@ -95,7 +95,7 @@ export class FourByFour {
     this.descent = new HillDescent(descent, this.dash);
     this.pressure = new TirePressure(pressure, wheels, this.dash);
     this.swayBar = swayBar ? new SwayBar(n.suspension.front.antiRollBar, [fl, fr], this.dash) : null;
-    this.traction = new CrawlTraction(TRACTION, wheels, n.offroad!.againstSpin);
+    this.traction = new CrawlTraction(TRACTION, chassis, n.offroad!.againstSpin);
     this.advice = new OffroadAdvice(say);
     const between = { front: [fl, fr], rear: [rl, rr] } as const;
     this.plates = new SkidPlates(physics, body, chassis, ctx.ground, steel.map(({ collider, axle, aside = 0 }) => ({ collider, axle: axle ? between[axle] : null, aside })), skidPlates, noises);
@@ -154,9 +154,10 @@ export class FourByFour {
     this.swayBar?.tick(dt, low, forward);
     this.tilt(dt);
     feet.creeps = low;
+    feet.descends = descent.on;
     stability.rests = low;
     stability.crawls = driveline.four && Math.abs(forward) < TRACTION.below;
-    this.traction.watch(dt, forward, pulling && driveline.four, driveline.locked.rear, stability.help.add as number[]);
+    this.traction.watch(dt, pulling && driveline.four ? way : 0, driveline.locked.rear, stability.help.add as number[]);
     brakes.wet = this.wading.brakes;
     brakes.locks = dash.rearLocked && !n.offroad!.lockers.antiLock; // both wheels of the axle would be let go together
     const rolls = (wheels.reduce((sum, w) => sum + w.spin, 0) / wheels.length) * wheels[0]!.rolling;

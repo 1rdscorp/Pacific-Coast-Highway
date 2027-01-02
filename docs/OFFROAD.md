@@ -18,14 +18,18 @@ The keys are those that the game begins with. On a gamepad hold the left bumper:
 
 Every run in Off-Road and every start on a trail begins in 4H with full tires, so the first press of V, standing still, gives 4L. Everywhere else a 4x4 begins in 2H.
 
-Some things happen by themselves. In 4L stability control rests, and the front sway bar of the open 4x4 lets go below 14 mph, so that its axle can follow the rocks (it closes again above 18 mph). In 4H and 4L a wheel that spins at a crawl is braked, and the other side gets a little push: enough on the level, but no locker. As long as no axle is locked the computer also holds the engine back until all wheels grip again. So speed does not replace lockers: whoever charges at deep holes in 4H ends up there with hardly any power. Once a locker is in, the engine is left to the driver. The stability key does not change any of this. While the rear axle of the SUV is locked its anti-lock brakes rest, as in real ones. Auto-drive chooses the drive itself: 2H on the highway, 4H on the easy trail. To get out of 4L it stops for a moment.
+Some things happen by themselves. In 4L stability control rests, and the front sway bar of the open 4x4 lets go below 14 mph, so that its axle can follow the rocks (it closes again above 18 mph). In 4H and 4L a wheel that spins at a crawl is braked, and the other side gets a little push: enough on the level, but no locker. What counts is the ground under each wheel, so the outer wheels may turn faster in a tight bend. As long as no axle is locked the computer also holds the engine back until all wheels grip again. So speed does not replace lockers: whoever charges at deep holes in 4H ends up there with hardly any power. Once a locker is in, the engine is left to the driver. The stability key does not change any of this. While the rear axle of the SUV is locked its anti-lock brakes rest, as in real ones. Auto-drive chooses the drive itself: 2H on the highway, 4H on the easy trail. To get out of 4L it stops for a moment.
 
 Whoever lets the brake go in 4L creeps off, at 1.8 mph in the SUV and 0.9 in the open 4x4. The throttle then asks for a pace, not for power: half way down for 4 mph, and the engine gives what it takes to keep that,
 on the level as up a ledge. So with the keys it is enough to hold the throttle key down: for the first four seconds the vehicle only crawls, and then it gets faster. Where it would roll back the brakes hold it until
 the engine pulls hard enough.
 
-To back up, stop, then press the brake again and hold it, as everywhere else. That the vehicle creeps off between the two does not matter, as long as it does not take more than two seconds: the brake stops it again, and then it
+To back up, stop, then press the brake again and hold it, as everywhere else (with a steering wheel: the left paddle, then gas).
+That the vehicle creeps off between the two does not matter, as long as it does not take more than two seconds: the brake stops it again, and then it
 goes backward. A brake that has not been let go since the stop only holds the vehicle, however hard you press it.
+
+Down a hill steeper than 10%, and anywhere with hill descent control on, the brake only stops and holds a vehicle that has rolled, however little. So you can come down bit by bit: brake, let it roll, brake again. To back up there,
+stop and press Q with the brake still down (X on a gamepad, the left paddle of a steering wheel), which selects reverse. Then give gas, and the brakes let go when the engine pulls.
 
 What helps where:
 
@@ -102,7 +106,7 @@ What both do off the road, and what is known of real ones of their kind. "Ours":
 | Ramp travel index, sway bar let go | no such bar | | 940 | 850 to 950 |
 | The same, connected | 540 | 470 to 560 | 720 | ours |
 | Highest square ledge, axles locked | 15.5 in (0.40 m) | ours | 14.5 in (0.37 m) | ours |
-| Crossed axles (one front and the opposite rear wheel in the air) | up 6%, not 10%. With the rear locker up 30% | no test found | on the level, not up 3%. With the rear locker up 30%, with both up 50% | no test found |
+| Crossed axles (one front and the opposite rear wheel in the air), tires at 22 psi | up 6%, not 10%. With the rear locker up 30% | no test found | on the level, not up 3%. With the rear locker up 30%, with both up 50% | no test found |
 
 The ramp travel index says how far an axle can twist: how far one front wheel gets up a ramp of 20 degrees before another wheel lifts, in thousandths of the wheelbase.
 

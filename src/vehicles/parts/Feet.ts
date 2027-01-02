@@ -38,7 +38,9 @@ const ROLLS_BACK = 0.12;
 const ROCKING = 0.5;
 /** In the low range it creeps off when the brake is let go. For no longer than this, seconds, that still belongs to the stop before. */
 const SAME_STOP = 2.3;
-/** There a foot on the brake often holds the vehicle on a hill, harder now and softer then. Only further up than this it has been let go. */
+/** But not where the nose points down by more than this, metres per metre: brake, roll a little and brake again is how one comes down a steep hill, and nobody wants to go back up it. */
+const STEEP = 0.1;
+/** In the low range a foot on the brake often holds the vehicle on a hill, harder now and softer then. Only further up than this it has been let go. */
 const LET_GO = 0.05;
 
 export class Feet {
@@ -49,6 +51,8 @@ export class Feet {
   holding = false;
   /** In the low range of a 4x4 it does not: as soon as the brake is let go the vehicle creeps off, which is how one climbs over rocks. Only where it would roll back instead, the brakes catch it. */
   creeps = false;
+  /** Hill descent control is on: then too the brake only makes it slower. */
+  descends = false;
   private standing = true;
   /** The brake has been let go since the vehicle stopped. Pressing it again then means: go backwards. For how long it has been, seconds. */
   private released = true;
@@ -145,7 +149,7 @@ export class Feet {
     if (this.standing) this.crept = 0;
     else if (!firm) this.crept += dt;
     if (this.standing) this.released ||= this.creeps ? input.brake < LET_GO : !firm;
-    else this.released &&= this.creeps && !go && this.crept < SAME_STOP; // it has crept off, and the brake only stops it again
+    else this.released &&= this.creeps && !go && !this.descends && chassis.slope > -STEEP && this.crept < SAME_STOP; // it has crept off, and the brake only stops it again
     this.pressed = this.standing && firm && this.released ? this.pressed + dt : 0;
     if (!this.standing) return;
     if (go) {

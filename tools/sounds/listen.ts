@@ -118,7 +118,9 @@ class Plan {
     const pilot = game.autopilot!;
     this.drives = pilot.drive;
     game.cameras!.mode = view;
+    game.vehicle!.setUp?.('2H');
     game.setAutodrive(true);
+    pilot.shifts = false; // from here on the lever is moved by the plan
     pilot.drive = (x, z, heading, speed, out) => {
       this.drives.call(pilot, x, z, heading, speed, out);
       this.pedals(speed * 2.237, out);
@@ -190,7 +192,7 @@ class Plan {
 
   end(): void {
     delete (this.game.input as { horn?: boolean }).horn;
-    this.game.autopilot!.drive = this.drives;
+    Object.assign(this.game.autopilot!, { drive: this.drives, shifts: true });
     this.game.setAutodrive(false);
   }
 }

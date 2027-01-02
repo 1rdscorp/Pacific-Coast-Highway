@@ -1,8 +1,8 @@
 /**
  * Casts many short rays in a tick and leaves little behind for the garbage collector.
  *
- * `World.castRayAndGetNormal` makes half a dozen objects for every ray. Here the vectors go straight to the engine and are used again. It asks the same function of the engine, in the same way. One
- * object is left for every ray that meets something: the engine wraps its answer in it, and has the garbage collector watch over that, which is a third of what driving on a trail leaves behind.
+ * `World.castRayAndGetNormal` makes half a dozen objects for every ray. Here the vectors go straight to the engine and are used again. It asks the same function of the engine, in the same way. What the
+ * engine wraps its answer in is one and the same object every time: see sameObject.ts.
  */
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';

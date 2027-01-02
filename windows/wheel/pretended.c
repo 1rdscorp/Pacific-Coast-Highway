@@ -2,8 +2,11 @@
  * A steering wheel that is only pretended, for the test of wheel.c (tests/unit/wheelProgram.test.ts): it takes the place of DirectInput and has a rim with some weight, a motor and an axis.
  * PRETENDED_WHEEL says what it is like: "way=-1" its motor works the other way round, "hidden=1" there is none, "stuck=1" it does not move, "lost=2" it is pulled out for a second after two,
  * "hands=1" somebody turns it to and fro, "refuse=1" another program holds it, "newer=1" it has the other number of an R5,
- * "only=1" (or 2, 3) it follows only if it is pushed in the first way of wheel.c (or the second, the third), and does nothing in the others, without a complaint. "press=4" hands push it to the right with 4 N m from the second second on. "hold=0.7" hands hold it at this share
- * of its way from then on, like a spring, and "back=4.5" they turn it back to the middle at this second. As some real ones it gives no force after a reset until it is told its gain. Every 20 ms it writes a line to the file PRETENDED_LOG: seconds, force of the motor, place, whether it is held.
+ * "only=1" (or 2, 3) it follows only if it is pushed in the first way of wheel.c (or the second, the third), and does nothing in the others, without a complaint. "press=4" hands push it to the right
+ * with 4 N m from the second second on. "hold=0.7" hands hold it at this share of its way from then on, like a spring, and "back=4.5" they turn it back to the middle at this second. "free=1" there is no
+ * steel at its end: it flies on, and the motor pulls it back with all that it has, while Windows says all the time that it is at its end. "end=0.98" its end of steel is a little before the place where
+ * Windows would say that. "turns=5" its motor turns it no faster than that, turns per second. "rim=0.014" it weighs as little as that, kg m^2.
+ * As some real ones it gives no force after a reset until it is told its gain. Every 20 ms it writes a line to the file PRETENDED_LOG: seconds, force of the motor, place, whether it is held.
  */
 #define COBJMACROS
 #define CINTERFACE
@@ -35,14 +38,17 @@ static int out_of_reach(void) {
   double lost = setting("lost"), t = clock_() - began;
   return lost && t > lost && t < lost + 1;
 }
-/* A rim of 0.03 kg m^2 on a motor of 5.5 N m that turns 900 degrees, with a little friction of its own. */
+/* A rim of 0.03 kg m^2, if nothing else is said, on a motor of 5.5 N m that turns 900 degrees, with a little friction of its own. */
 static void move(void) {
   double t = clock_(), way = setting("way") < 0 ? -1 : 1;
-  double hold = setting("hold"), back = setting("back");
+  double hold = setting("hold"), back = setting("back"), rim = setting("rim") ? setting("rim") : 0.03, end = setting("end") ? setting("end") : 1;
   static double target;
   if (!before) before = began = t;
   while (before < t) {
-    double h = 0.0005, torque = playing && held && autocenter == 0 ? way * force / 10000.0 * gain / 10000.0 * (setting("only") && setting("only") != pushed_by ? 0 : 5.5) : 0, rub = 0.12 * tanh(speed / 0.05);
+    double h = 0.0005, turns = setting("turns") * 6.2832, over = setting("free") ? fmax(0, fabs(at) - 1) * 7.854 * (at > 0 ? 1 : -1) : 0;
+    double torque = playing && held && autocenter == 0 ? way * force / 10000.0 * gain / 10000.0 * (setting("only") && setting("only") != pushed_by ? 0 : 5.5) : 0, rub = 0.12 * tanh(speed / 0.05);
+    if (turns && torque * speed > 0) torque *= fmax(0, fmin(1, 10 * (1 - fabs(speed) / turns)));
+    if (over) torque = fmax(-5.5, fmin(5.5, torque - 60 * over - 7.5 * sqrt(rim) * speed));
     if (setting("press") && before - began > 2) torque += setting("press");
     if (hold) {
       double since = before - began, goal = since < 2 || (back && since > back) ? 0 : hold, way = fmax(-0.8 * h, fmin(0.8 * h, goal - target));
@@ -50,10 +56,10 @@ static void move(void) {
       torque += 20 * 7.854 * (target - at) + 1.2 * (7.854 * way / h - speed);
     }
     if (setting("hands")) torque += 1.5 * sin((before - began) * 9);
-    speed += (torque - rub) / (hold ? 0.08 : 0.03) * h; /* arms weigh something, too */
+    speed += (torque - rub) / (hold ? rim + 0.05 : rim) * h; /* arms weigh something, too */
     if (setting("stuck")) speed = 0;
     at += speed / 7.854 * h; /* 450 degrees to each side */
-    if (fabs(at) > 1) at = at > 0 ? 1 : -1, speed = 0;
+    if (fabs(at) > end && !setting("free")) at = at > 0 ? end : -end, speed = 0;
     before += h;
   }
   if (t - wrote > 0.02) {
@@ -112,7 +118,7 @@ static HRESULT STDMETHODCALLTYPE d_state(IDirectInputDevice8W *d, DWORD size, vo
   if (size != sizeof *s) return DIERR_INVALIDPARAM;
   move();
   memset(s, 0, size);
-  s->lX = (LONG)lround(range_low + (at + 1) / 2 * (range_high - range_low));
+  s->lX = (LONG)lround(range_low + (fmax(-1, fmin(1, at)) + 1) / 2 * (range_high - range_low));
   return DI_OK;
 }
 static HRESULT STDMETHODCALLTYPE d_format(IDirectInputDevice8W *d, const DIDATAFORMAT *f) { (void)d; return f->dwDataSize == sizeof(DIJOYSTATE2) ? DI_OK : DIERR_INVALIDPARAM; }

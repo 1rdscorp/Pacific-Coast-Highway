@@ -1,6 +1,6 @@
 // What the graphics card is asked to do and to hold, for the tests that count it. None of this depends on the computer.
 //   const { page } = await open(url, { before: watchMemory });   then   await countOnly(page), await memory(page), await programs(page), await callsPerFrame(page),
-//   await garbage(page, '/src/traffic/')
+//   (await garbage(page))('traffic')
 //   await watchShaders(page);   and later   await lateShaders(page)   or, from the first picture on,   await open(url, { before: watchStart })
 
 /** Hand this to open() as `before`: from then on the page keeps a list of everything that it puts on the graphics card. */
@@ -115,16 +115,25 @@ export const callsPerFrame = (page, frames = 60) => page.evaluate((frames) => {
   return [...calls].map(([name, many]) => [name, many / frames]).sort((a, b) => b[1] - a[1]);
 }, frames);
 
-/** Kilobytes for a frame, on average over so many, that code in this folder makes and that the browser cleans up again. */
-export async function garbage(page, folder, frames = 300) {
+/**
+ * What the game makes in so many frames and the browser cleans up again. Answers with a function that tells how many kilobytes for a frame come from a folder of src: from its code, and from what that calls
+ * outside of the game, in the browser, in three.js and in the physics engine.
+ */
+export async function garbage(page, frames = 300) {
   const tools = await page.context().newCDPSession(page);
   await tools.send('HeapProfiler.enable');
   await tools.send('HeapProfiler.startSampling', { samplingInterval: 512, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true });
   await page.evaluate((frames) => { for (let k = 0; k < frames; k++) window.pch.frame(1 / 60); }, frames);
   const { profile } = await tools.send('HeapProfiler.stopSampling');
   await tools.detach();
-  const sum = ({ callFrame: { url }, selfSize, children }) => children.reduce((all, child) => all + sum(child), url.includes(folder) ? selfSize : 0);
-  return sum(profile.head) / frames / 1024;
+  const made = new Map();
+  const add = ({ callFrame: { url }, selfSize, children }, caller) => {
+    const folder = url.match(/^https?:\/\/[^/]+\/src\/(\w+)\//)?.[1] ?? caller;
+    made.set(folder, (made.get(folder) ?? 0) + selfSize / frames / 1024);
+    for (const child of children) add(child, folder);
+  };
+  add(profile.head, null);
+  return (folder) => made.get(folder) ?? 0;
 }
 
 /** All shader programs: what they are called, what they were made for, and how many textures each reads. */

@@ -1,10 +1,10 @@
 /** "What is under this point?" for physics, cameras and placing things. Map coordinates. */
 import { lerp, smoothstep } from '../core/math';
 import type { Byway } from './Byway';
-import type { MapSection, TileData } from './MapSection';
+import type { MapSection } from './MapSection';
 import { besideAsphalt } from './roadEdge';
 import type { RoadLocation, RoadPath, RoadPoint } from './RoadPath';
-import { sampleTile } from './tileMesh';
+import { sampleTile, type Slope } from './tileMesh';
 import type { WaterHere } from './trail/Creeks';
 import type { TrailSpot } from './trail/TrailGrid';
 import type { Surface } from './types';
@@ -46,23 +46,26 @@ const TRODDEN = 0.35;
 const ON_TOP = 100;
 
 /** A smaller road near a place, where on it that is, and metres from its outer edge. */
-interface Beside { byway: Byway; at: RoadLocation; over: number }
+interface Beside { byway: Byway; at: OnRoad; over: number }
+type OnRoad = Pick<RoadLocation, 's' | 'd'>;
 
+// Written anew for every question: hundreds of them are asked in a frame, and the browser would have to clean up what each one makes.
 const stream = {} as WaterHere;
 const spot = {} as TrailSpot;
 const point = {} as RoadPoint;
+const bareLand: Slope = { height: 0, gx: 0, gz: 0 };
+const onHighway: RoadLocation = { s: 0, d: 0, distance: 0 };
+const onByway: RoadLocation = { s: 0, d: 0, distance: 0 };
+const beside = { at: { s: 0, d: 0 }, over: 0 } as Beside;
 
 export class Ground {
-  /** The tile that was looked at last: the next place is mostly on it as well. */
-  private tile: TileData | null = null;
-
   constructor(readonly section: MapSection) {}
 
   /** Bare terrain height, ignoring the road. Null where nothing is loaded. */
-  terrain(x: number, z: number): { height: number; gx: number; gz: number } | null {
+  terrain(x: number, z: number, out?: Slope): Slope | null {
     const t = this.section.finestTile(x, z);
     if (!t) return null;
-    return sampleTile(this.section.manifest.terrain.cells, t.spacing, t.heights, (x - t.x0) / t.spacing, (z - t.z0) / t.spacing);
+    return sampleTile(this.section.manifest.terrain.cells, t.spacing, t.heights, (x - t.x0) / t.spacing, (z - t.z0) / t.spacing, out);
   }
 
   /**
@@ -71,7 +74,7 @@ export class Ground {
    */
   sample(x: number, z: number, y = Infinity): GroundSample | null {
     const road = this.section.road;
-    const at = road.locate(x, z, REACH);
+    const at = road.locate(x, z, REACH, onHighway);
     const side = this.byway(x, z);
     const trail = side && this.onNet(side, at);
     if (trail) {
@@ -95,7 +98,7 @@ export class Ground {
         return { height: top.height, nx: top.nx, ny: top.ny, nz: top.nz, surface, onRoad: true, bridge: top.bridge, s: at.s, d: at.d, water: 0 };
       }
     }
-    const land = this.terrain(x, z);
+    const land = this.terrain(x, z, bareLand);
     if (!land) return null;
     const len = Math.hypot(land.gx, 1, land.gz);
     const over = at ? this.overEdge(at) : Infinity;
@@ -123,7 +126,7 @@ export class Ground {
   /** Only the height of that, for a third of the work. 0 where nothing is loaded. */
   height(x: number, z: number, y = Infinity): number {
     const road = this.section.road;
-    const at = road.locate(x, z, REACH);
+    const at = road.locate(x, z, REACH, onHighway);
     const side = this.byway(x, z);
     const trail = side && this.onNet(side, at);
     if (trail) return this.orLand(trail, x, z);
@@ -132,7 +135,7 @@ export class Ground {
       const height = road.height(at.s, at.d);
       if (!road.isBridge(at.s) || y > height - UNDER_DECK) return height;
     }
-    const land = this.terrain(x, z);
+    const land = this.terrain(x, z, bareLand);
     if (!land) return 0;
     const height = this.withVerge(road, at, at ? this.overEdge(at) : Infinity, land.height);
     return side ? this.withVerge(side.byway, side.at, side.over, height) : height;
@@ -154,13 +157,9 @@ export class Ground {
     return true;
   }
 
-  /** Height of the bare land, or far below the sea where none is loaded. Makes no objects, because it is asked hundreds of times in a row. */
+  /** Height of the bare land, or far below the sea where none is loaded. */
   private bare(x: number, z: number): number {
-    let { tile } = this;
-    if (!tile || x < tile.x0 || z < tile.z0 || x >= tile.x0 + tile.size || z >= tile.z0 + tile.size) {
-      tile = this.section.finestTile(x, z) ?? null;
-      this.tile = tile?.level === 0 ? tile : null; // in place of a coarse one there may be a finer one a moment later
-    }
+    const tile = this.section.finestTile(x, z);
     if (!tile) return -Infinity;
     const { heights, spacing } = tile;
     const w = this.section.manifest.terrain.cells + 3;
@@ -175,7 +174,7 @@ export class Ground {
   /** Whether the net of a trail lies there, with its holes and steps. */
   onTrail(x: number, z: number): boolean {
     const side = this.byway(x, z);
-    return !!side?.byway.net && !!this.onNet(side, this.section.road.locate(x, z, REACH));
+    return !!side?.byway.net && !!this.onNet(side, this.section.road.locate(x, z, REACH, onHighway));
   }
 
   /** What the net of a trail says about this place, or null where there is none. The asphalt of the highway lies on top of it, and the shoulder on top of the strip beside it. */
@@ -191,13 +190,13 @@ export class Ground {
 
   /** Height of the net, or of the land where that comes through its outer edge. */
   private orLand({ height, past }: TrailSpot, x: number, z: number): number {
-    return past > 0 ? Math.max(height, this.terrain(x, z)?.height ?? -Infinity) : height;
+    return past > 0 ? Math.max(height, this.terrain(x, z, bareLand)?.height ?? -Infinity) : height;
   }
 
   private trodden({ level }: Byway, { height, rock, loose, grown, past }: TrailSpot, x: number, z: number): Surface {
     if (rock > 0.5) return 'rock';
     if (past > TRODDEN) {
-      const land = this.terrain(x, z);
+      const land = this.terrain(x, z, bareLand);
       if (land) return this.surfaceAt(x, z, Math.hypot(land.gx, land.gz), height);
     }
     return loose > 0.5 ? 'gravel' : grown > 0.6 ? 'grass' : level === 'easy' ? 'packed' : 'dirt';
@@ -205,11 +204,10 @@ export class Ground {
 
   /** The smaller road at this place, or right beside it. Where a trail leaves one of dirt, that lies on top. */
   private byway(x: number, z: number): Beside | null {
-    let best: Beside | null = null;
     let least = Infinity;
     for (const byway of this.section.byways) {
       if (!byway.mayReach(x, z)) continue;
-      const at = byway.locate(x, z, BESIDE);
+      const at = byway.locate(x, z, BESIDE, onByway);
       if (!at) continue;
       let over = Math.abs(at.d) - byway.edge(at.s, at.d);
       if (at.s === byway.length && byway.net && byway.net.length > byway.length) { // the net runs on, as if the trail did
@@ -220,9 +218,12 @@ export class Ground {
       const rank = byway.net || over > 0 ? over : over - ON_TOP;
       if (over >= byway.verge * (byway.net ? NET : 1) || rank >= least) continue;
       least = rank;
-      best = { byway, at, over };
+      beside.byway = byway;
+      beside.at.s = at.s;
+      beside.at.d = at.d;
+      beside.over = over;
     }
-    return best;
+    return least < Infinity ? beside : null;
   }
 
   /** Metres from the outer edge of the drivable strip. There is no verge beside a bridge. */
@@ -232,7 +233,7 @@ export class Ground {
   }
 
   /** The terrain is sunk under the road's rim; the verge strip bridges from the gravel to the ground. */
-  private withVerge(road: RoadPath, at: RoadLocation | null, over: number, land: number): number {
+  private withVerge(road: RoadPath, at: OnRoad | null, over: number, land: number): number {
     return at && over < road.verge ? Math.max(land, besideRoad(road, at.s, Math.sign(at.d), Math.max(0, over), land)) : land;
   }
 

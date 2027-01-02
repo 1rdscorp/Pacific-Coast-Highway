@@ -176,14 +176,22 @@ describe('in the Windows program', () => {
     expect(now()).toBe(0);
   });
 
-  it('remembers when the program has turned it round, and goes on telling that program the old way until it opens the wheel anew', () => {
+  /** With a motor that is kept as 1. `way` is what the program is told, and `kept` what the next start of the game begins with. */
+  const turning = () => {
     const { force, say, last, controls } = setUp(1);
     force.update(1 / 60, null, wheel());
     say('open MOZA R5');
-    const way = () => { force.update(1 / 60, asVehicle(vehicle()), wheel(), TURNED); return last()!.split(' ')[1]; };
+    return { force, say, kept: () => controls.device('346e-0004').motor, way: () => { force.update(1 / 60, asVehicle(vehicle()), wheel(), TURNED); return last()!.split(' ')[1]; } };
+  };
+
+  it('remembers when the program has turned it round, as soon as that is sure, and goes on telling that program the old way until it opens the wheel anew', () => {
+    const { force, say, kept, way } = turning();
     expect(way()).toBe('1');
     say('turned');
-    expect(controls.device('346e-0004').motor).toBe(-1);
+    expect(way()).toBe('1');
+    expect(kept()).toBe(1);
+    say('sure');
+    expect(kept()).toBe(-1);
     expect(way()).toBe('1');
     say('gone');
     force.update(1 / 60, null, wheel());
@@ -191,6 +199,22 @@ describe('in the Windows program', () => {
     expect(way()).toBe('-1');
     force.reverse(); // and the player can do so as well
     expect(way()).toBe('1');
+    expect(kept()).toBe(1);
+  });
+
+  it('does not remember it if the program has turned it back, if the wheel is opened anew before it was sure, or if the player says that it was wrong', () => {
+    const { force, say, kept, way } = turning();
+    for (const line of ['turned', 'turned', 'sure']) say(line);
+    expect([kept(), way()]).toEqual([1, '1']);
+    for (const line of ['turned', 'gone']) say(line);
+    force.update(1 / 60, null, wheel());
+    for (const line of ['open MOZA R5', 'sure']) say(line);
+    expect([kept(), way()]).toEqual([1, '1']);
+    say('turned');
+    force.reverse(); // the program goes on turning round what it is told, so it has to be told the other way
+    expect([kept(), way()]).toEqual([1, '-1']);
+    for (const line of ['turned', 'sure']) say(line); // and should that be wrong as well, it is found out like everything else
+    expect([kept(), way()]).toEqual([-1, '-1']);
   });
 
   it('lets the wheel go slack, once, when nobody drives, when the slider is at 0 and when another one is in hand', () => {

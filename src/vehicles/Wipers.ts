@@ -169,12 +169,12 @@ export class Wipers {
     wipers.forEach(({ axle, turn, rubber, from, to }, i) => {
       const [c, s] = [Math.cos(share * turn), Math.sin(share * turn)];
       for (let k = from; k < to; k++) {
-        const [x, y] = [rest[3 * k]!, rest[3 * k + 1]!];
-        const [a, b] = [axle.x + x * c - y * s, axle.y + x * s + y * c];
+        const x = rest[3 * k]!, y = rest[3 * k + 1]!;
+        const a = axle.x + x * c - y * s, b = axle.y + x * s + y * c;
         pane.inModel(a, b, pane.height(a, b) + rest[3 * k + 2]!, place);
         at.setXYZ(k, place.x, place.y, place.z);
-        const [nx, ny, nz] = [facing[3 * k]!, facing[3 * k + 1]!, facing[3 * k + 2]!];
-        const [p, q] = [nx * c - ny * s - this.slope(a, b, 1, 0) * nz, nx * s + ny * c - this.slope(a, b, 0, 1) * nz];
+        const nx = facing[3 * k]!, ny = facing[3 * k + 1]!, nz = facing[3 * k + 2]!;
+        const p = nx * c - ny * s - this.slope(a, b, 1, 0) * nz, q = nx * s + ny * c - this.slope(a, b, 0, 1) * nz;
         place.set(0, 0, 0).addScaledVector(u, p).addScaledVector(v, q).addScaledVector(out, nz).normalize();
         normal.setXYZ(k, place.x, place.y, place.z);
       }

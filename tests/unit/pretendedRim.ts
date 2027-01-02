@@ -5,7 +5,7 @@
 import { clamp } from '../../src/core/math';
 import type { WheelWire } from '../../src/input/WheelForce';
 
-const [STEP, HOLDS, FADES, WAKES, SWING, SPINS, CREEPS, SMOOTH, WALL] = [0.004, 0.12, 0.15, 0.8, 0.014, 1.6, 0.025, 0.012, 1.2]; // as in wheel.c
+const [STEP, HOLDS, FADES, WAKES, SWING, SPINS, FLIES, CROSSES, CREEPS, SMOOTH, WALL] = [0.004, 0.12, 0.15, 0.8, 0.014, 1.6, 2.4, 1, 0.025, 0.012, 1.2]; // as in wheel.c
 /** kg m^2, N m, and N m of its own friction. From the page to the motor, and from the wheel to the page, it takes so long, seconds. */
 export const BASE = { weight: 0.03, most: 5.5, rubs: 0.12, late: 0.014, read: 0.008 };
 
@@ -23,6 +23,8 @@ export class PretendedRim implements WheelWire {
   private readonly post: { due: number; line: string }[] = [];
   private readonly past: { time: number; at: number }[] = [];
   private smooth = 0;
+  /** How fast it was when it went through the middle, turns per second. */
+  private crossed = 0;
   private awake = 0;
   private spare = 0;
   private way: 1 | -1 = 1;
@@ -47,6 +49,7 @@ export class PretendedRim implements WheelWire {
       this.time += STEP;
       while (this.post[0] && this.post[0].due <= this.time) this.obey(this.post.shift()!.line);
       this.smooth += (this.speed - this.smooth) * Math.min(1, STEP / SMOOTH);
+      if (this.at * (this.past.at(-2)?.at ?? 0) <= 0) this.crossed = Math.abs(this.smooth);
       const want = this.decide();
       this.force += clamp(want - this.force, -STEP / SWING, STEP / SWING);
       for (let k = 0; k < 8; k++) {
@@ -96,6 +99,7 @@ export class PretendedRim implements WheelWire {
       force = clamp(force * (1 - deep), -1, 1) - side * hard * deep;
       force -= clamp(WALL * this.smooth, -hard, hard) * (this.smooth * side > 0 ? 1 : deep);
     }
+    if (at * this.smooth > 0 && force * this.smooth < 0 && this.crossed < CROSSES) force *= clamp(4 - (3 * pace) / FLIES, 0, 1);
     return clamp(force, -1, 1) * this.awake;
   }
 }

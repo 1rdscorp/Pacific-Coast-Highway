@@ -123,6 +123,8 @@ if (wanted('trail')) { // --------------------------------------------------- a 
   const switches = await hear(page, { drive: 'switches', view: 'seat' });
   const machines = (from, to) => most(switches.voices.machines.course, from, to);
   const engine = most(switches.voices.engine.course, 1, 9);
+  const clunk = (from, to) => most(switches.voices.levers.course, from, to);
+  check('so are four-wheel drive, the low range and the locker', clunk(2, 4.5) > engine - 20 && clunk(5, 8.5) > engine - 20 && clunk(9, 13) > engine - 20, [clunk(2, 4.5), clunk(5, 8.5), clunk(9, 13), engine]);
   check('nothing hums while all of it rests', machines(1, 9) < -80, machines(1, 9));
   check('air hisses out of the tires, and a compressor pumps it back', machines(15, 18) > engine - 16 && machines(31, 36) > engine - 8, [machines(15, 18), machines(31, 36), engine]);
   check('the winch is heard while it turns, and then no more', machines(47, 53) > engine - 6 && machines(55, 59) < -70, [machines(47, 53), machines(55, 59), engine]);

@@ -15,11 +15,21 @@ export const FORESIGHT = 0.2;
 
 export interface Start { x: number; y: number; z: number; heading: number; speed: number }
 
-/** Puts a body down square on the slope at a place on the map, its centre of mass `height` metres above the road. Tells what is under it. */
-export function putDown(body: RAPIER.RigidBody, physics: PhysicsWorld, ground: Ground, { x, y, z, heading, speed }: Start, height: number): GroundSample | null {
+/** Half the length and the width between four places around a spot, metres. */
+export interface Span { ahead: number; aside: number }
+
+/** Puts a body down square on the slope at a place on the map, its centre of mass `height` metres above the road, or with `span` on the slope between the four places around it. Tells what is under it. */
+export function putDown(body: RAPIER.RigidBody, physics: PhysicsWorld, ground: Ground, { x, y, z, heading, speed }: Start, height: number, span?: Span): GroundSample | null {
   const g = ground.sample(x, z, y + 1);
   up.set(g?.nx ?? 0, g?.ny ?? 1, g?.nz ?? 0);
   forward.set(Math.sin(heading), 0, -Math.cos(heading));
+  if (g && span) {
+    const { ahead, aside } = span;
+    left.set(forward.z, 0, -forward.x);
+    const at = (along: number, across: number): number => ground.height(x + forward.x * along + left.x * across, z + forward.z * along + left.z * across, y + 1);
+    const [fl, fr, rl, rr] = [at(ahead, aside), at(ahead, -aside), at(-ahead, aside), at(-ahead, -aside)];
+    up.set(0, 1, 0).addScaledVector(forward, (rl + rr - fl - fr) / (4 * ahead)).addScaledVector(left, (fr + rr - fl - rl) / (4 * aside)).normalize();
+  }
   forward.addScaledVector(up, -forward.dot(up)).normalize();
   turn.setFromRotationMatrix(basis.makeBasis(left.crossVectors(up, forward), up, forward));
   moveTo(body, { x: physics.toLocalX(x + up.x * height), y: y + up.y * height, z: physics.toLocalZ(z + up.z * height) }, turn, forward.multiplyScalar(speed));

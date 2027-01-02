@@ -4,7 +4,7 @@
  * `s` is metres along the route from its start. `d` is metres sideways, positive to the right when
  * facing along the route (the ocean side in Big Sur). Positions are map coordinates.
  */
-import { clamp, lerp } from '../core/math';
+import { clamp, hypot, lerp } from '../core/math';
 import type { RoadChannel } from './types';
 
 export interface RoadPoint {
@@ -37,6 +37,9 @@ export interface RoadSurface {
 }
 
 const CELL = 32;
+/** Cells are numbered from so far west and north of the origin of the map, 262 km. The numbers stay small enough for the browser to keep them without making an object for each. */
+const CELLS = 8192;
+const cellKey = (i: number, j: number): number => (i + CELLS) * 2 * CELLS + j + CELLS;
 
 export class RoadPath {
   readonly count: number;
@@ -61,7 +64,7 @@ export class RoadPath {
       const len = Math.hypot(dx, dz) || 1;
       this.tx[i] = dx / len;
       this.tz[i] = dz / len;
-      const key = this.key(ch.x[i]!, ch.z[i]!);
+      const key = cellKey(Math.floor(ch.x[i]! / CELL), Math.floor(ch.z[i]! / CELL));
       const list = this.grid.get(key);
       if (list) list.push(i);
       else this.grid.set(key, [i]);
@@ -72,10 +75,6 @@ export class RoadPath {
       const cross = this.tx[a]! * this.tz[b]! - this.tz[a]! * this.tx[b]!;
       this.curv[i] = Math.asin(clamp(cross, -1, 1)) / ((b - a) * spacing);
     }
-  }
-
-  private key(x: number, z: number): number {
-    return (Math.floor(x / CELL) + 32768) * 65536 + (Math.floor(z / CELL) + 32768);
   }
 
   /** Linear interpolation of any stored channel. */
@@ -107,7 +106,7 @@ export class RoadPath {
     out.grade = cubicSlope(y[i0]!, y[i]!, y[i + 1]!, y[i3]!, t) / this.spacing;
     const tx = lerp(this.tx[i]!, this.tx[i + 1]!, t);
     const tz = lerp(this.tz[i]!, this.tz[i + 1]!, t);
-    const len = Math.hypot(tx, tz) || 1;
+    const len = hypot(tx, tz) || 1;
     out.tx = tx / len;
     out.tz = tz / len;
     out.heading = Math.atan2(out.tx, -out.tz);
@@ -125,7 +124,7 @@ export class RoadPath {
   }
 
   /** Nearest place on the road, or null if it is further than `reach` metres away. */
-  locate(x: number, z: number, reach = 40): RoadLocation | null {
+  locate(x: number, z: number, reach = 40, out: RoadLocation = { s: 0, d: 0, distance: 0 }): RoadLocation | null {
     const c = Math.ceil(reach / CELL);
     const cx = Math.floor(x / CELL);
     const cz = Math.floor(z / CELL);
@@ -133,7 +132,7 @@ export class RoadPath {
     let at = -1;
     for (let i = cx - c; i <= cx + c; i++) {
       for (let j = cz - c; j <= cz + c; j++) {
-        const list = this.grid.get((i + 32768) * 65536 + (j + 32768));
+        const list = this.grid.get(cellKey(i, j));
         if (!list) continue;
         for (const k of list) {
           const q = (this.ch.x[k]! - x) ** 2 + (this.ch.z[k]! - z) ** 2;
@@ -145,7 +144,7 @@ export class RoadPath {
       }
     }
     if (at < 0) return null;
-    const place = this.refine(at, x, z);
+    const place = this.refine(at, x, z, out);
     return place.distance <= reach ? place : null;
   }
 
@@ -162,11 +161,11 @@ export class RoadPath {
         at = k;
       }
     }
-    return this.refine(at, x, z);
+    return this.refine(at, x, z, { s: 0, d: 0, distance: 0 });
   }
 
   /** Between stations, by stepping along the tangent from the nearest one, but never past its neighbours. */
-  private refine(at: number, x: number, z: number): RoadLocation {
+  private refine(at: number, x: number, z: number, out: RoadLocation): RoadLocation {
     const from = Math.max(0, at - 1) * this.spacing;
     const to = Math.min(this.count - 1, at + 1) * this.spacing;
     let s = at * this.spacing;
@@ -175,8 +174,10 @@ export class RoadPath {
       s = clamp(s + (x - p.x) * p.tx + (z - p.z) * p.tz, from, to);
       p = this.at(s, scratch);
     }
-    const d = -(x - p.x) * p.tz + (z - p.z) * p.tx;
-    return { s, d, distance: Math.hypot(x - p.x, z - p.z) };
+    out.s = s;
+    out.d = -(x - p.x) * p.tz + (z - p.z) * p.tx;
+    out.distance = hypot(x - p.x, z - p.z);
+    return out;
   }
 
   /** Outer edge of the drivable strip on the side of `d` (asphalt plus shoulder or pullout). */

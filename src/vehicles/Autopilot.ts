@@ -41,6 +41,8 @@ export class Autopilot {
   others: Others | null = null;
   /** The one that is ahead, if anybody is. */
   ahead: Ahead | null = null;
+  /** The lever of the transfer case of a 4x4 is its business, too. */
+  shifts = true;
   private readonly speeds: Record<1 | -1, Float32Array>;
   private readonly caution: Caution;
   private readonly following: Following;

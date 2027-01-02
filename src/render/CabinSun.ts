@@ -4,7 +4,7 @@
  * The shadows of the whole view (SunShadows) have pixels of some centimetres. Half a metre from the eyes that is far too coarse, and the edges
  * crawl, because the vehicle moves through them. On Low there are none, and the sun would shine through the roof. So the vehicle gets a small
  * shadow picture of its own, fixed to it: of all its solid parts, seen from the sun. It is painted again only when the vehicle has turned towards
- * the sun or the steering wheel has moved, takes three draw calls then, and does not exist while the camera is further away.
+ * the sun or the steering wheel has moved, takes three draw calls then, or four if somebody sits in the open, and does not exist while the camera is further away.
  */
 import * as THREE from 'three';
 import { isGlass } from '../assets/fromBlender';

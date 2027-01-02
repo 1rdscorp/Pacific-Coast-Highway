@@ -15,7 +15,7 @@ still shows its key, with the word "key" before it: X is a button, key X is on t
 | Space | Parking brake |
 | E, Q | Shift up, down by hand. Standing still, Q selects reverse and E drive: see [Reverse by hand](#reverse-by-hand) |
 | T | Automatic or manual shifting. After E or Q alone, the car's automatic takes over again after 8 seconds on the throttle, or when the car stops |
-| X | Cars and 4x4s: stability control on, off. Truck: anti-lock brakes and traction control on, off |
+| X | Cars and 4x4s: stability control on, off. In 4H, wheels that spin below 18 mph are held back either way. Truck: anti-lock brakes and traction control on, off |
 | V | Truck: engine brake, three steps and off. 4x4: drive, from 2H to 4H, 4L and 2H again |
 | G | Truck: let the trailer go. 4x4: lockers, off, rear, and in the open 4x4 front as well |
 | Z | Truck: mirrors on the screen. 4x4: hill descent control on, off |

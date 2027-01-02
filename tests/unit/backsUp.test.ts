@@ -1,4 +1,4 @@
-/** "Stop, then hold the brake" backs a vehicle up, says the list of keys. In the low range a 4x4 creeps off between the two, and it means the same there; but not for somebody who only holds it on a hill. */
+/** "Stop, then hold the brake" backs a vehicle up, says the list of keys. In the low range a 4x4 creeps off between the two, and it means the same there; but not for somebody who only holds it on a hill, or who comes down one on the brakes. */
 import { describe, expect, it } from 'vitest';
 import type { CarKind } from '../../src/vehicles/Car';
 import { OPEN_4X4 } from '../../src/vehicles/Open4x4';
@@ -32,7 +32,7 @@ function reversed(t: TestTrack, brake: number): number {
 describe.each(KINDS)('the brake of the %s', (_, kind) => {
   it('backs it up in 4L as in 2H when it is pressed again after a stop, on the level and on hills, however long that takes within two seconds', async () => {
     for (const under of ['keys', 'gamepad', 'pedals'] as const) for (const [drive, grade, gap] of [
-      ['2H', 0, 0.6], ['2H', 0.2, 2], ['4L', 0, 0.1], ['4L', 0, 0.6], ['4L', 0, 2], ['4L', 0.2, 0.3], ['4L', 0.2, 2], ['4L', -0.25, 1], ['4L', -0.25, 2],
+      ['2H', 0, 0.6], ['2H', 0.2, 2], ['2H', -0.14, 1], ['4L', 0, 0.1], ['4L', 0, 0.6], ['4L', 0, 2], ['4L', 0.2, 0.3], ['4L', 0.2, 2], ['4L', -0.06, 1], ['4L', -0.06, 2],
     ] as const) {
       const which = `${under}, ${drive}, grade ${grade}, let go for ${gap} s`;
       const t = await stopped(kind, drive, grade, under);
@@ -41,6 +41,59 @@ describe.each(KINDS)('the brake of the %s', (_, kind) => {
       expect(reversed(t, UNDER[under].down), which).toBeLessThan(1.5);
       t.run(1.5);
       expect(t.car.speed, which).toBeLessThan(-0.15);
+    }
+  });
+
+  it('only holds it in 4L when it has rolled down a steep hill between the two, or with hill descent control on, so that one comes down bit by bit', async () => {
+    for (const under of ['keys', 'gamepad', 'pedals'] as const) for (const [grade, descent] of [[-0.14, false], [-0.35, false], [-0.35, true], [0, true]] as const) for (const gap of [0.6, 2]) {
+      const which = `${under}, grade ${grade}, hill descent control ${descent ? 'on' : 'off'}, let go for ${gap} s`;
+      const t = await stopped(kind, '4L', grade, under);
+      if (descent) expect(t.car.command('hillDescent')).toMatch(/control on/);
+      for (const _ of [1, 2]) {
+        const { z } = t;
+        t.input.brake = 0;
+        t.run(gap);
+        expect(reversed(t, UNDER[under].down), which).toBe(Infinity);
+        expect(t.z - z, which).toBeGreaterThan(0.03);
+        expect(Math.abs(t.car.speed), which).toBeLessThan(0.02);
+      }
+    }
+  });
+
+  it('backs it up there too when it is pressed twice and has not rolled in between, or when it stood in P', async () => {
+    for (const grade of [-0.14, -0.35]) for (const descent of [false, true]) {
+      const which = `grade ${grade}, hill descent control ${descent ? 'on' : 'off'}`;
+      const twice = await stopped(kind, '4L', grade, 'keys');
+      if (descent) twice.car.command('hillDescent');
+      twice.input.brake = 0;
+      twice.run(0.1);
+      expect(reversed(twice, 1), which).toBeLessThan(1.5);
+      const parked = await stopped(kind, '4L', grade, 'keys');
+      if (descent) parked.car.command('hillDescent');
+      parked.input.handbrake = true;
+      parked.run(0.2);
+      Object.assign(parked.input, { handbrake: false, brake: 0 });
+      parked.run(1);
+      expect(reversed(parked, 1), which).toBeLessThan(1.5);
+      parked.run(1.5);
+      expect(parked.car.speed, which).toBeLessThan(-0.15);
+    }
+  });
+
+  it('backs it up there with reverse by hand, as the help says: shift down with the brake still down, then gas, and it does not roll first', async () => {
+    for (const under of ['keys', 'gamepad', 'pedals'] as const) for (const [grade, descent] of [[-0.14, false], [-0.35, false], [-0.35, true], [0, true]] as const) {
+      const which = `${under}, grade ${grade}, hill descent control ${descent ? 'on' : 'off'}`;
+      const t = await stopped(kind, '4L', grade, under);
+      if (under === 'pedals') t.input.reverse = 'selector'; // as a steering wheel has it until somebody switches on "Reverse with the brake"
+      if (descent) t.car.command('hillDescent');
+      expect(t.car.command('shiftDown'), which).toMatch(/^Reverse: \{throttle\} backs up/);
+      const { z } = t;
+      const rolls = (): void => expect(t.z - z, which).toBeLessThan(0.05);
+      t.input.brake = 0;
+      t.run(1, rolls);
+      t.input.throttle = under === 'keys' ? 1 : 0.5;
+      t.run(4, rolls);
+      expect(t.car.speed, which).toBeLessThan(-0.8);
     }
   });
 

@@ -107,6 +107,57 @@ describe('the soft shadow under a vehicle', () => {
     heights.mockRestore();
   });
 
+  it('lies still on the ground until the vehicle has moved a little, and the picture on it follows all the time, also when the origin jumps', () => {
+    const { ground } = suv.ctx;
+    const { origin, car: { bodies } } = suv;
+    const heights = vi.spyOn(ground, 'height');
+    const [scene, other] = [new THREE.Scene(), new THREE.Scene()];
+    const shadow = new SoftShadow(scene, origin, ground, bodies, 0.8);
+    const trail = suv.section.byways.find((q) => q.id === 'condor-ladder')!;
+    const asked = (work: () => void) => { heights.mockClear(); work(); return heights.mock.calls.length; };
+    const put = (s: number) => {
+      const p = trail.at(s);
+      suv.car.place(p.x, trail.height(s, 0), p.z, p.heading, 0);
+      suv.car.present(1, 0);
+    };
+    const { x: x0, z: z0 } = trail.at(480);
+    origin.focus(x0, z0, true);
+    put(480);
+    const once = asked(() => shadow.update());
+    expect(once).toBe(13 * 25);
+    expect(asked(() => { for (let k = 0; k < 290; k++) shadow.update(); }), 'for 290 frames at rest').toBeLessThanOrEqual(29 * once);
+    expect(asked(() => { for (let k = 0; k < 290; k++) shadow.update(); }), 'and not never: the ground may have changed').toBeGreaterThan(25 * once);
+    const corner = new THREE.Vector3();
+    const own = (on: THREE.Scene) => {
+      const { matrix, geometry, material } = patchesIn(on)[0]! as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+      return { matrix, places: geometry.getAttribute('position'), near: geometry.getAttribute('near'), looks: material.uniforms.own!.value as { place: THREE.Vector4; size: THREE.Vector4 } };
+    };
+    let questions = 0;
+    const STEP = 0.013; // metres in a frame, 1.7 mph
+    for (let k = 0; k < 600; k++) {
+      if (k === 300) origin.focus(x0 + 1024, z0, true);
+      put(480 + k * STEP);
+      questions += asked(() => shadow.update());
+      const now = own(scene);
+      expect(Math.hypot(now.matrix.elements[12]! - now.looks.place.x, now.matrix.elements[14]! - now.looks.place.y), `metres from the patch to the picture in step ${k}`).toBeLessThan(0.05);
+      if (k % 7 && k !== 300) continue;
+      const fresh = new SoftShadow(other, origin, ground, bodies, 0.8);
+      fresh.update();
+      const best = own(other);
+      expect(now.looks.place.toArray(), 'the picture').toEqual(best.looks.place.toArray());
+      for (let c = 0; c < now.places.count; c++) {
+        corner.fromBufferAttribute(now.places, c).applyMatrix4(now.matrix);
+        if (now.near.getX(c) < 0.5) continue;
+        expect(Math.abs(corner.y - 0.03 - ground.height(origin.toMapX(corner.x), origin.toMapZ(corner.z), corner.y + 1)), `over the ground in step ${k}, metres`).toBeLessThan(0.002);
+        expect(Math.abs(now.near.getX(c) - best.near.getX(c))).toBeLessThan(0.3); // another step of a ledge, at most
+      }
+      fresh.dispose();
+    }
+    expect(questions).toBeLessThan(0.6 * 600 * once); // put down on one ledge after the other it nods far more than in a drive, where it is a third
+    shadow.dispose();
+    heights.mockRestore();
+  });
+
   it('does not hang down from a bridge', () => {
     const scene = new THREE.Scene();
     const shadow = new SoftShadow(scene, truck.origin, truck.ctx.ground, truck.car.bodies, 0.8);
