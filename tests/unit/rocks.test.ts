@@ -335,6 +335,17 @@ describe('rocks and vehicles', () => {
     const updates = repeat(() => many.update(0, 0), () => physics.world.bodies.len() === rocks.length);
     expect(updates).toBeLessThan(20);
     many.dispose();
+    physics.step();
+    // the scenery is made afresh around somebody who stands on one of them: they are solid as soon as they are there, and he is told when
+    const few = rocks.slice(0, 5);
+    const fresh = { missing: true, near: () => (fresh.missing ? [] : few), corners: () => null };
+    const again = new RockColliders(physics, fresh);
+    const told = Array.from({ length: 7 }, (_, k) => {
+      fresh.missing = k < 5;
+      return [again.update(0, 0), physics.world.bodies.len()];
+    });
+    expect(told).toEqual([...Array.from({ length: 5 }, () => [false, 0]), [true, 5], [true, 5]]);
+    again.dispose();
     // the settings say from which size on
     const { scenery } = PHYSICS;
     const { smallestRock } = scenery;

@@ -35,10 +35,11 @@ export class CableLine {
   private readonly ground = new Float32Array(PLACES);
   private known = 0;
   private next = 0;
-  private readonly ray = new RayCaster();
 
   /** `body` is the vehicle, which the looks at the ground do not see. */
-  constructor(private readonly physics: PhysicsWorld, private readonly map: Pick<Ground, 'height'>, private readonly body: RAPIER.RigidBody) {}
+  constructor(private readonly physics: PhysicsWorld, private readonly map: Pick<Ground, 'height'>, private readonly body: RAPIER.RigidBody) {
+    caster ??= new RayCaster();
+  }
 
   /** Lays it anew between two places on the map, for another anchor. */
   lay(from: Point, to: Point): void {
@@ -78,10 +79,10 @@ export class CableLine {
 
   /** How high the ground is at a share of the way from the anchor to the vehicle. The map knows the ground, and the physics engine the rocks on it. */
   private height(from: Point, to: Point, t: number): number {
-    const { physics, ray } = this;
+    const { physics } = this;
     const x = lerp(to.x, from.x, t), y = lerp(to.y, from.y, t) + FROM, z = lerp(to.z, from.z, t);
-    const hit = ray.cast(physics, eye.set(physics.toLocalX(x), y, physics.toLocalZ(z)), DOWN, FROM, COLLIDES.wheels, this.body);
-    return Math.max(this.map.height(x, z, y), hit ? y - ray.far : -Infinity);
+    const hit = caster!.cast(physics, eye.set(physics.toLocalX(x), y, physics.toLocalZ(z)), DOWN, FROM, COLLIDES.wheels, this.body);
+    return Math.max(this.map.height(x, z, y), hit ? y - caster!.far : -Infinity);
   }
 
   /** The tight string: from each place to the one that stands highest as seen from there. */
@@ -99,7 +100,9 @@ export class CableLine {
         const metres = (k + 1) * APART;
         if (metres < ENDS || metres > far - ENDS || metres > left - 1e-3) continue;
         const rise = (ground[k]! + LIES - at.y) / (left - metres);
-        if (rise > steepest) [steepest, best] = [rise, k];
+        if (rise <= steepest) continue;
+        steepest = rise;
+        best = k;
       }
       left = (best + 1) * APART;
       const t = left / far;
@@ -112,6 +115,7 @@ export class CableLine {
   }
 }
 
+let caster: RayCaster | null = null;
 const DOWN = new Vector3(0, -1, 0);
 const eye = new Vector3();
 const put = (p: Point, x: number, y: number, z: number): Point => {

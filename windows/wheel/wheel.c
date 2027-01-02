@@ -18,8 +18,8 @@
  *   seen <maker> <model> <1 or 0> <name>, ... looked    one line for each; 1: it has a motor
  *   open <name>, none, lost, back      this wheel is held; there is none that can push back; it has been pulled out; it is there again
  *   tried 1 <by>, tried -1 <by>, tried 0   what `try` has found. 0: it has not moved. "tried busy": somebody is turning it
- *   turned                             the motor works the other way round than the game believes: the wheel has run to its end by itself, and has come back when it was pushed the other way. From now
- *                                      on `sign` is taken the other way round, until the wheel is opened again
+ *   turned                             the motor works the other way round than the game believes: it has driven the wheel to its end instead of bringing it back. From now on `sign` is taken the other way
+ *                                      round, until the wheel is opened again
  *   doing <most> <mean> <place> <hr> <plays>   every other second while it pushes, for the log: per cent of all the force, where the wheel is, and what Windows says to it
  *   state <flags> <axes>               what Windows says about the motor once it is held
  *   error <number> <where>
@@ -55,17 +55,41 @@
 #define CREEPS 0.025
 #define SMOOTH 0.012
 /*
- * A wheel that is pushed the wrong way runs to its end and stays there. One that is held there by hands looks the same. So after a while it is pushed the other way for a moment: a wheel that has run
- * away comes back then by itself, and one that is held does not. How far out that counts, how hard and how long it is pulled back in vain, how hard and how long the other way, how far it has to
- * come, and when it may be tried again; shares and seconds.
+ * A motor that works the other way round drives the wheel to its end instead of bringing it back. Hands that hold the wheel in a hairpin look the same: it is far out, it lies still, and the force
+ * does not bring it back. So once it has lain still like that for a while, the force is taken away for a moment, and what the wheel does then tells who was pushing outward:
+ *   it moves on outward      hands were, against the force. The motor is right
+ *   it comes inward, and goes out again with the force    the motor was. It is wrong
+ *   nothing moves, and it lies at its very end    nobody holds it there, or hands press it against the stop. Only then is it pushed outward, where it cannot go any further. If it comes in, and goes out
+ *                            again with the force as it was, the motor is wrong
+ * A hand that turns the wheel back in the same moment makes an answer, too. So each of the first two counts only if it comes again: RIGHT times in a row and nobody asks any more, WRONG times in a row and
+ * the motor is turned round. After RIGHT it is only asked again when the wheel has been pressed against its end for long.
+ *
+ * How far out, how still, turns per second, how hard it is pulled back in vain, and how steadily: a rock that has just kicked the wheel would answer for it. For so long, seconds: the first time, after an
+ * answer, and when the motor is known to be right.
  */
 #define ASTRAY_AT 0.55
+#define ASTRAY_STILL 0.15
 #define ASTRAY_PULL 0.12
-#define ASTRAY_FOR 0.45
+#define ASTRAY_STEADY 0.15
+#define ASTRAY_FOR 0.25
+#define ASTRAY_NEXT 0.1
+#define ASTRAY_LONG 3
+/* So long the force is away at the most, it is waited for the wheel to go out again, and nothing is asked after no answer, seconds. */
+#define ASTRAY_EASES 0.14
+#define ASTRAY_WAITS 0.4
+#define ASTRAY_AGAIN 4
+/* So far it has to move to count. Shares of its way, as are the ends where it is pushed outward, and where it is asked again after RIGHT. */
+#define ASTRAY_MOVES 0.0025
+#define ASTRAY_END 0.97
+#define ASTRAY_STOP 0.99
+/* How hard it is pushed outward there, how quickly that grows, per second, for how long at the most, and how far it has to come in before it goes out again to where it was. */
 #define ASTRAY_PUSH 0.35
+#define ASTRAY_GROWS 4
 #define ASTRAY_TRIES 0.35
-#define ASTRAY_COMES 0.02
-#define ASTRAY_AGAIN 6
+#define ASTRAY_COMES 0.008
+/* Answers in a row. */
+#define RIGHT -2
+#define WRONG 3
 /* The wall at the end of the way: so much of all the force for each turn per second. */
 #define WALL 1.2
 /* `try`: the force grows by so much per second up to the most, until the wheel has moved by this share of its way to one side. */
@@ -378,6 +402,11 @@ static int push(double force) {
 
 static struct { int stage, ways; double from, force, since, still, sign; } trial;
 
+/* Whether the motor works the other way round: at the top under ASTRAY_ it says how that is found out. `answers`: below 0 that it is right, above 0 that it is wrong. */
+enum { WATCHING, EASED, PUSHED, TOLD };
+static struct { double since, rests, pull, begun, from, drift; int side, stage, answers, pushed; } astray;
+static int other_way = 1;
+
 static void forget(void) {
   memset(&now_, 0, sizeof now_);
   now_.sign = 1;
@@ -442,6 +471,7 @@ static double attempt(double t) {
       snprintf(text, sizeof text, "tried %d %d", trial.sign > 0 ? 1 : -1, by);
       say(text);
       trial.stage = 0;
+      now_.sign = trial.sign, astray.answers = RIGHT; /* the surest answer there is */
       return 0;
     }
     return back - trial.sign * within(0.4 * now_.speed, -0.3, 0.3);
@@ -449,31 +479,59 @@ static double attempt(double t) {
   return 0;
 }
 
-static struct { double since, probe, from, rests; int side; } astray;
-static int other_way = 1;
+static void ask(int stage, double t) {
+  astray.stage = stage;
+  astray.since = stage == WATCHING ? 0 : t;
+  astray.from = now_.at;
+  astray.drift = now_.speed / TURNS;
+}
 
 /* `force` is what the wheel is to feel, to the right. Gives back what it gets. */
 static double watch(double t, double force) {
-  double inward = -astray.side * force;
-  if (astray.probe) { /* the other way, for a moment */
-    double comes = (astray.from - now_.at) * astray.side;
-    if (comes > ASTRAY_COMES) {
-      other_way = -other_way;
-      astray.probe = astray.since = 0, astray.rests = t;
-      say("turned");
-      now_.awake = 0; /* and softly again */
-      return 0;
+  double inward = -astray.side * force, spent = t - astray.since, moved = (now_.at - astray.from) * astray.side, more = moved - astray.drift * astray.side * spent;
+  int known = astray.answers <= RIGHT;
+  if (astray.stage == WATCHING) {
+    if (fabs(now_.at) < (known ? ASTRAY_STOP : ASTRAY_AT) || inward < ASTRAY_PULL || fabs(now_.speed) > ASTRAY_STILL || t < astray.rests) {
+      astray.since = 0, astray.side = now_.at > 0 ? 1 : -1;
+      return force;
     }
-    if (t - astray.probe > ASTRAY_TRIES || comes < -ASTRAY_COMES) astray.probe = astray.since = 0, astray.rests = t;
-    return astray.side * ASTRAY_PUSH; /* inward, if it works the other way round */
-  }
-  if (fabs(now_.at) < ASTRAY_AT || inward < ASTRAY_PULL || fabs(now_.speed) > 0.15 || t - astray.rests < ASTRAY_AGAIN) {
-    astray.since = 0, astray.side = now_.at > 0 ? 1 : -1;
+    if (!astray.since || fabs(inward - astray.pull) > ASTRAY_STEADY) astray.since = t, astray.pull = inward;
+    if (t - astray.since > (known ? ASTRAY_LONG : astray.answers ? ASTRAY_NEXT : ASTRAY_FOR)) {
+      if (known) astray.answers = 0;
+      astray.begun = now_.at, astray.pushed = 0;
+      ask(EASED, t);
+    }
     return force;
   }
-  if (!astray.since) astray.since = t;
-  if (t - astray.since > ASTRAY_FOR) astray.probe = t, astray.from = now_.at;
-  return force;
+  if (astray.stage == EASED) { /* `more`: than it would have moved anyway */
+    if (fmin(moved, more) > ASTRAY_MOVES) { /* the force comes back softly, so that hands do not feel a knock */
+      astray.answers = (astray.answers < 0 ? astray.answers : 0) - 1, now_.awake *= 0.4;
+      ask(WATCHING, t);
+    } else if (fmax(moved, more) < -ASTRAY_MOVES) ask(TOLD, t);
+    else if (spent > ASTRAY_EASES) {
+      if (fabs(now_.at) > ASTRAY_END && fabs(now_.speed) < ASTRAY_STILL) astray.pushed = 1, ask(PUSHED, t);
+      else astray.rests = t + ASTRAY_AGAIN, ask(WATCHING, t);
+    }
+    return 0;
+  }
+  if (astray.stage == PUSHED) {
+    if (moved < -ASTRAY_COMES) ask(TOLD, t);
+    else if (spent > ASTRAY_TRIES) astray.rests = t + ASTRAY_AGAIN, ask(WATCHING, t);
+    return astray.side * within(ASTRAY_GROWS * spent, 0, ASTRAY_PUSH);
+  }
+  if (moved < 0) astray.from = now_.at; /* the force is back: from where it has come furthest in, does it go out again? */
+  if (astray.pushed ? moved > ASTRAY_COMES && (now_.at - astray.begun) * astray.side > -ASTRAY_COMES / 2 : moved > ASTRAY_MOVES) {
+    astray.answers = astray.pushed ? WRONG : (astray.answers > 0 ? astray.answers : 0) + 1;
+    ask(WATCHING, t);
+    if (astray.answers < WRONG) return force;
+    other_way = -other_way;
+    astray.answers = RIGHT;
+    say("turned");
+    now_.awake = 0; /* and softly again */
+    return 0;
+  }
+  if (spent > ASTRAY_WAITS) ask(WATCHING, t);
+  return astray.pushed && inward < ASTRAY_PUSH ? -astray.side * ASTRAY_PUSH : force;
 }
 
 /* So that one can feel that it works: to and fro, eight times a second. */
@@ -487,7 +545,7 @@ static double decide(double t, double dt, int slack) {
   if (slack || t - now_.since > now_.lasts + HOLDS + FADES) {
     now_.awake = 0;
     now_.count = 0;
-    astray.since = astray.probe = 0;
+    astray.stage = WATCHING, astray.since = 0;
     return 0;
   }
   now_.awake = within(now_.awake + dt / WAKES, 0, 1);
@@ -505,11 +563,36 @@ static double decide(double t, double dt, int slack) {
   return watch(t, within(force, -1, 1) * now_.awake);
 }
 
+/* What the game has said since the last step. */
+static void learn(double t) {
+  if (!wish.fresh) return;
+  wish.fresh = 0;
+  if (wish.sign != now_.sign) astray.answers = 0; /* somebody has reversed it */
+  now_.from = now_.count ? wanted(t) : 0;
+  now_.count = wish.count;
+  memcpy(now_.list, wish.force, sizeof wish.force);
+  now_.lasts = wish.lasts, now_.friction = wish.friction, now_.damper = wish.damper, now_.stiffness = wish.stiffness, now_.place = wish.place, now_.stop = wish.stop, now_.hard = wish.hard, now_.gives = wish.gives, now_.sign = wish.sign, now_.since = t;
+}
+
+/* Every STEP: the wheel is at `at`. Gives back what the motor gets. */
+static double step(double t, double dt, double at, int slack) {
+  static double way = 1;
+  double speed = (at - now_.at) * TURNS / dt, force, wants;
+  now_.speed += (speed - now_.speed) * within(dt / SMOOTH, 0, 1);
+  now_.at = at;
+  force = decide(t, dt, slack);
+  wants = trial.stage ? 1 : now_.sign * other_way;
+  if (way != wants) force = 0; /* it only turns round while there is no force, or that would jump to the other side */
+  now_.force += within(force - now_.force, -dt / SWING, dt / SWING);
+  if (fabs(now_.force) < 0.005) way = wants;
+  return now_.force * way;
+}
+
 int WINAPI WinMain(HINSTANCE me, HINSTANCE before, LPSTR how, int show) {
   WNDCLASSW kind = { .lpfnWndProc = DefWindowProcW, .hInstance = me, .lpszClassName = L"pch wheel" };
   HRESULT (WINAPI *create)(HINSTANCE, DWORD, REFIID, void **, IUnknown *);
   HMODULE library;
-  double before_, looked = 0, way = 1, begun_again = 0;
+  double before_, looked = 0, begun_again = 0;
   int held = 0, wants = 0;
   HRESULT hr;
   (void)before, (void)show;
@@ -530,7 +613,7 @@ int WINAPI WinMain(HINSTANCE me, HINSTANCE before, LPSTR how, int show) {
   before_ = seconds();
   for (;;) {
     MSG m;
-    double t = seconds(), dt = within(t - before_, 0.0005, 0.05), at, force;
+    double t = seconds(), dt = within(t - before_, 0.0005, 0.05), at;
     int slack, closing, opening, looking;
     before_ = t;
     while (PeekMessageW(&m, NULL, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
@@ -548,13 +631,7 @@ int WINAPI WinMain(HINSTANCE me, HINSTANCE before, LPSTR how, int show) {
       else say("none");
     }
     if (wish.shaking) wish.shaking = 0, shaken = t;
-    if (wish.fresh) {
-      wish.fresh = 0;
-      now_.from = now_.count ? wanted(t) : 0;
-      now_.count = wish.count;
-      memcpy(now_.list, wish.force, sizeof wish.force);
-      now_.lasts = wish.lasts, now_.friction = wish.friction, now_.damper = wish.damper, now_.stiffness = wish.stiffness, now_.place = wish.place, now_.stop = wish.stop, now_.hard = wish.hard, now_.gives = wish.gives, now_.sign = wish.sign, now_.since = t;
-    }
+    learn(t);
     ReleaseMutex(lock);
 
     if (closing) break;
@@ -564,7 +641,7 @@ int WINAPI WinMain(HINSTANCE me, HINSTANCE before, LPSTR how, int show) {
       trial.stage = 0;
       wants = 1;
       other_way = 1;
-      memset(&astray, 0, sizeof astray), astray.rests = t - ASTRAY_AGAIN + 1;
+      memset(&astray, 0, sizeof astray), astray.rests = t + 1;
       held = take();
       looked = t;
       if (held) {
@@ -584,16 +661,10 @@ int WINAPI WinMain(HINSTANCE me, HINSTANCE before, LPSTR how, int show) {
     if (!held && wants && t - looked > 2) { /* plugged in again, or switched on only now */
       looked = t;
       held = take();
-      if (held) say("back");
+      if (held) astray.answers = 0, say("back"); /* who knows what it has been told meanwhile */
     }
     if (held) {
-      double speed = (at - now_.at) * TURNS / dt;
-      now_.speed += (speed - now_.speed) * within(dt / SMOOTH, 0, 1);
-      now_.at = at;
-      force = decide(t, dt, slack);
-      now_.force += within(force - now_.force, -dt / SWING, dt / SWING);
-      if (fabs(now_.force) < 0.005) way = trial.stage ? 1 : now_.sign * other_way; /* never while there is force, or it would jump to the other side */
-      if (!push(now_.force * way) && t - begun_again > 0.5) begun_again = t, (void)start(); /* where_is() finds out whether it is gone */
+      if (!push(step(t, dt, at, slack)) && t - begun_again > 0.5) begun_again = t, (void)start(); /* where_is() finds out whether it is gone */
     }
     t = seconds() - t;
     Sleep(t < STEP ? (DWORD)((STEP - t) * 1000 + 0.5) : 0);

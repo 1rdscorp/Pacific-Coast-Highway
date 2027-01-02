@@ -12,6 +12,8 @@ const TREE = { x: 2, y: 0.8, z: 16, radius: 0.3, what: 'tree' } as const;
 const ROPE = 30 * 5;
 /** Places of the strap, with four corners each. */
 const STRAP = 34;
+/** Corners of the stake: two boxes. */
+const STAKE = 72;
 
 async function hooked(): Promise<{ t: TestTrack; mesh: () => THREE.Mesh; corners: () => THREE.Vector3[] }> {
   const model = new THREE.Group();
@@ -46,6 +48,25 @@ describe('the rope of the winch', () => {
     expect(Math.min(...strap.map((p) => p.z)), 'in front of it').toBeLessThan(TREE.z - TREE.radius);
     expect(Math.max(...strap.map((p) => p.z)), 'and behind it').toBeGreaterThan(TREE.z + TREE.radius * 0.8);
     for (const p of all) expect(Number.isFinite(p.x + p.y + p.z)).toBe(true);
+  });
+
+  it('shows the stake if it is on one: a bar that leans back, with its foot in the ground. Beside a tree there is none', async () => {
+    const { t, corners } = await hooked();
+    const stake = (): THREE.Vector3[] => corners().slice(-4 * STRAP - STAKE, -4 * STRAP);
+    for (const p of stake()) expect(p.distanceTo(new THREE.Vector3(TREE.x, TREE.y, TREE.z))).toBeLessThan(1e-3);
+    t.car.command('winch');
+    t.body.setRotation(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2), true);
+    t.body.setTranslation({ x: 0, y: 1.1, z: 0 }, true);
+    t.run(3);
+    t.car.command('winch');
+    const { anchor } = t.car.offroad!.winch;
+    expect(anchor!.what).toBe('stake');
+    const high = stake().map((p) => p.y);
+    expect(Math.max(...high)).toBeGreaterThan(0.4);
+    expect(Math.min(...high)).toBeLessThan(-0.3);
+    const [top, foot] = [Math.max, Math.min].map((most) => stake().find((p) => p.y === most(...high))!) as [THREE.Vector3, THREE.Vector3];
+    const away = (p: THREE.Vector3): number => Math.hypot(p.x - t.x, p.z - t.z);
+    expect(away(top), 'away from the pull').toBeGreaterThan(away(foot) + 0.3);
   });
 
   it('is straight under load, and lies on the ground when it is slack', async () => {

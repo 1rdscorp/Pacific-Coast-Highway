@@ -36,9 +36,10 @@ const NIGHT = { closed: 2.2, open: 1 };
 /** In there light comes from all sides and bounces about, so this share of it has no colour of its own any more, not even the sky's blue. */
 const MIXED = { closed: 0.85, open: 0 };
 /**
- * Rain gets to what has more than the first of these shares of the daylight, and wets it fully from the second one on. Seats, mats and plastic soak up so much of it, and never shine more than so.
+ * Rain gets to what has more than the first of these shares of the daylight, and wets it fully from the second one on. Seats, mats and plastic soak up so much of it, and never shine more than so:
+ * a soaked seat is half as bright as a dry one, and its edges shine.
  */
-const RAIN = { from: 0.3, to: 0.75, porous: 0.5, grains: 0.34 };
+const RAIN = { from: 0.3, to: 0.65, porous: 0.85, grains: 0.2 };
 /** What looks white in the finished picture (WHITE_BALANCE in render/film.ts). */
 const WHITE = [1.05, 1, 0.94];
 

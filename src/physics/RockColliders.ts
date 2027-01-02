@@ -10,12 +10,14 @@ export interface RockGround {
   near(x: number, z: number, reach: number, size: number): Iterable<Rock>;
   /** Corners of a shape one metre to each side: x, y, z, x, y, z... Null while its model has not arrived. */
   corners(shape: number): ArrayLike<number> | null;
+  /** Some of those close by have not been laid out yet. */
+  readonly missing?: boolean;
 }
 
 /** Rocks are solid within this distance of the vehicle, and let go of beyond the second one, metres. */
 const REACH = 38;
 const KEEP = 60;
-/** Looks again after this many metres or updates. */
+/** Looks again after this many metres or updates, and in every one as long as rocks are missing: the scenery may have been made afresh around a vehicle that stands on one of them. */
 const STEP = 5;
 const PATIENCE = 40;
 /** Rocks made solid in one update, nearest first: working out the outside of one takes about a tenth of a millisecond. */
@@ -32,23 +34,27 @@ export class RockColliders {
   private lookedX = Infinity;
   private lookedZ = Infinity;
   private updates = 0;
+  /** At the last look nothing was missing. */
+  private sure = false;
 
   constructor(private readonly physics: PhysicsWorld, private readonly rocks: RockGround) {}
 
-  /** Call regularly with the vehicle's place on the map. */
-  update(x: number, z: number): void {
-    if (Math.hypot(x - this.lookedX, z - this.lookedZ) > STEP || ++this.updates > PATIENCE) this.look(x, z);
+  /** Call regularly with the vehicle's place on the map. Tells whether all rocks around it are solid. */
+  update(x: number, z: number): boolean {
+    if (!this.sure || Math.hypot(x - this.lookedX, z - this.lookedZ) > STEP || ++this.updates > PATIENCE) this.look(x, z);
     for (let k = 0; k < AT_ONCE && this.waiting.length; k++) {
       const rock = this.waiting.pop()!;
       const body = this.make(rock);
       if (body) this.bodies.set(name(rock), { body, x: rock.x, z: rock.z });
     }
+    return this.sure && !this.waiting.length;
   }
 
   private look(x: number, z: number): void {
     this.lookedX = x;
     this.lookedZ = z;
     this.updates = 0;
+    this.sure = !this.rocks.missing;
     for (const [key, r] of this.bodies) {
       if (Math.hypot(r.x - x, r.z - z) < KEEP) continue;
       this.physics.removeAtNextStep(r.body);

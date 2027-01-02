@@ -36,6 +36,13 @@ export interface GraphicsPreset {
    * its width; and up to where all of them are drawn at least and at most. They come out of the ground over the last 25 meters and more, so with a small `least` stones pop up in front of the car.
    */
   rocks: { share: number; shapes: number; perSize: number; least: number; most: number };
+  /**
+   * Trails: up to how many meters ruts, ledges and holes are drawn, each as the tires feel it, with five rows of triangles for every meter; over the last two fifths of that they flatten out. And up to how
+   * many meters the smooth ground of the trail goes on from there. That has to stay below 256 x `terrain.detail`, where the land ends that leaves room for it. Neither costs much. What makes a trail dearer
+   * than the highway is that the ground fills the picture there (docs/GRAPHICS.md), and `anisotropy` most of all.
+   */
+  trails: { relief: number; smooth: number };
+  /** How many looks at a picture on the ground one pixel may take at a flat angle, so that gravel and asphalt stay sharp into the distance. */
   anisotropy: number;
   /** Distance to which the road itself is drawn as a separate surface, meters. */
   roadDistance: number;
@@ -111,7 +118,7 @@ export interface GraphicsPreset {
   glass: { pixels: number; drops: number; runners: number; beads: boolean };
   /**
    * The mirrors of the car and of the truck: width of their pictures in pixels (the one inside the car has twice as many), samples per pixel,
-   * how many of them are painted anew in one frame, and how far they show the road and what stands beside it, meters (the wide-angle ones
+   * how many of them are painted anew in one frame (in the open 4x4 never more than one), and how far they show the road and what stands beside it, meters (the wide-angle ones
    * half as far). The land itself they show however far away it is.
    */
   mirrors: { pixels: number; samples: 0 | 2 | 4; perFrame: 1 | 2 | 4; distance: number };
@@ -133,6 +140,7 @@ export const GRAPHICS: Record<QualityName, GraphicsPreset> = {
     terrain: { detail: 1.3, vertexStep: 2, materials: 'photo', textureSize: 512 },
     crags: null,
     rocks: { share: 0.12, shapes: 2, perSize: 75, least: 60, most: 110 },
+    trails: { relief: 60, smooth: 300 },
     anisotropy: 2,
     roadDistance: 1200,
     wetRoad: null,
@@ -170,6 +178,7 @@ export const GRAPHICS: Record<QualityName, GraphicsPreset> = {
     terrain: { detail: 1.8, vertexStep: 1, materials: 'full', textureSize: 512 },
     crags: { fine: 22, coarse: 100 },
     rocks: { share: 0.6, shapes: 4, perSize: 130, least: 70, most: 200 },
+    trails: { relief: 100, smooth: 415 },
     anisotropy: 4,
     roadDistance: 2200,
     wetRoad: { steps: 16, looks: 4 },
@@ -207,6 +216,7 @@ export const GRAPHICS: Record<QualityName, GraphicsPreset> = {
     terrain: { detail: 2.2, vertexStep: 1, materials: 'full', textureSize: 1024 },
     crags: { fine: 48, coarse: 185 },
     rocks: { share: 1, shapes: 6, perSize: 200, least: 80, most: 340 },
+    trails: { relief: 140, smooth: 500 },
     anisotropy: 16,
     roadDistance: 3000,
     wetRoad: { steps: 24, looks: 6 },

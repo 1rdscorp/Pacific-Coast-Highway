@@ -1,4 +1,4 @@
-// Free Drive, Delivery and Driving School, as somebody meets them: chosen on the start screen, driven, scored, repeated, left. That real vehicles can do every delivery and every lesson is
+// Free Drive, Delivery and Driving School, as somebody meets them: chosen on the start screen, driven, scored, repeated, left. The trails are in offroad.mjs. That real vehicles can do every delivery and every lesson is
 // shown by tests/unit/deliveries.test.ts and lessons.test.ts; here the vehicle is put into its bay, so that the end comes soon.
 //   node tests/e2e/modes.mjs [folder for the pictures]
 import { mkdirSync } from 'node:fs';
@@ -105,6 +105,13 @@ const paused = (await now()).live.left;
 await go(3);
 check('in the menu the time stands still', Math.abs((await now()).live.left - paused) < 0.01);
 check('and the menu offers to go on', (await text('.journey'))?.includes('Resume'));
+await pick('Off-Road');
+await go(1);
+is = await now();
+const offers = () => text('.start .button.primary');
+check('a look at the trails and their 4x4 leaves the truck and its load where they are, and the menu says so', is.vehicle === 'truck-empty' && is.id === 'pallets' && /^Resume in the truck/.test(await offers()), { is, offers: await offers() });
+await pick('Delivery');
+check('and back at the deliveries all is as before', /^Resume$/.test((await offers()).trim()) && await page.evaluate(() => document.querySelector('input[name=vehicle]:checked').value) === 'truck-empty', await offers());
 await page.keyboard.press('Escape');
 await go(0.2);
 await page.keyboard.press('KeyR');

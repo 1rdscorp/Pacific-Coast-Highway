@@ -1,12 +1,13 @@
 /** What is heard of the 4x4s and on the trails, without a browser: what starts, when, how loud it says it is, and that nothing of it is there for the other vehicles. */
 import { describe, expect, it } from 'vitest';
+import { PHYSICS } from '../../src/config/physics';
 import { ENCLOSED, LEANING, OPEN_TOP } from '../../src/config/sound';
-import { CREEK, LOW_RANGE, ROCK, WADING, WINCH } from '../../src/config/trailSounds';
+import { CREEK, LOW_RANGE, ROCK, WADING } from '../../src/config/trailSounds';
 import { Listener } from '../../src/game/Listener';
 import type { Game } from '../../src/game/Game';
 import { Creek } from '../../src/map/trail/Creeks';
 import type { Surface } from '../../src/map/types';
-import { used } from '../../src/sound/hearing';
+import { heard, together, used } from '../../src/sound/hearing';
 import { MADE } from '../../src/sound/made';
 import { Bumps } from '../../src/sound/voices/Bumps';
 import { CrashSounds } from '../../src/sound/voices/CrashSounds';
@@ -15,6 +16,7 @@ import { CreekSounds } from '../../src/sound/voices/CreekSounds';
 import { listenToCreeks, type Brook } from '../../src/sound/voices/creekside';
 import { Levers } from '../../src/sound/voices/Levers';
 import { Machines, winchSpeed } from '../../src/sound/voices/Machines';
+import { OwnEngine } from '../../src/sound/voices/OwnEngine';
 import { Rain } from '../../src/sound/voices/Rain';
 import { TrailTyres } from '../../src/sound/voices/TrailTyres';
 import { Tyres } from '../../src/sound/voices/Tyres';
@@ -61,6 +63,20 @@ describe('ears in a car without a roof', () => {
   it('need not get used to all of that noise', () => {
     expect(used('seat', 'open')).toBeGreaterThan(used('seat', 'car') + 3);
     expect(used('chase', 'open'), 'behind it one hears no more than behind any other car').toBe(used('chase', 'car'));
+  });
+  it('hear all of it about as loud in every view, on the highway and on a trail, as in a closed car', () => {
+    for (const trail of ['suv', 'open4x4'] as const) for (const mph of [15, 65]) {
+      const played = (['seat', 'hood', 'chase'] as const).map((view) => {
+        const levels = [Wind, Tyres, OwnEngine].map((Voice) => {
+          const s = stage((c) => new Voice(c), { trail, mph });
+          Object.assign(s.heard, { view, enclosed: (trail === 'suv' ? ENCLOSED : OPEN_TOP)[view], away: view === 'chase' ? 7 : 1.5 });
+          Object.assign(s.heard.vehicle.engineNote, { rpm: 1900, load: 0.4 });
+          return mean(s, 5);
+        });
+        return heard(together(levels), used(view, trail === 'suv' ? 'car' : 'open'));
+      });
+      expect(Math.max(...played) - Math.min(...played), `${trail}, ${mph} mph: ${played.map((v) => v.toFixed(1)).join(', ')} LUFS`).toBeLessThan(3);
+    }
   });
   it('are in the wind, which is 6 dB softer than the 90 dB that were measured in convertibles at 75 mph, and far louder than behind windows', () => {
     const wind = (trail: 'suv' | 'open4x4' | null, mph: number): number => mean(stage((c) => new Wind(c), { trail, mph }), 30);
@@ -266,10 +282,10 @@ describe('machines of a 4x4', () => {
     expect(winch(0, 'out').level).toBeLessThan(light.level - 3);
     expect(winch(0.5, 'in', 'open4x4').level).toBeGreaterThan(half.level + 7);
   });
-  it('its motor is as slow under load as a real one: 14, 10, 8, 6.5 and 5 feet a minute of 27', () => {
+  it('its motor is as slow under load as a real one, 14, 10, 8, 6.5 and 5 feet a minute of 27, and as the cable that it pulls in', () => {
     [13.9, 9.9, 8.2, 6.5, 5.2].forEach((feet, k) => expect(winchSpeed((k + 1) * 0.2)).toBeCloseTo(feet / 27.1, 1));
-    expect(winchSpeed(0)).toBe(1);
-    expect(winchSpeed(7)).toBe(WINCH.speeds.at(-1));
+    const { speed } = PHYSICS.winch;
+    for (const [pull, runs] of speed) expect(winchSpeed(pull / speed.at(-1)![0])).toBeCloseTo(runs / speed[0]![1], 9);
   });
   it('it is switched by a relay, once when it starts and once when it stops, and is silent then', () => {
     const { s } = winch(0.3);

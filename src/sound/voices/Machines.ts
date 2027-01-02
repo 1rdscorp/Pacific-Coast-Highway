@@ -1,6 +1,8 @@
 /** What turns on a 4x4 besides its engine: the winch, the compressor for its tyres and the air that leaves them, the gears of the low range, and the valves of hill descent control. */
+import { PHYSICS } from '../../config/physics';
 import { DESCENT, LOW_RANGE, TIRE_AIR, WINCH } from '../../config/trailSounds';
 import { clamp, lerp, smoothstep } from '../../core/math';
+import { table } from '../../vehicles/parts/Engine';
 import type { OffroadDash } from '../../vehicles/Vehicle';
 import type { Ear } from '../hearing';
 import { Layer } from '../Layer';
@@ -19,13 +21,9 @@ const ROLLS = [0.4, 1.5] as const;
 /** More than this much change of the pressure is pumping, psi a second, and less than the same below 0 is letting out. */
 const FLOWS = 0.02;
 
-/** Share of its highest speed that the motor of the winch keeps under such a load, 0 to 1. */
-export function winchSpeed(load: number): number {
-  const { speeds } = WINCH;
-  const at = clamp(load, 0, 1) * (speeds.length - 1);
-  const k = Math.min(Math.floor(at), speeds.length - 2);
-  return lerp(speeds[k]!, speeds[k + 1]!, at - k);
-}
+const { speed: REELS } = PHYSICS.winch;
+/** Share of its highest speed that the motor of the winch keeps when it pulls with so much of the most that it can, 0 to 1. */
+export const winchSpeed = (load: number): number => table(REELS, load * REELS.at(-1)![0]) / REELS[0]![1];
 
 export class Machines implements Voice {
   private readonly layers: Record<Machine, Layer>;

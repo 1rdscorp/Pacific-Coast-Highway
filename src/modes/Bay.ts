@@ -1,4 +1,5 @@
 /** A place to stop in, between cones: where it is on the map, whether a vehicle stands in it, and if not, what is missing. */
+import { M_TO_FT } from '../core/math';
 import type { RoadPath } from '../map/RoadPath';
 import type { BaySpec, Spot } from './types';
 
@@ -91,10 +92,9 @@ export class Bay {
   }
 }
 
-const FEET = 3.28084;
 /** What somebody has to do who has stopped, but not quite in the right place. */
 export function advice({ ahead, behind, left, right }: Fit): string {
-  const feet = (metres: number): string => `${Math.max(1, Math.ceil(metres * FEET))} ft`;
+  const feet = (metres: number): string => `${Math.max(1, Math.ceil(metres * M_TO_FT))} ft`;
   if (Math.max(left, right) > Math.max(ahead, behind, 0.4)) return `Too far to the ${left > right ? 'left' : 'right'}. Pull out and try again.`;
   if (ahead > behind && ahead > 0) return `Back up ${feet(ahead)}.`;
   if (behind > 0) return `Go ${feet(behind)} further.`;

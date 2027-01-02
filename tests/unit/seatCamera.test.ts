@@ -401,6 +401,24 @@ function beside(vehicle: Vehicle, side: 1 | -1): THREE.Vector3 {
   return new V(side * (vehicle.bodies[0]!.width / 2 + 0.1), driver.y - 0.2, driver.z + 0.6);
 }
 
+describe.each(['suv', 'open4x4'] as const)("the driver's seat of the %s", (id) => {
+  it.skipIf(!isPlaceholder(id))('has the whole height of the map in the picture, with the time and the mile along its lower edge', async () => {
+    const vehicle = await parked(id);
+    const { camera } = new Seat(vehicle);
+    camera.updateMatrixWorld();
+    const { mass, wheels } = PHYSICS[id];
+    const lower = new V(0, (-9.81 * mass) / 4 / wheels.spring, 0); // its tires give a little, and the model stands that much lower than the eyes know
+    const places: THREE.Vector3[] = [];
+    vehicle.object.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || (o.material as THREE.Material).name !== 'screen') return;
+      const at = (o.geometry as THREE.BufferGeometry).getAttribute('position');
+      for (let k = 0; k < at.count; k++) places.push(new V().fromBufferAttribute(at, k).applyMatrix4(o.matrixWorld).add(lower).project(camera));
+    });
+    expect(places.length).toBeGreaterThan(3);
+    expect(Math.min(...places.map(({ y }) => y)), 'the lower edge of the picture is at -1').toBeGreaterThan(-1);
+  });
+});
+
 describe("the driver's head", () => {
   /**
    * Lets a vehicle be pushed about: by how much at time t, m/s^2 to the left, up and ahead, and how it turns. Tells where the head is, every

@@ -50,24 +50,36 @@ describe('the last good place', () => {
   it('is some metres before what has stopped him, and further back every time that he asks again', () => {
     const good = new LastGood();
     along(good, 0, 50);
-    const first = good.take(50)!.s;
+    const first = good.take(50, 1).s;
     expect(50 - first).toBeGreaterThanOrEqual(6);
     expect(50 - first).toBeLessThan(9);
     along(good, first, 49);
-    const second = good.take(49)!.s;
+    const second = good.take(49, 1).s;
     expect(50 - second).toBeGreaterThanOrEqual(16);
     expect(50 - second).toBeLessThan(19);
     along(good, second, 90);
-    expect(90 - good.take(90)!.s, 'after he has got further it begins anew').toBeLessThan(9);
+    expect(90 - good.take(90, 1).s, 'after he has got further it begins anew').toBeLessThan(9);
+    for (const s of [90, 84, 74]) good.take(s, 1);
+    along(good, 50, 104);
+    expect(104 - good.take(104, 1).s, 'also a little further on after he has asked many times').toBeLessThan(9);
   });
 
-  it('is the oldest one there is rather than none, and none after a new drive', () => {
+  it('is the oldest one there is, but only once, then the middle of the trail further and further back', () => {
     const good = new LastGood();
-    expect(good.take(10)).toBeNull();
-    along(good, 9, 10);
-    expect(good.take(10)!.s).toBe(9);
+    along(good, 59, 60);
+    expect(good.take(60, 1)).toMatchObject({ s: 59, way: 1, pose: { s: 59 } });
+    expect(good.take(59, 1)).toEqual({ s: 44, way: 1 });
+    expect(good.take(44, 1)).toEqual({ s: 34, way: 1 });
     good.forget();
-    expect(good.take(10)).toBeNull();
+    expect(good.take(60, 1), 'a new drive').toEqual({ s: 54, way: 1 });
+    good.forget();
+    expect(good.take(60, -1), 'on the way back').toEqual({ s: 66, way: -1 });
+  });
+
+  it('is never further on than where he is: whoever has backed down the trail does not get up again that way', () => {
+    const good = new LastGood();
+    for (let s = 50; s >= 40; s -= 0.4) good.note(s, 0, 0, level, s, 1);
+    expect(good.take(40, 1).s).toBe(34);
   });
 
   it('stands on all wheels and no steeper than the trail', () => {
@@ -77,16 +89,17 @@ describe('the last good place', () => {
 });
 
 describe('what the player is told on a trail', () => {
-  const trail = { level: 'difficult', nearest: () => ({ s: 50, distance: 0 }) } as never;
+  let along = 50;
+  const trail = { level: 'difficult', nearest: () => ({ s: along, d: 0, distance: 0 }), edge: () => 2, height: () => 0 } as never;
   const origin = { toMapX: (x: number) => x, toMapZ: (z: number) => z } as never;
   /** A 4x4 that stands there with its wheels spinning. `reaches`: its winch would find a tree. */
-  const stands = ({ reaches = false, hooked = false, turns = null as 'in' | null, upset = false, offroad = true, water = 0 } = {}) => ({
+  const stands = ({ reaches = false, hooked = false, holds = false, turns = null as 'in' | null, upset = false, offroad = true, water = 0 } = {}) => ({
     object: { position: new Vector3(), quaternion: new Quaternion() }, upset, speed: 0, wheelsDown: 4, tyres: Array.from({ length: 4 }, () => ({ touching: true, slide: 3, surface: 'rock', water })),
-    dash: offroad ? { offroad: { winch: { hooked, turns } } } : {}, winchReaches: () => reaches,
+    dash: offroad ? { offroad: { winch: { hooked, turns } } } : {}, winchReaches: () => reaches, winchHolds: () => holds,
   });
   const hint = (v: ReturnType<typeof stands>, seconds = 8, byway = trail): string | null => {
     const side = new Trailside();
-    for (let t = 0; t < seconds; t += 0.1) side.look(0.1, v as never, origin, { byway, s: 50, beyond: -1, way: 1 }, 0.6, false);
+    for (let t = 0; t < seconds; t += 0.1) side.look(0.1, v as never, origin, { byway, s: 50, way: 1, onRoad: true }, 0.6, false);
     return side.hint;
   };
 
@@ -94,6 +107,7 @@ describe('what the player is told on a trail', () => {
     expect(hint(stands())).toBe('Stuck? Press {reset} to get back on the trail');
     expect(hint(stands({ reaches: true }))).toBe('Stuck? Press {winch} for the winch, or {reset} to get back on the trail');
     expect(hint(stands({ reaches: true, hooked: true }))).toBe('Stuck? Hold {cableIn} to pull, or press {reset} to get back on the trail');
+    expect(hint(stands({ reaches: true, hooked: true, holds: true })), 'driven past the tree with the hook on it').toBe('Stuck? The cable of the winch holds it back: press {winch} to let go');
     expect(hint(stands({ reaches: true, upset: true }))).toBe('Press {winch} for the winch, or {reset} to get back on the trail');
     expect(hint(stands({ offroad: false }))).toBe('Stuck? Press {reset} to get back on the trail');
   });
@@ -107,11 +121,11 @@ describe('what the player is told on a trail', () => {
   it('nobody is put back into the middle of a river', () => {
     const back = (water: number) => {
       const side = new Trailside();
-      side.look(0.1, stands({ water }) as never, origin, { byway: trail, s: 50, beyond: -1, way: 1 }, 0, false);
-      return side.back(0, 0)!;
+      for (along of [50, 57]) side.look(0.1, stands({ water }) as never, origin, { byway: trail, s: along, way: 1, onRoad: true }, 0, false);
+      return side.back()!;
     };
     expect(back(5).pose).toBeDefined();
-    expect(back(300), 'but to the middle of the trail before it').toMatchObject({ s: 44, way: 1 });
+    expect(back(300), 'but to the middle of the trail before it').toMatchObject({ s: 51, way: 1 });
     expect(back(300).pose).toBeUndefined();
   });
 });

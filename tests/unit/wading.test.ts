@@ -91,6 +91,18 @@ describe('in a creek', () => {
     expect(dry.car.chassis.soaked).toBe(0);
   });
 
+  it('says nothing about a shallow creek, however far the nose dives and the springs give', async () => {
+    for (const [, kind] of KINDS) {
+      const t = await TestTrack.create({ kind, creek: creek(0.3) });
+      t.put(6);
+      t.body.applyImpulse({ x: 0, y: -1.5 * kind.numbers.mass, z: 0 }, true);
+      Object.assign(t.input, REAL, { brake: 1 });
+      t.run(1.5);
+      expect(t.car.offroad!.wading.depth).toBeCloseTo(0.3, 2);
+      expect(t.said, kind.name).toEqual([]);
+    }
+  });
+
   it('warns once when it gets deep, and drowns the engine only where no ford of ours is', async () => {
     for (const [, kind] of KINDS) {
       const { wades: most } = kind.numbers.offroad!;

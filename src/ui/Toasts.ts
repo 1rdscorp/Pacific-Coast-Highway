@@ -20,13 +20,18 @@ export class Toasts {
     this.timer = window.setTimeout(() => this.hide(), Math.max(LEAST_SECONDS, text.length / LETTERS_PER_SECOND) * 1000);
   }
 
+  /** There is something to read. */
+  get shown(): boolean {
+    return this.root.classList.contains('shown');
+  }
+
   hide(): void {
     this.root.classList.remove('shown');
   }
 
   /** The player has another view now. Tells whether a message about the old one has been cut short by that. */
   leaveView(): boolean {
-    const cut = this.aboutView && this.root.classList.contains('shown');
+    const cut = this.aboutView && this.shown;
     if (cut) this.hide();
     return cut;
   }

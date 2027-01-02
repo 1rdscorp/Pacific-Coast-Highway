@@ -15,6 +15,7 @@ const SIDE_ROAD = 2.4; // half the width of a small road that leaves the highway
 const BYWAY_REACH = 14; // a smaller road counts for spots up to this far from its middle
 const BYWAY_CLEAR = 0.5; // so much free ground there is beside it
 const TUFT = 0.25; // grass between the wheel tracks of a trail is as low as that on a shoulder so far beyond the bare strip
+const PAST_END = 0.1; // where a smaller road ends, its ground counts for spots up to this far further on
 const BANK = 0.3; // and beside the water of a creek
 const TRUNK = 0.8; // more than this of a tree may not reach over such a road: only its leaves do
 
@@ -32,9 +33,11 @@ export interface RoadSide {
   gap: number;
   /** Metres beyond the gravel edge where the strip that joins it to the ground covers the terrain. Else Infinity. */
   past: number;
-  /** Heights at the two edges of that strip. */
+  /** Heights at the two edges of that strip, how wide it is, metres, and by how much the ground on it is rougher than smooth: beside a trail. */
   inner: number;
   outer: number;
+  reach: number;
+  rough: number;
   /** Metres beyond the bare strip along the asphalt, for weeds that grow on the shoulder. Then `gap` is less than 0, and `inner` the height of the ground there. */
   grown?: number;
 }
@@ -112,7 +115,7 @@ export class Keepout {
   private onTrail(x: number, z: number, out: RoadSide): RoadSide | null {
     for (const { net } of this.nearByways) {
       const at = net?.path.locate(x, z, BYWAY_REACH);
-      if (!at || Math.abs(at.d) > net!.path.edge(at.s, at.d)) continue;
+      if (!at || at.distance > Math.abs(at.d) + PAST_END || Math.abs(at.d) > net!.path.edge(at.s, at.d)) continue;
       const height = net!.grass(at.s, at.d);
       if (height === null) return null;
       out.gap = -TUFT;
@@ -121,6 +124,14 @@ export class Keepout {
       return out;
     }
     return null;
+  }
+
+  /** Beside a trail a strip joins it to the land, like that of the highway. */
+  private besideTrail(x: number, z: number, out: RoadSide): void {
+    for (const { net } of this.nearByways) {
+      const at = net?.path.locate(x, z, BYWAY_REACH);
+      if (at && net!.beside(at.s, at.d, out)) return;
+    }
   }
 
   private readonly place = { s: 0, d: 0, station: 0 };
@@ -155,12 +166,13 @@ export class Keepout {
   /** Room between a spot and the road, or null where nothing may stand at all. `creeps` is for weeds: they also grow on shoulders where nobody stops. */
   roadside(x: number, z: number, radius: number, out: RoadSide, creeps = false): RoadSide | null {
     out.across = out.gap = out.past = Infinity;
-    out.grown = 0;
+    out.grown = out.rough = 0;
     for (const piece of this.nearPieces) if (far(piece, x, z) < SIDE_ROAD + Math.min(radius, TRUNK)) return null;
     if (this.nearByways.length && this.besideByway(x, z) < (creeps ? 0.15 : BYWAY_CLEAR) + Math.min(radius, TRUNK)) return creeps ? this.onTrail(x, z, out) : null;
     for (const creek of this.nearCreeks) if (creek.beside(x, z) < BANK + Math.min(radius, TRUNK) / 2) return null;
     const { road } = this;
     const at = this.locate(x, z);
+    this.besideTrail(x, z, out);
     if (!at) return out;
     const { s, d, station } = at;
     const across = (out.across = Math.abs(d));
@@ -179,6 +191,8 @@ export class Keepout {
       out.past = out.gap;
       out.inner = road.height(s, Math.sign(d) * edge);
       out.outer = road.value(d < 0 ? 'verge_l' : 'verge_r', s);
+      out.reach = road.verge;
+      out.rough = 0;
     }
     if (weeds <= 0 && this.railed[station]! & (d < 0 ? 1 : 2)) {
       out.gap -= GROWING.railGap;

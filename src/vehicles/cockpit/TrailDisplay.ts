@@ -34,10 +34,10 @@ const AGAIN = 0.2;
 const LEVEL = { on: 1, off: 0.94 };
 const DEGREES = 180 / Math.PI;
 
-/** A lock, an arrow down a slope and a tire, for what has no room for its name. In squares of 24. */
-const LOCK = '<path fill-rule="evenodd" d="M4.5 10.5h15A1.5 1.5 0 0 1 21 12v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 21v-9a1.5 1.5 0 0 1 1.5-1.5zM6.2 10.5V8a5.8 5.8 0 0 1 11.6 0v2.5h-2.9V8a2.9 2.9 0 0 0-5.8 0v2.5z"/>';
-const DOWNHILL = '<path d="M1 10v12h22z"/><path d="M8.5 2.5l8.7 4.8 1.4-2.5 3.9 8.9-9.6 1.4 1.4-2.5-8.7-4.8z"/>';
-const TIRE = '<path fill-rule="evenodd" d="M12 1a11 11 0 1 1 0 22 11 11 0 0 1 0-22zm0 5.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z"/>';
+/** A lock, an arrow down a slope and a tire, for what has no room for its name. In squares of 24. The help explains them. */
+export const LOCK = '<path fill-rule="evenodd" d="M4.5 10.5h15A1.5 1.5 0 0 1 21 12v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 21v-9a1.5 1.5 0 0 1 1.5-1.5zM6.2 10.5V8a5.8 5.8 0 0 1 11.6 0v2.5h-2.9V8a2.9 2.9 0 0 0-5.8 0v2.5z"/>';
+export const DOWNHILL = '<path d="M1 10v12h22z"/><path d="M8.5 2.5l8.7 4.8 1.4-2.5 3.9 8.9-9.6 1.4 1.4-2.5-8.7-4.8z"/>';
+export const TIRE = '<path fill-rule="evenodd" d="M12 1a11 11 0 1 1 0 22 11 11 0 0 1 0-22zm0 5.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z"/>';
 const UNITS = 24;
 
 /** One angle: in whole degrees, and how close it is to the limit. */

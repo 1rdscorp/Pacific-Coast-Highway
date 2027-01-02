@@ -1,5 +1,5 @@
 /**
- * The cable of the winch as one sees it: a thin rope from the bumper to the hook, straight under load and lying on the ground while it is slack, and the strap around the tree or rock that holds it.
+ * The cable of the winch as one sees it: a thin rope from the bumper to the hook, straight under load and lying on the ground while it is slack, and the strap around the tree, rock or stake that holds it.
  * All of it is one mesh whose corners are worked out anew in every frame, for as long as the hook is on something.
  */
 import RAPIER from '@dimforge/rapier3d-compat';
@@ -35,12 +35,29 @@ function hook(): THREE.BufferGeometry[] {
   return [bow, shank, shackle];
 }
 
+/** The stake, where the strap goes around it at the origin: a bar with a handle that leans back, away from a cable that comes from -z. The blade at its end is in the ground. */
+function stake(): THREE.BufferGeometry[] {
+  const bar = new THREE.BoxGeometry(0.05, 1.1, 0.05).translate(0, -0.055, 0);
+  const handle = new THREE.BoxGeometry(0.3, 0.035, 0.035).translate(0, 0.5, 0);
+  return [bar, handle].map((g) => g.rotateX(0.45));
+}
+
+/** All corners of some shapes, three for each triangle. */
+interface Corners { positions: Float32Array; normals: Float32Array }
+function corners(shapes: readonly THREE.BufferGeometry[]): Corners {
+  const flat = shapes.map((g) => g.toNonIndexed());
+  const join = (name: string): Float32Array => Float32Array.from(flat.flatMap((g) => [...g.getAttribute(name).array]));
+  return { positions: join('position'), normals: join('normal') };
+}
+const NOTHING: Corners = { positions: new Float32Array(0), normals: new Float32Array(0) };
+
 export class WinchRope {
   private mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> | null = null;
   private positions = new Float32Array(0);
   private normals = new Float32Array(0);
-  /** The corners of the hook in its own frame. */
-  private steel: { positions: Float32Array; normals: Float32Array } = { positions: new Float32Array(0), normals: new Float32Array(0) };
+  /** The corners of hook and stake in their own frames. */
+  private steel = NOTHING;
+  private stake = NOTHING;
   /** The rope from ring to ring, counted from the anchor's place in the scene. */
   private readonly rings = Array.from({ length: RINGS }, () => new THREE.Vector3());
   private readonly camera = new THREE.Vector3();
@@ -184,13 +201,9 @@ export class WinchRope {
     way.copy(end).negate();
     const far = way.length();
     way.divideScalar(Math.max(far, 1e-3));
-    turn.setFromUnitVectors(AHEAD, way);
-    const { positions, normals } = this.steel;
-    for (let k = 0; k < positions.length; k += 3) {
-      from.fromArray(positions, k).applyQuaternion(turn).add(end);
-      to.fromArray(normals, k).applyQuaternion(turn);
-      this.put(from.x, from.y, from.z, to.x, to.y, to.z);
-    }
+    this.place(this.steel, turn.setFromUnitVectors(AHEAD, way), end);
+    // without one all of its corners lie in one place, and nobody sees it
+    this.place(this.stake, turn.setFromUnitVectors(AHEAD, aside.copy(way).setY(0).normalize()), ORIGIN, this.around?.what === 'stake' ? 1 : 0);
     // from the shackle along one side, around the back and along the other side
     const towards = Math.atan2(-way.z, -way.x);
     const tip = Math.max(far - 0.125, this.side(towards) + 0.02);
@@ -211,6 +224,14 @@ export class WinchRope {
     }
   }
 
+  private place({ positions, normals }: Corners, turned: THREE.Quaternion, at: THREE.Vector3, size = 1): void {
+    for (let k = 0; k < positions.length; k += 3) {
+      from.fromArray(positions, k).multiplyScalar(size).applyQuaternion(turned).add(at);
+      to.fromArray(normals, k).applyQuaternion(turned);
+      this.put(from.x, from.y, from.z, to.x, to.y, to.z);
+    }
+  }
+
   private make(vehicle: THREE.Object3D): THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> {
     this.stowed = vehicle.getObjectByName(STOWED) ?? null;
     const index: number[] = [];
@@ -219,22 +240,21 @@ export class WinchRope {
       index.push(a, b, a + CORNERS, b, b + CORNERS, a + CORNERS);
     }
     let first = RINGS * CORNERS;
-    const steel = hook().map((g) => g.toNonIndexed());
-    const join = (name: string): Float32Array => Float32Array.from(steel.flatMap((g) => [...g.getAttribute(name).array]));
-    this.steel = { positions: join('position'), normals: join('normal') };
-    const many = this.steel.positions.length / 3;
+    this.steel = corners(hook());
+    this.stake = corners(stake());
+    const many = (this.steel.positions.length + this.stake.positions.length) / 3;
     for (let k = 0; k < many; k++) index.push(first + k);
     first += many;
     for (let n = 0; n < STRAP.places - 1; n++) {
       const [a, b] = [first + 4 * n, first + 4 * (n + 1)]; // outer upper, outer lower, inner upper, inner lower
       index.push(a, b, a + 1, b, b + 1, a + 1, a + 2, a + 3, b + 2, b + 2, a + 3, b + 3);
     }
-    const corners = first + 4 * STRAP.places;
-    this.positions = new Float32Array(3 * corners);
-    this.normals = new Float32Array(3 * corners);
-    const colours = new Float32Array(3 * corners);
+    const all = first + 4 * STRAP.places;
+    this.positions = new Float32Array(3 * all);
+    this.normals = new Float32Array(3 * all);
+    const colours = new Float32Array(3 * all);
     const colour = new THREE.Color();
-    for (let k = 0; k < corners; k++) colour.set(k < RINGS * CORNERS ? COLOURS.rope : k < first ? COLOURS.hook : COLOURS.strap).toArray(colours, 3 * k);
+    for (let k = 0; k < all; k++) colour.set(k < RINGS * CORNERS ? COLOURS.rope : k < first ? COLOURS.hook : COLOURS.strap).toArray(colours, 3 * k);
     const shape = new THREE.BufferGeometry();
     shape.setAttribute('position', new THREE.BufferAttribute(this.positions, 3).setUsage(THREE.DynamicDrawUsage));
     shape.setAttribute('normal', new THREE.BufferAttribute(this.normals, 3).setUsage(THREE.DynamicDrawUsage));
@@ -258,6 +278,7 @@ export class WinchRope {
 }
 
 const AHEAD = new THREE.Vector3(0, 0, 1);
+const ORIGIN = new THREE.Vector3();
 const from = new THREE.Vector3();
 const to = new THREE.Vector3();
 const way = new THREE.Vector3();

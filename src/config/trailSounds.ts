@@ -62,11 +62,11 @@ export const CREEK = {
 } as const;
 
 /**
- * The winch. Its motor slows down under load: `speeds` is the share of its highest speed that is left at 0, 0.2, 0.4, 0.6, 0.8 and all of its pull (Warn, 10,000 lb: 27.1 feet a minute without load, 5.2 with all of
- * it). Real ones sink further than a recording can be slowed down, so the pitch goes with the power `bends` of that, from `pitch` without load.
+ * The winch. Its motor slows down under load, as `winch.speed` in physics.ts says: to a fifth when it can do no more. Real ones sink further than a recording can be slowed down, so the pitch goes with the power
+ * `bends` of that, from `pitch` without load.
  */
 export const WINCH = {
-  speeds: [1, 0.51, 0.36, 0.3, 0.24, 0.19], bends: 0.55, pitch: 1.3,
+  bends: 0.55, pitch: 1.3,
   /** Without load, and dB more with all of it. Cable that runs out is quieter. */
   level: [55, 65, 64] as Three, pulls: 8, out: -5,
   /** Seconds in which the motor gets going, and in which it runs down. */

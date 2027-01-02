@@ -13,7 +13,7 @@ const GROUND = (z: number): number => 10 + 0.2 * (z - 2000);
 let batch: Batch | null;
 let tyre: TyreContact;
 let stones: FlungStones;
-const run = (seconds: number): void => { for (let t = 0; t < seconds; t += 1 / 60) stones.update({ dt: 1 / 60 } as ViewInfo); };
+const run = (seconds: number, dt = 1 / 60): void => { for (let t = 0; t < seconds; t += dt) stones.update({ dt } as ViewInfo); };
 /** Where they are on the map now. */
 const places = (): { x: number; y: number; z: number; size: number }[] => Array.from({ length: batch?.mesh.visible ? batch.count : 0 }, (_, k) => {
   const [x, y, z, size] = batch!.place.slice(k * 4, k * 4 + 4) as unknown as [number, number, number, number];
@@ -88,6 +88,14 @@ describe('stones behind a spinning tyre', () => {
     run(6);
     expect(places()).toEqual([]);
     expect(batch!.mesh.visible).toBe(false);
+  });
+
+  it('come to rest and are gone as well where there are only four pictures a second', () => {
+    run(1.5, 0.25);
+    expect(places().length).toBeGreaterThan(3);
+    tyre.slide = 0;
+    run(25, 0.25);
+    expect(places()).toEqual([]);
   });
 
   it('are pushed on by a locked one', () => {

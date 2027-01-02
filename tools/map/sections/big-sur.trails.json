@@ -86,6 +86,12 @@
       ]
     }
   ],
+  "overgrown_about": "Tracks in the aerial photo that would be taken for the trail beside them. Their place is covered with the ground that lies `from` ([x, z] meters) away. `wide` in meters.",
+  "overgrown": [
+    {"id": "ranch track beside Condor Ladder", "wide": 6.5, "from": [4.1, -6.4], "line": [[-493, -5031], [-486, -5028], [-467.5, -5016.2], [-443.8, -5001.2], [-430, -4991.2], [-397.5, -4970.5], [-365, -4948.8], [-340, -4931.7], [-328, -4923]]},
+    {"id": "tracks beside the mouth of Steelhead Crossing", "wide": 9, "from": [11, -1], "line": [[2250, 5211], [2248, 5192], [2244, 5179], [2239, 5171]]},
+    {"id": "and across it", "wide": 8, "from": [7, -7.2], "line": [[2246, 5183], [2239, 5170], [2225, 5156], [2203, 5135]]}
+  ],
   "creeks_about": "Creeks that trails cross, downstream. `above`: how far the water lies above the lowest ground of the survey, which shows the surface of a river but not that of a rill. `line`: [x, z], or [x, z, height of the water above the sea]. `width` and `depth` in meters; at a ford the trail says how deep it is.",
   "creeks": [
     {

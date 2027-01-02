@@ -3,11 +3,13 @@
 //   node tests/e2e/budget.mjs [low|medium|high] [part ...]
 // The parts can run at the same time, each with a PORT and a VITE_CACHE of its own:
 //   car, supercar, truck-full   what the graphics card has to draw by day, in every view of this vehicle, whose mirrors show the world a second time
-//   trails            the same for a 4x4 on each of the three trails, where the ground is finest, in a ford, among rocks and under trees; and that they need no shader that the highway does not
-//   skies             the same at night with lamps, in fog and in rain, for both; and that nothing has to wait for a shader after the start
+//   suv, open4x4      the same for the 4x4s, and on each of the three trails too, where the ground is finest, in a ford, among rocks and under trees; and that a trail needs no shader that the highway does not
+//   skies             the same at night with lamps, in fog and in rain, for the three that stay on the road; and that nothing has to wait for a shader after the start
+//   trail-skies       all of that for the 4x4s on the trails
 //   start             what is downloaded until one can drive, what the card has to hold, and how many textures each shader reads; and that no shader is made in the middle of painting
-//                     when a player starts the game
+//                     when a player starts the game, on the highway or on a trail
 //   drive             how long the script works on a frame while auto-drive drives, and how often it calls the graphics card for it
+//   trail-drive       the same for the 4x4s on the easy trail, up to its first ford and through it
 // All of that with as much traffic on the road as there can be.
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -17,7 +19,8 @@ import { callsPerFrame, countOnly, garbage, lateShaders, makeBeside, memory, pro
 import { check, checkConsole, finish, open, serve } from './harness.mjs';
 
 const PUBLIC = fileURLToPath(new URL('../../public', import.meta.url));
-const PARTS = ['car', 'supercar', 'truck-full', 'trails', 'skies', 'start', 'drive'];
+const PARTS = ['car', 'supercar', 'truck-full', 'suv', 'open4x4', 'skies', 'trail-skies', 'start', 'drive', 'trail-drive'];
+const OFF_ROAD = ['suv', 'open4x4'];
 const [quality = 'high', ...asked] = process.argv.slice(2);
 const wanted = asked.length ? asked : PARTS;
 
@@ -45,10 +48,14 @@ const LIMITS = {
 const SUN = [3, 0.1];
 /** Distance along the route, and which way the vehicle faces. 8,793 m, southbound, is the heaviest place that was found for the car. */
 const PLACES = [[1500, 1], [5250, 1], [7450, 1], [8793, 1], [8800, -1], [10500, 1], [12100, 1], [13000, 1], [13550, -1], [15300, 1], [17500, 1], [18500, 1], [21500, -1]];
+/** Those where the 4x4s are looked at: the heaviest, and the one with the lighthouse, which one sees from some trails, too. */
+const FOR_4X4S = [PLACES[3], PLACES.at(-1)];
 /** The same along the trails: a meadow and its ford, the river, rocks and ledges under trees, the steepest ledges, and the crest with a view of everything. */
 const ON_TRAILS = [[900, 1, 'fog-meadow'], [1925, 1, 'fog-meadow'], [455, 1, 'steelhead-crossing'], [540, 1, 'steelhead-crossing'], [1230, 1, 'steelhead-crossing'], [500, 1, 'condor-ladder'], [690, 1, 'condor-ladder'], [1120, 1, 'condor-ladder']];
 /** Those where the other skies are looked at: a road cut, a bridge, a place high above the sea, and the lighthouse. */
 const UNDER_SKIES = [[8793, 1], [13000, 1], [15300, 1], [21500, -1]];
+/** And for the 4x4s: the heaviest place of the highway, a ford, the river, rocks under trees, and the crest. */
+const TRAILS_UNDER_SKIES = [[8793, 1], [1925, 1, 'fog-meadow'], [455, 1, 'steelhead-crossing'], [690, 1, 'condor-ladder'], [1120, 1, 'condor-ladder']];
 /** Hour, weather, and which lamps the driver has switched on. By themselves they are on in the dark, in fog and in rain. */
 const SKIES = {
   'clear day': [13, 'clear'], sunset: [20.2, 'clear'], night: [22.75, 'clear'], 'high beams': [22.75, 'clear', 'high'], fog: [13, 'fog'], 'fog at night': [22.75, 'fog'],
@@ -94,7 +101,7 @@ async function play({ vehicle = 'car', width = 960, height = 540, before } = {})
     window.budget = {
       /** Goes to a place, and waits until all is there that belongs there, the models of the traffic too. */
       async arrive(s, way, trail) {
-        g.goTo(s, way, false, 0, g.section.byways.find(({ id }) => id === trail) ?? null);
+        g.goTo(s, way, false, undefined, g.section.byways.find(({ id }) => id === trail) ?? null);
         await window.inPage.arrive({ all: true });
         await window.inPage.unpainted(async () => { while (!g.world.cars.models.complete) { g.frame(1 / 60); await window.inPage.wait(3); } });
       },
@@ -175,22 +182,13 @@ const close = async ({ browser, problems }) => {
 };
 
 /** By day in clear weather: every view of a vehicle, in many places. */
-async function views(vehicle, places = PLACES) {
+async function views(vehicle, places) {
   const game = await play({ vehicle });
   const names = Object.keys(VIEWS).filter((view) => (ONLY_FOR[view] ?? vehicle) === vehicle);
   const rows = [];
   let known = null;
-  if (places === ON_TRAILS) { // what the highway needs, so that one sees what the trails need besides
-    await game.page.evaluate(async ([places, names, glances]) => {
-      const { budget } = window;
-      for (const [s, way] of places) {
-        await budget.arrive(s, way);
-        for (const mode of names) { budget.look(mode, glances); budget.frame(); budget.mirrors(); }
-      }
-    }, [[PLACES[3], PLACES.at(-1)], names, GLANCES]); // the last one has the lighthouse, which one sees from some trails, too
-    known = new Set((await programs(game.page)).map(({ key }) => key));
-  }
   for (const [s, way, trail = ''] of places) {
+    if (trail) known ??= new Set((await programs(game.page)).map(({ key }) => key)); // what the highway needs, so that one sees what the trails need besides
     const row = await game.page.evaluate(async ([s, way, names, glances, trail]) => {
       const { budget } = window;
       await budget.arrive(s, way, trail);
@@ -217,7 +215,7 @@ async function views(vehicle, places = PLACES) {
   }
   if (known) {
     const more = (await programs(game.page)).filter(({ key }) => !known.has(key)).map(({ name }) => name);
-    say(more.every((name) => name === 'creek') && more.length <= 1, `on trails there is no shader that the highway does not need${more.length ? `, but for ${more.join(', ')}` : ''}`);
+    say(!more.length, `${vehicle}: on trails there is no shader that the highway does not need${more.length ? `, but for ${more.join(', ')}` : ''}`);
   }
   const share = withMirrors.reduce((sum, r) => sum + r.more.average / r.calls, 0) / withMirrors.length;
   console.log(`On average a frame with a mirror has ${Math.round(100 * share)}% more draws than one without`);
@@ -225,16 +223,16 @@ async function views(vehicle, places = PLACES) {
 }
 
 /** Every hour and weather, from behind and from the seat. Whatever they need has to be there from the start. */
-async function skies() {
+async function skies(vehicles, places) {
   const game = await play();
   const { page } = game;
   const rows = [];
   let shaders = 0, begun = false;
   await watchShaders(page);
-  for (const vehicle of ['car', 'supercar', 'truck-full']) {
+  for (const vehicle of vehicles) {
     await page.evaluate((id) => window.pch.setVehicle(id), vehicle);
-    for (const [s, way] of UNDER_SKIES) {
-      await page.evaluate(([s, way]) => window.budget.arrive(s, way), [s, way]);
+    for (const [s, way, trail = ''] of places) {
+      await page.evaluate((place) => window.budget.arrive(...place), [s, way, trail]);
       for (const [name, sky] of Object.entries(SKIES)) {
         const row = await page.evaluate(async ([sky, glances]) => {
           const { budget } = window;
@@ -246,11 +244,11 @@ async function skies() {
         }, [sky, GLANCES]);
         rows.push(...row.map((r) => ({ ...r, name })));
         const late = await lateShaders(page);
-        if (begun && late.length) say(false, `${vehicle}, s ${s}, ${name}: the page had to wait for shaders of ${late.join(', ')}`);
+        if (begun && late.length) say(false, `${vehicle}, ${trail} s ${s}, ${name}: the page had to wait for shaders of ${late.join(', ')}`);
         begun = true; // before that all is new, also what is painted only once
         const made = await programs(page);
         shaders = Math.max(shaders, made.length);
-        console.log(`${vehicle.padEnd(10)} s ${String(s).padStart(5)} ${name.padEnd(14)} ${row.map(({ mode, calls, triangles }) => `${VIEWS[mode]} ${calls} draws ${triangles.toFixed(2)} M triangles`).join(', ')}, ${made.length} shaders`);
+        console.log(`${vehicle.padEnd(10)} ${trail} s ${String(s).padStart(5)} ${name.padEnd(14)} ${row.map(({ mode, calls, triangles }) => `${VIEWS[mode]} ${calls} draws ${triangles.toFixed(2)} M triangles`).join(', ')}, ${made.length} shaders`);
       }
     }
   }
@@ -316,13 +314,14 @@ async function start() {
   if (clock) say(['sky', 'sea', 'cabin', 'mirrors', 'world', 'glow', 'film'].every((part) => clock.includes(part)), `the clock of the graphics card tells about ${clock.join(', ') || 'nothing'}`);
   else console.log('This browser does not tell how long the graphics card works, so nobody has tried the clock of the card here');
   await close(game);
-  await begin();
+  await begin('car', 'garrapata-creek');
+  await begin('suv', 'condor-ladder');
 }
 
-/** The start as a player has it. Here the game runs by itself: it paints as soon as it thinks that it can, while models are still arriving. */
-async function begin() {
+/** The start as a player has it, and then another one from that landmark or trail. Here the game runs by itself: it paints as soon as it thinks that it can, while models are still arriving. */
+async function begin(vehicle, where) {
   const before = async (page) => { await watchStart(page); await makeBeside(page); };
-  const game = await open(server.url, { width: 480, height: 270, ui: true, query: `quality=${quality}&vehicle=car&time=13`, before });
+  const game = await open(server.url, { width: 480, height: 270, ui: true, query: `quality=${quality}&vehicle=${vehicle}&time=13`, before });
   const { page } = game;
   await countOnly(page);
   const calm = () => page.waitForFunction(() => { const g = window.pch; return g.world?.finished && !g.renderer.waiting && !g.renderer.growing; });
@@ -330,7 +329,7 @@ async function begin() {
   const frames = (many) => page.evaluate((many) => new Promise((done) => { const next = () => (many-- > 0 ? requestAnimationFrame(next) : done()); next(); }), many);
   await calm();
   await frames(20);
-  await page.evaluate(() => window.pch.start(window.pch.landmarks[1].id));
+  await page.evaluate((where) => window.pch.start(where), where);
   await calm();
   for (const view of ['chase', 'seat', 'hood']) {
     await page.evaluate((view) => { window.pch.cameras.mode = view; }, view);
@@ -339,7 +338,7 @@ async function begin() {
   const late = await lateShaders(page);
   const own = late.filter((name) => !name.startsWith('PMREM')); // for the photo of the sky, which three.js keeps to itself
   const all = await programs(page);
-  say(!own.length && all.length > 50, `when a player starts the game, none of its ${all.length} shaders is made in the middle of painting${own.length ? `, except ${own.join(', ')}` : ''}`);
+  say(!own.length && all.length > 50, `when a player starts the game, ${vehicle}, ${where}, none of its ${all.length} shaders is made in the middle of painting${own.length ? `, except ${own.join(', ')}` : ''}`);
   await close(game);
 }
 
@@ -347,17 +346,21 @@ async function begin() {
 const YARD = 3;
 /** So many frames are measured between two looks at how fast the computer is now. */
 const STRETCH = 20;
+/** Where that is done, and under which sky: auto-drive begins ten seconds before. */
+const DRIVEN = [[8300, 'clear day'], [12700, 'rain at night']];
+/** On the easy trail it wades through the first ford at the end, and through the second one. */
+const DRIVEN_ON_TRAILS = [[415, 'clear day', 'fog-meadow'], [1880, 'rain at night', 'fog-meadow']];
 
 /**
- * The time of the processor for one frame after the other, while the car drives through places with much to build, and how often the graphics card is called. Waiting for others does not count,
+ * The time of the processor for one frame after the other, while each of them drives through places with much to build, and how often the graphics card is called. Waiting for others does not count,
  * and slowness that comes from them is taken out as well as one can.
  */
-async function drive() {
+async function drive(vehicles, places) {
   const all = [];
   const yards = [];
   let most = 0;
   let waste = 0;
-  for (const vehicle of ['car', 'truck-full']) {
+  for (const vehicle of vehicles) {
     const game = await play({ vehicle });
     const { page } = game;
     const clock = await page.context().newCDPSession(page);
@@ -390,16 +393,16 @@ async function drive() {
     });
     const yard = () => took(() => page.evaluate(() => window.budget.yard()));
     const times = [];
-    for (const [s, sky] of [[8300, SKIES['clear day']], [12700, SKIES['rain at night']]]) {
-      await page.evaluate(async ([s, sky]) => {
+    for (const [s, sky, trail = ''] of places) {
+      await page.evaluate(async ([s, sky, trail]) => {
         const g = window.pch;
-        await window.budget.arrive(s, 1);
+        await window.budget.arrive(s, 1, trail);
         await window.budget.sky(...sky);
         g.cameras.mode = 'seat';
         g.setAutodrive(true);
         for (let k = 0; k < 600; k++) { g.simulate(1 / 60); if (k % 60 === 0) await new Promise((r) => setTimeout(r, 0)); }
         for (let k = 0; k < 30; k++) g.frame(1 / 60);
-      }, [s, sky]);
+      }, [s, SKIES[sky], trail]);
       let before = await yard();
       for (let k = 0; k < 300; k += STRETCH) {
         const stretch = [];
@@ -412,7 +415,7 @@ async function drive() {
       const calls = await callsPerFrame(page);
       const sum = calls.reduce((all, [, many]) => all + many, 0);
       most = Math.max(most, sum);
-      console.log(`${vehicle}, s ${s}, ${sky.join(' ')}: ${sum.toFixed(0)} calls to the graphics card for a frame: ${calls.slice(0, 12).map(([name, many]) => `${many.toFixed(0)} ${name}`).join(', ')}`);
+      console.log(`${vehicle}, ${trail} s ${s} to ${await page.evaluate(() => Math.round(window.pch.whereabouts.here.s))}, ${sky}: ${sum.toFixed(0)} calls to the graphics card for a frame: ${calls.slice(0, 12).map(([name, many]) => `${many.toFixed(0)} ${name}`).join(', ')}`);
     }
     waste = Math.max(waste, await garbage(page, '/src/traffic/'));
     times.sort((a, b) => a - b);
@@ -433,11 +436,13 @@ async function drive() {
 
 for (const part of wanted) {
   console.log(`\n== ${part}`);
-  if (part === 'skies') await skies();
+  if (part === 'skies') await skies(['car', 'supercar', 'truck-full'], UNDER_SKIES);
+  else if (part === 'trail-skies') await skies(OFF_ROAD, TRAILS_UNDER_SKIES);
   else if (part === 'start') await start();
-  else if (part === 'drive') await drive();
-  else if (part === 'trails') await views('suv', ON_TRAILS);
-  else if (part === 'car' || part === 'supercar' || part === 'truck-full') await views(part);
+  else if (part === 'drive') await drive(['car', 'truck-full'], DRIVEN);
+  else if (part === 'trail-drive') await drive(OFF_ROAD, DRIVEN_ON_TRAILS);
+  else if (OFF_ROAD.includes(part)) await views(part, [...FOR_4X4S, ...ON_TRAILS]);
+  else if (PARTS.includes(part)) await views(part, PLACES);
   else say(false, `there is no part called ${part}: ${PARTS.join(', ')}`);
 }
 finish(server);

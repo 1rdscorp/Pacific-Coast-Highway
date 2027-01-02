@@ -43,7 +43,11 @@ describe('the ground of a trail', () => {
     expect(cover(mouth).gravel).toBeGreaterThan(0.95);
     const gravel = SCANS.gravel.paint;
     (shader(mouth).paintOf!(cover(mouth) as unknown as Value) as number[]).forEach((v, k) => expect(v).toBeCloseTo(gravel[k]!, 2));
-    expect(cover({ ground: [0, 0.82, 1, 0], roadside: -2 }).cobbles).toBeGreaterThan(0.8);
+    // the stones are wet and pale, and dry ground beside the water has none of them
+    const ford: Here = { ground: [0, 0.82, 1, 0], roadside: -2 };
+    expect(cover(ford).cobbles).toBeGreaterThan(0.8);
+    expect((shader(ford).paintOf!(cover(ford) as unknown as Value) as number[])[1]!).toBeGreaterThan(1.5 * SCANS.cobbles.paint[1]);
+    for (const ragged of [0, 0.5, 1]) expect(cover({ ...ford, roadside: -1 }, ragged).cobbles).toBe(0);
   });
 
   it('has brown leaves on it where its earth is hidden, darker than that, and as brown where there are few', () => {
@@ -74,9 +78,10 @@ describe('the ground of a trail', () => {
 
 describe('the ground everywhere else', () => {
   it('is not changed by what trails need', () => {
-    const plain = GROUND_RULES.replace('return trampled(c, raggedB);', 'return c;').replace(/mix\((PAINT\[\d\]), vec3\([^)]*\), leaves\)/, '$1').replace(/vec3 earth = mix\(.*;\n/, `vec3 earth = PAINT[${SCAN_NAMES.indexOf('earth')}], gravel = PAINT[${SCAN_NAMES.indexOf('gravel')}];\n`);
+    const plain = GROUND_RULES.replace('return trampled(c, raggedB);', 'return c;').replace(/mix\((PAINT\[\d\]), vec3\([^)]*\), leaves\)/, '$1').replace(/cobbles \* mix\((PAINT\[\d\]), vec3\([^)]*\), trodden\)/, 'cobbles * $1').replace(/vec3 earth = mix\(.*;\n/, `vec3 earth = PAINT[${SCAN_NAMES.indexOf('earth')}], gravel = PAINT[${SCAN_NAMES.indexOf('gravel')}];\n`);
     expect(plain).not.toContain('trodden * (1.0 - smoothstep(0.86');
     expect(plain).not.toBe(GROUND_RULES);
+    expect(plain).not.toContain(LOOK.trail.bed.join(', '));
     for (const roadside of [0, 0.4, 1]) for (const ground of [[0, 0, 0, 0], [0, 0.8, 0.2, 0], [0.3, 0.1, 0.9, 0.4], [0, 0, 1, 1], [1, 0, 0, 0]]) for (const ragged of [0, 0.1, 0.5, 0.9, 1]) for (const high of [2, 100]) {
       const here = { ground, roadside, high };
       const args = [0.2, roadside, [0.1, 0.99, 0], ragged, 1 - ragged, [ragged, 0.6]] as Value[];

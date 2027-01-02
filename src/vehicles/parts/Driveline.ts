@@ -7,6 +7,7 @@
  * Nothing here is a spring. Every tie is worked out for the end of the small step, together with the tyres, the brakes and the weight of the gears: how must the torque be shared out so that what is
  * tied together turns alike then? So nothing can wind up, chatter or explode. On asphalt the ties are paid for by the tyres, which have to slip.
  */
+import { PHYSICS } from '../../config/physics';
 import { clamp } from '../../core/math';
 import type { Chassis } from './Chassis';
 import type { Drive } from '../Vehicle';
@@ -31,8 +32,7 @@ export interface DrivelineNumbers {
   meshes: number;
 }
 
-/** So much faster or slower than the front axle the rear one may turn for that, as a share. */
-const SYNCHRO = 0.06;
+const { synchro: SYNCHRO } = PHYSICS.offroad;
 /** So close to each other two axles count as tied, rad/s; and so close to what it was given the torque counts as shared out, N m. */
 const TIED = 1e-9;
 const SHARED = 1e-6;

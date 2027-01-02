@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 
 const OUT = resolve(__dirname, '../../windows/out');
-const [PROGRAM, WHEEL] = [join(OUT, 'wheel-feedback.exe'), join(OUT, 'pretended.dll')];
+const [PROGRAM, WHEEL, HOURS] = [join(OUT, 'wheel-feedback.exe'), join(OUT, 'pretended.dll'), join(OUT, 'tests/hours.exe')];
 const windows = process.platform === 'win32';
 const { TMPDIR: _, TMP: __, TEMP: ___, ...plain } = process.env; // the Wine of Ubuntu cannot bear another folder for what is temporary
 const environment = windows ? process.env : { ...plain, WINEDEBUG: '-all' };
@@ -114,9 +114,9 @@ it.runIf(can).concurrent('pushes in the way that was found out before, and shake
 }, 30_000);
 
 /** A spring to the middle, as the game makes one, after a little push to the right. */
-const spring = async (tell: Tell, seconds: number) => {
+const spring = async (tell: Tell, seconds: number, pull = 0) => {
   for (let k = 0; k < seconds * 60; k++) {
-    tell(`force 1 17 0.02 0.1 1.5 0 0.9 1 0.015 ${k < 75 ? '0.12 0.12' : '0 0'}`);
+    tell(`force 1 17 0.02 0.1 1.5 0 0.9 1 0.015 ${k < 75 && !pull ? '0.12 0.12' : `${-pull} ${-pull}`}`);
     await wait(1 / 60);
   }
 };
@@ -133,6 +133,55 @@ it.runIf(can).concurrent('but hands that hold a wheel at its end are no reason f
   expect(said).toEqual(['open Pretended R5']);
   expect(Math.min(...moments.filter((m) => m.held).slice(-50).map((m) => m.at))).toBeGreaterThan(0.8);
 }, 40_000);
+
+it.runIf(can).concurrent('also if it is opened anew, and what the game remembers is wrong again', async () => {
+  const { said, moments } = await run('way=-1', async (tell, said) => {
+    for (const count of [1, 3]) {
+      tell('open 346e 0004');
+      await until(() => said.length >= count);
+      await spring(tell, 6);
+    }
+  });
+  expect(said).toEqual(['open Pretended R5', 'turned', 'open Pretended R5', 'turned']);
+  expect(Math.max(...moments.filter((m) => m.held).slice(-50).map((m) => Math.abs(m.at)))).toBeLessThan(0.1);
+}, 40_000);
+
+it.runIf(can).concurrent('never pushes outward a wheel that hands hold in a hairpin, nor one that they turn back in any of these moments', async () => {
+  const moments = [0, 3.3, 3.6, 3.9, 4.2, 4.5];
+  for (const { said, moments: seen } of await Promise.all(moments.map((back) => run(`hold=0.75 back=${back}`, async (tell, said) => { tell('open 346e 0004'); await until(() => said.length > 0); await spring(tell, 6, 0.3); })))) {
+    expect(said).toEqual(['open Pretended R5']);
+    const held = seen.filter((m) => m.at > 0.55);
+    expect(held.length).toBeGreaterThan(20);
+    expect(Math.min(...held.map((m) => m.force))).toBeLessThan(-0.25);
+    expect(Math.max(...held.map((m) => m.force))).toBeLessThan(0.02);
+  }
+}, 40_000);
+
+/** The same program in a time of its own, with a wheel, hands and a vehicle of every kind (windows/wheel/hours.c). Numbers by their names. */
+function hours(what: string, runs: number, seed: number): Record<string, number> {
+  const [program, args] = windows ? [HOURS, []] : ['wine', [HOURS]];
+  const words = spawnSync(program, [...args, what, `${runs}`, `${seed}`], { env: environment, encoding: 'utf8', timeout: 120_000 }).stdout.trim().split(' ');
+  return Object.fromEntries(words.flatMap((word, k) => (k % 2 ? [] : [[word, Number(words[k + 1])]])));
+}
+
+it.runIf(can)('a motor that is right is never turned round and never pushes the wrong way, whatever the hands do, not in ten minutes either', () => {
+  const [hairpin, trail] = [hours('hairpin', 500, 3), hours('trail', 12, 3)];
+  expect(hairpin).toMatchObject({ turned: 0, pushed: 0 });
+  expect(trail).toMatchObject({ turned: 0, pushed: 0 });
+  expect(hairpin.eased).toBeGreaterThan(1); // it has asked
+  expect(trail.eased).toBeLessThan(10); // but not all the time
+}, 180_000);
+
+it.runIf(can)('one that is wrong is found out: at once if nobody holds the wheel, and otherwise as soon as it is held far out', () => {
+  const [loose, held, fight, later] = [hours('loose', 300, 3), hours('held', 100, 3), hours('fight', 20, 3), hours('later', 20, 3)];
+  expect(loose.found! / loose.ran!).toBeGreaterThan(0.98);
+  expect(loose.after).toBeLessThan(1.3);
+  expect(held.found! / held.ran!).toBeGreaterThan(0.85);
+  expect(fight.found! / fight.ran!).toBeGreaterThanOrEqual(0.9);
+  expect(fight.after).toBeLessThan(60);
+  expect(later.found).toBe(later.ran); // right at first, and reversed later by somebody
+  expect(later.most).toBeLessThan(6);
+}, 180_000);
 
 it.runIf(can).concurrent('says so if the wheel does not move, or if somebody holds and turns it', async () => {
   const once = (like: string) => run(like, async (tell, said) => { tell('open 346e 0004'); await until(() => said.length > 0); tell('try'); await until(() => said.length > 1); });

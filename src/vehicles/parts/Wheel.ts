@@ -111,6 +111,8 @@ export class Wheel {
   readonly axle = new Vector3(1, 0, 0);
   readonly up = new Vector3(0, 1, 0);
   raised = 0;
+  /** From its hub to the contact patch. Not the same as from `base`, which has moved on since the contact patch was found. */
+  readonly arm = new Vector3();
   /** What lifts the axle besides its tyres: rock under its housing, N. */
   borne = 0;
   /** Small bumps under it, metres. */

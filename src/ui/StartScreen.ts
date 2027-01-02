@@ -1,4 +1,7 @@
-/** Where a drive begins: free, with a delivery, or with a lesson. For a free drive: pick a vehicle, a landmark, a direction, the time of day, the weather, the traffic, the volume and the picture quality. Also the pause menu. */
+/**
+ * Where a drive begins: free, on a trail against the clock, with a delivery, or with a lesson. For a free drive: pick a vehicle, a landmark, a side road or a trail, a direction, the time of day, the weather, the traffic,
+ * the volume and the picture quality. Also the pause menu.
+ */
 import { onTheDay } from '../conditions/Conditions';
 import type { PaceName, WeatherName } from '../config/conditions';
 import { GRAPHICS, type QualityName } from '../config/graphics';
@@ -14,7 +17,7 @@ import { is4x4, type VehicleId } from '../vehicles/catalog';
 import { Brief } from './Brief';
 import { creditLine } from './credit';
 import { desktopButtons } from './DesktopButtons';
-import { difficultySign } from './difficulty';
+import { DIFFICULTY, difficultySign } from './difficulty';
 import { el } from './dom';
 import { ControlsList, firstControls } from './keyList';
 import { ModePicker } from './ModePicker';
@@ -79,11 +82,16 @@ export class StartScreen {
   private readonly brief = new Brief();
   private readonly journey: HTMLElement;
   mode: ModeId = 'free';
+  /** The vehicle that Off-Road has put a 4x4 in the place of. The player has not asked for that, so it comes back when he only looks, or passes by on the way to another mode. */
+  private ousted: VehicleId | null = null;
+  /** In the pause menu: what the player goes on in with his run, his delivery or his lesson, while he looks at another vehicle. */
+  private rides: VehicleId | null = null;
 
   constructor(private readonly section: MapSection, catalog: Catalog, quality: QualityName, vehicle: VehicleId, private readonly actions: StartActions, loudness: Loudness, private readonly modes: Modes,
     private readonly wheelNews: WheelNews) {
     this.landmarks = section.features.landmarks;
     this.vehicles = new VehiclePicker(vehicle, (id) => {
+      this.ousted = null;
       this.controls.write();
       actions.vehicle(id);
     });
@@ -103,7 +111,13 @@ export class StartScreen {
     this.modePicker = new ModePicker(['free', ...(trails.length ? ['offroad'] as const : []), ...(jobs.length ? ['delivery'] as const : []), ...(lessons.length ? ['school'] as const : [])], (mode) => {
       this.turnTo(mode);
       actions.mode(mode);
-      if (mode === 'offroad' && !is4x4(this.vehicles.chosen)) this.vehicles.pick('suv');
+      const { ousted, vehicles: { chosen } } = this;
+      if (mode !== 'offroad') {
+        if (ousted) this.vehicles.pick(ousted);
+      } else if (!is4x4(chosen)) {
+        this.vehicles.pick('suv');
+        this.ousted = chosen;
+      }
     });
     this.jobs = new TaskList('job', jobs.map(({ id, title, route }) => ({ id, title, blurb: route })), () => {});
     this.jobs.root.classList.add('jobs');
@@ -111,7 +125,7 @@ export class StartScreen {
     this.lessons.root.classList.add('lessons');
     this.trails = new TaskList('trail', trails.map(({ id, blurb }) => {
       const { name, length, level } = modes.trail(id)!;
-      return { id, title: name, blurb: `${(length / METRES_PER_MILE).toFixed(1)} miles. ${blurb}`, sign: difficultySign(level ?? 'easy') };
+      return { id, title: name, blurb: `${DIFFICULTY[level!]}, ${(length / METRES_PER_MILE).toFixed(1)} miles. ${blurb}`, sign: difficultySign(level!) };
     }), () => this.explain());
     this.trails.root.classList.add('trails');
     this.trails.root.append(el('p', { class: 'advice', 'aria-live': 'polite' }, this.advice.node));
@@ -233,7 +247,7 @@ export class StartScreen {
   private sideRoads(what: string, byways: readonly Byway[]): HTMLElement[] {
     if (!byways.length) return [];
     return [el('div', { class: 'side-roads', role: 'group', 'aria-label': what }, ...byways.map(({ id, short, level }) => el('label', {},
-      el('input', { type: 'radio', name: 'start-at', value: id }), el('b', {}, ...(level ? [difficultySign(level)] : []), short))))];
+      el('input', { type: 'radio', name: 'start-at', value: id, title: level ? `${DIFFICULTY[level]} trail` : null }), el('b', {}, ...(level ? [difficultySign(level)] : []), short))))];
   }
 
   open(paused: boolean): void {
@@ -261,12 +275,39 @@ export class StartScreen {
     this.change.focus();
   }
 
+  /** Somebody drives off, and whatever he sits in is his vehicle from now on. */
   close(): void {
     this.root.hidden = true;
+    this.ousted = null;
+  }
+
+  /** The 4x4 is only there because Off-Road needs one. */
+  get borrowed(): boolean {
+    return this.ousted !== null;
+  }
+
+  /** The player looks at another vehicle in the middle of a run, a delivery or a lesson in `rides`. That one stays on the road, and the button to go on says so, until he sets off with another drive. */
+  look(vehicle: VehicleId, rides: VehicleId): void {
+    this.rides = vehicle === rides ? null : rides;
+    this.vehicles.show(vehicle);
+    this.turnTo(this.mode); // the best times are those of this vehicle
+  }
+
+  /** The vehicle that is chosen is not the one on the road, because the player has only looked at it so far. */
+  get looks(): boolean {
+    return this.rides !== null;
+  }
+
+  /** He goes on in the one that he has. */
+  keep(): void {
+    if (!this.rides) return;
+    this.vehicles.show(this.rides);
+    this.rides = this.ousted = null;
   }
 
   /** The chosen vehicle is on its way: its card shows that until it is there. */
   expect(vehicle: VehicleId): void {
+    this.rides = null;
     this.vehicles.expect(vehicle);
     this.wait(this.pressed);
   }
@@ -278,12 +319,13 @@ export class StartScreen {
     this.wait(null);
   }
 
-  /** Says on the button that was pressed what the drive has to wait for. With null, both say what they always do. */
+  /** Says on the button that was pressed what the drive has to wait for. With null, both say what they lead to. */
   wait(pressed: WayOut | null): void {
     this.pressed = pressed;
     for (const [way, button] of Object.entries(this.buttons) as [WayOut, HTMLButtonElement][]) {
       button.classList.toggle('coming', way === pressed);
-      button.firstElementChild!.textContent = way === pressed ? `Waiting for the ${vehicleWord(this.vehicles.chosen)}` : way === 'drive' ? STARTS[this.mode] : WAYS_OUT[way];
+      const goes = way === 'drive' ? STARTS[this.mode] : this.rides ? `${WAYS_OUT[way]} in the ${vehicleWord(this.rides)}` : WAYS_OUT[way];
+      button.firstElementChild!.textContent = way === pressed ? `Waiting for the ${vehicleWord(this.vehicles.chosen)}` : goes;
     }
   }
 

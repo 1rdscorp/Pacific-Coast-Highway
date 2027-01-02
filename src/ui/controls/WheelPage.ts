@@ -23,6 +23,8 @@ const TREMBLES = 3;
 /** What helps if a pedal does less than it should, and what people with a wheel will look for in vain. */
 const PEDALS = 'If full gas or full braking never comes, set it up step by step. That also finds out how far your pedals go.';
 const CLUTCH = 'A clutch pedal is not used.';
+/** The 4x4s have more switches than a small wheel has buttons. */
+const SWITCHES = 'Driving a 4x4? Give drive, lockers, tire pressure and the winch a button in the list below. Too few buttons? Hold a free one and press another: the two together work like one more.';
 const NO_WIRE = 'Your wheel does not push back here: browsers cannot do that. The Windows version of this game can. ';
 /** What the page says about the motor of the wheel, where there is a way to it. */
 const PUSHES: Record<Exclude<Motor, 'no wire'>, string> = {
@@ -55,6 +57,7 @@ export class WheelPage {
   private readonly side: HTMLElement;
   private readonly setUp: HTMLButtonElement;
   private readonly pedals = el('p', { class: 'limits' }, PEDALS);
+  private readonly switches = el('p', { class: 'worth' }, SWITCHES);
   /** About the motor: what it does, and the button that switches it on. */
   private readonly pushes = new Live(el('p', { role: 'status' }));
   private readonly tryOut: HTMLButtonElement;
@@ -92,7 +95,7 @@ export class WheelPage {
       el('button', { class: 'button outline small', type: 'button', onclick: () => actions.tryOut() }, 'Try it out'),
       el('button', { class: 'button outline small', type: 'button', onclick: () => { if (this.device) actions.declare(this.device, 'pad'); } }, 'This is a gamepad'));
     this.side = el('div', { class: 'band' },
-      el('div', { class: 'device' }, this.name.node, this.picture.node, this.picture.angle.node),
+      el('div', { class: 'device' }, this.name.node, this.picture.node, this.picture.angle.node, this.switches),
       el('div', { class: 'feel' }, this.note.node, el('div', { class: 'motor' }, this.pushes.node, this.tryOut, this.reverse), this.rotation.node, ...sliders,
         this.choices, this.pedals, el('p', { class: 'limits' }, (input.force.motor === 'no wire' ? NO_WIRE : '') + CLUTCH), this.doing.node));
     this.content = [this.assistant.node, this.side, this.list.node];
@@ -184,7 +187,7 @@ export class WheelPage {
     this.name.text(parts.length ? parts.map((d) => d.name).join(' + ') : 'Steering wheel and pedals');
     this.side.classList.toggle('absent', !steers); // the drawing could not follow it
     this.list.node.hidden = !device;
-    this.choices.hidden = this.pedals.hidden = !device;
+    this.choices.hidden = this.pedals.hidden = this.switches.hidden = !device;
     this.rotation.node.hidden = !steers;
     const { devices } = this.input;
     const degrees = steers ? devices.rotation(steers.id) : ROTATION.scale.start;

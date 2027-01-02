@@ -1,9 +1,10 @@
 /**
- * Lets a gamepad shake with what the wheels go through: loose ground, sliding tyres, tyres that float on water, anti-lock brakes at work, and a hit. Under a 4x4 also rims and steel that come down on rock, and
- * scrape along it. On smooth asphalt it keeps still, so that it means something when it does not.
+ * Lets a gamepad shake with what the wheels go through: loose ground, sliding tyres, tyres that float on water, anti-lock brakes at work, and a hit. In a 4x4 also a wheel that comes down off a rock or a ledge,
+ * and rims and steel that come down on rock, and scrape along it. On smooth asphalt it keeps still, so that it means something when it does not.
  */
 import { PHYSICS } from '../config/physics';
 import { clamp, lerp, smoothstep } from '../core/math';
+import { Landings } from '../vehicles/offroad/Landings';
 import type { Noise, Vehicle } from '../vehicles/Vehicle';
 import type { Controls } from './Controls';
 import type { Device, Devices } from './Devices';
@@ -30,6 +31,11 @@ const HIT = { tyres: 14, least: 0.15, hard: 5, softest: 0.3, seconds: 0.25 };
 /** A rim or a skid plate that comes down on rock is felt like a hit, as hard as this at most. Steel that scrapes along buzzes: in full when it presses with so many newtons, and slides so fast, m/s. */
 const ROCK: Partial<Record<Noise, number>> = { rimHit: 0.55, bellyHit: 0.8 };
 const SCRAPING = { force: 6000, speed: 0.4, heavy: 0.2, light: 0.5 } as const;
+/**
+ * A wheel of a 4x4 that comes down off a rock or a ledge, whenever one hears that as well: as hard as this for so many newtons that it carries all at once. It is over sooner than a hit, and there is a pause of so
+ * many seconds from one to the next, or a field of rocks would be one long rattle.
+ */
+const LANDING = { newtons: [1500, 3500], hard: [0.35, 0.6], seconds: 0.14, every: 0.45 } as const;
 /** It is told what to do so often, seconds, and each time for so many milliseconds: a little longer, so that there are no gaps. */
 const EVERY = 0.07;
 const LASTS = 200;
@@ -45,6 +51,8 @@ export class Vibration {
   /** The hit that is still felt: how hard, and for how many seconds. */
   private hit = 0;
   private ring = 0;
+  private readonly landings = new Landings();
+  private landed = 0;
   /** Speed over the ground at the last frame, m/s. */
   private before: { x: number; z: number } | null = null;
 
@@ -86,6 +94,7 @@ export class Vibration {
   jump(): void {
     this.before = null;
     this.ring = 0;
+    this.landings.forget();
   }
 
   private feelHit(dt: number, vehicle: Vehicle | null): void {
@@ -96,13 +105,23 @@ export class Vibration {
       if (beyond > HIT.least) this.strike(clamp(beyond / HIT.hard, HIT.softest, 1));
     }
     this.before = v ? { x: v.x, z: v.z } : null;
+    if (vehicle?.dash.offroad) this.land(dt, vehicle);
     if (vehicle) for (const { what, strength } of vehicle.noises) if (ROCK[what]) this.strike(clamp(ROCK[what] * strength * 1.5, HIT.softest, ROCK[what]));
   }
 
-  private strike(hard: number): void {
+  private land(dt: number, vehicle: Vehicle): void {
+    const more = this.landings.look(vehicle, dt);
+    this.landed += dt;
+    if (!more || this.landed < LANDING.every) return;
+    this.landed = 0;
+    const [least, full] = LANDING.newtons;
+    this.strike(lerp(...LANDING.hard, clamp((more - least) / (full - least), 0, 1)), LANDING.seconds);
+  }
+
+  private strike(hard: number, seconds: number = HIT.seconds): void {
     if (this.ring > 0 && hard <= this.hit) return;
     this.hit = hard;
-    this.ring = HIT.seconds;
+    this.ring = seconds;
     this.wait = 0; // it is felt at once
   }
 

@@ -50,7 +50,9 @@ describe('obstacles', () => {
         if (o.kind !== 'boulder') expect(to - from, what).toBeGreaterThanOrEqual(SHORTEST[o.kind] ?? 2);
         else expect(Math.abs(o.d) + o.size, what).toBeLessThan(b.edge(o.at, Math.sign(o.d)) + 1);
         expect(Math.abs(o.high), what).toBeGreaterThan(0);
-        expect(Math.abs(o.high), what).toBeLessThanOrEqual(MOST[o.kind][LEVELS.indexOf(b.level!)]!);
+        // boulders at the rim of the place to turn round, where nobody drives, mark its end and may be higher
+        if (o.kind === 'boulder' && Math.abs(o.d) > 3.5 && o.at > b.length - 10) expect(o.high, what).toBeLessThanOrEqual(0.6);
+        else expect(Math.abs(o.high), what).toBeLessThanOrEqual(MOST[o.kind][LEVELS.indexOf(b.level!)]!);
       }
     }
   });
@@ -111,6 +113,12 @@ describe('signs', () => {
     const { guardrails, signs } = features();
     for (const b of trails) {
       const turnoffs = shapes[b.id]!.turnoffs!;
+      for (const c of shapes[b.id]!.corners!) {
+        const on = c.road ? all.find(({ id }) => id === c.road)! : road;
+        const p = on.offset(c.s, c.d);
+        clear(p.x, p.z, 0.9, `${b.id}: arrow at ${c.s}`);
+        if (on === road) for (const other of signs) expect(Math.hypot(other.x - p.x, other.z - p.z), `arrow at ${c.s}: ${other.plates.join()}`).toBeGreaterThan(4);
+      }
       const mouth = b.at(0);
       expect(turnoffs.filter(({ face }) => face === 1).length, b.id).toBeGreaterThan(0);
       expect(turnoffs.filter(({ face }) => face === -1).length, b.id).toBeGreaterThan(0);

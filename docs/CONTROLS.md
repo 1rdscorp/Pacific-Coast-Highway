@@ -47,7 +47,8 @@ itself. Only auto-drive goes on. **Resume** takes you back to the road.
 
 ### In the 4x4s
 
-The SUV and the open 4x4 have seven keys of their own. On three of them the truck has something else. Every one of them answers with a sentence that says what it has done, or what is in the way:
+The SUV and the open 4x4 have seven keys of their own. On three of them the truck has something else. The first five answer with a sentence that says what they have done, or what is in the way; the two for the cable
+only speak up when the winch is not hooked on:
 
 - **Drive, V:** 2H for the highway, 4H for dirt and gravel, 4L for rocks and steep hills. 4H goes in while you drive, below about 45 mph. For 4L, and to leave it again, stop first.
 - **Lockers, G:** both wheels of an axle turn as one, so that a wheel in the air does not take all the power. Only in 4L, at the speed of a walk. Leaving 4L opens them.
@@ -176,7 +177,9 @@ The turn signals are on two buttons to the left and right of the hub, and up on 
 In the 4x4s the button for the trailer does what the left bumper does on a gamepad: hold it, and the direction pad is for drive, lockers, hill descent control and tire pressure, the button for the parking
 brake for the winch, and the paddles pull the cable in and let it out. The wheels in the last row have no such button: there these seven stay on the keyboard.
 
-On other wheels the game does not know which buttons there are. Turn signals and horn are on the keyboard then, until you give them a button.
+On other wheels, such as those of MOZA, the game does not know which buttons there are. Turn signals, horn and the seven switches of the 4x4s are on the keyboard then, until you give them a button. The first time
+that you drive a 4x4 with such a wheel, the game tells you where to do that. [Two buttons together](#changing-keys-and-buttons) make room for more. Drive, lockers, tire pressure and the winch are the ones worth having
+on the wheel; the [page about the Windows version](WINDOWS.md#the-switches-of-the-4x4s-on-the-wheel) goes through it step by step.
 
 For any other wheel, and for one that does not work right, choose **Set it up step by step** there. The game asks you to turn the wheel, press the
 pedals, pull the paddles and choose a button for the menu, and finds out by itself what is what, how far your wheel turns and how far your pedals go. You
@@ -207,8 +210,9 @@ About wheels in general:
 - **A wheel that the game takes for a gamepad:** choose **This is a steering wheel** on the **Gamepad** page. The step-by-step set-up then finds out
   how far it turns. If you leave that before you choose **Keep it**, it stays a gamepad.
 
-Nobody has tried the game with a real wheel or gamepad yet: there were none where it was made. The numbers for the known wheels come from their
-drivers and from people who have written down what their wheel reports. If yours behaves strangely, the step-by-step set-up is the way out.
+One real wheel has driven the game so far: a player's MOZA R5, in the Windows version and with its feedback, on the highway and with the vehicles of version 1.3.1. Nobody has tried it in the 4x4s or on the trails yet,
+nor any other real wheel, nor a real gamepad: there are none where the game is made. The numbers for the other known wheels come from their drivers and from people who have written down what their wheel reports. If
+yours behaves strangely, the step-by-step set-up is the way out.
 
 ## Changing keys and buttons
 
@@ -219,8 +223,8 @@ in your browser. If your browser does not keep settings, the screen says so.
   gamepad or wheel. If you are asked for a button and do nothing, the question goes away after 8 seconds.
 - **A second key:** choose the plus sign beside the first one. Gamepads and wheels have one button for each thing.
 - **Two buttons together:** on a gamepad or wheel, hold a button that has nothing to do yet, or the left bumper, and press another one. Both together then work like a button of their own, and the second one alone
-  does what it did before. The first one has to be free for that: if it did something by itself, it loses that, and the line at the top says so. On a wheel with few buttons, such as the MOZA R5, pairs make room for
-  the keys of the 4x4s.
+  does what it did before. The first one has to be free for that: if it did something by itself, take that away first. While you hold it, the line at the top says what comes next. On a wheel with few buttons, pairs make room for the
+  keys of the 4x4s.
 - **No key at all:** move to it and press Delete, or X on a gamepad. With the mouse, choose it first; then there is a button for that at the top.
 - **A key that did something else** does the new thing from now on, and the line at the top says what has lost it. Two things can share a key
   if they never meet: one of them while driving and the other while flying, or one in the car and the other in the truck. X, E, Q, V, G and Z do that from

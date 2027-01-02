@@ -27,6 +27,11 @@ const LIFT = 0.025;
 const NEARER = 0.15;
 /** The patch bends with the ground at this many places across, and along at least at so many and after so many metres. */
 const BENDS = { across: 5, along: 9, metres: 1.7 };
+/**
+ * Under a car on a trail it bends at so many and lies a little higher, metres. There the ground has holes and steps of 20 centimetres: between places far apart it would stand out of the
+ * patch, bright and with sharp edges. To ask for the height of a place takes time, so everywhere else there are few.
+ */
+const ON_TRAIL = { across: 13, along: 25, lift: 0.03 };
 /** One patch goes over into the other within this distance of where both bodies are equally far away, metres. */
 const MELTS = 0.15;
 /** A body that has tipped over lies flat on the ground, dark up to its edge. It counts as lying as its side points down this much, 1 being straight down. */
@@ -83,6 +88,9 @@ void main() {
   gl_FragColor = vec4(vec3(0.0), 1.0 - pow(1.0 - strength * shade, mine));
 }`;
 
+/** `flat` is where each corner belongs, metres to the left and ahead. */
+interface Sheet { geometry: THREE.PlaneGeometry; flat: THREE.BufferAttribute }
+
 interface Patch {
   body: VehicleBody;
   picture: THREE.Texture;
@@ -91,8 +99,9 @@ interface Patch {
   /** Height of the road that the body would stand or lie on, under its middle, and how that rises along it. */
   road: number;
   rise: number;
-  /** Where each corner of the mesh belongs, metres to the left and ahead. */
-  flat: THREE.BufferAttribute;
+  /** What it is spread out of: one with few places where it bends, and one with many, unless it belongs to a truck with a trailer. */
+  coarse: Sheet;
+  fine: Sheet | null;
   mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
 }
 
@@ -110,10 +119,9 @@ export class SoftShadow {
     });
     this.patches = known.map(({ body, picture, width, length, looks }, k) => {
       const next = known[k ? 0 : 1];
-      const along = Math.max(BENDS.along, Math.ceil(length / BENDS.metres) + 1);
-      const geometry = new THREE.PlaneGeometry(width, length, BENDS.across - 1, along - 1).rotateX(-Math.PI / 2);
-      geometry.setAttribute('near', new THREE.BufferAttribute(new Float32Array(2 * BENDS.across * along), 2));
-      const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+      const coarse = sheet(width, length, BENDS.across, Math.max(BENDS.along, Math.ceil(length / BENDS.metres) + 1));
+      const fine = next ? null : sheet(width, length, ON_TRAIL.across, ON_TRAIL.along); // a truck with its trailer is too long for trails that are so uneven
+      const mesh = new THREE.Mesh(coarse.geometry, new THREE.ShaderMaterial({
         name: 'SoftShadow', vertexShader, fragmentShader, defines: next ? { NEIGHBOUR: '' } : {},
         uniforms: {
           strength: { value: strength }, own: { value: looks }, ownPicture: { value: picture },
@@ -126,7 +134,7 @@ export class SoftShadow {
       mesh.matrixAutoUpdate = false;
       mesh.frustumCulled = false;
       scene.add(mesh);
-      return { body, picture, looks, road: 0, rise: 0, flat: geometry.getAttribute('position').clone() as THREE.BufferAttribute, mesh };
+      return { body, picture, looks, road: 0, rise: 0, coarse, fine, mesh };
     });
   }
 
@@ -138,16 +146,20 @@ export class SoftShadow {
 
   /** Spreads a patch over the ground. */
   private lay(own: Patch, next: Patch): void {
-    const { mesh, flat, road, rise } = own;
+    const { mesh, road, rise } = own;
     const { x, y: z, z: east, w: south } = own.looks.place;
-    const corners = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
-    const near = mesh.geometry.getAttribute('near') as THREE.BufferAttribute;
+    const fine = own.fine && this.ground.onTrail(this.origin.toMapX(x), this.origin.toMapZ(z)) ? own.fine : null;
+    const { geometry, flat } = fine ?? own.coarse;
+    const lift = fine ? ON_TRAIL.lift : LIFT;
+    mesh.geometry = geometry;
+    const corners = geometry.getAttribute('position') as THREE.BufferAttribute;
+    const near = geometry.getAttribute('near') as THREE.BufferAttribute;
     mesh.visible = false;
     for (let k = 0; k < corners.count; k++) {
       const [left, ahead] = [flat.getX(k), flat.getZ(k)];
       const [dx, dz] = [east * ahead + south * left, south * ahead - east * left];
       const h = this.ground.height(this.origin.toMapX(x + dx), this.origin.toMapZ(z + dz), road + 1);
-      corners.setXYZ(k, dx, Math.max(h - road, rise * ahead - GONE_AT) + LIFT, dz);
+      corners.setXYZ(k, dx, Math.max(h - road, rise * ahead - GONE_AT) + lift, dz);
       near.setXY(k, reaches(own, x + dx, z + dz, h), reaches(next, x + dx, z + dz, h));
       mesh.visible ||= near.getX(k) > 0;
     }
@@ -157,13 +169,21 @@ export class SoftShadow {
   }
 
   dispose(): void {
-    for (const { mesh, picture } of this.patches) {
+    for (const { mesh, picture, coarse, fine } of this.patches) {
       this.scene.remove(mesh);
-      mesh.geometry.dispose();
+      coarse.geometry.dispose();
+      fine?.geometry.dispose();
       mesh.material.dispose();
       picture.dispose();
     }
   }
+}
+
+/** A sheet with so many corners across and along. */
+function sheet(width: number, length: number, across: number, along: number): Sheet {
+  const geometry = new THREE.PlaneGeometry(width, length, across - 1, along - 1).rotateX(-Math.PI / 2);
+  geometry.setAttribute('near', new THREE.BufferAttribute(new Float32Array(2 * across * along), 2));
+  return { geometry, flat: geometry.getAttribute('position').clone() as THREE.BufferAttribute };
 }
 
 /** Finds out where a body is and how it stands. */

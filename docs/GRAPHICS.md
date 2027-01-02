@@ -33,7 +33,7 @@ car drives the same on all of them. On the trails, too: every rock, rut and ledg
 
 ## What it needs
 
-The first four rows were counted by `node tests/e2e/budget.mjs`. The last one is an estimate.
+The first four rows were counted by `node tests/e2e/budget.mjs`.
 
 | | Low | Medium | High |
 |---|---|---|---|
@@ -42,20 +42,43 @@ The first four rows were counted by `node tests/e2e/budget.mjs`. The last one is
 | Things drawn in one frame, at most, without the mirrors | 180 | 370 | 440 |
 | Triangles in one frame, at most, without the mirrors | 0.7 million | 3.4 million | 5.9 million |
 | Computer it is made for | A laptop with Intel Iris Xe graphics, at 1366 x 768 | A gaming laptop, for example with an RTX 3060 or 4060, at 1920 x 1080 | GeForce RTX 4070 SUPER, at 1920 x 1080 |
-| Our estimate of the time that its graphics card needs for a frame | 6 ms | 12 ms | 9 ms |
 
 Cars and trucks of the traffic are not in the first row: they are downloaded one after the other when the first picture is there, 3 MB in all. On a slow connection the first of them may come a moment after you
 have set off: only vehicles whose models have arrived are on the road. The page that `npm run build:share` makes packs all models to less than half their size. The other rows are for a full road. How many
 vehicles there are hardly matters: all of them together are drawn in one go.
 
-For 60 frames a second a frame may take 16.7 ms. Older cards for games, such as a GTX 1660 Ti, and small ones, such as an RTX 3050, need about
-20 ms on Medium: there the game draws a smaller picture. Graphics inside older processors, such as Intel UHD 620, are four to five times slower than
-Iris Xe. There the game draws an even smaller one on Low, down to 60% of the width and height, and may still not reach 60 frames a second.
+### Measured on a player's computer
 
-**We could not try the game on a real graphics card.** The computers on which it was built have none, so nobody has seen its true frame rate
-yet. The estimates come from the time that every part of the picture takes on a processor, and from what the makers say about their
-cards. They are for a clear day, and may be off by a factor of two either way. In fog, in rain and at night a frame takes 10 to 40% longer.
-The first real numbers will be yours.
+A GeForce RTX 4060, a window of about 2560 x 1440, the Windows version 1.3.1, on the highway, read off F3. For 60 frames a second a frame may take 16.7 ms.
+
+| Setting, and what it was like outside | Frames a second | Processor | Graphics card | Size of the picture |
+|---|---|---|---|---|
+| Medium, clear day | 104 | 5.4 ms | 6.4 ms | 100% |
+| High, clear day | 71 | 4.7 ms | 11.1 ms | 100% |
+| High, 10 PM, rain, full traffic | 48 | 6.4 ms | 19.5 ms | 86% |
+| High, 11 PM, rain, from the driver's seat at another place, after an update of the graphics driver | 72 | 7.6 ms | 11.9 ms | 80% |
+
+- **By day** such a card has room to spare on Medium, and holds 60 frames a second on High at 2560 x 1440. That is 1.8 times as many pixels as 1920 x 1080.
+- **Night and rain** together are what costs on High: in the third row the card needed three quarters more time than by day, although the game had already made the picture smaller. At full size it would
+  probably have been more than twice as long.
+- **The last row** is another place and another view, so it does not tell how much of the difference is due to the new driver. Updating yours is worth a try all the same.
+
+**What nobody has measured yet:** the trails, on any graphics card; an RTX 4070 SUPER at 1920 x 1080, for which High is made; and a laptop, for which Low is made. The computers on which the game is built have no
+graphics card. For others we can only guess. Older and smaller cards, such as a GTX 1660 Ti or an RTX 3050, may need a smaller picture on Medium. Graphics inside older processors, such as Intel UHD 620, are four to
+five times slower than Iris Xe: there the game draws a smaller picture on Low as well, down to 60% of the width and height, and may still not reach 60 frames a second.
+
+### What the trails cost
+
+On a trail the ground fills the picture where the highway has asphalt, sea and sky, and no pixel in the game takes longer than one of the ground. We have counted what is drawn, and had the same pictures painted by the
+processor, which takes ten seconds for each. That tells how two places compare there, and only roughly how they do on a graphics card.
+
+- **High, by day:** things drawn and triangles are about the same as on the highway. But a picture on a trail takes the processor a fifth to three fifths longer than one at the heaviest place of the highway. Nearly all of
+  that is for keeping the ground sharp at a flat angle, which graphics cards do much faster: without it the difference is 5 to 7%. So we expect that a card which holds 71 frames a second on the highway gets 55 to 65 on a
+  trail. If it gets less, the game draws fewer pixels.
+- **High, at night in the rain,** and **Medium:** about the same as on the highway.
+- **The highway** draws up to a quarter more things than it would without trails, in the half mile around each place where one begins. That is still less than at its heaviest places.
+
+If you have a minute: start on Condor Ladder on High by day, press F3 at the trailhead and some way up, and tell us the two lines. If trails are too slow for you on High, try 4 in place of 16 for `anisotropy` first.
 
 ## What the game does by itself
 
@@ -95,6 +118,8 @@ If you want to tell us how it runs, the two lines of F3, the quality, the size o
 | `shadows`, `lamps.shadows` | Shadows draw everything around you once more, at night in your headlights too |
 | `terrain.detail`, `crags`, `rocks` | How far the land shows its finest shape |
 | `wetRoad`, `fog` | What rain and fog cost |
+| `trails` | How far ruts and ledges of a trail are drawn. It makes little difference |
+| `anisotropy` | How sharp the ground and the road stay at a flat angle. Counts most on trails |
 | `mirrors` | Size of the pictures in the mirrors, and how many are painted in one frame |
 | `traffic` | How far cars and trucks show their finest shape, and how many of them light the road at night. How many there are hardly matters |
 

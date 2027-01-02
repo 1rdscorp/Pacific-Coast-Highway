@@ -33,16 +33,16 @@ PCs. F3 (or the backquote key) shows the frame rate and the load on every tire. 
 second, the game draws a slightly smaller picture until it can. [docs/GRAPHICS.md](docs/GRAPHICS.md) tells what each setting does, what it
 needs, and what to do if it does not run smoothly.
 
-**Which browsers we have tried.** Every test runs in Chromium 159, on which Chrome and Edge are built. This version has been tried in Firefox 155 as well, most of it on Low and a few places on
-Medium: the start screen, the help, the menu and the map, driving with the keys, and auto-drive in light, normal and full traffic, by day, at night, in fog and in rain, with the car and the truck. On
-Low the same places look the same as in Chromium, with every vehicle, lamp and license plate, and the car is as loud. Nobody has tried High in Firefox, nor a gamepad or a steering wheel there, and
-nobody has tried Safari at all.
+**Which browsers we have tried.** Every test runs in Chromium 159, on which Chrome and Edge are built. The 4x4s and the trails have been tried in no other browser. What was there before them has been tried in Firefox 155
+as well, most of it on Low and a few places on Medium: the start screen, the help, the menu and the map, driving with the keys, and auto-drive in light, normal and full traffic, by day, at night, in fog and in rain, with
+the car and the truck. It looked the same as in Chromium. Nobody has tried High in Firefox, nor a gamepad or a steering wheel there, and nobody has tried Safari at all. In Firefox the loading screen takes longer: it
+prepares the graphics there, which Chrome and Edge do while you are already in the menu.
 
-Both browsers ran on a computer without a graphics card and without loudspeakers, where programs take the place of both. So nobody knows yet how smoothly the game runs on a real card. In Firefox the
-loading screen takes longer: it prepares the graphics there, which Chrome and Edge do while you are already in the menu.
+**How smoothly it runs.** The computers on which the game is built have no graphics card, but a player has measured the highway on an RTX 4060 at about 2560 x 1440: 104 frames a second on Medium and 71 on High on a clear
+day, and 48 on High at night in the rain with full traffic. Nobody has measured the trails yet. [docs/GRAPHICS.md](docs/GRAPHICS.md#measured-on-a-players-computer) has the details.
 
-**Nobody has listened to the sound yet.** Where the game was built there are no loudspeakers, so every sound was judged by measurements and by pictures of it, beside those of real recordings. Trust your ears more than
-that. [docs/SOUNDS.md](docs/SOUNDS.md) tells how to make something louder or quieter, and how to put in a sound of your own.
+**The sound was made without ears.** Where the game is built there are no loudspeakers either, so every sound was judged by measurements and by pictures of it, beside those of real recordings. Nobody has listened yet to
+what came with the trails: the engines of the two 4x4s, the winch, the creeks, tires on dirt and rock. Trust your ears more than our numbers. [docs/SOUNDS.md](docs/SOUNDS.md) tells how to make something louder or quieter, and how to put in a sound of your own.
 
 If the graphics card gives up before the start screen is there, open <http://localhost:5173/?quality=low>: that always starts on Low.
 
@@ -138,10 +138,10 @@ stays put until you accelerate. With the full truck, go down hills with the engi
 | `npm run measure -- supercar` | The same for the supercar, on a dry road and one wet stop, next to real ones of the 1990s and to what we aimed at |
 | `npm run measure -- suv`, `-- open4x4` | The same for the two 4x4s, on the road and off it: [docs/OFFROAD.md](docs/OFFROAD.md#test-sheet) |
 | `npm run measure -- truck` | The same for the truck (hills, air brakes, hot drums, tipping over...): [docs/TRUCK.md](docs/TRUCK.md) |
-| `npm test` | Checks the map, the models, the car, the truck, the traffic and the sounds, crashes into every guardrail, and drives the whole route in both directions with the car, the supercar and the truck, in the rain and at night too, and long stretches of it among others. A robot makes every delivery and takes every lesson. That takes about half an hour: 34 minutes on a computer with four processors that was busy with other things as well |
+| `npm test` | Checks the map, the models, the car, the truck, the traffic and the sounds, crashes into every guardrail, and drives the whole route in both directions with the car, the supercar and the truck, in the rain and at night too, and long stretches of it among others. A robot makes every delivery and takes every lesson. Other pretended drivers take both 4x4s over the hard places of the three trails, through the creeks and out of trouble with the winch. That takes about an hour on four cores |
 | `npm run test:weather` | Drives the whole route with every vehicle in every weather, by day and by night: 30 rides in about an hour |
-| `npm run test:browser` | Plays the real game in a hidden browser, for an hour or more. With `-- views truck` it runs only the tests with these names. It needs [Playwright](https://playwright.dev/), once: `npm install --no-save playwright`, then `npx playwright install chromium`. After `npx playwright install firefox` one of the tests runs in Firefox, too |
-| `node tests/e2e/budget.mjs high` | Counts what the picture quality `low`, `medium` or `high` asks of a computer: what is drawn, downloaded and kept in memory, at every hour and in every weather. `node tests/e2e/memory.mjs` tells whether anything is left behind in memory. Both need Playwright too |
+| `npm run test:browser` | Plays the real game in a hidden browser, one test after the other, for some hours. With `-- views truck` it runs only the tests with these names. It needs [Playwright](https://playwright.dev/), once: `npm install --no-save playwright`, then `npx playwright install chromium`. After `npx playwright install firefox` one of the tests runs in Firefox, too |
+| `node tests/e2e/budget.mjs high` | Counts what the picture quality `low`, `medium` or `high` asks of a computer: what is drawn, downloaded and kept in memory, at every hour and in every weather, on the highway and on the trails. That takes about half an hour, or one to seven minutes for one part, such as `high start`. `node tests/e2e/memory.mjs` tells whether anything is left behind in memory. Both need Playwright too |
 | `npm run traffic -- suv` | Makes the two plainer versions, for the distance, of a vehicle of the traffic that you have made yourself: [docs/MODELS.md](docs/MODELS.md#traffic) |
 | `npm run windows` | Makes the installer of the Windows version: [docs/WINDOWS.md](docs/WINDOWS.md) |
 | `npm run engines` | Measures how loud the engines are. Run it after changing `src/config/engineSounds.ts` |

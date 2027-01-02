@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { standStill } from '../../render/still';
 import { cullByCopies } from '../inView';
-import { noFarShadow } from '../rocks/farShadows';
+import { noFarShadow, NOTHING } from '../rocks/farShadows';
 import { makePlantMaterials, type PlantMaterialOptions, type PlantMaterials, showsAttribute } from './PlantMaterial';
 import { plantLevels } from './PlantModel';
 import type { PlantGroup } from './Planter';
@@ -74,11 +74,11 @@ export class PlantField {
         const mesh = new THREE.Mesh(g, materials.draw);
         mesh.customDepthMaterial = materials.shadow;
         mesh.castShadow = l < shadowLevels;
-        // squares out of view are left out by PlantView.ts; here only the far shadow picture asks, for which bushes are too small
-        mesh.frustumCulled = mesh.castShadow && options.species.layer !== 'trees';
-        if (mesh.frustumCulled) {
-          mesh.intersectsFrustum = () => true;
-          noFarShadow(mesh);
+        // squares out of view are left out by PlantView.ts. Here only the shadow pictures ask: those that are empty now, and the far one, for which bushes are too small
+        mesh.frustumCulled = mesh.castShadow;
+        if (mesh.castShadow) {
+          mesh.intersectsFrustum = (view) => view !== NOTHING;
+          if (options.species.layer !== 'trees') noFarShadow(mesh);
         }
         mesh.receiveShadow = true;
         mesh.visible = false;

@@ -36,6 +36,10 @@ const STILL = 0.12;
 const ROLLS_BACK = 0.12;
 /** After that its body may rock on its springs this fast, m/s. */
 const ROCKING = 0.5;
+/** In the low range it creeps off when the brake is let go. For no longer than this, seconds, that still belongs to the stop before. */
+const SAME_STOP = 2.3;
+/** There a foot on the brake often holds the vehicle on a hill, harder now and softer then. Only further up than this it has been let go. */
+const LET_GO = 0.05;
 
 export class Feet {
   /** How far the pedals are down, 0 to 1. */
@@ -49,6 +53,8 @@ export class Feet {
   /** The brake has been let go since the vehicle stopped. Pressing it again then means: go backwards. For how long it has been, seconds. */
   private released = true;
   private pressed = 0;
+  /** For how long the vehicle has been creeping off since it stood, without a foot on the brake, seconds. */
+  private crept = 0;
   /** Reverse was selected by hand. */
   private byHand = false;
   /** The throttle has backed the vehicle up to where it is parked now. It has to be let go once before it means: go forward. */
@@ -136,13 +142,16 @@ export class Feet {
     if (pace < ROCKING && chassis.wheels.every((w) => Math.abs(w.spin) * w.spec.radius < STILL)) this.standing = true;
     else if (pace > ROCKING || !held) this.standing = false;
     const firm = input.brake > this.n.reversePedal;
-    this.released = this.standing && (this.released || !firm);
-    this.pressed = firm && this.released ? this.pressed + dt : 0;
+    if (this.standing) this.crept = 0;
+    else if (!firm) this.crept += dt;
+    if (this.standing) this.released ||= this.creeps ? input.brake < LET_GO : !firm;
+    else this.released &&= this.creeps && !go && this.crept < SAME_STOP; // it has crept off, and the brake only stops it again
+    this.pressed = this.standing && firm && this.released ? this.pressed + dt : 0;
     if (!this.standing) return;
     if (go) {
       if (box.selector !== 'R' || !straight) box.select('D');
     } else if (input.handbrake) box.select('P');
-    else if (!straight && this.pressed > (input.pedals === 'real' || box.selector === 'R' ? 0 : this.n.reverseKey)) box.select('R');
+    else if (!straight && this.pressed > (box.selector === 'R' || (input.pedals === 'real' && !this.creeps) ? 0 : this.n.reverseKey)) box.select('R');
     else if (this.brake > 0.05) this.holding = !this.creeps;
     if (box.selector !== 'R') this.byHand = false;
     if (box.selector === 'P' || (box.selector === 'R' && !straight)) this.holding = false; // parked, it needs no brake

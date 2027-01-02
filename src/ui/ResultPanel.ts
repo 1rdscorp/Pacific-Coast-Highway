@@ -5,13 +5,26 @@ import { el } from './dom';
 import { withKeys } from './prompts';
 import { stars } from './stars';
 
+/**
+ * A trail ends at full speed: whoever pulls the parking brake behind the last sign, or shifts, means the vehicle, and not the button that has just come up in front of him. So nothing that is pressed
+ * counts for so long, milliseconds.
+ */
+const NEW = 1000;
+
 export interface ResultActions { again(): void; next(): void; menu(): void; close(): void }
 
 export class ResultPanel {
   private readonly plate = el('div', { class: 'plate result' });
   readonly root = el('section', { class: 'cover', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'How it went', hidden: true }, this.plate);
 
+  private openedAt = -Infinity;
+
   constructor(private readonly actions: ResultActions) {}
+
+  /** It has only just come up. */
+  get isNew(): boolean {
+    return performance.now() - this.openedAt < NEW;
+  }
 
   open({ title, headline, passed, score, stars: earned, lines, seconds, before, best, tip, next, joined = false }: Result): void {
     const { actions } = this;
@@ -33,6 +46,7 @@ export class ResultPanel {
         button('Again', () => actions.again(), !joined && !after), button('Menu', () => actions.menu()), ...(joined ? [] : [button('Drive on', () => actions.close())])),
     );
     this.root.hidden = false;
+    this.openedAt = performance.now();
     this.plate.querySelector<HTMLElement>('.button')!.focus({ preventScroll: true });
   }
 

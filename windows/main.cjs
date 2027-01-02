@@ -1,7 +1,8 @@
 // The Windows program: a window of its own for the game, which is all inside, so it needs no internet. It also starts the little program that lets a steering wheel push back
 // (wheel.cjs). How to build it: docs/WINDOWS.md.
 const { app, BrowserWindow, ipcMain, Menu, net, powerSaveBlocker, protocol, session, shell } = require('electron');
-const { readFileSync, writeFileSync } = require('node:fs');
+const { mkdtempSync, readFileSync, writeFileSync } = require('node:fs');
+const { tmpdir } = require('node:os');
 const { join, normalize, sep } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { Diary } = require('./diary.cjs');
@@ -13,6 +14,7 @@ const HOME = 'game://pch/index.html';
 const TEST = process.argv.find((a) => a.startsWith('--smoke-test='))?.slice('--smoke-test='.length);
 /** For freezes.mjs, which starts it from the folder of the source. The installed program does not have that file. */
 const FREEZES = process.env.PCH_FREEZES;
+if (FREEZES) app.setPath('userData', mkdtempSync(join(tmpdir(), 'freezes-'))); // as on a computer that has never seen the game: no shader is there from the last time
 
 app.setAppUserModelId('game.pacific-coast-highway');
 if (!TEST && !app.requestSingleInstanceLock()) app.quit();

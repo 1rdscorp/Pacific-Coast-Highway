@@ -111,8 +111,8 @@ const up = (h, d) => [-1.005 - Math.sin(REAR) * h + Math.cos(REAR) * d, 0.868 + 
 const REST = contour([[...up(0, 0.006)], [...up(0.22, 0.020), 0.5], [...up(0.590, 0.0), 0.036], [...up(0.592, -0.090), 0.03], [...up(0.12, -0.105)]], { steps: 4, flip: true });
 /** Half the width of the bench. */
 const WIDE = 0.690;
-/** From the middle of the car outwards: half of the seat in the middle, a groove where the back is divided, the wide seat with a soft edge. */
-const benchAcross = (high) => [[0, 0.004], [0.140, 0.004], [0.178, -0.002], [0.186, -0.009], [0.194, -0.001], [0.240, 0.007 * high], [0.420, 0.002], [WIDE - 0.106, 0.010 * high],
+/** From the middle of the car outwards: half of the seat in the middle, a groove where the back is divided, the wide seat with a soft edge. Both halves go a little over the middle, or light shines between. */
+const benchAcross = (high) => [[-0.0015, 0.004], [0.140, 0.004], [0.178, -0.002], [0.186, -0.009], [0.194, -0.001], [0.240, 0.007 * high], [0.420, 0.002], [WIDE - 0.106, 0.010 * high],
   [WIDE - 0.041, 0.004], [WIDE - 0.006, -0.030], [WIDE, -0.075]];
 
 function bench() {

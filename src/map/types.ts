@@ -57,6 +57,9 @@ export interface RockStop {
 export type Difficulty = 'easy' | 'medium' | 'difficult';
 
 /** What makes a trail out of a smooth path: trails.json has one for each, written by hand. trail/relief.ts makes the ground from it, and docs/MAP_FORMAT.md explains it. */
+/** A sign that shows the way to a trail: beside the highway, or beside the smaller road with that id. `face` is 1 if it is read by those who drive along that road, and -1 by those who come back. `turn`: which way it points. */
+export interface Turnoff { road?: string; s: number; d: number; face: 1 | -1; turn: Side }
+
 export interface TrailShape {
   /** Metres between the lowest and the highest spots of the plain trail. */
   rough: number;
@@ -67,8 +70,10 @@ export interface TrailShape {
   posts?: readonly { s: number; d: number }[];
   /** The board at the trailhead with its name, how difficult it is and what it takes: metres along the trail, and to the right of its middle. It faces whoever sets out. */
   board?: { s: number; d: number };
-  /** Signs that show the way to it: along the highway, or along the smaller road with that id. `face` is 1 if they are read by those who drive along that road, and -1 by those who come back. `turn`: which way they point. */
-  turnoffs?: readonly { road?: string; s: number; d: number; face: 1 | -1; turn: Side }[];
+  /** Signs with its name, 50 to 150 m before one has to turn. */
+  turnoffs?: readonly Turnoff[];
+  /** Small signs with only the symbol and an arrow, at the two corners of its mouth: there one turns. */
+  corners?: readonly Turnoff[];
 }
 
 /** A road that leaves the highway and can be driven like it: Byway.ts. */
@@ -78,7 +83,7 @@ export interface BywayInfo {
   /** The same with fewer words, for a small button. */
   short?: string;
   kind: 'paved' | 'dirt' | 'trail';
-  /** Of a trail: only a 4x4 gets through, more or less easily. */
+  /** Of a trail: how difficult it is for a 4x4. */
   level?: Difficulty;
   /** It leaves another one of them, which stands before it in the list, and not the highway. */
   from?: string;

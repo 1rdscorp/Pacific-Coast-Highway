@@ -1,4 +1,5 @@
 // What hangs under the roof: sun visors, the console with the reading lamps, grab handles over the doors and on the front pillars, and the mirror.
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { THREE } from '../../lib.mjs';
 import { ease, lerp } from '../../shared/curves.mjs';
 import { block, contour, facing, gap, lid, loft, moulding, oblong, outline, paced, pipe, placed, plump, shifted, slab, stroke, words } from '../../shared/forms.mjs';
@@ -124,9 +125,11 @@ export function insideMirror() {
   const thick = 0.032;
   const [, y, z] = p.map((v, k) => v - n[k] * (0.008 + thick / 2));
   const box = placed(block(0.080, thick, 0.130, 0.010), [0, y, z], [Math.atan2(n[2], n[1]), 0, 0]);
+  // its back looks the other way. One shape, or the plain cabin would leave out what closes it: see far.mjs
+  const back = [mergeGeometries(made('hard', 'plastic', plump(shape, [[1.03, 0.010], [1.02, 0.022], [0.90, 0.036], [0.55, 0.044]])))].map((g) => g.rotateY(Math.PI));
   const arm = pipe([[0, y - 0.010, z - 0.030], [0, MIRROR[1] + 0.030, MIRROR[2] + 0.048], [0, MIRROR[1] + 0.004, MIRROR[2] + 0.036]], 0.0090, { sides: 8, steps: 5 });
   return {
-    interior: [...facing([...made('smooth', 'gloss', moulding(shape, rim)), ...made('hard', 'plastic', plump(shape, [[1.03, -0.010], [1.02, -0.022], [0.90, -0.036], [0.55, -0.044]]))], MIRROR, how),
+    interior: [...facing([...made('smooth', 'gloss', moulding(shape, rim)), ...back], MIRROR, how),
       ...made('hard', 'plastic', box, arm)],
     glass: facing(slab(shape, { high: 0.0004, round: 0.0001, steps: 1 }).slice(1), MIRROR, how),
   };

@@ -1,6 +1,6 @@
 /**
- * Free Drive, Delivery and Driving School: which of them goes on, and what it does to the rest of the game. A job or a lesson is a `Session` that only watches the drive. Whatever it needs from the game goes
- * through here: the vehicle, the place to start, cones, an empty road, and the end.
+ * Free Drive, Off-Road, Delivery and Driving School: which of them goes on, and what it does to the rest of the game. A trail, a job or a lesson is a `Session` that only watches the
+ * drive. Whatever it needs from the game goes through here: the vehicle, the place to start, cones, an empty road, and the end.
  */
 import { SCHOOL, STARS } from '../config/modes';
 import type { WeatherName } from '../config/conditions';
@@ -124,7 +124,13 @@ export class Modes {
   /** The player does something else. Only what he has chosen himself keeps him from that. Tells whether he may. */
   givesWay(): boolean {
     if (this.session?.joined) this.stop();
-    return !this.session || !!this.session.over;
+    return !this.chosen;
+  }
+
+  /** The delivery, the lesson or the run that the player has chosen himself and that goes on, or null. */
+  get chosen(): Session | null {
+    const { session } = this;
+    return session && !session.over && !session.joined ? session : null;
   }
 
   /** It is over, or the player wants to do something else. Afterward everything is as it was before. */

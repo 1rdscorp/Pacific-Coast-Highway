@@ -42,14 +42,13 @@ export interface Parts {
 const TILTS = 0.06;
 /** A rim on rock is heard if it has been free for so many seconds, and is as loud as it gets at this speed, m/s. */
 const RIM_HIT = { after: 0.3, full: 2.5, least: 0.15 };
-/** The engine turns with so much of the pace that hill descent control keeps: then it neither holds the vehicle back much nor pushes it. */
-const FOLLOWS = 0.88;
-/** Slower than this it is not under way yet, m/s; and so many times what the hill takes the engine has to pull before the brakes are off altogether. */
+/** Slower than this it is not under way yet, m/s. */
 const STANDS = 0.25;
-const SPARE = 1.08;
+/** With less than this share of its torque the engine is held back so much that the driver feels it. */
+const REINED = 0.5;
 /** The teeth of transfer case and lockers are heard this well, 0 to 1. */
 const CLUNK = 0.7;
-const { transfer: TRANSFER, traction: TRACTION } = PHYSICS.offroad;
+const { transfer: TRANSFER, traction: TRACTION, crawl: CRAWL } = PHYSICS.offroad;
 
 export class FourByFour {
   readonly dash: OffroadDash;
@@ -64,7 +63,7 @@ export class FourByFour {
   private readonly swayBar: SwayBar | null;
   private readonly traction: CrawlTraction;
   private readonly advice: OffroadAdvice;
-  private readonly now: OffroadState = { byHand: false, drive: '2H', lockers: 0, descent: false, tires: 'road', speed: 0, slope: 0, throttle: 0, brake: 0, paved: true, slides: 0 };
+  private readonly now: OffroadState = { byHand: false, drive: '2H', lockers: 0, descent: false, tires: 'road', speed: 0, slope: 0, throttle: 0, brake: 0, paved: true, slides: 0, reined: false, held: false };
   /** One of its keys has been pressed since the last tick. */
   private pressed = false;
   /** Seconds since each rim was last on rock. */
@@ -96,11 +95,16 @@ export class FourByFour {
     this.descent = new HillDescent(descent, this.dash);
     this.pressure = new TirePressure(pressure, wheels, this.dash);
     this.swayBar = swayBar ? new SwayBar(n.suspension.front.antiRollBar, [fl, fr], this.dash) : null;
-    this.traction = new CrawlTraction(TRACTION, wheels);
+    this.traction = new CrawlTraction(TRACTION, wheels, n.offroad!.againstSpin);
     this.advice = new OffroadAdvice(say);
     const between = { front: [fl, fr], rear: [rl, rr] } as const;
     this.plates = new SkidPlates(physics, body, chassis, ctx.ground, steel.map(({ collider, axle, aside = 0 }) => ({ collider, axle: axle ? between[axle] : null, aside })), skidPlates, noises);
     this.setUp('2H');
+  }
+
+  /** Share of its torque that the engine may give. */
+  get engine(): number {
+    return this.traction.engine;
   }
 
   /** What the player is told when he has pressed one of its keys. */
@@ -132,7 +136,7 @@ export class FourByFour {
     engine.governor = null;
     if (!modes.low) return;
     const asks = braking ? 0 : gearbox.rpmIn(gearbox.gear, table(n.offroad!.pedal, foot));
-    engine.governor = Math.max(n.engine.idleRpm + asks, FOLLOWS * gearbox.rpmIn(gearbox.gear, descent.pace));
+    engine.governor = Math.max(n.engine.idleRpm + asks, CRAWL.follows * gearbox.rpmIn(gearbox.gear, descent.pace));
   }
 
   /**
@@ -152,7 +156,7 @@ export class FourByFour {
     feet.creeps = low;
     stability.rests = low;
     stability.crawls = driveline.four && Math.abs(forward) < TRACTION.below;
-    this.traction.watch(dt, forward, pulling && driveline.four && !stability.off, stability.help.add as number[]);
+    this.traction.watch(dt, forward, pulling && driveline.four, driveline.locked.rear, stability.help.add as number[]);
     brakes.wet = this.wading.brakes;
     brakes.locks = dash.rearLocked && !n.offroad!.lockers.antiLock; // both wheels of the axle would be let go together
     const rolls = (wheels.reduce((sum, w) => sum + w.spin, 0) / wheels.length) * wheels[0]!.rolling;
@@ -170,7 +174,7 @@ export class FourByFour {
     const { dash, n, parts: { chassis, driveline } } = this;
     if (forward * way > STANDS || rolls * way > STANDS) return 0;
     const weight = n.mass * PHYSICS.world.gravity;
-    const takes = weight * Math.sin(dash.pitch) * way * SPARE;
+    const takes = weight * Math.sin(dash.pitch) * way * CRAWL.spare;
     const pulls = (driveline.shaft * way) / chassis.wheels[0]!.rolling;
     return takes > 0 ? clamp((takes - pulls) / (weight * n.brakes.strength), 0, 1) : 0;
   }
@@ -213,6 +217,8 @@ export class FourByFour {
     now.slope = chassis.slope;
     now.throttle = feet.throttle;
     now.brake = feet.brake;
+    now.reined = this.traction.engine < REINED;
+    now.held = this.winch.holds;
     now.paved = true;
     now.slides = 0;
     for (const w of chassis.wheels) {

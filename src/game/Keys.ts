@@ -47,15 +47,24 @@ export class Keys {
       ui.toast(game.outdoors.press(a));
       game.vehicle?.noises.push({ what: 'switch', strength: 1 });
     } else if (a === 'signalLeft' || a === 'signalRight' || a === 'hazards') this.signal(a);
+    else if (a === 'cableIn' || a === 'cableOut') this.pull();
     else if (COMMANDS.has(a) && game.cameras?.mode !== 'fly') this.command(a as VehicleCommand);
   }
 
   private command(what: VehicleCommand): void {
     const { autodrive, ui, vehicle } = this.game;
-    const gears = what === 'shiftUp' || what === 'shiftDown' || what === 'gearbox';
+    const gears = what === 'shiftUp' || what === 'shiftDown' || what === 'gearbox' || what === 'driveMode';
     const say = autodrive && gears ? 'Auto-drive changes gears by itself'
       : autodrive && what === 'engineBrake' && vehicle!.dash.truck ? 'Auto-drive works the engine brake by itself' : vehicle!.command(what);
     if (say) ui.toast(say);
+  }
+
+  /** The cable moves for as long as its key is held, and Input tells the vehicle. Here is only what to say when there is none. */
+  private pull(): void {
+    const { ui, vehicle } = this.game;
+    const { offroad } = vehicle!.dash;
+    if (!offroad) ui.toast('Only the 4x4s have that');
+    else if (!offroad.winch.hooked) ui.toast('Hook on the winch first: {winch}');
   }
 
   private changeView(key: Action): void {

@@ -5,12 +5,14 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { random } from '../../src/core/math';
+import { LampShadows } from '../../src/world/light/LampShadows';
 import { FLOWERS, GRASS } from '../../src/world/plants/habitats';
 import { leafMips } from '../../src/world/plants/leafMips';
 import { plantLevels } from '../../src/world/plants/PlantModel';
 import { PlantField } from '../../src/world/plants/PlantField';
 import { SHOWN_GLSL, shows } from '../../src/world/plants/PlantMaterial';
 import { LAYERS, NAMES, SPECIES, type SpeciesName } from '../../src/world/plants/species';
+import { furthest } from '../../src/world/rocks/farShadows';
 import { numberOf } from './numberOf';
 import { functionsOf } from './runShader';
 
@@ -148,10 +150,14 @@ describe('the shadows of plants', () => {
     return (field.group.children as THREE.Mesh[]).filter((m) => m.castShadow && (!m.frustumCulled || m.intersectsFrustum(look))).length; // as three.js asks
   };
 
-  it('are drawn for bushes close by, but not into the coarse picture of the land far away; trees are in all of them', () => {
+  it('are drawn for bushes close by, but not into the coarse picture of the land far away; trees are in all of them, but not on a night when only headlights throw shadows', () => {
     const [close, far, view] = [picture(140), picture(420), new THREE.Frustum().setFromProjectionMatrix(eye.projectionMatrix)];
-    expect([close, far, view].map((look) => thrown('coyoteBrush', look))).toEqual([1, 0, 1]);
-    expect([close, far, view].map((look) => thrown('cypress', look))).toEqual([2, 2, 2]);
+    furthest.add(far);
+    const shadows = new LampShadows(64, 100);
+    shadows.autoUpdate = false; // no sun and no moon
+    const looks = [close, far, shadows.getFrustum(0), view];
+    expect(looks.map((look) => thrown('coyoteBrush', look))).toEqual([1, 0, 0, 1]);
+    expect(looks.map((look) => thrown('cypress', look))).toEqual([2, 2, 0, 2]);
   });
 });
 

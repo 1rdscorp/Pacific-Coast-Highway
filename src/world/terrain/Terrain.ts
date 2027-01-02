@@ -9,6 +9,7 @@ import { tileKey, type TileData } from '../../map/MapSection';
 import { AROUND } from '../../map/openness';
 import { LAND_REACH } from '../atmosphere/ShadeMap';
 import type { ViewInfo, WorldContext, WorldPart } from '../context';
+import { layBeds } from './creekBeds';
 import { GrainTexture } from './GrainTexture';
 import { Roadside } from './roadside';
 import { eyeAndSun, rockStops, sunWay } from './landNumbers';
@@ -212,7 +213,8 @@ export class Terrain implements WorldPart {
     this.budget--;
     const shape = this.shapeOf(n);
     const gravel = n.level <= 1 ? this.marks(n, shape.grid.cells) : null;
-    n.view = new TileView(this.style, n.data!, shape, gravel, this.reach[n.level]!);
+    const beds = n.level <= 1 ? layBeds(shape, n, this.ctx.section.creeks, gravel) : null;
+    n.view = new TileView(this.style, n.data!, beds ? { ...shape, attributes: { ...shape.attributes, ground: beds.ground } } : shape, beds?.roadside ?? gravel, this.reach[n.level]!);
     const [north, south] = [kindAt(this.rocks, n.z0), kindAt(this.rocks, n.z0 + n.size)];
     n.view.uniforms.uKinds.value.set(north[1], north[2], south[1], south[2]);
     this.group.add(n.view.mesh);

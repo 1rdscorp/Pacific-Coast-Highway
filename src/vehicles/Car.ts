@@ -46,6 +46,13 @@ const LIFTED = 0.03;
  * least. Without that they would stutter when auto-drive brakes lightly.
  */
 const BRAKE_LAMPS = { on: 0.05, off: 0.01, seconds: 0.4 };
+/** Slower than this a parked car stands still for good after one second, m/s and rad/s together. */
+const STILL = 0.003;
+/**
+ * A 4x4 that lies on its side or roof lies still when it has been slower than this for so many seconds, m/s and rad/s. It would rock to and fro on its tires and a few hard corners for ever, where a real
+ * one has settled into the ground.
+ */
+const LIES = { speed: 0.12, turning: 0.35, seconds: 2 };
 
 /** What makes one car another than the next. */
 export interface CarKind {
@@ -61,6 +68,8 @@ export interface CarKind {
   engine: DrivenEngine;
   /** It has no roof and no side windows. */
   open?: boolean;
+  /** VehicleViews.mirrorsAtOnce. */
+  mirrorsAtOnce?: number;
 }
 
 export class Car implements Vehicle {
@@ -126,7 +135,7 @@ export class Car implements Vehicle {
     this.views = {
       hood: mount(views.hood), driver: mount(views.driver), back: { ...views.back, at: mount(views.back.at) },
       chaseTarget: mount(views.chase.aim), chaseDistance: views.chase.behind, chaseHeight: views.chase.above,
-      mirrors: { inside: mirror('inside', 1), left: mirror('left', 1), right: mirror('right', -1) },
+      mirrors: { inside: mirror('inside', 1), left: mirror('left', 1), right: mirror('right', -1) }, mirrorsAtOnce: kind.mirrorsAtOnce,
     };
     this.engineNote = { rpm: engine.idleRpm, load: 0, brake: 0, boost: 0, cut: false };
     this.dash = {
@@ -241,6 +250,7 @@ export class Car implements Vehicle {
       else gearbox.byHand(true);
       return gearbox.manual ? 'Manual shifting: {shiftUp} up, {shiftDown} down' : 'Automatic shifting';
     }
+    if ((what === 'engineBrake' || what === 'trailer') && !this.offroad) return 'This car does not have that'; // on the same keys the truck has one thing and the 4x4s another
     if (what === 'engineBrake' || what === 'trailer' || what === 'antiLock') return 'Only the truck has that';
     if (isOffroad(what)) return this.offroad?.command(what, this.speed) ?? 'Only the 4x4s have that';
     const step = what === 'shiftUp' ? 1 : -1;
@@ -284,7 +294,7 @@ export class Car implements Vehicle {
     this.offroad?.throttle(feet.throttle, braking);
     const pedal = braking ? 0 : feet.throttle * governed;
     engine.drowned = this.offroad?.wading.drowned ?? false;
-    engine.breathe(dt, pedal, stability.engine);
+    engine.breathe(dt, pedal, Math.min(stability.engine, this.offroad?.engine ?? 1));
     gearbox.think(dt, chassis.forward, feet.throttle, feet.brake, chassis.slope, chassis.cornering, CAR.mass * (chassis.accelerating - G * this.pitch));
     this.offroad?.tick(dt, input.cable ?? 0, input.steering !== 'auto');
     chassis.advance((h) => {
@@ -296,8 +306,10 @@ export class Car implements Vehicle {
     this.advice.tick(dt, input.steering !== 'auto');
 
     // once it stands still for good, let the physics engine forget about it
-    this.quiet = parked && !asked && Math.hypot(speed, chassis.leftward, chassis.yawRate) < 0.003 ? this.quiet + dt : 0;
-    if (this.quiet > 1) body.sleep();
+    const lies = this.upset && this.offroad !== null;
+    const still = lies ? push.copy(body.linvel()).length() < LIES.speed && push.copy(body.angvel()).length() < LIES.turning : parked && Math.hypot(speed, chassis.leftward, chassis.yawRate) < STILL;
+    this.quiet = still && !asked ? this.quiet + dt : 0;
+    if (this.quiet > (lies ? LIES.seconds : 1)) body.sleep();
   }
 
   disturb(): void {
@@ -384,7 +396,11 @@ export class Car implements Vehicle {
   }
 
   winchReaches(): boolean {
-    return this.offroad?.winch.reaches ?? false;
+    return this.offroad?.winch.reaches() ?? false;
+  }
+
+  winchHolds(): boolean {
+    return this.offroad?.winch.holds ?? false;
   }
 
   dispose(): void {

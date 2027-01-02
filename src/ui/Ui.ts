@@ -35,6 +35,7 @@ import { RouteMap } from './map/RouteMap';
 import { ResultPanel } from './ResultPanel';
 import { StartScreen, type Around, type WayOut } from './StartScreen';
 import { WheelNews } from './WheelNews';
+import { WheelSwitches } from './WheelSwitches';
 import type { Loudness } from './SoundPicker';
 import { PACE_TEXTS, type Outside } from './TimePicker';
 import { Toasts } from './Toasts';
@@ -135,6 +136,7 @@ export class Ui {
   /** How the last delivery or lesson went. */
   private outcome: Result | null = null;
   private readonly padMenu: PadMenu;
+  private readonly wheelSwitches: WheelSwitches;
   private last: HudState | null = null;
   /** How far everything on the screen is dimmed, 0 to 1. */
   private dark = NaN;
@@ -161,6 +163,7 @@ export class Ui {
     this.arrangement = new Arrangement(this.display, this.toasts.root);
     host.append(this.statsBox, this.display.root, this.toasts.root); // the statistics lie behind the menus
     this.padMenu = new PadMenu(this, host, input.devices);
+    this.wheelSwitches = new WheelSwitches(input, (text) => this.toast(text));
     window.addEventListener('keydown', (e) => this.menuKey(e), { capture: true });
     // whoever comes back to the window can go on with the keyboard at once, and a button on the gamepad brings them back as well
     window.addEventListener('focus', () => this.takeFocus());
@@ -196,7 +199,11 @@ export class Ui {
       controls: () => this.toggleControls(),
       help: () => this.toggleHelp(),
       quality: (name) => this.changeQuality(name),
-      vehicle: (id) => this.changeVehicle(id),
+      vehicle: (id) => {
+        const { chosen } = modes;
+        if (chosen) start.look(id, chosen.vehicle);
+        else this.changeVehicle(id);
+      },
       time: (hours) => this.changeOutside(() => this.callbacks.setTime(hours), 'time', hours.toFixed(3)),
       pace: (name) => {
         this.changeOutside(() => this.callbacks.setPace(name), 'pace', name);
@@ -300,7 +307,10 @@ export class Ui {
 
   /** Called at every frame, right after it has been drawn, with what moves fast: the car's speed and the rest of its dashboard. */
   gauges(dt: number, speedMph: number, dash: Dash): void {
-    if (!this.blocking) this.display.gauges(dt, speedMph, dash, this.input.asks);
+    if (!this.blocking) {
+      this.display.gauges(dt, speedMph, dash, this.input.asks);
+      this.wheelSwitches.update(dt, !this.toasts.shown);
+    }
     this.built?.controls.paint();
   }
 
@@ -342,9 +352,10 @@ export class Ui {
     return this.menu || this.fog.up;
   }
 
-  /** The controls screen waits for a new key or button, so nothing else may react to one. */
+  /** The controls screen waits for a new key or button, or a result has only just come up in front of somebody who still drives: nothing else may react to one. */
   get listening(): boolean {
-    return this.panel === 'controls' && this.built!.controls.listening;
+    const { panel, built } = this;
+    return (panel === 'controls' && built!.controls.listening) || (panel === 'result' && built!.result.isNew);
   }
 
   /** A steering wheel is being set up there. */
@@ -424,9 +435,12 @@ export class Ui {
 
   /** From the menus to the road: the game answers with playing(). A vehicle that was just chosen has to be there first. */
   private leave(way: WayOut, go: () => void): void {
+    const { start } = this.built!;
+    if (way === 'resume') start.keep();
+    else if (start.looks) this.changeVehicle(start.vehicle);
     if (this.departure.go(go)) return;
     if (this.panel) this.show(this.screen, null); // a place was picked on the map: the menu under it says what we are waiting for
-    this.built!.start.wait(way);
+    start.wait(way);
   }
 
   /** Remembers the choice and rebuilds the scenery behind fog. */
@@ -442,7 +456,7 @@ export class Ui {
     const { start } = this.built!;
     start.expect(id);
     this.departure.expect(this.callbacks.setVehicle(id), (there) => {
-      remember('vehicle', there);
+      if (!start.borrowed) remember('vehicle', there);
       start.arrived(there);
       return there === id;
     });
@@ -479,6 +493,7 @@ export class Ui {
 
   private takes(e: KeyboardEvent): boolean {
     if (this.panel === 'controls' && this.built!.controls.takes(e)) return true;
+    if (this.panel === 'result' && (this.listening || (e.repeat && /^(Space|.*Enter)$/.test(e.code)))) return true; // a key that is held since before would press a button as well
     this.input.use('keys');
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return false;
     const is = (action: Action) => codesOf(action).includes(e.code);
@@ -525,8 +540,10 @@ export class Ui {
     this.refresh();
 
     if (screen !== screenBefore) {
-      if (screen === 'driving') start.close();
-      else {
+      if (screen === 'driving') {
+        if (start.borrowed) remember('vehicle', start.vehicle);
+        start.close();
+      } else {
         start.show(this.outside, this.around);
         start.open(screen === 'paused');
       }

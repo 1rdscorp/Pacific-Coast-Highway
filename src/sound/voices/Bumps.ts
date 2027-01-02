@@ -5,7 +5,7 @@
 import { LANDS } from '../../config/trailSounds';
 import { JOINTS, ROUGH, STRIP, TIRES } from '../../config/voices';
 import { clamp, lerp, random } from '../../core/math';
-import type { Vehicle } from '../../vehicles/Vehicle';
+import { Landings } from '../../vehicles/offroad/Landings';
 import { LOOK } from '../../world/road/roadLook';
 import { gainOf, insideTyres, outsideTyres, type Ear } from '../hearing';
 import { Layer } from '../Layer';
@@ -36,10 +36,7 @@ export class Bumps implements Voice {
   /** Metres to the next thump off the road, and how loud that one is, dBA at the ear. */
   private toThump = 0;
   private thump = -Infinity;
-  /** The 4x4 whose wheels these are: what each has carried lately, newtons, and how long ago it came down, seconds. */
-  private of: Vehicle | null = null;
-  private readonly carries = new Float32Array(4);
-  private readonly since = new Float32Array(4);
+  private readonly landings = new Landings();
   private level = -Infinity;
   private rate = 1;
   private truck = false;
@@ -107,24 +104,7 @@ export class Bumps implements Voice {
 
   /** A wheel of a 4x4 comes down on rough ground. */
   private land(heard: Heard): void {
-    const { carries, since, dt } = this;
-    const { tyres } = heard.vehicle;
-    if (heard.vehicle !== this.of) {
-      this.of = heard.vehicle;
-      for (let k = 0; k < carries.length; k++) carries[k] = tyres[k]!.load;
-    }
-    const follows = 1 - Math.exp(-dt / LANDS.lately);
-    let hardest = 0;
-    for (let k = 0; k < carries.length; k++) {
-      const { touching, load, surface } = tyres[k]!;
-      const now = touching ? load : 0;
-      const more = now - carries[k]!;
-      carries[k]! += more * follows;
-      since[k]! += dt;
-      if (more < LANDS.least || since[k]! < LANDS.again || !ROUGH.inside[surface]) continue;
-      since[k] = 0;
-      hardest = Math.max(hardest, more);
-    }
+    const hardest = this.landings.look(heard.vehicle, this.dt);
     this.thump = hardest ? ownOf(heard, LANDS.level) + Math.min(LANDS.most, LANDS.perTen * Math.log10(hardest / LANDS.newtons)) : -Infinity;
   }
 

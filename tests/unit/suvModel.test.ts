@@ -179,13 +179,16 @@ const partsWith = (material: string) => root.listNodes().flatMap((n) => (n.getMe
 const primitives = (names: string[]) => names.flatMap((n) => named(root, n).getMesh()?.listPrimitives() ?? []);
 const triangles = (names: string[]) => primitives(names).reduce((sum, p) => sum + p.getIndices()!.getCount() / 3, 0);
 
+/** What is there for somebody in the seat. */
+const fromSeat = (name: string) => name !== 'cabin_far' && name !== 'driver' && !/^(wheel|caliper)_/.test(name);
+
 /** Share of some places that the driver can see, with the steering wheel turned by so many degrees. */
 function seen(places: THREE.Vector3[], degrees = 0): number {
   const wheel = named(root, 'steering_wheel');
   const straight = wheel.getRotation();
   const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), (degrees * Math.PI) / 180);
   wheel.setRotation(new THREE.Quaternion(...straight).multiply(turn).toArray() as [number, number, number, number]);
-  const shapes = new Shapes(root, (name) => name !== 'cabin_far' && !name.startsWith('needle_') && !/^(wheel|caliper)_/.test(name));
+  const shapes = new Shapes(root, (name) => fromSeat(name) && !name.startsWith('needle_'));
   wheel.setRotation(straight);
   return places.filter((p) => {
     const way = p.clone().sub(EYE);
@@ -251,12 +254,12 @@ describe.skipIf(replaced)('the cabin of the SUV', () => {
   });
 
   it('leaves room round the head: nothing but window glass is close to the eyes', () => {
-    const { far, object, material } = new Shapes(root, (name) => name !== 'cabin_far').nearest(EYE);
+    const { far, object, material } = new Shapes(root, (name) => name !== 'cabin_far' && name !== 'driver').nearest(EYE);
     expect(far, `${object}, ${material}`).toBeGreaterThan(0.2);
   });
 
   it('is closed: wherever the driver looks there is something of the cabin, or the view out through a window', () => {
-    const shapes = new Shapes(root, (name) => name !== 'cabin_far' && !/^(wheel|caliper)_/.test(name) && !MOVES.test(name));
+    const shapes = new Shapes(root, (name) => fromSeat(name) && !MOVES.test(name));
     for (const by of [[0, 0, 0], [0.06, 0.03, 0.05], [-0.07, -0.03, -0.03]]) {
       const holes = holesFrom(shapes, EYE.clone().add(new THREE.Vector3().fromArray(by)), (name) => name !== 'body');
       expect(holes.length, most(holes)).toBeLessThanOrEqual(45); // of three million lines of sight
@@ -265,7 +268,7 @@ describe.skipIf(replaced)('the cabin of the SUV', () => {
 
   it('stays inside: from all round both insides are only seen through the windows', () => {
     const cabin = under(named(root, 'cabin')).map((n) => n.getName());
-    for (const [inside, other] of [[cabin, ['cabin_far']], [['cabin_far'], cabin]] as const) {
+    for (const [inside, other] of [[cabin, ['cabin_far']], [['cabin_far', 'driver'], cabin]] as const) {
       const out = comingOut(new Shapes(root, (name) => !(other as string[]).includes(name)), (name) => (inside as string[]).includes(name));
       expect(out.length, most(out)).toBeLessThanOrEqual(60); // of 24 million lines of sight
     }
@@ -278,8 +281,44 @@ describe.skipIf(replaced)('the cabin of the SUV', () => {
     expect(triangles(['wheel_fl']), 'one wheel').toBeLessThanOrEqual(5_800);
     expect(triangles(cabin), 'cabin').toBeLessThanOrEqual(70_000);
     const still = others.filter((n) => !MOVES.test(n));
-    expect(primitives(still).length, 'draws').toBeLessThanOrEqual(15);
+    expect(primitives(still).length, 'draws').toBeLessThanOrEqual(16);
     expect(primitives([...cabin, 'body']).length, 'draws from the seat').toBeLessThanOrEqual(23);
     expect(file.length).toBeLessThanOrEqual(3_500_000);
   });
+});
+
+describe.skipIf(replaced)('whoever sits at the wheel of the SUV', () => {
+  const person = corners(named(root, 'driver'));
+
+  it('has his eyes where the camera in the seat is, and both hands on the wheel', () => {
+    const head = boxOf(person.filter((p) => p.y > EYE.y - 0.12));
+    expect(head.clone().expandByScalar(0.02).containsPoint(EYE), 'the eyes are in the head').toBe(true);
+    const wheel = world(named(root, 'steering_wheel')).invert();
+    const rim = named(root, 'steering_wheel').getMesh()!.listPrimitives().flatMap((p) => pointsOf(p, new THREE.Matrix4())).reduce((most, p) => Math.max(most, Math.hypot(p.x, p.y)), 0) - 0.016;
+    for (const side of [1, -1]) {
+      const near = person.map((p) => p.clone().applyMatrix4(wheel)).filter((p) => p.x * side > 0.05).map((p) => Math.hypot(Math.hypot(p.x, p.y) - rim, p.z));
+      expect(Math.min(...near), side > 0 ? 'left hand' : 'right hand').toBeLessThan(0.03);
+    }
+  });
+
+  it('does not hang on the cabin, sits above the floor and below the lining, and is lit like the inside', () => {
+    expect(named(root, 'driver').getParentNode()).toBeNull();
+    const { min, max } = boxOf(person);
+    expect(min.y, 'above the floor').toBeGreaterThan(0.55);
+    expect(max.y, 'below the lining of the roof').toBeLessThan(1.71);
+    expect(max.x, 'not through the door: furthest out is the loop of his belt').toBeLessThan(0.81);
+    expect(primitives(['driver']).map((p) => p.getMaterial()!.getName())).toEqual(['interior_far']);
+    expect(triangles(['driver'])).toBeLessThanOrEqual(2600);
+  });
+});
+
+it.skipIf(replaced)('the plain inside of the SUV has all of its mirror: seen from in front it is no empty frame', () => {
+  const glass = partsWith('mirror_inside')[0]!.points;
+  const middle = boxOf(glass).getCenter(new THREE.Vector3());
+  const plain = new Shapes(root, (name) => name === 'cabin_far');
+  for (const [u, v] of [[0, 0], [0.07, 0], [-0.07, 0], [0, 0.015], [0, -0.015]] as const) {
+    const from = new THREE.Vector3(middle.x + u, middle.y + v, 3);
+    const way = new THREE.Vector3(0, 0, -1);
+    expect(plain.through(from, way, 3 - middle.z + 0.02).some(({ front }) => front), `${u}, ${v}`).toBe(true);
+  }
 });

@@ -47,11 +47,12 @@ export const highLamp = () => placed(block(0.230, 0.022, 0.012, 0.003, { steps: 
 const post = () => [...pipe([[0, 1.16, -1.985], [0, 1.34, -1.982], [0, 1.47, -2.000], [0, 1.512, -2.016]], 0.012, { sides: 8, steps: 8, flat: 2, up: [0, 0, 1] }),
   ...placed(block(0.244, 0.034, 0.024, 0.006), [0, 1.520, -2.022])];
 
-export const PLATE = { at: [0.415, 0.712, -1.958] };
+/** The license plate hangs on the bumper: higher up the spare wheel would hide half of it. */
+export const PLATE = { at: [0.400, 0.566, -2.048] };
 export const behind = () => [
   ...fitted('satin', HEX.beam, bumper()), ...fitted('satin', HEX.trim, carrier(), post()),
   ...fitted('satin', HEX.frame, placed(block(0.080, 0.080, 0.16, 0.006), [0, 0.560, -1.985])), ...fitted('dull', 0x060606, placed(block(0.052, 0.052, 0.004, 0.001), [0, 0.560, -2.0665])),
-  ...fitted('satin', HEX.hook, both(pipe([[0.480, 0.560, -2.02], [0.480, 0.575, -2.075], [0.480, 0.540, -2.095], [0.480, 0.505, -2.065], [0.480, 0.520, -2.02]], 0.0105,
+  ...fitted('satin', HEX.hook, both(pipe([[0.640, 0.575, -2.01], [0.640, 0.590, -2.065], [0.640, 0.555, -2.085], [0.640, 0.520, -2.055], [0.640, 0.535, -2.01]], 0.0105,
     { sides: 8, steps: 12, up: [1, 0, 0] }))),
   ...fitted('dull', HEX.trim, placed(block(0.326, 0.170, 0.012, 0.003), [PLATE.at[0], PLATE.at[1], PLATE.at[2] + 0.008])),
   ...spare(),

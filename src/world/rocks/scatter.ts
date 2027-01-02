@@ -75,7 +75,7 @@ const ROADSIDE = {
 interface Spot { height: number; lean: Rock['lean']; slope: number; wall: number; bare: number; from: { x: number; z: number } }
 
 export class Scatter {
-  private readonly side: RoadSide = { across: 0, gap: 0, past: 0, inner: 0, outer: 0 };
+  private readonly side: RoadSide = { across: 0, gap: 0, past: 0, inner: 0, outer: 0, reach: 0, rough: 0 };
   private tile!: TileData;
 
   /** `share` is the part of all rocks that is wanted, 0 to 1: the largest ones stay. */
@@ -167,8 +167,8 @@ export class Scatter {
     if (!side) return null;
     let { height, lean } = spot;
     if (side.past < Infinity) {
-      // the strip that joins the gravel to the land may lie well above it
-      const strip = vergeHeight(side.inner, side.outer, side.past, this.section.road.verge, height);
+      // the strip that joins the gravel or a trail to the land may lie well above it
+      const strip = vergeHeight(side.inner, side.outer, side.past, side.reach, height) + side.rough;
       if (strip > height + 0.1) lean = [0, 0];
       height = Math.max(height, strip);
     }

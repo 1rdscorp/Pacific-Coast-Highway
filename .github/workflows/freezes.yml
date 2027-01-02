@@ -3,7 +3,7 @@ name: Freezes on Windows
 on:
   workflow_dispatch:
   push:
-    paths: ['src/**', 'windows/freezes.*', 'windows/trace.mjs', '.github/workflows/freezes.yml']
+    paths: ['src/**', 'windows/freezes.*', 'windows/standstills.mjs', 'windows/trace.mjs', 'windows/main.cjs', '.github/workflows/freezes.yml']
 permissions:
   contents: read
 concurrency:
@@ -11,6 +11,10 @@ concurrency:
   cancel-in-progress: true
 jobs:
   look:
+    name: look (${{ matrix.quality }})
+    strategy:
+      fail-fast: false
+      matrix: { quality: [medium, high] }
     runs-on: windows-latest
     timeout-minutes: 55
     steps:
@@ -28,11 +32,12 @@ jobs:
       - shell: bash
         run: |
           mkdir -p seen; bad=0
-          for quality in medium high; do
-            PCH_QUERY="quality=$quality" PCH_FREEZES="$(cygpath -w "$PWD/seen/$quality.json")" ./electron/electron.exe windows --use-angle=d3d11-warp --ignore-gpu-blocklist --enable-unsafe-swiftshader || bad=1
-            node windows/freezes.mjs seen/$quality.json || bad=1
+          for way in off-road drive; do
+            report="seen/${{ matrix.quality }}-$way.json"
+            PCH_WAY="$way" PCH_QUERY="quality=${{ matrix.quality }}" PCH_FREEZES="$(cygpath -w "$PWD/$report")" ./electron/electron.exe windows --use-angle=d3d11-warp --ignore-gpu-blocklist --enable-unsafe-swiftshader || bad=1
+            node windows/freezes.mjs "$report" || bad=1
           done
           exit $bad
       - uses: actions/upload-artifact@v7
         if: always()
-        with: { name: freezes, path: seen, if-no-files-found: ignore }
+        with: { name: 'freezes-${{ matrix.quality }}', path: seen, if-no-files-found: ignore }

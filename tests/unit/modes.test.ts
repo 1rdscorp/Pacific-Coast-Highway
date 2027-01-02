@@ -12,7 +12,7 @@ import { Modes, type Host, type Outside } from '../../src/modes/Modes';
 import { starsFor } from '../../src/modes/ScoreCard';
 import type { Moment, Result, Session, Spot, StartSpec } from '../../src/modes/types';
 import { DIFFICULTY } from '../../src/ui/difficulty';
-import { COURSE, loadByways, loadRoad } from './helpers';
+import { COURSE, features, loadByways, loadRoad } from './helpers';
 
 const DT = 1 / 60;
 const MPH = 0.44704;
@@ -276,7 +276,7 @@ it('stars', () => {
 });
 
 describe('docs/MODES.md', () => {
-  const rows = (heading: string): string[][] => readFileSync('docs/MODES.md', 'utf8').split(`\n## ${heading}\n`)[1]!.split('\n## ')[0]!.split('\n').filter((line) => line.startsWith('|')).slice(2)
+  const rows = (heading: string): string[][] => readFileSync('docs/MODES.md', 'utf8').split(`\n${heading}\n`)[1]!.split('\n##')[0]!.split('\n').filter((line) => line.startsWith('|')).slice(2)
     .map((row) => row.split('|').slice(1, -1).map((cell) => cell.trim()));
 
   it('has the trails as they are: their names, how hard and how long they are, and how many checkpoints they have', async () => {
@@ -286,6 +286,22 @@ describe('docs/MODES.md', () => {
       return [name, DIFFICULTY[level!], (length / METRES_PER_MILE).toFixed(1), String(checkpoints.length)];
     });
     expect(trails).toHaveLength(3);
-    expect(rows('The trails').map((row) => row.slice(0, 4))).toEqual(trails);
+    expect(rows('## The trails').map((row) => row.slice(0, 4))).toEqual(trails);
+  });
+
+  it('and the way to each from the highway: how far from which bridge, and at which postmile', async () => {
+    const byways = await loadByways();
+    const begins = Object.fromEntries(byways.map((b) => [b.id, road.nearest(b.at(0).x, b.at(0).z).s]));
+    const from = (id: string, place: string): string => (Math.abs(begins[id]! - features().landmarks.find((l) => l.id === place)!.s) / METRES_PER_MILE).toFixed(1);
+    const at = (s: number): string => `postmile ${road.value('postmile', s).toFixed(1)}`;
+    const old = byways.find(({ id }) => id === 'old-coast-road')!;
+    const south = road.nearest(old.at(old.length).x, old.at(old.length).z).s;
+    const { x, z } = byways.find(({ id }) => id === 'steelhead-crossing')!.at(0);
+    expect((old.length - old.nearest(x, z).s) / METRES_PER_MILE).toBeCloseTo(0.25, 1);
+    expect(south).toBeGreaterThan(features().landmarks.find((l) => l.id === 'little-sur')!.s);
+    const [easy, medium, difficult] = rows('### Getting there').map(([, where]) => where!);
+    expect(easy).toContain(`${from('fog-meadow', 'bixby')} miles south of Bixby Creek Bridge, ${at(begins['fog-meadow']!)}`);
+    expect(medium).toContain(at(south));
+    expect(difficult).toContain(`${from('condor-ladder', 'garrapata-creek')} miles north of Garrapata Creek Bridge, ${at(begins['condor-ladder']!)}`);
   });
 });

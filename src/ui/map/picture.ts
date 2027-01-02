@@ -1,7 +1,7 @@
 /** Draws the still part of the route map: land and sea, the road, and a mark at every named place. North is up. */
 import type { BridgeInfo } from '../../map/types';
 import { ASPHALT, CENTRELINE, css, DEEP, INK, PAPER } from './colours';
-import type { PlacedLabel } from './labels';
+import type { PlacedLabel, PlacedSign } from './labels';
 import type { Relief } from './relief';
 import type { RouteOutline } from './RouteOutline';
 
@@ -45,7 +45,7 @@ export interface Smaller { line: RouteOutline; trail: boolean }
 
 /** `unit` is the size of 1rem in pixels: line weights grow with the text. */
 export function drawPicture(
-  canvas: HTMLCanvasElement, view: MapView, route: RouteOutline, labels: PlacedLabel[], relief: Relief | null, unit: number, smaller: readonly Smaller[] = [],
+  canvas: HTMLCanvasElement, view: MapView, route: RouteOutline, labels: PlacedLabel[], relief: Relief | null, unit: number, smaller: readonly Smaller[], signs: readonly PlacedSign[],
 ): void {
   const g = prepare(canvas, view.width, view.height);
   g.fillStyle = css(DEEP);
@@ -57,10 +57,10 @@ export function drawPicture(
 
   g.strokeStyle = INK;
   g.lineWidth = unit * 0.065;
-  for (const l of labels) {
+  for (const [x, { y, nodeX, nodeY }] of [...labels.map((l) => [l.right + unit * 0.35, l] as const), ...signs.map((sign) => [sign.left, sign] as const)]) {
     g.beginPath();
-    g.moveTo(l.right + unit * 0.35, l.y);
-    g.lineTo(l.nodeX, l.nodeY);
+    g.moveTo(x, y);
+    g.lineTo(nodeX, nodeY);
     g.stroke();
   }
 

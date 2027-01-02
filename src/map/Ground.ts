@@ -172,6 +172,12 @@ export class Ground {
     return lerp(lerp(heights[k]!, heights[k + 1]!, u - c), lerp(heights[k + w]!, heights[k + w + 1]!, u - c), v - r);
   }
 
+  /** Whether the net of a trail lies there, with its holes and steps. */
+  onTrail(x: number, z: number): boolean {
+    const side = this.byway(x, z);
+    return !!side?.byway.net && !!this.onNet(side, this.section.road.locate(x, z, REACH));
+  }
+
   /** What the net of a trail says about this place, or null where there is none. The asphalt of the highway lies on top of it, and the shoulder on top of the strip beside it. */
   private onNet({ byway, at, over }: Beside, highway: RoadLocation | null): TrailSpot | null {
     if (!byway.net) return null;
@@ -204,8 +210,13 @@ export class Ground {
     for (const byway of this.section.byways) {
       if (!byway.mayReach(x, z)) continue;
       const at = byway.locate(x, z, BESIDE);
-      if (!at || at.distance > Math.abs(at.d) + PAST_END) continue; // it ends before that
-      const over = Math.abs(at.d) - byway.edge(at.s, at.d);
+      if (!at) continue;
+      let over = Math.abs(at.d) - byway.edge(at.s, at.d);
+      if (at.s === byway.length && byway.net && byway.net.length > byway.length) { // the net runs on, as if the trail did
+        const further = Math.sqrt(Math.max(0, at.distance ** 2 - at.d ** 2));
+        at.s += further;
+        over = Math.max(over, further);
+      } else if (at.distance > Math.abs(at.d) + PAST_END) continue; // it ends before that
       const rank = byway.net || over > 0 ? over : over - ON_TOP;
       if (over >= byway.verge * (byway.net ? NET : 1) || rank >= least) continue;
       least = rank;

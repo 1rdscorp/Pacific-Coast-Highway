@@ -6,7 +6,7 @@ import { random } from '../../src/core/math';
 import { MirrorSwitch } from '../../src/game/MirrorSwitch';
 import { Mirrors } from '../../src/render/Mirrors';
 import type { Sedan } from '../../src/vehicles/Sedan';
-import type { MirrorName } from '../../src/vehicles/Vehicle';
+import type { MirrorName, VehicleViews } from '../../src/vehicles/Vehicle';
 import { TestTrack } from '../../tools/car/TestTrack';
 import { isPlaceholder } from './ownModel';
 
@@ -162,5 +162,29 @@ describe.runIf(isPlaceholder('sedan'))("the car's mirrors", () => {
     }
     const s = new MirrorSwitch();
     for (const view of ['seat', 'hood', 'chase'] as const) expect(s.update(1, car, view), view).toBe(false);
+  });
+
+  it('take turns in a car whose driver always has two of them in sight, and neither is ever more than a frame behind', () => {
+    const eye = new THREE.PerspectiveCamera(42, 16 / 9, 0.1, 1000); // it looks between the one inside and the one on the right, and sees both large
+    eye.position.copy(car.object.localToWorld(car.views.driver.clone()));
+    eye.lookAt(car.object.localToWorld(PANE.right.middle.clone().add(PANE.inside.middle).divideScalar(2)));
+    const turns = (views: VehicleViews) => {
+      const painted: number[] = [];
+      const gl = { setRenderTarget: () => {}, render: (_: unknown, { id }: THREE.Camera) => { painted.push(id); } } as unknown as THREE.WebGLRenderer;
+      const mirrors = new Mirrors(GRAPHICS.high);
+      mirrors.carry(Object.create(car, { views: { value: views } }) as Sedan);
+      const frames = Array.from({ length: 62 }, () => {
+        painted.length = 0;
+        for (const when of ['before', 'after'] as const) mirrors.paint(gl, new THREE.Scene(), null, mirrors.wanted(when, eye));
+        return [...painted];
+      });
+      return frames.slice(2); // at first both are painted
+    };
+    for (const frame of turns(car.views)) expect(frame).toHaveLength(2);
+    const one = turns({ ...car.views, mirrorsAtOnce: 1 });
+    for (const [k, frame] of one.entries()) {
+      expect(frame).toHaveLength(1);
+      if (k) expect(frame).not.toEqual(one[k - 1]);
+    }
   });
 });

@@ -12,7 +12,7 @@ type G = CanvasRenderingContext2D;
 const SYMBOLS: Record<Difficulty, string> = { easy: '#1f8a3f', medium: '#1f5fae', difficult: '#111111' };
 const WORDS: Record<Difficulty, string> = { easy: 'EASY', medium: 'MEDIUM', difficult: 'DIFFICULT' };
 /** What it takes, for the board. */
-const TAKES: Record<Difficulty, string> = { easy: '4H IS ENOUGH', medium: 'TAKES 4L AND SOFT TIRES', difficult: 'TAKES 4L AND LOCKERS' };
+const TAKES: Record<Difficulty, string> = { easy: '4H IS ENOUGH', medium: 'TAKES 4WD, EASIER IN 4L', difficult: 'TAKES 4L AND LOCKERS' };
 /** Painted letters on brown wood. */
 const CREAM = '#fbeec6';
 const WOOD = ['#7a563a', '#83603f', '#755136', '#886542', '#7d593c'] as const;
@@ -90,7 +90,20 @@ export function turnoffPlate(name: string, level: Difficulty, turn: Side, cap: n
   });
 }
 
-/** Below that one. */
+/** At the corner itself: the same symbol and the same arrow, and nothing to read. */
+export function cornerPlate(level: Difficulty, turn: Side, cap: number): Plate {
+  const [gap, mark, long] = [0.75 * cap, 2.2 * cap, 3.2 * cap];
+  const [w, h] = [mark + long + 3 * gap, mark + 2 * gap];
+  return plate(`trail-corner-${level}-${turn}-${cap}`, [w, h], COLOURS.brown, (g) => {
+    border(g, w, h, 0, 0.125 * cap, 0.33 * cap, COLOURS.white);
+    const left = turn === 'l';
+    symbol(g, level, left ? w - gap - mark / 2 : gap + mark / 2, h / 2, mark);
+    g.fillStyle = COLOURS.white;
+    arrow(g, turn, left ? gap + long / 2 : w - gap - long / 2, h / 2, long);
+  });
+}
+
+/** Below the one with the name. */
 export const onlyPlate = (cap: number): Plate => {
   const [w, h] = [4 * cap, 1.34 * cap];
   return plate(`trail-only-${cap}`, [w, h], COLOURS.brown, (g) => {

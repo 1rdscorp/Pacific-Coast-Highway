@@ -63,10 +63,16 @@ export class SteeringFeel implements Rim {
   stiffness = 0;
   /** What rocks do to both wheels, smoothed, N m to the left. */
   private kicks = 0;
+  /** Speeds between which what brings it home fades in, and those up to which it turns as it does standing still, m/s. */
+  private readonly home: readonly [number, number];
+  private readonly parked: readonly [number, number];
 
   /** `ratio`: turns of the rim for one of the wheels. */
   constructor(private readonly n: RimNumbers, private readonly wheels: readonly Wheel[], private readonly ratio: number, machine: Machine, random = Math.random) {
     this.road = new RoadFeel(n, wheels, machine, random);
+    const climbs = wheels.every((w) => w.envelope);
+    this.home = climbs ? RIM.crawls.home : RIM.home.rolls;
+    this.parked = climbs ? RIM.crawls.parked : RIM.parked;
   }
 
   tick(): void {
@@ -88,15 +94,15 @@ export class SteeringFeel implements Rim {
       stiff += (n.caster + own) * rolls * tyre.stiffAcross(w.load, w.surface) * w.water.stiffness * Math.max(0, 1 - w.slip / LIGHT) + n.lifts * w.load * rolls;
       load += w.load;
     }
-    const { from, rolls: moves, share, fast } = RIM.home;
-    const home = n.returns * smoothstep(...moves, slowest) * lerp(1, share, smoothstep(...fast, slowest)), whole = (from / 180) * Math.PI;
+    const { from, share, fast } = RIM.home;
+    const home = n.returns * smoothstep(...this.home, slowest) * lerp(1, share, smoothstep(...fast, slowest)), whole = (from / 180) * Math.PI;
     this.kicks += (kick - this.kicks) * damp(RIM.rocks.smooth, DT);
     const { most } = RIM.rocks;
     torques.push((-torque * n.hands) / ratio - most * Math.tanh((this.kicks * n.hands) / ratio / most) + home * Math.tanh(turned / whole));
     shakes.push(this.road.tick());
     for (const list of [torques, shakes]) if (list.length > KEEPS) list.shift();
     this.stiffness = (Math.max(0, stiff) * n.hands) / ratio ** 2 + (home / whole) * (1 - Math.tanh(turned / whole) ** 2);
-    const parked = 1 - smoothstep(...RIM.parked, slowest);
+    const parked = 1 - smoothstep(...this.parked, slowest);
     this.friction = n.friction + (load > 0 ? n.parking * parked : 0);
     this.damper = lerp(n.damper[0]!, n.damper[1]!, smoothstep(...RIM.calms, slowest)) * Math.max(1, slowest / RIM.calms[1]) ** 1.6 + (load > 0 ? RIM.oil * parked : 0);
   }
@@ -104,10 +110,9 @@ export class SteeringFeel implements Rim {
   /** Torque about the steering axis that one wheel gets because the ground is not level there, beyond what a flat road would do with the same forces, N m to the left. */
   private uneven(w: Wheel): number {
     const { n } = this;
-    lever.copy(w.contact).sub(w.base).addScaledVector(w.up, -w.lift);
     push.copy(w.normal).multiplyScalar(w.load).addScaledVector(w.ahead, w.fx).addScaledVector(w.left, w.fy);
     ahead.crossVectors(w.axle, w.up);
-    return lever.cross(push).dot(w.up) - n.caster * (push.dot(w.axle) - w.fy) - n.scrub * Math.sign(w.spec.x) * (push.dot(ahead) - w.fx);
+    return twist.crossVectors(w.arm, push).dot(w.up) - n.caster * (push.dot(w.axle) - w.fy) - n.scrub * Math.sign(w.spec.x) * (push.dot(ahead) - w.fx);
   }
 
   /** It has been put down somewhere else, or sleeps. */
@@ -117,6 +122,6 @@ export class SteeringFeel implements Rim {
   }
 }
 
-const lever = new Vector3();
 const push = new Vector3();
+const twist = new Vector3();
 const ahead = new Vector3();

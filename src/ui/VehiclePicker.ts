@@ -26,6 +26,12 @@ export class VehiclePicker {
     this.onPick(vehicle);
   }
 
+  /** Only the card of this one is chosen. */
+  show(vehicle: VehicleId): void {
+    this.chosen = vehicle;
+    this.mark(null);
+  }
+
   /** The chosen vehicle is on its way. */
   expect(vehicle: VehicleId): void {
     this.chosen = vehicle; // a delivery or a lesson may have asked for it
@@ -35,8 +41,7 @@ export class VehiclePicker {
 
   /** Nothing is on its way any more, and this is the vehicle that is there. */
   arrived(vehicle: VehicleId): void {
-    this.chosen = vehicle;
-    this.mark(null);
+    this.show(vehicle);
     this.status.text(`The ${vehicleWord(vehicle)} is ready`);
   }
 

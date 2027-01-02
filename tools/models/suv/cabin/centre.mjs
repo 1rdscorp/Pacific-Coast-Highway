@@ -78,7 +78,7 @@ function screen() {
     ...made('hard', 'plastic', slab(oblong(w + 0.010, h + 0.010, 0.0110, 3), { high: 0.018, round: 0.003, steps: 2 }).map((g) => g.translate(0, 0, -0.0200)),
       lid(oblong(w + 0.010, h + 0.010, 0.011, 3).map(({ q }) => ({ p: [...q, -0.0198] })), [0, 0, -1])),
     ...made('gloss', 'gloss', slab(oblong(w, h, 0.0070, 3), { high: 0.0045, round: 0.0012 }).map((g) => g.translate(0, 0, -0.0050))),
-    ...made('satin', 'arms', block(0.14, 0.07, 0.085, 0.008).map((g) => g.translate(0, -0.035, -0.062))),
+    ...made('satin', 'arms', block(0.14, 0.095, 0.085, 0.008).map((g) => g.translate(0, -0.048, -0.062))),
     ...[-1, 1].flatMap((a) => [-1, 1].flatMap((b) => screw(0.0030).map((g) => g.translate((a * (w + 0.0035)) / 2, (b * (h + 0.0035)) / 2, -0.0022)))),
   ];
   // the picture lies a millimetre in front of the glass, or the two would fight for the same pixels

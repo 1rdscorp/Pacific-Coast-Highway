@@ -50,8 +50,10 @@ export class FlungStones implements WorldPart {
     this.stones = Array.from({ length: MOST[ctx.graphics.name] }, () => ({ alive: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, size: 0, rests: 0, turned: 0, axis: 0 }));
   }
 
-  update({ dt }: ViewInfo): void {
+  update(view: ViewInfo): void {
     const vehicle = this.vehicle();
+    // no more at once than the vehicle moves: in a longer moment their own weight would give them more speed than lying stones have, and they would hop for ever
+    const dt = Math.min(view.dt, PHYSICS.world.maxFrameSeconds);
     if (dt <= 0 || !vehicle) return;
     this.throwUp(vehicle, dt);
     if (this.alive) this.move(dt);

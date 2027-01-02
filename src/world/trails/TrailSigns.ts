@@ -13,11 +13,13 @@ import type { Plate } from '../signs/faces';
 import type { SignLayout } from '../signs/layout';
 import { splinters } from '../signs/splinters';
 import { MarkerPost } from './MarkerPost';
-import { boardPlate, markerPlate, onlyPlate, runPlate, turnoffPlate } from './trailFaces';
+import { boardPlate, cornerPlate, markerPlate, onlyPlate, runPlate, turnoffPlate } from './trailFaces';
 import { CLEAR, signPlaces, type SignPlace } from './trailPlaces';
 
 /** Pixels across the picture with all faces. */
 const ATLAS = { low: 1024, medium: 1024, high: 2048 } as const;
+/** They are drawn up to so many metres away, the guide signs and boards, and the slim posts. From further off they are a few pixels, but each kind costs its draw calls on miles of the highway. */
+const REACH = { signs: 700, markers: 300 } as const;
 /** Everything is drawn in the first frames, so that no shader has to be prepared when the first sign breaks. */
 const WARM_UP = 3;
 /** Height of the letters on a guide sign, inches: beside the highway, and where nobody is fast. */
@@ -72,7 +74,7 @@ export class TrailSigns implements WorldPart {
   constructor(private readonly ctx: WorldContext, private readonly breakables: Breakable[]) {
     this.group.name = 'trail signs';
     ctx.root.add(this.group);
-    this.reach.value = ctx.graphics.propDistance * 1.3;
+    this.reach.value = Math.min(ctx.graphics.propDistance * 1.3, REACH.signs);
     this.atlas = new FaceAtlas('', ATLAS[ctx.graphics.name], ctx.graphics.anisotropy);
     this.build().catch((e: unknown) => console.error('The signs of the trails could not be built:', e));
   }
@@ -91,23 +93,24 @@ export class TrailSigns implements WorldPart {
     const signs = places.map((place): Seated => {
       const { kind, trail, road, number, turn } = place;
       const level = trail.level ?? 'easy';
-      if (kind === 'marker') return new MarkerPost(place, markers, area(markerPlate(number!, level)), visible);
+      if (kind === 'marker') return new MarkerPost(place, markers, area(markerPlate(number!, level)), REACH.markers);
       if (kind === 'board') {
         const run = section.course.trails?.find(({ id }) => id === trail.id);
         const plate = boardPlate({ name: trail.name, level, miles: trail.length / METRES_PER_MILE, blurb: run?.blurb ?? '' });
         return new BreakableSign(trailLayout(place, [plate], HIGH.board, true), boards, area, visible);
       }
-      if (kind !== 'turnoff') return new BreakableSign(trailLayout(place, [runPlate(kind)], HIGH.run), plain, area, visible);
+      if (kind === 'start' || kind === 'finish') return new BreakableSign(trailLayout(place, [runPlate(kind)], HIGH.run), plain, area, visible);
       const on = road === section.road ? 'highway' : 'byway';
+      if (kind === 'corner') return new BreakableSign(trailLayout(place, [cornerPlate(level, turn!, CAPS[on])], HIGH.turnoff[on]), plain, area, visible);
       return new BreakableSign(trailLayout(place, [turnoffPlate(trail.name, level, turn!, CAPS[on]), onlyPlate(CAPS[on])], HIGH.turnoff[on]), plain, area, visible);
     });
     const texture = await this.atlas.finish();
     const [panel, post, board, timber, marker] = await Promise.all(['sign-panel', 'sign-post', 'trail-board', 'trail-post', 'trail-marker'].map((id) => models.parts(id)));
     if (this.closed) return;
-    const draw = (parts: readonly SignPart[], copies: Copies): void => drawSigns(this.ctx, this.group, parts, copies, texture, this);
+    const draw = (parts: readonly SignPart[], copies: Copies, reach = this.reach): void => drawSigns(this.ctx, this.group, parts, copies, texture, { eye: this.eye, reach });
     draw(panel!, plain.panels);
     draw(board!, boards.panels);
-    draw(marker!, markers);
+    draw(marker!, markers, { value: REACH.markers });
     for (const [wood, set, thick] of [[post!, plain, THICK.sign], [timber!, boards, BOARD.post]] as const) {
       draw(wood, set.posts);
       const torn = (wood[0]!.material as THREE.Material).clone();

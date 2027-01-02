@@ -40,8 +40,8 @@ export type Obstacle = Stretch | Boulder;
 export interface Relief {
   /** Metres above the smooth path. */
   high: number;
-  /** Bare rock; loose stones; ground that wheels have polished; fallen leaves; grass that is left between the tracks. The rest is trodden earth. */
-  rock: number; loose: number; worn: number; leaves: number; grown: number;
+  /** Bare rock; loose stones; ground that wheels have polished; fallen leaves; grass that is left between the tracks; damp earth, which is dark. The rest is trodden earth. */
+  rock: number; loose: number; worn: number; leaves: number; grown: number; damp: number;
   /** How much of the ground beside the tracks the grass covers: what grows comes of this. */
   grass: number;
 }
@@ -55,6 +55,9 @@ const FACE = 0.3;
  * many metres ahead. It is broken into blocks as wide as the last number, each a little further out or back, and a little higher or lower, than the next.
  */
 const LEDGE = { lopsided: 0.28, broken: 0.5, ahead: 0.75, block: 0.62 };
+
+/** A hole is as deep as it gets from so far beside the middle of the trail on, metres, and towards the other side it has come to an end within about twice the second number: who keeps to one side does not get past it. */
+const HOLE = { from: 0.45, fades: 0.5 };
 
 const pow2 = (v: number): number => v * v;
 
@@ -154,9 +157,13 @@ export const SHAPES: Record<Stretch['kind'], Shape> = {
     const k = Math.floor((s - o.from) / long);
     const along = Math.sin((Math.PI * (s - o.from)) / long - Math.PI * k);
     const side = k % 2 ? 1 : -1;
-    const across = Math.exp(-pow2(Math.max(0, TRACK + 0.25 * (dice(k, o.seed ?? 0, 5) - 0.5) - side * d) / 0.5)); // open to the outside, as where the edge has given way
+    const across = Math.exp(-pow2(Math.max(0, HOLE.from + 0.25 * (dice(k, o.seed ?? 0, 5) - 0.5) - side * d) / HOLE.fades)); // open to the outside, as where the edge has given way
     out.high += inside * o.high * (0.3 - pow2(along) * across * (0.75 + 0.5 * dice(k, o.seed ?? 0, 6)) * (0.9 + 0.3 * noise(2, s, d, 20)));
     out.grown *= 1 - inside;
+    const hole = pow2(along) * across;
+    // the bottom is damp, and round the hole lies bare what spinning wheels have thrown out of it
+    out.damp = Math.max(out.damp, inside * smoothstep(0.05, 0.2, o.high * hole));
+    out.worn = Math.max(out.worn, inside * smoothstep(0.02, 0.1, hole) * (1 - smoothstep(0.15, 0.35, hole)));
   },
   slab(o, s, d, inside, out) {
     const seed = o.seed ?? 0;

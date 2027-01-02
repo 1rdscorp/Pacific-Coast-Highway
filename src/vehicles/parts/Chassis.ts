@@ -40,10 +40,10 @@ const TURNS_FROM = 1.5;
 const TURNS_FULLY = 5;
 /** Two axles closer together than this belong to one tandem, metres. */
 const TANDEM = 2;
-/** The rim of a wheel on rocks can carry so many times its share at rest. */
-const RIM_LOAD = 25;
-/** It does not spring back: for every m/s that it still moves into the rock it pushes so much harder, and on the way out less. Share per m/s, least and most. */
-const RIM = { gives: 1.5, least: 0.2, most: 1.6 };
+/** What the rim of a wheel does on rock. */
+const { rim: RIM } = PHYSICS.offroad;
+/** With its own "up" below this it lies on its side. Then the side walls of its tyres carry it, which are kneaded and sunk into the ground there: that swallows so much, N s/m, or it would rock on them for minutes. */
+const LYING = { upright: 0.4, damping: 8000 };
 /** Closer to the hub than this share of the radius there is ground where the spokes may see nothing: then one ray from above decides. */
 const BURIED = 0.45;
 /** Sand stops what rolls into it within so many small steps, or as soon as it can. At once, and the vehicle would shake. */
@@ -287,6 +287,7 @@ export class Chassis {
   private touch(w: Wheel, middle: Vector3): void {
     f.copy(w.normal).addScaledVector(w.axle, -w.normal.dot(w.axle)).normalize();
     w.contact.copy(middle).addScaledVector(f, w.squash - w.spec.radius).addScaledVector(w.axle, w.envelope!.shift);
+    w.arm.subVectors(w.contact, middle);
   }
 
   /** How hard the ground pushes against such a tyre, and which way. */
@@ -308,12 +309,12 @@ export class Chassis {
     const { rimSpring, sideSpring } = spec.envelope!;
     if (envelope.bang > 0) {
       const closing = -over.dot(envelope.blow);
-      f.addScaledVector(envelope.blow, Math.min(envelope.bang * rimSpring * clamp(1 + RIM.gives * closing, RIM.least, RIM.most), RIM_LOAD * spec.weight));
+      f.addScaledVector(envelope.blow, Math.min(envelope.bang * rimSpring * clamp(1 + RIM.gives * closing, RIM.least, RIM.most), RIM.carries * spec.weight));
     }
     if (envelope.aside > 0) {
       const closing = -over.dot(envelope.nudge);
       envelope.aside += closing * h;
-      f.addScaledVector(envelope.nudge, clamp(envelope.aside * sideSpring + closing * spec.tyreDamping, 0, MOST_LOAD * spec.weight));
+      f.addScaledVector(envelope.nudge, clamp(envelope.aside * sideSpring + closing * (up.y < LYING.upright ? LYING.damping : spec.tyreDamping), 0, MOST_LOAD * spec.weight));
     }
     w.load = f.length();
     if (w.load < 1e-6) {

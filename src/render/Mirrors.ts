@@ -203,7 +203,8 @@ export class Mirrors {
     }
     const seen = this.mirrors.filter((m) => m.late).sort((a, b) => b.late - a.late);
     const before = covered ? [] : seen.filter((m) => m.late > LATE);
-    this.allowed = before.length ? 0 : this.allowed + Math.min(earned, this.preset.mirrors.perFrame);
+    const most = Math.min(this.preset.mirrors.perFrame, this.vehicle?.views.mirrorsAtOnce ?? Infinity);
+    this.allowed = before.length ? 0 : this.allowed + Math.min(earned, most);
     const count = Math.floor(this.allowed);
     this.allowed -= count;
     return { before, after: seen.slice(0, count) };

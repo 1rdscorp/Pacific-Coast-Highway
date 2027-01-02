@@ -110,12 +110,12 @@ float raggedRock(float rock, float high, float ragged) {
   return smoothstep(0.32, 0.68, rock + edge * 4.0 * rock * (1.0 - rock));
 }
 
-/** What is left of that on a trail: soil with stones in it, fine and dusty in the wheel tracks, fallen leaves under trees, gravel where it leaves a road, and round stones in a ford. */
+/** What is left of that on a trail: soil with stones in it, fine and dusty in the wheel tracks, fallen leaves under trees, gravel where it leaves a road, and round stones in a ford and in the bed of a rill. */
 Cover trampled(Cover c, float ragged) {
   float bare = smoothstep(0.25, 0.75, trodden + (ragged - 0.5) * 0.6) * step(0.001, trodden);
   float loose = 1.0 - c.rock;
   float gravel = ${ramp(trail.gravel, 'pebbles')};
-  float round = smoothstep(0.1, 0.7, soaked + (ragged - 0.5) * 0.9) * smoothstep(0.35, 0.65, pebbles) * (1.0 - gravel);
+  float round = smoothstep(0.45, 0.85, soaked + (ragged - 0.5) * 0.7) * smoothstep(0.35, 0.65, pebbles) * (1.0 - gravel);
   float fine = max(gravel, smoothstep(0.2, 0.8, worn * (0.5 + ragged)));
   float fallen = smoothstep(0.2, 0.7, leaves + (ragged - 0.5) * 0.9 * step(0.02, leaves)) * (1.0 - round);
   float soil = loose * (1.0 - round) * (1.0 - fallen);
@@ -162,7 +162,7 @@ vec3 paintOfRock() { return mix(PAINT[${LAYER.rock}], PAINT[${LAYER.crumble}], v
 vec3 paintOf(Cover c) {
   vec3 earth = mix(PAINT[${LAYER.earth}], ${vec3(trail.soil)}, trodden), gravel = mix(PAINT[${LAYER.gravel}], ${vec3(trail.dust)}, trodden * (1.0 - ${ramp(trail.gravel, 'pebbles')}));
   return c.rock * paintOfRock() + c.sand * PAINT[${LAYER.sand}] + c.earth * earth + c.gravel * gravel
-    + c.cobbles * PAINT[${LAYER.cobbles}] + c.dry * mix(PAINT[${LAYER.drygrass}], ${vec3(trail.leaves)}, min(1.0, 5.0 * leaves)) + c.green * PAINT[${LAYER.greengrass}];
+    + c.cobbles * mix(PAINT[${LAYER.cobbles}], ${vec3(trail.bed)}, trodden) + c.dry * mix(PAINT[${LAYER.drygrass}], ${vec3(trail.leaves)}, min(1.0, 5.0 * leaves)) + c.green * PAINT[${LAYER.greengrass}];
 }
 
 /** Share of the ground that is under bushes and not grass: scrub is green on the map and dark on the photo. */
@@ -201,9 +201,10 @@ float wavesWet(float rock, vec3 up, float splash) {
   return max(soaked, 1.0 - smoothstep(top * mix(0.4, 0.8, rock), top, vGroundAt.y + splash * top * 0.4));
 }
 
-/** Dark and shiny where waves and rain have wetted the ground. \`runs\` is 1 where water stays or runs: at the bottom of a crack, or down a streak on a wall. */
+/** Dark and shiny where waves, creeks and rain have wetted the ground. Damp earth is dark, but shines only when it is soaked. \`runs\` is 1 where water stays or runs: at the bottom of a crack, or down a streak on a wall. */
 void wetGround(float waves, float porous, float runs, inout vec3 color, inout float rough) {
-  color *= mix(1.0, ${num(shore.darken)}, waves);
+  color *= mix(1.0, mix(${num(shore.darken)}, ${num(trail.wet)}, trodden), waves);
+  waves *= mix(1.0, waves, trodden);
   float film = max(runs, ${ramp(shore.film, 'vGroundAt.y')});
   rough = mix(rough, mix(${num(shore.faces)}, ${num(shore.gloss)}, film), waves * smoothstep(-0.5, 0.1, vGroundAt.y));
   if (wetNow.x > 0.0) wetten(color, rough, porous * (1.0 - waves), wetNow.x * mix(${num(LOOK.rain.film)}, 1.0, runs));

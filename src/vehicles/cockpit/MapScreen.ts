@@ -225,6 +225,7 @@ export class MapScreen implements Picture {
     this.drawClock(pen, time, 31.5, low - 10);
     block(pen, 5, low, 27, 16, INK.ground);
     write(pen, POINTS_OF_COMPASS[this.letters]!, 18.5, low + 8, 9.5, { align: 'center' });
+    if (!mile) return; // a smaller road has no signs with miles
     block(pen, width - 61, low, 56, 16, INK.ground);
     write(pen, mile, width - 33, low + 8, 8.5, { align: 'center', weight: 600, most: 52 });
   }

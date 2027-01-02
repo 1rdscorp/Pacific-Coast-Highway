@@ -75,6 +75,7 @@ One entry for each trail, by its id. You can change it with any text editor and 
 - `board`: the board at the trailhead. It faces whoever sets out.
 - `turnoffs`: signs that show the way to the trail, beside the highway, or beside the byway whose id is in `road`. With `face` 1 they are read by those who drive away from the start of that road, with -1 by those who come back. `turn` says
   which way they point, `l` or `r`, as whoever reads them sees it.
+- `corners`: the same for the two small signs at the mouth itself, with only the symbol and an arrow.
 
 Every obstacle has a `kind`. All but one cover the trail `from` one place `to` another, and are `high` meters high or deep:
 
@@ -83,7 +84,7 @@ Every obstacle has a `kind`. All but one cover the trail `from` one place `to` a
 | `ruts` | Two grooves where the wheels go. They wander a little, and their depth varies | 0.05-0.10, 0.10-0.20, 0.20-0.25 |
 | `wash` | A channel that the rain has cut: it winds down the trail from one side to the other | 0.08, 0.15-0.25, 0.25-0.30 |
 | `gully` | A washout across, with loose stones in it | 0.08, 0.20, 0.30 |
-| `holes` | Left and right in turns, 2.6 m apart: they lift one wheel after another off the ground. With 0.58 on a grade of 30% nobody gets over them without lockers | -, 0.15-0.20, 0.30-0.58 |
+| `holes` | Left and right in turns, 2.6 m apart, and each reaches nearly to the middle of the trail: they lift one wheel after another off the ground. With 0.58 over 15 m or more on a grade of 30% nobody gets over them without lockers, neither slowly nor fast. On 44% more than 0.4 is too much for the SUV with its one locker | -, 0.15-0.20, 0.30-0.58 |
 | `ledge` | A step up in bare rock, half way between `from` and `to`. It is 1.3 times as high on one side of the trail and 0.7 times on the other, so there is a better line; the `seed` says which. On the low side its foot has broken off and lies in front as a step of its own | -, 0.20-0.25, 0.30-0.45 |
 | `slab` | Bedrock with low steps | -, 0.10, 0.15-0.20 |
 | `rocks` | A field of rocks, half buried. `high` is how far the largest stands out. Two lanes for the wheels wind through it, in which the rocks are about half as high | -, 0.16-0.20, 0.30-0.40 |
@@ -91,7 +92,7 @@ Every obstacle has a `kind`. All but one cover the trail `from` one place `to` a
 | `bar` | A low wall of earth across that leads the rain off the trail | 0.08-0.10, 0.15-0.18, 0.20 |
 | `lean` | The trail leans to one side. Here `high` is the rise per meter to the right | 0.05, 0.10, 0.10 |
 | `ford` | The stony bed of a creek. How deep the water is follows from the path, not from this | 0.05, 0.10, - |
-| `boulder` | One rock `at` a place, `d` to the side, `high` meters out of the ground. `size` is half its width, and more if it would be too flat for that, `shape` is the number of the model (1 to 6), `turn` how far it is turned, in degrees | -, 0.30, 0.45 |
+| `boulder` | One rock `at` a place, `d` to the side, `high` meters out of the ground. `size` is half its width, and more if it would be too flat for that, `shape` is the number of the model (1 to 6), `turn` how far it is turned, in degrees. Beside deep holes a few of them along both edges keep everybody from sneaking past | -, 0.30, 0.50 |
 | `grass` | Nothing in the way: here `high` is the share of the ground beside the tracks that is covered with grass | 0 to 1 |
 | `leaves` | Nothing either: fallen leaves under trees, and `high` is the share of the ground that they cover | 0 to 1 |
 

@@ -1,7 +1,7 @@
 # Three.js 0.188 notes
 
 Measured while building Stages 1 to 6, kept for whoever goes on from here. Everything here was tested in headless Chromium
-without a real graphics card.
+without a real graphics card. What a player has measured on one stands in `docs/GRAPHICS.md`.
 
 ## Second views, such as the mirrors
 
@@ -29,6 +29,8 @@ driver's seat:
   in a mirror.
 - Two thirds of the land tiles in a mirror lie hidden behind nearer hills. Looking for them with a horizon over the height map was tried
   and dropped: it finds only one or two of about fifteen, because the far tiles are large and tall.
+- From the driver's seat of most cars only the mirror inside is in sight while one looks ahead. In the open 4x4 the one on the door is, too, and High painted both in every frame: 134 draw calls, where the SUV has 73. There
+  they take turns (`mirrorsAtOnce` in `Vehicle.ts`), as they do in all vehicles on Medium. In every other frame a picture is one frame old then, and shows the road half a yard from where it is at 60 mph.
 - `renderer.resetState()` switches reversed depth off. Call `renderer.state.buffers.depth.setReversed(true)` afterward.
 
 ## Light in a cabin
@@ -205,6 +207,8 @@ How it works is told in `src/world/light/lampShader.ts` (the numbers that all sh
 - At night a puddle is a black patch in one's own headlights: at such a flat angle water throws nearly all light on, away from the driver. When it did, one still hardly saw it, because it mirrored
   the night sky. The picture shows lamps ten times and more weaker than they are, and the sky brighter, or one would see nothing beside the road. So whoever puts the two side by side
   has to weigh them again (`lampOutshines` in `lampShader.ts`).
+- On a night without a moon only the picture for the headlights is wanted (`LampShadows.ts`), and the three of the sun cover nothing, so that nothing is drawn into them. Plants did not notice: they are drawn without being
+  asked where they stand. That was 40 draw calls and a million triangles in every frame, a fifth of all. Whoever answers "always" has to make an exception for `NOTHING` (`src/world/rocks/farShadows.ts`).
 - Dials and screens on the dashboards do not depend on the light around them. One number dims all of them: `dashLight` in
   `src/vehicles/cockpit/glow.ts`, 1 by day and 0.16 in the dark.
 
@@ -308,9 +312,12 @@ speed is told in `src/render/FramePacer.ts` and `GpuClock.ts`. What was found on
 - Time on the wall means nothing on a computer that is busy with something else. The processor time of the browser's graphics process, from `/proc/<id>/task/*/schedstat`, stays within a few percent.
 - In the software renderer a look at a picture that is read with 2 looks along the slant (`anisotropy`) takes as long as 200 multiplications, with 16 looks as long as 1,500. On a real card it is a few. So
   comparisons there are fair only between shaders that read about as many pictures. Branches that are not taken cost nothing in either.
+- That is why nobody knows here what a trail costs on High. The ground reads far more pictures than asphalt, sea and sky. With 16 looks a picture on Condor Ladder took 61% longer than one at the heaviest place of the
+  highway (10.0 and 6.2 seconds of the graphics process at 960 x 540), with a single look 7% (4.2 and 3.9). A card lies somewhere between.
 - How long a card will need for a frame can only be estimated here: processor time of the software renderer, turned into multiplications and looks at pictures by timing small shaders that do nothing
   else, and those into what the makers say of their cards, at 40% of the best that these can do. That gives the most that it can be, because software also spends time on what a card has parts for: turning
-  triangles into pixels, depth, smooth edges. Counting by hand what one pixel of the ground needs gave two to four times less. The numbers in `docs/GRAPHICS.md` are the middle between the two.
+  triangles into pixels, depth, smooth edges. Counting by hand what one pixel of the ground needs gave two to four times less, and that is
+  nearer to the truth: the middle between the two was 12 ms for an RTX 4060 on Medium at 1920 x 1080, and a player has measured 6.4 ms at about 2560 x 1440 (`docs/GRAPHICS.md`).
 - What a frame costs does not grow evenly with its size. On High there are five triangles for every pixel at 640 x 360, and every triangle is painted in blocks of two by two pixels. So the next 700,000
   pixels up to 1280 x 720 cost only 60% as much each as the first 200,000.
 - On Low a quarter of the time went into the ground, a third into the road, and nearly nothing into haze, sunlight and shade. So what changes only over many yards, such as the age of the asphalt, is
@@ -337,6 +344,8 @@ speed is told in `src/render/FramePacer.ts` and `GpuClock.ts`. What was found on
   new ones. `src/render/shadowShaders.ts` asks for them with exactly the same.
 - What only comes near on the way, such as a bridge, is shown when its shaders are there (`shadersFor` in `src/render/stages.ts`). `compileAsync()` of three.js would do for that, but it writes a warning
   into the console of every browser that cannot tell when a shader is ready. `tests/e2e/budget.mjs` and `memory.mjs` find every shader that is made in the middle of painting.
+- The water of a creek was shown in that way, too. But the first creek comes near on the highway, in any vehicle, and for Direct3D its shader is two seconds of work, or seven and eleven while the game goes on painting
+  on a computer that has no time left. Now a mesh without triangles, which nobody ever sees, wears the material from the start (`blank` in `Creeks.ts`), and the shader is made with the others behind the loading screen.
 - A shader that reads shadows cannot be used while there is no picture of them yet, unless three.js knows that and puts an empty one in its place. Whoever makes that picture earlier has to allocate it too
   (`initRenderTarget`), or everything drawn before the first shadows is missing.
 - Two ways of leaving things behind on the graphics card. three.js takes the numbers of a shape off it only together with that shape, and only those that it has at that moment: what many shapes share, and
@@ -388,7 +397,10 @@ How it works is told in `src/world/terrain/groundShader.ts`, `src/map/openness.t
 - What has a twentieth of the light of the things around it is black on the screen. Loose rocks had that on their shady sides, on gravel in the sun. In life the gravel lights them, and freshly broken
   stone is paler than an old cliff.
 - three.js draws everything into each of the three pictures of the sun's shadows. What is small can stay out of the coarsest one (`src/world/rocks/farShadows.ts`): that saved 9
-  and 15 draw calls at two road cuts, where the rock takes about 50.
+  and 15 draw calls at two road cuts, where the rock takes about 50. Which one is the coarsest is said by whoever makes them. At first it was told by its width, and in a window three times as wide as high, or
+  with a wide view from the seat, the one before it was as wide: then no rock threw a shadow more than 18 yards away.
+- The pieces of a trail stay out of it as well. That picture shows what lies around the camera on all sides, and where a trail winds, 43 of its pieces were in it while 7 were in sight: a tenth of all draw calls. The
+  same moment painted with them and without them differs in at most 120 pixels of half a million from behind the vehicle, and in 1,300 from 40 ft above the trail. The strip that carries a trail on never threw a shadow.
 - What comes out of the ground must do so far ahead of the car, and slowly. Stones of 5 to 10 inches that were drawn up to 130 times half their width shot up 45 ft ahead of a car at 60 mph, within eleven
   frames. Far away a stone is 64 triangles, so drawing the smallest ones up to 77 yards (`rocks.least` in `src/config/graphics.ts`) costs at most 0.07 million triangles on Medium. The squares of
   land have to be laid out before that, or everything on them comes up at once.
@@ -412,12 +424,29 @@ How it works is told in `src/map/trail/TrailGrid.ts`, `src/map/trail/obstacles.t
 - On a side slope every rock that lay level had its lower side in the air. Rocks lean as the trail does.
 - Patches that begin and end along a line give a trail away as computer made: a rectangle of stones, a rectangle of rock. They begin and end in tongues (`insideOf` in `obstacles.ts`). Real trails also have a better and a
   worse line: a ledge is lower on one side, and in a field of rocks two lanes for the wheels have smaller ones.
-- The water of a creek is level from bank to bank, and the ground cuts it off. That is right for a river and wrong for a rill that falls by one in two: there it stood in the hillside like a white wall. Where a creek is steep its water
-  is a film over the ground, and runs down the rock in strands.
+- The water of a creek is level from bank to bank, and the ground cuts it off. That is right for a river and wrong for a rill that falls by one in two: there it stood in the hillside like a white wall. Where a creek is
+  steep its water is a film over the ground, and runs down the rock in strands. Strands of one pattern that is stretched look like painted stripes. A second pattern that stands still, the ledges in the rock, has to
+  turn them aside, break them up, and leave dry places between them (`THREADS` and `STILL` in `creekShader.ts`).
+- A pool on a trail can be wider than the creek says. The strip of water looks for its bank, and where there is none it runs down to the ground over the last yard. Otherwise its edge hung in the air like a sheet of
+  glass.
+- Shallow water is hardly seen by itself. From the driver's seat a ford of dark water over dark stones looked like a patch of tar, or a hole in the road. What one reads as water is the sky in it, the stones that one
+  sees through it, and wet earth around it that dries within a few yards, nowhere along a line (`besideCreek.ts`). Wet earth has half the brightness of dry earth, not a third, and only what is soaked shines.
+- Water mirrors what stands above the far bank, and that is not always sky. In a canyon in the evening a creek that mirrored the sky everywhere was a strip of white paper, and one that never did was black by day. The
+  land knows the height of its skyline in eight directions (`openness.ts`). Five numbers at each corner of the water are enough to tell the shader what hides the sky where (`wavesOf` in `creekStrip.ts`). They come from
+  the land that knows a place every four meters, because in the finest one the trench under the trail counts as a canyon.
+- The bed of a rill is narrower than what the map knows of the ground. So its wet stones, or wet rock where it falls, are written into the corners of the land when a tile is made (`creekBeds.ts`). Physics still reads
+  the map.
+- A hole that only changes the height of the ground cannot be seen from the seat: from thirty feet away one looks almost flat over it, and the sun lights its far side like everything else. It needs a dark, damp bottom,
+  a bare pale rim, and the stones that wheels have thrown out of it.
+- Scans of cliffs are made to be seen from 60 feet away. On a slab under the wheels their cracks were the shadows of bare twigs. Rock on a trail is the smoothest of the three scans, dust lies in its cracks, and earth
+  covers it here and there (`bared` in `netPatches.ts`). A tire still feels rock there.
 - The water of a creek is drawn after the soft shadow under a vehicle. The other way round the shadow lay on the water, but not on the wheels below it, and these showed as pale disks.
 - All noise here comes from pictures that repeat. One blotch of grass every 31 m was easy to see from above. Two layers that repeat after 31 and 53 m do so together only after 1.6 km.
 - Where a trail meets the highway both are as high. The net goes down steeply under the asphalt, or brown earth shows through that from a distance. On the gravel beside it the earth lies in patches: as a whole strip it ended
   along a straight line.
+- The land is sunk under a trail, so that no grass comes up through a rut, and under its end as well, on a grid of a meter. A net that stopped with the trail left a slot there, two feet deep, across the whole width of the
+  place to turn around. So where a trail ends on no road, its net runs on for eight feet and goes over into the land on the way (`runOn` in `TrailGrid.ts`). Whoever goes along a net counts its rows: a trail may have any
+  length, and a last piece without a single row stops the physics engine.
 - A small stone that wears the same piece of rock as a large one is either all white or all crack. Small ones wear a finer pattern (`finer` in `src/world/rocks/rockShader.ts`), which comes out as the color of rock.
 - The stones that a spinning tire throws were tested with numbers, and all was well, but in the game nobody saw one: they lay five kilometers away, because the test had the same wrong idea of a coordinate as the code. What is
   drawn has to be looked at, with it and without it.

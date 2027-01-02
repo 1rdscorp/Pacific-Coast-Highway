@@ -29,7 +29,7 @@ export class Stuck {
     this.tries = this.lies = this.beside = 0;
   }
 
-  /** Once per frame. `spins`: how fast its tires slide over the ground; `held`: the parking brake is on, or the winch works. */
+  /** A few times a second. `spins`: how fast its tires slide over the ground; `held`: the parking brake is on, or the winch works. */
   update(dt: number, { x, z, throttle, spins, speed, upset, held, offTrail }: { x: number; z: number; throttle: number; spins: number; speed: number; upset: boolean; held: boolean; offTrail: boolean }): void {
     const moved = Math.hypot(x - this.x, z - this.z);
     if (!(moved < (this.why === 'stuck' ? FREE : SAME))) { // also at first, when it is not a number

@@ -261,6 +261,19 @@ describe.skipIf(!hasMap)('the navigation screen', async () => {
     }
   });
 
+  it('has a plate for the mile on the highway, and leaves none empty on a smaller road', () => {
+    const { map } = screen();
+    const plates = (postmile: number) => {
+      map.guide(section, at(9000, 1, { postmile }));
+      const { words, fields } = drawing(map, 236, 133);
+      // every plate has words on it
+      for (const { x, y, width, height } of fields) expect(words.some((w) => w.x > x && w.x < x + width && w.y > y && w.y < y + height + 3), `${postmile}: ${x}, ${y}`).toBe(true);
+      return [fields.length, words.filter(({ text }) => text.startsWith('Mile')).length];
+    };
+    expect(plates(57.24)).toEqual([3, 1]);
+    expect(plates(NaN)).toEqual([2, 0]);
+  });
+
   it('keeps right on the right', () => {
     const { map, uniforms } = screen();
     // 100 m to the right of the road, looking along it: the road is on the left

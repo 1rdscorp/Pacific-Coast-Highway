@@ -42,8 +42,8 @@ export class TileView {
   private sparing = false;
   private sharpShadow = false;
 
-  /** `roadside` marks gravel next to the road, see roadside.ts. `reach` is the distance to which this level is drawn. */
-  constructor(private readonly style: TileStyle, t: TileData, shape: TileShape, roadside: Uint8Array | null, reach: number) {
+  /** `roadside` marks gravel next to the road, see roadside.ts, and the beds of rills, see creekBeds.ts. `reach` is the distance to which this level is drawn. */
+  constructor(private readonly style: TileStyle, t: TileData, shape: TileShape, roadside: Uint8Array | Float32Array | null, reach: number) {
     const { attributes: a, spacing, grid } = shape;
     this.grid = grid;
     this.size = t.size;
@@ -74,7 +74,7 @@ export class TileView {
     const skyline = new THREE.InterleavedBuffer(a.skyline, AROUND);
     g.setAttribute('aSkylineA', new THREE.InterleavedBufferAttribute(skyline, 4, 0, true));
     g.setAttribute('aSkylineB', new THREE.InterleavedBufferAttribute(skyline, 4, 4, true));
-    if (roadside) g.setAttribute('aRoadside', new THREE.BufferAttribute(roadside, 1, true));
+    if (roadside) g.setAttribute('aRoadside', new THREE.BufferAttribute(roadside, 1, roadside instanceof Uint8Array));
     // blending to the coarser level can lift or lower the ground a little beyond the tile's own range
     const slack = 4 * spacing;
     const box = (this.box = new THREE.Box3(new THREE.Vector3(0, t.min - slack, 0), new THREE.Vector3(t.size, t.max + slack, t.size)));

@@ -22,6 +22,7 @@
 .device { min-width: 0; }
 .device h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .feel > .button { justify-self: start; }
+.worth { margin-top: 1.1rem; font-size: 0.97rem; line-height: 1.35; text-wrap: pretty; }
 .choices { display: flex; flex-wrap: wrap; align-content: start; gap: 0.5rem; }
 .note { grid-column: 1 / -1; font-weight: 600; }
 .note.warns { padding: 0.42rem 0.8rem 0.36rem; border-radius: 0.45rem; background: var(--yellow); }

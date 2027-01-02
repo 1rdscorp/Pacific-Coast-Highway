@@ -109,8 +109,10 @@ const keysShown = () => page.evaluate(() => {
 const tooLarge = () => page.evaluate(() => { const { root } = window.pch.ui.built.start; return [root.scrollHeight - root.clientHeight, root.scrollWidth - root.clientWidth]; });
 /** What a browser leaves of the screens of usual laptops. */
 const LAPTOPS = [[1280, 650], [1366, 650], [1536, 730], [1440, 789], [1536, 864]];
+/** The whole of a screen of 2560 by 1440 where Windows makes everything larger, by 150 and by 125 percent, and what a browser leaves of the most usual screen, with and without its bars. */
+const DESKS = [[1707, 960], [2048, 1152], [1920, 950], [1920, 1040]];
 /** More of them for the menu. 1366 by 590 is what a page inside another one leaves on a laptop. */
-const MENU_WINDOWS = [...WINDOWS, ...LAPTOPS, [1366, 590], [2560, 1440], [700, 420], [1280, 720, 24]];
+const MENU_WINDOWS = [...WINDOWS, ...LAPTOPS, ...DESKS, [1366, 590], [2560, 1440], [700, 420], [1280, 720, 24]];
 /** The keys that nobody can do without. All of them have to be there on every laptop, and the others as soon as there is room. On a trail the switches of a 4x4 come first. */
 const needed = (vehicle, height) => (vehicle === 'trail' ? ['Accelerate', 'Brake', 'Steer', 'Reverse', 'Drive: 2H', 'Lockers', 'Hill descent control', ...(height >= 720 ? ['Tire pressure', 'Winch'] : []),
   ...(height >= 900 ? ['Back on the trail'] : [])]
@@ -198,8 +200,8 @@ const menuFitsOffroad = async (what, name) => {
   await menuFits(`${what} with a 4x4`, `${name}-4x4`, '4x4');
   await pick('mode', 'offroad');
   await menuFits(`${what} in Off-Road`, `${name}-offroad`, 'trail');
-  const trails = await page.evaluate(() => [...document.querySelectorAll('.trails .task')].filter((n) => n.checkVisibility()).map((n) => [n.querySelector('b').textContent, n.querySelector('.difficulty').getAttribute('aria-label')].join()).join('|'));
-  check(`${what} in Off-Road shows three trails and how difficult they are`, trails === 'Fog Meadow Trail,Easy|Steelhead Crossing Trail,Medium|Condor Ladder Trail,Difficult', trails);
+  const trails = await page.evaluate(() => [...document.querySelectorAll('.trails .task')].filter((n) => n.checkVisibility()).map((n) => [n.querySelector('b').textContent, n.querySelector('.difficulty').getAttribute('aria-label'), n.querySelector('.task-blurb').textContent.split(',')[0]].join()).join('|'));
+  check(`${what} in Off-Road shows three trails and how difficult they are, with a sign and in words`, trails === 'Fog Meadow Trail,Easy,Easy|Steelhead Crossing Trail,Medium,Medium|Condor Ladder Trail,Difficult,Difficult', trails);
   const cards = await page.evaluate(() => [...document.querySelectorAll('.vehicles input')].filter((n) => n.parentElement.checkVisibility()).map((n) => n.value).join());
   check('and only the two 4x4s', cards === 'suv,open4x4', cards);
   await pick('mode', 'free');
@@ -1044,6 +1046,15 @@ const trailSigns = await page.evaluate(() => {
   return [...document.querySelectorAll('.map-trails button')].map((n) => { const r = n.getBoundingClientRect(); return { says: n.textContent, level: n.querySelector('.difficulty').getAttribute('aria-label'), inside: r.left > land.left && r.right < land.right && r.top > land.top && r.bottom < land.bottom }; });
 });
 check('the map shows the trails by their names and how difficult they are', trailSigns.map(({ says, level, inside }) => [says, level, inside]).join('|') === 'Fog Meadow,Easy,true|Steelhead,Medium,true|Condor Ladder,Difficult,true', trailSigns);
+for (const [width, height] of [[1707, 960], [1024, 600], [390, 844], [844, 390]]) {
+  await page.setViewportSize({ width, height });
+  await page.waitForTimeout(150);
+  const near = await page.evaluate(() => document.querySelectorAll('.map-trails .visually-hidden').length);
+  const lies = await crowded('.map-trails button', '.map-names button', '.map-scale', '.map > .button');
+  check(`in a window of ${width} by ${height} the signs of the trails are whole and lie on nothing else${width < 1000 ? ', without their names' : ''}`, lies.length === 0 && near === (width < 1000 ? 3 : 0), { near, lies });
+}
+await page.setViewportSize({ width: 1280, height: 720 });
+await page.waitForTimeout(150);
 await page.locator('.map-trails button', { hasText: 'Fog Meadow' }).hover();
 const reads = await page.locator('.map-readout').textContent();
 check('and tells more about the one under the mouse', /Click to drive there.*Fog Meadow Trail.*Easy trail, 1\.5 mi, up to \d+ ft above the sea/.test(reads), reads);
@@ -1097,7 +1108,7 @@ check('one of them is about the 4x4s: their keys, the trails, what helps where, 
 check('they explain the gauges, also those in the cabin, bends, going downhill, coupling and backing up',
   /In the driver's seat.*Truck gauges/.test(help[1].parts) && help[2].parts === 'Taking bends,Going downhill,Uncoupling the trailer,Backing up,Coupling the trailer', help);
 check('and how to drive on wet roads, in fog and in the dark', help[4].parts === 'Time and weather,Wet roads,Deep puddles,The truck in the rain,Fog and darkness,Lights and wipers', help[4]);
-check('and the deliveries and the driving school', help[3].parts === 'Free Drive,Delivery,Points,Driving School,Backing a trailer,Starting again', help[3]);
+check('and the deliveries and the driving school', help[3].parts === 'Free Drive,Off-Road,Delivery,Points,Driving School,Backing a trailer,Starting again', help[3]);
 const about = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.help [data-page=Traffic] section')].map((n) => [n.firstChild.textContent, n.textContent])));
 check('and how to get along with the others: what helps after a crash, and that auto-drive does not overtake',
   help[5].parts === 'How much traffic,Keeping your distance,After a crash,Auto-drive,Signals and horn,Letting others by' && /Press R\. .*back in your lane.*wrecks/.test(about['After a crash'])

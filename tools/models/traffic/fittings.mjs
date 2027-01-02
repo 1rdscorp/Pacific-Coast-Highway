@@ -47,12 +47,15 @@ export function roofRail(s, { from, to, x, high = 0.035, finish = 'dull' }) {
   return finish === 'dull' ? inColor(COLOR.trim, bar) : [[bar], finish];
 }
 
-/** The lip over a back window: its left half. It begins at `z` on the roof, reaches `long` metres back and is `thick`; at the side, `wide` from the middle, it stands `bow` further ahead. */
-export function spoiler(s, { z: from, long, wide, bow = 0.045, thick = 0.022, rise = 0 }) {
+/**
+ * The lip over a back window: its left half. It begins at `z` on the roof, reaches `long` metres back and is `thick`; at the side, `wide` from the middle, it stands `bow` further ahead. Its lower side
+ * goes into the bodywork so far below the roof, and after such a share of its length: `foot`.
+ */
+export function spoiler(s, { z: from, long, wide, bow = 0.045, thick = 0.022, rise = 0, foot = [thick + 0.035, 0.45] }) {
   const rows = evenly(0, wide, 5).map((x) => {
     const z = from + bow * (x / wide) ** 2;
     const y = above(s, x, z);
-    return [[x, y + 0.003, z], [x, y - 0.004 + rise, z - long], [x, y - 0.004 + rise - thick, z - long - 0.003], [x, y - thick - 0.035, z - long * 0.45]];
+    return [[x, y + 0.003, z], [x, y - 0.004 + rise, z - long], [x, y - 0.004 + rise - thick, z - long - 0.003], [x, y - foot[0], z - long * foot[1]]];
   });
   const end = sheet([rows.at(-1).slice(0, 2), [rows.at(-1)[3], rows.at(-1)[2]]], towards(1, 0, 0));
   return [[sheet(rows, (p, n) => n[1] - n[2], 0.5), end], 'paint'];

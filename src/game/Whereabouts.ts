@@ -17,7 +17,7 @@ const TOLD_AFTER = 18;
 /** Faster than this it is driven, and not only moved about, m/s: on a smaller road, and on the highway. */
 const DRIVEN = { byway: 3, highway: 4.5 };
 /** Higher or lower than this over the road it is not on it, but in the canyon under a bridge, metres. */
-const LEVEL = 3;
+export const LEVEL = 3;
 
 /** Where the vehicle is put down: `s` along the highway, or along the smaller road, `d` metres to the right of its middle or in its lane. On a trail it may be exactly as it has stood there. */
 export type Arrival = Omit<StartSpec, 'byway'> & { byway: Byway | null; pose?: Pose };
@@ -53,10 +53,19 @@ export class Whereabouts {
 
   /** The road that it is on, or else the nearest one, and where on it. */
   get here(): Here {
+    return this.at(true);
+  }
+
+  private at(trails: boolean): Here {
     const { section, origin, vehicle } = this.game;
     const { position } = vehicle!.object;
-    const on = section!.roadAt(origin.toMapX(position.x), origin.toMapZ(position.z));
+    const on = section!.roadAt(origin.toMapX(position.x), origin.toMapZ(position.z), trails);
     return { ...on, way: this.facing(on.road, on.s), onRoad: on.beyond < 0.5 && Math.abs(position.y - on.road.height(on.s, on.d)) < LEVEL };
+  }
+
+  /** The road to be put back on, and where: the nearest one. A trail is none for somebody who has not been on it, and whoever has is in the hands of Trailside.ts. */
+  get home(): Here {
+    return this.at(false);
   }
 
   /** Where it is along one road, however far away that may be. */
@@ -76,16 +85,17 @@ export class Whereabouts {
 
   /**
    * Where to put the vehicle down again so that it goes on as if nothing had happened: in its lane, or on a trail just as it stands there. `task` is the road of what the player is doing. A delivery or a lesson
-   * goes along the highway, and whoever is about to park beside it stays there.
+   * goes along the highway, and whoever is about to park beside it stays there. Against the clock of a trail the vehicle stays wherever and however it is, on its roof, too: being put back costs time there.
    */
   place(task?: RoadPath): Arrival {
     const { section, origin, vehicle } = this.game;
     const { byway, s, way } = this.here;
     const parks = task === section!.road;
-    if (byway && !parks) {
+    const races = !!task && !parks;
+    if (races || (byway && !parks)) {
       const { position: { x, y, z }, quaternion } = vehicle!.object;
       const pose = { x: origin.toMapX(x), y, z: origin.toMapZ(z), turn: new Quaternion().copy(quaternion), s, way };
-      return { s, direction: way, byway, ...(byway.level && !vehicle!.upset ? { pose } : {}) };
+      return { s, direction: way, byway, ...(races || (byway!.level && !vehicle!.upset) ? { pose } : {}) };
     }
     const at = this.on(section!.road);
     return { s: at.s, direction: at.direction, byway: null, ...(parks ? { d: at.d } : {}) };

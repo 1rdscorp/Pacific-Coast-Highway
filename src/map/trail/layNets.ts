@@ -11,7 +11,7 @@ const GENTLE: TrailShape = { rough: 0.04, obstacles: [] };
 export function layNets(section: Pick<MapSection, 'byways' | 'trails' | 'manifest' | 'tile' | 'events'>): void {
   const land = drawnGround(section);
   const nets = section.byways.filter(({ kind }) => kind === 'trail')
-    .map((trail) => (trail.net = new TrailGrid(trail, new TrailRelief(section.trails[trail.id] ?? GENTLE, trail.length, trail.returns), land)));
+    .map((trail) => (trail.net = new TrailGrid(trail, new TrailRelief(section.trails[trail.id] ?? GENTLE, trail.length, trail.returns, !trail.joins), land)));
   if (!nets.length) return;
   section.events.on('add', ({ level, x0, z0, size }) => {
     if (level === 0) for (const net of nets) net.landAt(x0, z0, size);

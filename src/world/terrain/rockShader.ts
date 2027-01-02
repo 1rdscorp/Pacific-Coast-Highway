@@ -1,12 +1,12 @@
 /**
  * Rock. Steep faces are looked at from the side, from the nearest of eight points of the compass, and flat ones from above, so nothing is stretched much. Scans of blocks between
- * joints, smooth slabs and crumbling rock take turns in patches. A larger copy gives the cliff its structure from afar, and a small one adds the finest cracks from close by.
+ * joints, smooth slabs and crumbling rock take turns in patches; what lies bare on a trail is slabs. A larger copy gives the cliff its structure from afar, and a small one adds the finest cracks from close by.
  */
 import { num, ramp, table, vec3 } from './glsl';
 import { lattice, LOOK, PATTERN_PERIOD, SCANS } from './groundLook';
 import { LAYER } from './groundRules';
 
-const { rockClose, rockPatches, rockVariety, rockStreaks, rockFar } = LOOK;
+const { rockClose, rockPatches, rockVariety, rockStreaks, rockFar, trail } = LOOK;
 const { rock, blocks, crumble } = SCANS;
 /** A face that leans back is longer than it is high: a slope of 60 degrees by this much. */
 const LEANS = 1.15;
@@ -60,7 +60,7 @@ Plane rockPlane(int side, float close, float far, vec3 ax, vec3 ay) {
     if (part < 0.01) continue;
     vec2 dice = sin(vec2(37.0, 71.0) * (floor(patches) + other) + vec2(1.0, 4.0));
     float kind = fract(dice.x * 43.7);
-    bool slab = kind < vRocks.x, loose = !slab && kind < vRocks.x + vRocks.y;
+    bool slab = kind < vRocks.x + trodden, loose = !slab && kind < vRocks.x + vRocks.y;
     vec3 scale = slab ? SIDE_SLABS[s] : loose ? SIDE_CRUMBLE[s] : SIDE_BLOCKS[s];
     readRock(slab ? ${LAYER.rock} : loose ? ${LAYER.crumble} : ${LAYER.blocks}, side, scale, dice * 2.3, ax, ay, tint, bump, high);
     if (loose) tint *= ${vec3(rockVariety.ochre)};
@@ -70,7 +70,7 @@ Plane rockPlane(int side, float close, float far, vec3 ax, vec3 ay) {
   sum.tint /= weights; sum.bump /= weights; sum.high /= weights;
   if (far > 0.01) {
     // joints that are clear from close by melt into the shape of the whole wall: fine cracks here, long ones there
-    float slabs = smoothstep(0.42, 0.58, textureLod(uNoise, onPlane(side, SIDE_PATCHES[s], vRockAt) + 0.37, 0.0).r);
+    float slabs = max(trodden, smoothstep(0.42, 0.58, textureLod(uNoise, onPlane(side, SIDE_PATCHES[s], vRockAt) + 0.37, 0.0).r));
     for (float other = 0.0; other < 2.0; other += 1.0) {
       float part = far * (other > 0.5 ? slabs : 1.0 - slabs);
       if (part < 0.02) continue;
@@ -120,7 +120,7 @@ Look rockLook(vec3 up, vec3 face, float away, vec3 ax, vec3 ay, vec3 groundX, ve
   sum.tint /= weights; sum.bump /= weights; sum.high /= weights;
   // light does not find its way out of a crack, but there is no black in the stone itself, and where the scans have some, it is shade
   sum.tint *= 1.0 - ${num(rockVariety.cracks)} * (1.0 - smoothstep(0.0, 0.5, sum.high));
-  sum.tint = max(sum.tint, vec3(${num(rockVariety.darkest)}));
+  sum.tint = max(sum.tint, vec3(mix(${num(rockVariety.darkest)}, ${num(trail.cracks)}, trodden)));
   sum.rough = mix(0.85, 1.0, sum.high);
   // water runs down steep faces and leaves dark streaks
   float steep = 1.0 - smoothstep(0.4, 0.7, face.y);

@@ -12,7 +12,7 @@ export const WHEEL = { at: [SEAT, 1.228, 0.405], tilt: 0.38, radius: 0.178 };
 /** Middle of the panel with the dials, and how far it leans back (radians). */
 export const DIALS = { at: [SEAT, 1.222, 0.650], lean: 0.35 };
 /** The navigation screen: middle of its glass, its size, how far it leans back and turns to the driver. */
-export const SCREEN = { at: [0, 1.230, 0.560], wide: 0.230, high: 0.130, lean: 0.16, turn: 0.13 };
+export const SCREEN = { at: [0, 1.258, 0.560], wide: 0.230, high: 0.130, lean: 0.16, turn: 0.13 };
 /** Carpet, and the floor of the cargo area. */
 export const [FLOOR, CARGO] = [0.560, 0.800];
 /** The ends of the dashboard, left and right of the middle. */

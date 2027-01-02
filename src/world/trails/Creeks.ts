@@ -1,12 +1,14 @@
 /** Draws the water of the small creeks: each is a strip along its line, level from bank to bank, that the ground cuts off where it is dry. So the shore is exactly where water and ground meet. */
 import * as THREE from 'three';
-import { shadersFor } from '../../render/stages';
+import { lerp } from '../../core/math';
+import { AROUND } from '../../map/openness';
 import type { Creek } from '../../map/trail/Creeks';
 import type { Stretch } from '../../map/trail/obstacles';
 import type { ViewInfo, WorldContext, WorldPart } from '../context';
 import { cullByBox } from '../inView';
 import type { Rock } from '../rocks/scatter';
 import { makeNoise } from '../terrain/noise';
+import { creekRocks } from './creekRocks';
 import { CREEK_CLOCK, CREEK_COLOUR, CREEK_HEAD, CREEK_MIRROR, CREEK_NORMAL, CREEK_OUT, CREEK_VERTEX, CREEK_VERTEX_HEAD } from './creekShader';
 import { creekStrip } from './creekStrip';
 import { trailRocks } from './trailRocks';
@@ -15,6 +17,10 @@ import { trailRocks } from './trailRocks';
 const SHOWN = 400, NEAR = 60;
 /** What is near is looked for again after so many frames. */
 const REST = 20;
+/** What they mirror is asked of the land that knows a place every four metres: banks and the trench under a trail are no skyline. */
+const SKYLINE = 2;
+/** The stones along so many of its points are looked up at a time. */
+const MANY = 8;
 /** Time for making them, milliseconds per frame: while driving, and after a jump. */
 const WORK = { driving: 1, hurry: 6 };
 /** They come after the shade of vehicles on the ground, and before all glass. */
@@ -30,14 +36,18 @@ export class Creeks implements WorldPart {
   private readonly time = { value: 0 };
   private readonly ripples = makeNoise();
   private readonly material: THREE.MeshStandardMaterial;
-  /** Its shaders are asked for when the first creek comes near: one that is not on the way costs nothing. */
-  private shaders: 'unasked' | 'asked' | 'there' | 'failed' = 'unasked';
+  /** Nobody ever sees this one. It wears the material from the start, so that the shader is made together with all others, and not in the middle of a drive when the first creek comes near. */
+  private readonly blank: THREE.Mesh;
   private rest = 0;
-  private closed = false;
 
   constructor(private readonly ctx: WorldContext) {
     this.waters = ctx.section.creeks.map((creek) => ({ creek, away: Infinity, mesh: null }));
     this.material = this.makeMaterial();
+    const nothing = () => new THREE.Float32BufferAttribute([], 3);
+    this.blank = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', nothing()).setAttribute('normal', nothing()), this.material);
+    this.blank.name = 'no creek';
+    this.blank.visible = false;
+    if (this.waters.length) ctx.root.add(this.blank);
   }
 
   /** Blended so that what shines on the water is not weakened where it is clear. */
@@ -73,10 +83,10 @@ export class Creeks implements WorldPart {
     for (const water of this.waters) {
       water.away = water.creek.beside(view.x, view.z, SHOWN);
       const near = water.away < SHOWN;
-      if (water.mesh) water.mesh.visible = near && this.shaders === 'there';
-      if (!near || water.mesh?.visible || !this.ready(water.creek)) continue;
-      this.missing ||= water.away < NEAR && this.shaders !== 'failed';
-      if (!water.mesh) this.work ??= this.make(water);
+      if (water.mesh) water.mesh.visible = near;
+      if (!near || water.mesh || !this.ready(water.creek)) continue;
+      this.missing ||= water.away < NEAR;
+      this.work ??= this.make(water);
     }
   }
 
@@ -89,10 +99,16 @@ export class Creeks implements WorldPart {
 
   private *make(water: Water): Generator<void> {
     const { creek } = water;
-    const { ctx: { ground, root } } = this;
+    const { ctx: { ground, root, section } } = this;
     const mid = creek.points[creek.points.length >> 1]!;
     const origin = { x: Math.round(mid[0]), z: Math.round(mid[1]) };
-    const geometry = yield* creekStrip(creek, origin, (x, z) => ground.height(x, z), this.stonesIn(creek));
+    const land = { height: (x: number, z: number) => ground.height(x, z), skyline: (x: number, z: number) => this.skyline(x, z) };
+    const stones = this.stonesIn(creek);
+    for (let from = 0; from < creek.points.length; from += MANY) {
+      stones.push(...creekRocks({ creek, from, to: Math.min(from + MANY, creek.points.length) }, (x, z) => ground.terrain(x, z), section.byways));
+      yield;
+    }
+    const geometry = yield* creekStrip(creek, origin, land, stones);
     const mesh = (water.mesh = new THREE.Mesh(geometry, this.material));
     cullByBox(mesh, geometry.boundingBox!);
     mesh.position.set(origin.x, 0, origin.z);
@@ -101,14 +117,19 @@ export class Creeks implements WorldPart {
     mesh.matrixAutoUpdate = false;
     mesh.name = 'creek';
     mesh.renderOrder = ORDER;
-    mesh.visible = false;
     root.add(mesh);
-    if (this.shaders !== 'unasked') return;
-    this.shaders = 'asked';
-    shadersFor(mesh, this.ctx).then(() => { if (!this.closed) this.shaders = 'there'; }, (e: unknown) => {
-      this.shaders = 'failed'; // nobody waits for them any more
-      console.warn('Creeks stay dry:', e);
-    });
+  }
+
+  private skyline(x: number, z: number): number[] | null {
+    const { section } = this.ctx;
+    const { cells } = section.manifest.terrain;
+    const tile = section.finestTile(x, z, SKYLINE);
+    if (!tile) return null;
+    const u = (x - tile.x0) / tile.spacing, v = (z - tile.z0) / tile.spacing;
+    const i = Math.min(Math.floor(u), cells - 1), j = Math.min(Math.floor(v), cells - 1);
+    const { skyline } = tile.attributes;
+    const at = (k: number, di: number, dj: number): number => skyline[((j + dj) * (cells + 1) + i + di) * AROUND + k]!;
+    return Array.from({ length: AROUND }, (_, k) => lerp(lerp(at(k, 0, 0), at(k, 1, 0), u - i), lerp(at(k, 0, 1), at(k, 1, 1), u - i), v - j));
   }
 
   /** The rocks of the fords that it runs through, round which it foams. */
@@ -121,8 +142,7 @@ export class Creeks implements WorldPart {
   }
 
   dispose(): void {
-    this.closed = true;
-    for (const { mesh } of this.waters) {
+    for (const mesh of [this.blank, ...this.waters.map((water) => water.mesh)]) {
       mesh?.removeFromParent();
       mesh?.geometry.dispose();
     }

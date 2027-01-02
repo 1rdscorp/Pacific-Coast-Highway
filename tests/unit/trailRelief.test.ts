@@ -91,4 +91,37 @@ describe('the relief of a trail', () => {
     const leaning = faces(ledge(0.9));
     for (const [k, { long }] of leaning.entries()) expect(long).toBeGreaterThan(usual[k]!.long + 0.3);
   });
+
+  it('has holes with a damp bottom and a bare rim, and none of that where nobody has dug', () => {
+    const [relief, plain] = [make([one('holes', { high: 0.5 })], 0), make([], 0)];
+    const all = Array.from(places(92, 108, 1.5), ([s, d]) => at(relief, s, d));
+    const share = (some: Relief[], of: 'damp' | 'worn') => some.reduce((sum, here) => sum + here[of], 0) / some.length;
+    const [bottom, rim] = [all.filter(({ high }) => high < -0.12), all.filter(({ high }) => high > 0.03 && high < 0.13)];
+    expect(bottom.length).toBeGreaterThan(300);
+    expect(share(bottom, 'damp')).toBeGreaterThan(0.85);
+    expect(share(rim, 'damp')).toBeLessThan(0.15);
+    expect(share(rim, 'worn')).toBeGreaterThan(share(bottom, 'worn') + 0.2);
+    for (const [s, d] of places(92, 108)) expect(at(plain, s, d).damp).toBe(0);
+    // dents of a hand's depth stay dry
+    expect(Math.max(...Array.from(places(92, 108), ([s, d]) => at(make([one('holes', { high: 0.05 })], 0), s, d).damp))).toBeLessThan(0.1);
+  });
+
+  it('has no gravel where it leaves a dirt road, but is as worn as that, and has less grass on its first metres than further on', () => {
+    const relief = new TrailRelief({ rough: 0.07, grass: 0.9, obstacles: [] }, 2000, false, true);
+    for (const [s, d] of places(0, 6)) {
+      expect(at(relief, s, d).loose).toBeLessThan(0.8);
+      if (s < 1) expect(at(relief, s, d).worn).toBeGreaterThan(0.7);
+    }
+    const grown = (from: number) => { const all = Array.from(places(from, from + 15), ([s, d]) => at(relief, s, d).grown); return all.reduce((a, b) => a + b, 0) / all.length; };
+    expect(grown(15)).toBeLessThan(0.3 * grown(150));
+  });
+
+  it('has the circle of everybody who has turned round at a dead end, with grass left in its middle', () => {
+    const [wide, relief] = [9, make([], 0)];
+    const turn = (r: number, angle: number): Relief => relief.at(LENGTH - 10 + r * Math.cos(angle), r * Math.sin(angle), wide, wide, {} as Relief);
+    const mean = (r: number, of: 'worn' | 'grown') => Array.from({ length: 48 }, (_, k) => turn(r, (k * Math.PI) / 24)[of]).reduce((a, b) => a + b, 0) / 48;
+    for (const track of [5.5 - TRACK, 5.5 + TRACK]) expect(mean(track, 'worn')).toBeGreaterThan(2 * mean(3, 'worn') + 0.2);
+    expect(mean(1, 'grown')).toBeGreaterThan(0.5);
+    expect(mean(5.5 - TRACK, 'grown')).toBeLessThan(0.2);
+  });
 });

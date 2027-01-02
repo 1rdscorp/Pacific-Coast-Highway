@@ -1,4 +1,5 @@
 /** Tires that feel the ground all round: is the outline of a ledge right, is level ground what it was for a single ray, and do rocks neither throw a vehicle nor shake it? */
+import { Session } from 'node:inspector/promises';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
@@ -108,6 +109,23 @@ describe('one tire', () => {
 });
 
 describe('a vehicle on them', () => {
+  it('leaves next to nothing for the garbage collector in the small steps, of which there are a thousand a second', async () => {
+    const { at } = await ground((p) => void ledge(p, { at: 0, height: 0.3, degrees: 60 }));
+    const hub = new Vector3(0, R - 0.02, -0.3);
+    const tire = at(hub);
+    expect(tire.squash).toBeGreaterThan(0.01);
+    const session = new Session();
+    session.connect();
+    const press = (times: number): void => { for (let k = 0; k < times; k++) tire.press(hub); };
+    press(20000); // or it would be measured how the language gets going
+    await session.post('HeapProfiler.startSampling', { samplingInterval: 4096, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true });
+    press(20000);
+    const { profile } = await session.post('HeapProfiler.stopSampling');
+    session.disconnect();
+    const sum = (node: typeof profile.head): number => node.selfSize + node.children.reduce((all, child) => all + sum(child), 0);
+    expect(sum(profile.head) / 20000 / tire.n, 'bytes for each piece of outline').toBeLessThan(90);
+  });
+
   it('cannot gain speed from a ledge: what comes back out of the ground is next to nothing of its motion', async () => {
     // joules, of the 71,500 with which it comes
     for (const [height, most] of [[0.1, 50], [0.15, 90], [0.25, 650]] as const) {

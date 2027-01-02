@@ -162,6 +162,8 @@ export class Question {
     this.heard = null;
     if (!lead && this.devices.mayLead(device.board, part)) {
       this.lead = { device, part };
+      const { action } = spot!;
+      this.line.ask(['Let go to use ', { board: device.board, code: part, action }, ' alone. Or hold it and press another button, to use both together.']);
       this.deaf = this.devices.listen(spot!.page.kind as Device['kind'], (next, other) => { this.heard = { device: next, part: other }; });
     } else this.take(device, lead && lead.device.board === device.board && lead.part !== part ? `${lead.part}&${part}` : part);
   }

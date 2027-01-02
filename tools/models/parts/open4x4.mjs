@@ -93,7 +93,7 @@ export default [{
         [mirrors.glass.right, material.mirror_right],
       [weld([...below(), ...tub, ...bumperInFront(), ...behind()]), shiny],
       [lamps, material.headlight], [highLamp(), material.brakelight],
-      [weld(fitted('satin', HEX.badge, laid(sign(0.165), onNose, 0, 0.918, 0.0015), laid([letters(NAMES.model, 0.040, 0.16)], onTail, -0.400, 0.690, 0.0015))), shiny],
+      [weld(fitted('satin', HEX.badge, laid(sign(0.165), onNose, 0, 0.918, 0.0015), laid([letters(NAMES.model, 0.040, 0.16)], onTail, -0.585, 0.683, 0.0015))), shiny],
       [[put(plate(), ...BACK.at, 0, Math.PI), put(plate(), ...FRONT.at)], material.plate],
     ]);
     for (const [name, u] of [['wiper_left', 0.60], ['wiper_right', -0.03]]) {

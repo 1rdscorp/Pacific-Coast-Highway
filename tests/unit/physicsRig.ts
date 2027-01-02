@@ -5,6 +5,7 @@
 import { resolve } from 'node:path';
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { Conditions } from '../../src/conditions/Conditions';
 import { WetRoad } from '../../src/conditions/Wetness';
 import { PHYSICS } from '../../src/config/physics';
@@ -20,11 +21,15 @@ import { Creek } from '../../src/map/trail/Creeks';
 import { layNets } from '../../src/map/trail/layNets';
 import type { PackInfo, TileRef } from '../../src/map/types';
 import { COLLIDES, PhysicsWorld } from '../../src/physics/PhysicsWorld';
+import { RockColliders } from '../../src/physics/RockColliders';
 import { StaticColliders } from '../../src/physics/StaticColliders';
 import { Autopilot } from '../../src/vehicles/Autopilot';
 import { createSedan } from '../../src/vehicles/Sedan';
 import type { Vehicle } from '../../src/vehicles/Vehicle';
 import type { WorldContext } from '../../src/world/context';
+import { rockShape } from '../../src/world/rocks/rockShape';
+import { SHAPES, type Rock } from '../../src/world/rocks/scatter';
+import { trailRocks } from '../../src/world/trails/trailRocks';
 import type { Byway } from '../../src/map/Byway';
 import { features, loadByways, loadRoad, manifest, readBuffer, SECTION_DIR, trailShapes } from './helpers';
 
@@ -34,6 +39,8 @@ export const MPH = 0.44704;
 export const SETUP_MS = 180000;
 /** For tests that drive for a long time. They need 5 to 70 seconds on an idle machine. */
 export const LONG_MS = 600000;
+/** They are made solid a few at a time: after so many updates all of them are. */
+const ROCKS_IN = 30;
 /** Prints a result even when the test passes. */
 export const report = (text: string): void => { process.stdout.write(`\n${text}\n`); };
 export const idle = (): DriveInput => ({ throttle: 0, brake: 0, steer: 0, handbrake: false });
@@ -53,6 +60,12 @@ async function readTiles(info: PackInfo, cells: number): Promise<TileData[]> {
   }));
 }
 
+/** Corners of the solid shape of each rock model. */
+export const rockOutlines = (): Promise<Float32Array[]> => Promise.all(Array.from({ length: SHAPES }, async (_, k) => {
+  const { scene } = await new GLTFLoader().parseAsync(readBuffer(resolve(__dirname, `../../public/models/rocks/rock-${k + 1}.glb`)), '');
+  return Float32Array.from(rockShape(scene, 2).attributes.position!.array);
+}));
+
 /** Stands in for MapSection: the same questions and events, with packs read from disk. */
 export class TestSection {
   readonly events = new Emitter<{ add: TileData; remove: TileData }>();
@@ -65,17 +78,27 @@ export class TestSection {
   private readonly tiles = new Map<string, TileData>();
   private readonly contents = new Map<PackInfo, TileData[]>();
 
-  private constructor(readonly road: RoadPath, readonly byways: readonly Byway[]) {
+  /** The rocks that wheels climb over on the trails. */
+  private stones: Rock[] | null = null;
+
+  private constructor(readonly road: RoadPath, readonly byways: readonly Byway[], private readonly outlines: readonly Float32Array[]) {
     for (const p of this.manifest.terrain.packs) for (const t of p.tiles) this.refs.set(tileKey(t[0], t[1], t[2]), t);
     layNets(this);
   }
 
   /** Reads every pack into memory. `load()` and `stream()` then decide which ones the game can see. */
   static async read(): Promise<TestSection> {
-    const s = new TestSection(await loadRoad(), await loadByways());
+    const s = new TestSection(await loadRoad(), await loadByways(), await rockOutlines());
     for (const p of s.manifest.terrain.packs) s.contents.set(p, await readTiles(p, s.manifest.terrain.cells));
     return s;
   }
+
+  /** The same rocks on trails that lie there in the game, for RockColliders.ts. The loose ones beside the roads are missing. */
+  *near(x: number, z: number, reach: number): Iterable<Rock> {
+    this.stones ??= this.byways.flatMap(({ id, net }) => (net ? this.trails[id]!.obstacles.flatMap((o) => trailRocks(net, o, this.corners, 0)).filter(({ climb }) => climb) : []));
+    for (const r of this.stones) if (Math.hypot(r.x - x, r.z - z) < reach) yield r;
+  }
+  readonly corners = (shape: number): Float32Array => this.outlines[shape]!;
 
   load(...packs: PackInfo[]): this {
     for (const p of packs) {
@@ -138,6 +161,7 @@ function placeholderModel(): THREE.Group {
 
 export class Rig {
   colliders!: StaticColliders;
+  rocks!: RockColliders;
   car!: Vehicle;
   autopilot!: Autopilot;
   /** Called after every physics tick. */
@@ -162,6 +186,7 @@ export class Rig {
     } as unknown as WorldContext;
     const rig = new Rig(section, origin, physics, ctx);
     rig.colliders = new StaticColliders(physics, ctx);
+    rig.rocks = new RockColliders(physics, section);
     rig.car = await make(physics, ctx);
     rig.autopilot = new Autopilot(section.road, rig.car.handling, section.features.guardrails);
     return rig;
@@ -199,6 +224,7 @@ export class Rig {
   putAt(x: number, y: number, z: number, heading: number, speed = 0, behind?: (metres: number) => { x: number; y: number; z: number }): this {
     this.origin.focus(x, z);
     this.car.place(x, y, z, heading, speed, behind);
+    for (let k = 0; k < ROCKS_IN; k++) this.rocks.update(x, z);
     for (let k = 0; k < 2000; k++) {
       const solid = this.colliders.update(x, z);
       this.physics.step();
@@ -216,6 +242,7 @@ export class Rig {
   frame(dt: number, input: DriveInput): void {
     const { physics, car } = this;
     this.colliders.update(this.x, this.z);
+    this.rocks.update(this.x, this.z);
     this.spare = Math.min(this.spare + dt, PHYSICS.world.maxFrameSeconds);
     while (this.spare >= physics.dt) {
       this.spare -= physics.dt;

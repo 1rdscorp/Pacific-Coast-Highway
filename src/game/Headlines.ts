@@ -69,14 +69,14 @@ function hintFor(game: Game, highway: Along, here: Here): string | null {
   const { vehicle, autodrive, autopilot, standstill, trailside, task, input: { stranger } } = game;
   const v = vehicle!;
   if (stranger) return notSetUp(stranger);
-  const trail = !!here.byway?.level;
+  const trail = !!trailside.trail;
   const back = placesOf('reset').length ? trailside.hint ?? `Press {reset} to get back on the ${trail ? 'trail' : 'road'}` : 'No key for getting back on the road. Give it one in the menu, under Change controls.';
   if (v.upset) return `${v.hint ? `${v.hint} ` : ''}${back}`;
   if (autodrive && autopilot!.waits) return waiting(autopilot!);
   if (trailside.hint) return back;
   if (task?.live.hint && !v.hint && !standstill.blocked) return task.live.hint;
   const still = Math.abs(v.speed) < STANDS;
-  if (!here.onRoad && still && !trail) return back; // beside a trail one may have a reason to stop, and Trailside.ts waits a little
+  if (!here.onRoad && still && !trail) return back; // whoever has left a trail may have a reason to stop, and Trailside.ts waits a little
   if (still && !here.byway && ends(highway, game.section!.road.length)) {
     const elsewhere = placesOf('map').length ? 'press {map} to go somewhere else' : 'choose another place on the map';
     return `The road is closed here: ${v.tail > TURNS_ROUND ? '' : 'turn around, or '}${elsewhere}.`;

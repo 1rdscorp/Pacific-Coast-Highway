@@ -56,6 +56,16 @@ describe('hooking it on', () => {
     expect(seen).toEqual([0, undefined, 3, undefined, 0, undefined]);
   });
 
+  it('can be asked whether it would reach something, and is as it was after that', async () => {
+    for (const [anchors, answer] of [[[tree(0, 15)], true], [[tree(0, -15)], false]] as const) {
+      const { w } = await standing(SUV, { anchors });
+      w.rights = true; // as it stays after a vehicle has been put back onto its wheels
+      w.edge.set(0.7, -0.4, 0);
+      expect(w.reaches()).toBe(answer);
+      expect([w.rights, ...w.edge.toArray()]).toEqual([true, 0.7, -0.4, 0]);
+    }
+  });
+
   it('says so when there is nothing, and waits until the vehicle stands', async () => {
     const { t, w } = await standing(SUV, { anchors: [tree(0, -12)] });
     expect(t.car.command('winch')).toBe('Nothing to hook on to within 90 ft ahead');
@@ -267,6 +277,31 @@ describe('the cable', () => {
     }
   });
 
+  it('tells whoever has driven past the tree with his hook on it that the cable holds him, and not to lock an axle', async () => {
+    const { t, w } = await standing(SUV, { anchors: [tree(0, 9)] });
+    t.car.setUp('4L');
+    t.run(1.5);
+    t.car.command('winch');
+    t.input.throttle = 0.6;
+    t.run(9);
+    expect(t.z).toBeGreaterThan(9);
+    expect(Math.abs(t.car.speed)).toBeLessThan(0.5);
+    expect(t.car.winchHolds()).toBe(true);
+    expect(t.said).toEqual(['The cable of the winch holds it back. {winch} lets go.']);
+    t.input.cable = 1;
+    t.run(1);
+    expect(w.holds, 'while it pulls in').toBe(false);
+    t.input.throttle = t.input.cable = 0;
+    t.put();
+    t.car.command('winch');
+    t.input.cable = 1;
+    t.run(3);
+    t.input.cable = 0;
+    t.input.throttle = 0.3;
+    t.run(0.3);
+    expect(w.holds, 'nor while it hangs in front of him').toBe(false);
+  }, 60000);
+
   it('is let go when the vehicle is put somewhere else, and comes off when it drives away', async () => {
     const { t, w } = await standing(SUV, { surface: 'asphalt', anchors: [tree(0, 12)] });
     t.car.command('winch');
@@ -310,10 +345,31 @@ describe('a vehicle on its side or roof', () => {
     }, 60000);
   }
 
-  it('does not pull it further over: a tree on the wrong side is none', async () => {
-    const { t, w } = await standing(SUV, { anchors: [tree(12, 2)] });
-    lay(t, -Math.PI / 2);
-    expect(t.car.command('winch')).toMatch(/^Nothing stands where/);
-    expect(w.anchor).toBeNull();
+  // on the wrong side it would pull it further over, and from close by all of the cable is in before the vehicle is up
+  it.each([['on the wrong side', 12], ['too near', -3.5]] as const)('a tree %s is none: a stake in the ground holds the cable instead', async (_, x) => {
+    for (const [, kind] of KINDS) for (const turned of [-Math.PI / 2, Math.PI]) {
+      const { t, w } = await standing(kind, { anchors: turned === Math.PI ? [] : [tree(x, 1)] });
+      lay(t, turned);
+      expect(t.car.winchReaches()).toBe(true);
+      expect(t.car.command('winch')).toMatch(/^Hooked on to a stake in the ground, \d+ ft\. Hold \{cableIn\} to pull it back onto its wheels\.$/);
+      expect(w.anchor!.what).toBe('stake');
+      if (turned < 0) expect(w.anchor!.x).toBeLessThan(-5);
+      t.input.cable = 1;
+      t.until(() => !w.anchor, 60);
+      t.input.cable = 0;
+      t.run(3);
+      expect(t.car.upset).toBe(false);
+      expect(t.car.wheelsDown).toBe(4);
+    }
+  }, 60000);
+
+  it('but no stake goes into rock or asphalt', async () => {
+    for (const surface of ['rock', 'asphalt'] as const) {
+      const { t, w } = await standing(SUV, { surface });
+      lay(t, Math.PI);
+      expect(t.car.winchReaches()).toBe(false);
+      expect(t.car.command('winch')).toMatch(/^Nothing here holds a winch/);
+      expect(w.anchor).toBeNull();
+    }
   });
 });

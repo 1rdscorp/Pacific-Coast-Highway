@@ -92,7 +92,7 @@ export default [{
   nodes: [
     'cabin', 'cabin_far', 'steering_wheel', 'needle_speed', 'needle_revs', 'needle_fuel', 'needle_coolant',
     'wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr', 'caliper_fl', 'caliper_fr', 'caliper_rl', 'caliper_rr', 'wiper_left', 'wiper_right',
-    'axle_rear', 'spring_fl', 'spring_fr', 'spring_rl', 'spring_rr', 'shock_fl', 'shock_fr', 'shock_rl', 'shock_rr', 'arm_lower_fl', 'arm_lower_fr', 'arm_upper_fl', 'arm_upper_fr', 'winch_hook',
+    'axle_rear', 'spring_fl', 'spring_fr', 'spring_rl', 'spring_rr', 'shock_fl', 'shock_fr', 'shock_rl', 'shock_rr', 'arm_lower_fl', 'arm_lower_fr', 'arm_upper_fl', 'arm_upper_fr', 'winch_hook', 'driver',
   ],
   light: { step: 0.060, shortest: 0.050, far: { step: 0.13, shortest: 0.08 } },
   async build(m) {

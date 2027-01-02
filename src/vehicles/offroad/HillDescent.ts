@@ -6,7 +6,7 @@
  * slide it gives way, because a wheel that is locked neither holds nor steers.
  */
 import { PHYSICS } from '../../config/physics';
-import { clamp } from '../../core/math';
+import { clamp, MPS_TO_MPH } from '../../core/math';
 import type { OffroadDash } from '../Vehicle';
 
 export interface DescentNumbers {
@@ -15,7 +15,6 @@ export interface DescentNumbers {
 }
 
 const { slowest, fastest, gain, builds, most, helps, slows, slides, eases, holds } = PHYSICS.offroad.descent;
-const MPH = 0.44704;
 /** Less than this is a foot that only rests on the pedal. */
 const TOUCH = 0.02;
 
@@ -86,6 +85,6 @@ export class HillDescent {
     const { descent } = this.dash;
     descent.on = this.on;
     descent.holds = this.on && this.brake > holds;
-    descent.mph = this.on ? this.keeps / MPH : 0;
+    descent.mph = this.on ? this.keeps * MPS_TO_MPH : 0;
   }
 }

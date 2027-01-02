@@ -73,11 +73,13 @@ export const SCHOOL = {
 export const TRAIL = {
   /** Being put back on the trail costs so many seconds. */
   putBack: 20,
+  /** The clock starts for whoever passes the sign START no further from the middle of the trail than this, metres: all across the trailhead, which is up to 10 m wide on one side. */
+  start: 15,
   /** A checkpoint counts for whoever passes it on the trail, or no further beside its edge than this, metres. */
   beside: 3,
   /** Further than this between two frames nobody has driven, metres: he has been put there. */
   jump: 20,
-  /** Whoever is so many metres beyond a checkpoint without having passed it is told so. */
+  /** Whoever is so many metres beyond a checkpoint or the start without having passed it is told so. */
   missed: 12,
   /** And whoever has been beside the trail for so many seconds. */
   astray: 4,

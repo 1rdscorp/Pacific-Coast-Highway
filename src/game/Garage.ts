@@ -12,6 +12,7 @@ import { isTruck, VEHICLES, type VehicleChoice, type VehicleId } from '../vehicl
 import type { Vehicle } from '../vehicles/Vehicle';
 import { fordsOf } from './byways';
 import type { Game } from './Game';
+import type { Arrival } from './Whereabouts';
 
 export class Garage {
   private choice: VehicleChoice;
@@ -117,11 +118,13 @@ export class Garage {
     });
     if (this.choice !== choice || this.there === choice.id) next?.dispose(); // the player has changed their mind meanwhile
     else if (next) {
-      const { s, direction, byway } = isTruck(choice.id) ? { ...game.where(), byway: null } : game.whereabouts.place(); // on the smaller roads there is hardly room for that one
+      const place: Arrival = isTruck(choice.id) ? { ...game.where(), byway: null } : game.whereabouts.place(); // on the smaller roads there is hardly room for that one
+      const { s, direction, byway } = place;
+      const pose = isTruck(this.there) ? undefined : place.pose; // on a trail it stands where the other one has stood, because in the middle there may be a rock or a hole
       this.there = choice.id; // at once: whoever has chosen it twice, with another one in between, gets it only once
       await this.bring(next, choice);
       game.shadeVehicle();
-      game.goTo(s, direction, false, undefined, byway);
+      game.goTo(s, direction, false, undefined, byway, pose);
       if (byway?.level) game.vehicle!.setUp?.('4H');
     } else this.choice = VEHICLES.find((v) => v.id === this.there)!;
     return this.there;

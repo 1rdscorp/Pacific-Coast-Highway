@@ -5,10 +5,11 @@
  * Rows cross the trail, columns run along it. In the middle the columns lie at fixed distances, so that a rut keeps its edges; further out they follow the edge of the trail, which may be wide here and narrow
  * there. Their number never changes, so no corner of one row lies on an edge of the next.
  */
+import { lerp, smoothstep } from '../../core/math';
 import type { GroundHeight } from '../../world/road/verge';
 import type { Byway } from '../Byway';
 import type { RoadPoint } from '../RoadPath';
-import { vergeHeight } from '../vergeShape';
+import { LIFT, vergeHeight } from '../vergeShape';
 import type { Relief } from './obstacles';
 import type { TrailRelief } from './relief';
 
@@ -28,6 +29,12 @@ export const SIDE = CORE + OUTER + VERGE.length;
 export const COLUMNS = 2 * SIDE + 1;
 /** The last column dives so far under the land, metres. */
 const DIVE = 0.06;
+/**
+ * Where a trail does not come back to a road, the land is sunk under its end as it is under all of it, and comes up again within two metres. So the net runs straight on there by so many rows. It goes over into the
+ * land on the way, in so many metres, and its last row dives under that.
+ */
+const BEYOND = 12;
+const RUNS_ON = (BEYOND - 1) * ROW;
 /** Grass stands where so much is left of it, as a share. */
 const GRASSY = 0.45;
 /** A piece is made in steps of so many rows by those who have little time. */
@@ -35,13 +42,13 @@ const STEP = 10;
 
 export interface TrailPiece {
   readonly index: number;
-  /** Where it begins, metres along the trail, and how many cells it is long: fewer than ROWS at the end of the trail. */
+  /** Where it begins, metres along the trail, and how many cells it is long: fewer than ROWS in the last piece. */
   readonly s0: number; readonly rows: number;
   /** A place near its middle on the map, from which x and z are counted. */
   readonly origin: { x: number; z: number };
   /** (rows + 1) * COLUMNS corners: place, metres from the middle of the trail, height, and height of the smooth path there. */
   readonly x: Float32Array; readonly z: Float32Array; readonly d: Float32Array; readonly y: Float32Array; readonly plain: Float32Array;
-  readonly rock: Float32Array; readonly loose: Float32Array; readonly worn: Float32Array; readonly leaves: Float32Array; readonly grown: Float32Array;
+  readonly rock: Float32Array; readonly loose: Float32Array; readonly worn: Float32Array; readonly leaves: Float32Array; readonly grown: Float32Array; readonly damp: Float32Array;
   /** Metres beyond the edge, less than 0 on the trail. */
   readonly past: Float32Array;
   /** The land was there when it was made. Else the strip beside it is only a guess. */
@@ -57,22 +64,33 @@ export interface TrailSpot {
   past: number;
 }
 
+/** The strip beside a trail at a place `past` metres beyond the edge: vergeHeight() in vergeShape.ts takes these, and on top of that comes how rough it is. */
+export interface Strip { past: number; inner: number; outer: number; reach: number; rough: number }
+
 /**
  * To the next 1,024th of a metre. The graphics card adds up places from the corner of a tile of land, in 32 bits: with such numbers two pieces on two tiles have their common corners at the same place to the
  * last bit, and no light shines through between them.
  */
 export const snap = (v: number): number => Math.round(v * 1024) / 1024;
 
-const relief: Relief = { high: 0, rock: 0, loose: 0, worn: 0, leaves: 0, grown: 0, grass: 0 };
+const relief: Relief = { high: 0, rock: 0, loose: 0, worn: 0, leaves: 0, grown: 0, damp: 0, grass: 0 };
 const p = {} as RoadPoint;
+const end = {} as RoadPoint;
+const corner = { x: 0, y: 0, z: 0 };
 
 export class TrailGrid {
   private readonly pieces = new Map<number, TrailPiece>();
+  /** Cells from its beginning to its end, and pieces that they make. All who go along the net count with these: with the length of the trail alone, whatever that is, some piece might have no cells. */
+  readonly rows: number;
   readonly count: number;
+  /** Metres from its beginning to its end. */
+  readonly length: number;
 
   /** `land` is the height of the bare ground as it is drawn close to the camera, or null where it has not arrived. */
   constructor(readonly path: Byway, readonly relief: TrailRelief, private readonly land: GroundHeight) {
-    this.count = Math.ceil(path.length / PIECE - 1e-6);
+    this.rows = Math.round(path.length / ROW) + (path.returns ? 0 : BEYOND);
+    this.count = Math.ceil(this.rows / ROWS);
+    this.length = path.returns ? path.length : this.rows * ROW;
   }
 
   /** Makes it if nobody has asked for it yet, which takes two to five milliseconds. */
@@ -88,13 +106,13 @@ export class TrailGrid {
     if (this.pieces.has(index)) return;
     const s0 = index * PIECE;
     const { path } = this;
-    const rows = Math.min(ROWS, Math.round((path.length - s0) / ROW));
+    const rows = Math.min(ROWS, this.rows - index * ROWS);
     const n = (rows + 1) * COLUMNS;
     path.at(s0 + (rows * ROW) / 2, p);
     const numbers = () => new Float32Array(n);
     const piece: TrailPiece = {
       index, s0, rows, origin: { x: Math.round(p.x), z: Math.round(p.z) }, landed: true,
-      x: numbers(), z: numbers(), d: numbers(), y: numbers(), plain: numbers(), rock: numbers(), loose: numbers(), worn: numbers(), leaves: numbers(), grown: numbers(), past: numbers(),
+      x: numbers(), z: numbers(), d: numbers(), y: numbers(), plain: numbers(), rock: numbers(), loose: numbers(), worn: numbers(), leaves: numbers(), grown: numbers(), damp: numbers(), past: numbers(),
     };
     for (let r = 0; r <= rows; r++) {
       this.row(piece, r);
@@ -117,7 +135,8 @@ export class TrailGrid {
   private row(piece: TrailPiece, r: number): void {
     const { path } = this;
     const { verge } = path;
-    const s = Math.min(piece.s0 + r * ROW, path.length);
+    const on = Math.min(piece.s0 + r * ROW, this.length);
+    const s = Math.min(on, path.length), beyondEnd = on - s;
     path.at(s, p);
     const { x, z, tx, tz } = p;
     const least = Math.min(path.edge(s, -1), path.edge(s, 1));
@@ -131,16 +150,21 @@ export class TrailGrid {
         const a = c <= CORE ? c * COLUMN : c <= CORE + OUTER ? core + ((edge - core) * (c - CORE)) / OUTER : edge + beyond;
         const d = side * a;
         const k = r * COLUMNS + SIDE + side * c;
-        const px = snap(x - tz * d), pz = snap(z + tx * d);
-        this.relief.at(s, d, edge, least, relief);
+        let px = snap(x - tz * d), pz = snap(z + tx * d);
+        this.relief.at(on, d, edge, least, relief);
         let high: number;
         if (!beyond) high = path.height(s, d);
         else {
           const ground = this.land(px, pz);
           if (ground === null) piece.landed = false;
           high = vergeHeight(rim, outer, beyond, verge, ground ?? outer);
-          if (c === SIDE) high -= DIVE;
         }
+        if (beyondEnd) {
+          corner.x = px; corner.y = high; corner.z = pz;
+          if (!this.runOn(corner, beyondEnd)) piece.landed = false;
+          ({ x: px, y: high, z: pz } = corner);
+        }
+        if (c === SIDE) high -= DIVE;
         piece.x[k] = px - piece.origin.x;
         piece.z[k] = pz - piece.origin.z;
         piece.d[k] = d;
@@ -151,9 +175,25 @@ export class TrailGrid {
         piece.worn[k] = relief.worn;
         piece.leaves[k] = relief.leaves;
         piece.grown[k] = relief.grown;
+        piece.damp[k] = relief.damp;
         piece.past[k] = a - edge;
+        if (beyondEnd) piece.past[k] = Math.max(a - edge, beyondEnd);
       }
     }
+  }
+
+  /** Moves a corner that lies across the end of the path straight on by so many metres, where its height goes over into that of the land. Returns false if that has not arrived. */
+  runOn(at: { x: number; y: number; z: number }, metres: number, land = this.land): boolean {
+    const { tx, tz } = this.path.at(this.path.length, end);
+    const all = Math.max(metres, RUNS_ON);
+    const there = land(at.x + tx * all, at.z + tz * all);
+    at.x = snap(at.x + tx * metres);
+    at.z = snap(at.z + tz * metres);
+    const here = land(at.x, at.z);
+    if (there === null || here === null) return false;
+    at.y = Math.max(lerp(at.y, there + LIFT, smoothstep(0, RUNS_ON, metres)), here + LIFT); // never under the land, and not down into it where it is still sunk
+    if (metres > this.length - this.path.length - ROW / 2) at.y -= DIVE;
+    return true;
   }
 
   /** Height of the ground where grass has been left standing between the wheel tracks, or null where it has not. Reckoned for the place alone, so that nobody has to make a piece of the net for a blade of grass. */
@@ -163,8 +203,23 @@ export class TrailGrid {
     return grown > GRASSY ? path.height(s, d) + high : null;
   }
 
+  /** For a plant beside the trail: what it takes to know how high the strip lies there on which it stands. False where there is none. Reckoned for the place alone as well. */
+  beside(s: number, d: number, out: Strip): boolean {
+    const { path } = this;
+    const edge = path.edge(s, d);
+    const past = Math.abs(d) - edge;
+    if (past < 0 || past >= path.verge) return false;
+    out.past = past;
+    out.reach = path.verge;
+    out.inner = path.height(s, Math.sign(d) * edge);
+    out.outer = path.value(d < 0 ? 'verge_l' : 'verge_r', s);
+    out.rough = this.relief.at(s, d, edge, Math.min(path.edge(s, -1), path.edge(s, 1)), relief).high;
+    return true;
+  }
+
   /** Height and rise of the net at a place of the trail, and what lies there. Null beyond the net. */
   sample(s: number, d: number, out: TrailSpot): TrailSpot | null {
+    if (s > this.length) return null; // which may be longer than the trail
     const index = Math.min(Math.max(Math.floor(s / PIECE), 0), this.count - 1);
     const piece = this.pieces.get(index) ?? this.piece(index);
     const row = (s - piece.s0) / ROW;

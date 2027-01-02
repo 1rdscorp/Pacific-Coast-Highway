@@ -82,7 +82,9 @@ const parts = (s) => [
   doors(s, { posts: DOORS, low: 0.530 }),
   joint(s, 'top', [[0.738, 0.865], [0.790, 0.960, 0.1], [0.812, 1.25], [0.815, 1.5], [0.812, 1.75], [0.803, 1.98], [0.798, 2.079]]),
   joint(s, 'nose', [[-0.1, 1.104], [0.5, 1.103], [0.797, 1.101]]),
-  joint(s, 'tail', [[-0.1, 0.835], [0.63, 0.835, 0.04], [0.672, 0.92], [0.672, 1.1], [0.672, 1.256, 0.02], [-0.1, 1.260]]), // the tailgate ends below the window, which slides down into it
+  // the tailgate is one piece with its window, which does not open by itself: the joint leads over the lamp, up beside the glass and across under the lip of the roof
+  joint(s, 'tail', [[-0.1, 0.835], [0.63, 0.835, 0.04], [0.672, 0.92], [0.672, 1.1], [0.672, 1.252, 0.018], [0.748, 1.254, 0.012], [0.750, 1.34]]),
+  joint(s, 'back', [[0.748, 1.20], [0.752, 1.36], [0.745, 1.50], [0.722, 1.62], [0.700, 1.70, 0.02], [0.655, 1.736, 0.02], [-0.1, 1.742]]),
   joint(s, 'side', [[-1.50, 1.055], [-1.50, 0.985], [-1.66, 0.985], [-1.66, 1.055], [-1.50, 1.055]].map(([z, y], k) => [z, y, k ? 0.02 : 0])),
 ];
 

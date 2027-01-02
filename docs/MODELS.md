@@ -120,7 +120,7 @@ The solid shape that hits guardrails and rolls over follows `size`. If your car 
 ## The 4x4s
 
 The SUV is `vehicles/suv.glb`, and the 4x4 without a roof `vehicles/open4x4.glb`. What [Cars](#cars) says about place, wheels, cabin, lamps, windows, wipers and
-mirrors goes for both. What is different:
+mirrors goes for both. Before you change their looks, read [what they stay away from](notes/names.md#the-shapes-of-the-two-4x4s), so that they do not come to look like a real make. What is different:
 
 **What the wheels hang on.** A wheel of a 4x4 goes up and down by a foot, and one can see what holds it. So that moves too. All of these objects are
 optional. Model them as they are while the vehicle stands on level ground.
@@ -132,7 +132,7 @@ optional. Model them as they are while the vehicle stands on level ground.
 | `shock_fl`, `shock_fr`, `shock_rl`, `shock_rr` | A shock absorber, in the same way. Make it of two pieces: a tube at the one end, and a rod that begins inside the tube and ends at the other one. Then the rod slides out of the tube as in a real one |
 | `arm_fl` and so on, also with a word of yours such as `arm_upper_fl` | Arms and tie rods between the body and one wheel. The end nearer to the middle of the vehicle stays, and the outer one goes up and down with the wheel |
 | `link_` and a word of yours, such as `link_shaft_rear` | Links and drive shafts between the body and a beam. The end that is nearer to a beam goes with it, and the other one stays |
-| `driver` | Somebody at the wheel. Everybody sees him but the player in the driver's seat. He may not hang on `cabin` |
+| `driver` | Somebody at the wheel. Everybody sees him but the player in the driver's seat. He may not hang on `cabin`. Under a roof his material has to be called `interior` or `interior_` and a word of yours, or he sits there in bright sunlight: see [Inside a cabin](#inside-a-cabin) |
 | `winch_hook` | The hook as it hangs in front of the winch. It goes away while the cable is out |
 
 Nobody has to say where the ends of a part are: the game finds them by its shape. A piece that reaches from one end to the other is stretched a little. A
@@ -452,6 +452,9 @@ The game finds the lamps of a vehicle by these materials. It takes from the mode
 faces of a lens must look the way that the lamp shines. The rest it knows: how bright each kind is, and when it is lit. How strongly the material glows
 in Blender does not matter.
 
+- Headlights shine straight ahead, and tail, brake and reverse lamps straight back, even if their glass goes round the corner of the body. Only the part of it counts that looks that way, so give each of them
+  at least 10 square inches there. The high brake lamp should have less of it than each of the other two, or it outshines them.
+- A thin line of light across the nose glows, but is no headlight: what has the material `headlight` less than 45 cm from the middle dazzles nobody while there are others further out.
 - The light on the road comes from the largest `headlight` on the left and the largest one on the right. Smaller ones, such as fog lamps in the
   bumper, only glow. A model without any lights the road all the same, from the usual places.
 - The same goes for the red light of `taillight` and `brakelight` on the road behind, and for `reverselight`: the largest on each side counts. A lamp that goes
@@ -510,7 +513,7 @@ The open 4x4 has the folder `open4x4`:
 | `front.mjs`, `rear.mjs`, `mirrors.mjs` | Bumper with the winch; bumper, spare wheel and the high brake lamp; the three mirrors, which turn by themselves to fit `views` in `src/config/physics.ts` |
 | `chassis.mjs`, `axles.mjs`, `wheel.mjs` | Frame, steel plates, housings of the wheels and the plastic round the arches; axles, springs, shock absorbers, arms and brakes; tires and rims |
 | `cabin` | The inside, a file for each part, with places and colors in `plan.mjs` |
-| `driver.mjs` | The person at the wheel, whom the game shows in every view but the one from the seat |
+| `driver.mjs` | The person at the wheel, whom the game shows in every view but the one from the seat: clothes and place. `shared/driver.mjs` draws him |
 
 Its model name and license plate are at the top of `parts/open4x4.mjs`. If you change how far its wheels move, `npm test -- open4x4Model` tells whether they still have room.
 
@@ -522,7 +525,7 @@ The SUV has the folder `suv`:
 | `body.mjs` | What is cut into the bodywork: windows, lamps, grille, bumpers, doors and joints |
 | `bolted.mjs`, `badges.mjs` | Flares, rack, mirrors, handles, the steel in the front bumper with the winch and its hook, tow loops; the sign of the maker, the names and the license plate |
 | `underbody.mjs`, `axles.mjs`, `wheel.mjs` | Linings of the arches, floor, frame, steel plates, exhaust and spare wheel; axle, springs, shock absorbers and arms; tires, rims and brakes |
-| `cabin` | The inside, a file for each part, with places and colors in `plan.mjs` |
+| `cabin` | The inside, a file for each part, with places and colors in `plan.mjs`, and the person at the wheel in `driver.mjs` |
 
 Its color is at the top of `parts/suv.mjs`, and those of what is bolted to it in `finish.mjs`. `npm test -- suvModel` tells whether its wheels have room, whether rocks reach the bodywork before the wheels, and whether
 the driver sees the dials.
@@ -599,7 +602,7 @@ Everything else, from bridges to plants, is drawn by the other files in `parts`.
 | `signs/post.glb` | Timber sign post, 89 mm square and 1 m tall from y = 0. Stretched to the height needed. | `post` |
 | `signs/postmile.glb` | Caltrans-style postmile paddle: narrow plate on a slim steel post. The plate is 1 x 1 m and is stretched; the post is 1 m tall. | `face`, `post` |
 | `vehicles/supercar.glb` | The supercar: Lindenmoor Pratincole, 4.32 m long, with the driver in the middle. Front faces +Z, ground at y = 0, origin half way between the axles. See [Cars](#cars). | `cabin`, `cabin_far`, `steering_wheel`, `needle_speed`, `needle_revs`, `needle_fuel`, `needle_coolant`, `needle_oil`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr`, `caliper_fl`, `caliper_fr`, `caliper_rl`, `caliper_rr`, `wiper_middle` |
-| `vehicles/suv.glb` | The SUV: Stavelock Crossbill, a mid-size 4x4 on a frame, 4.93 m long with its tow loops. Front faces +Z, ground at y = 0, origin half way between the axles. See [The 4x4s](#the-4x4s). | `cabin`, `cabin_far`, `steering_wheel`, `needle_speed`, `needle_revs`, `needle_fuel`, `needle_coolant`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr`, `caliper_fl`, `caliper_fr`, `caliper_rl`, `caliper_rr`, `wiper_left`, `wiper_right`, `axle_rear`, `spring_fl`, `spring_fr`, `spring_rl`, `spring_rr`, `shock_fl`, `shock_fr`, `shock_rl`, `shock_rr`, `arm_lower_fl`, `arm_lower_fr`, `arm_upper_fl`, `arm_upper_fr`, `winch_hook` |
+| `vehicles/suv.glb` | The SUV: Stavelock Crossbill, a mid-size 4x4 on a frame, 4.93 m long with its tow loops. Front faces +Z, ground at y = 0, origin half way between the axles. See [The 4x4s](#the-4x4s). | `cabin`, `cabin_far`, `steering_wheel`, `needle_speed`, `needle_revs`, `needle_fuel`, `needle_coolant`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr`, `caliper_fl`, `caliper_fr`, `caliper_rl`, `caliper_rr`, `wiper_left`, `wiper_right`, `axle_rear`, `spring_fl`, `spring_fr`, `spring_rl`, `spring_rr`, `shock_fl`, `shock_fr`, `shock_rl`, `shock_rr`, `arm_lower_fl`, `arm_lower_fr`, `arm_upper_fl`, `arm_upper_fr`, `winch_hook`, `driver` |
 | `vehicles/tractor.glb` | The truck: Harraven Homeward, a sleeper-cab tractor 8.65 m long. Front faces +Z, ground at y = 0, origin under the kingpin of the trailer, 5.61 m behind the front axle. See [The truck](#the-truck). | `cabin`, `cabin_far`, `steering_wheel`, `needle_speed`, `needle_revs`, `needle_fuel`, `needle_coolant`, `needle_oil`, `needle_boost`, `needle_air_front`, `needle_air_rear`, `needle_braking`, `fifth_wheel`, `lines_cab`, `lines_hook`, `wiper_left`, `wiper_right`, `wheel_fl`, `wheel_fr`, `wheel_ml`, `wheel_mr`, `wheel_rl`, `wheel_rr` |
 | `traffic/hatch.glb` | Merrowby Dunlin, a compact hatchback, 4.40 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic). | `lod0`, `lod1`, `lod2`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` |
 | `traffic/sedan2.glb` | Tarnwick Godwit, a fastback sedan, 4.72 m long. Front faces +Z, ground at y = 0, origin half way between the first and the last axle. See [Traffic](#traffic). | `lod0`, `lod1`, `lod2`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` |

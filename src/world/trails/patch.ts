@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import type { TileData } from '../../map/MapSection';
 import { AROUND } from '../../map/openness';
 import { cullByBox } from '../inView';
+import { noFarShadow } from '../rocks/farShadows';
 import { makeGroundMaterial, makeGroundShadowMaterial, makeTileUniforms, type TileUniforms } from '../terrain/TerrainMaterial';
 import type { TileStyle } from '../terrain/TileView';
 
@@ -35,23 +36,27 @@ export const blankPatch = (tile: TileData, corners: number, index: Uint16Array):
   sky: new Uint8Array(corners * 4), skyline: new Uint8Array(corners * AROUND),
 });
 
-/** How far the copy that throws the shadow is sunk into the ground, metres, or every pebble would shade itself. */
-const SINK = 0.03;
+/**
+ * How far the copy that throws the shadow is sunk into the ground, in pixels of the shadow picture as they would be if that covered its whole reach. With less of it a side slope in the sun has fine stripes of
+ * its own shade, and with more the ruts have none.
+ */
+const SINK = 0.5;
 
 export interface PatchStyle {
   /** From so many metres on it turns into its second height, and is done after so many more. */
   morph: { from: number; over: number };
-  shadow: boolean;
+  /** The shadow picture that it is drawn into: pixels along one side, and how far it reaches, metres. */
+  shadows: { mapSize: number; distance: number } | null;
   /** It lies on the shoulder of a road like a sheet of paper, and would flicker through that. */
   onTop: boolean;
 }
 
 /** `land` is what belongs to the tile under it (Terrain.uniformsOf). */
-export function patchMesh(patch: Patch, land: TileUniforms, { kind, uniforms }: TileStyle, { morph, shadow, onTop }: PatchStyle): THREE.Mesh {
+export function patchMesh(patch: Patch, land: TileUniforms, { kind, uniforms }: TileStyle, { morph, shadows, onTop }: PatchStyle): THREE.Mesh {
   const { tile: { x0, z0, size }, low, high } = patch;
   const own = { ...makeTileUniforms(), uPhoto: land.uPhoto, uPhotoArea: land.uPhotoArea, uKinds: land.uKinds };
   own.uSize.value = size;
-  own.uSink.value = SINK;
+  if (shadows) own.uSink.value = (SINK * shadows.distance) / shadows.mapSize;
   own.uMorph.value.set(morph.from, 1 / morph.over);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(patch.position, 3));
@@ -79,8 +84,9 @@ export function patchMesh(patch: Patch, land: TileUniforms, { kind, uniforms }: 
   const mesh = new THREE.Mesh(g, material);
   cullByBox(mesh, box);
   mesh.receiveShadow = true;
-  if (shadow) {
+  if (shadows) {
     mesh.castShadow = true;
+    noFarShadow(mesh);
     material.shadowSide = THREE.DoubleSide; // as for the tiles around the camera
     mesh.customDepthMaterial = makeGroundShadowMaterial(uniforms, own);
   }

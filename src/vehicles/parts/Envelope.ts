@@ -210,7 +210,7 @@ export class Envelope {
     }
     // The nearer one ends here, and the other lies behind it. If nothing better is found, half way between the two spokes.
     const mine = g > 0;
-    const [one, other] = mine ? [l, next] : [next, l];
+    const one = mine ? l : next, other = mine ? next : l;
     let a = l.ok ? halfway(l, next, least) : 0;
     let b = next.ok ? halfway(next, l, least) : 0;
     // does that end lie within the tyre? The surface may come closer to the hub between the two spokes than where its own has met it
@@ -218,9 +218,12 @@ export class Envelope {
       const way = mine ? 1 : -1;
       if (this.edge(one, other, way)) {
         // the ray along the surface has met the edge here; seen from this fan it is where the two planes cross, if they do so near by
-        const [f, d] = [found.sub(middle).dot(ahead), found.dot(down)];
+        const f = found.sub(middle).dot(ahead), d = found.dot(down);
         corner(one, hidden);
-        if (Math.hypot(cross.f - f, cross.d - d) > NEAR) [cross.f, cross.d] = [f, d];
+        if (Math.hypot(cross.f - f, cross.d - d) > NEAR) {
+          cross.f = f;
+          cross.d = d;
+        }
       } else {
         const at = mine ? a : b;
         place(one, Number.isFinite(at) ? at : way * REACH * radius);
@@ -238,7 +241,7 @@ export class Envelope {
       if (other.ok && crosses(other, hidden)) {
         // the foot of that face, where the other piece begins: behind the edge, and before the place that the other spoke has met
         corner(other, hidden);
-        const [low, at, met] = [along(hidden), along(other), reaches(other, other.sine, other.cosine)];
+        const low = along(hidden), at = along(other), met = reaches(other, other.sine, other.cosine);
         const inside = cross.f * l.cosine > cross.d * l.sine && next.sine * cross.d > next.cosine * cross.f; // between the two spokes
         if (inside && Math.hypot(cross.f, cross.d) > least && (low - turn) * way > 0 && (met - at) * way > 0) {
           foot = low;
@@ -307,8 +310,8 @@ export class Envelope {
     const { kept, radius } = this;
     if (!(b > a) || this.n >= MOST || l.away > radius * REACH * l.c) return;
     const o = this.n++ * SIZE;
-    const [f, d] = [-l.d / l.c, l.f / l.c]; // along the outline, towards the next spoke
-    const [x, y, z] = [ahead.x * f + down.x * d, ahead.y * f + down.y * d, ahead.z * f + down.z * d];
+    const f = -l.d / l.c, d = l.f / l.c; // along the outline, towards the next spoke
+    const x = ahead.x * f + down.x * d, y = ahead.y * f + down.y * d, z = ahead.z * f + down.z * d;
     kept[o] = l.x; kept[o + 1] = l.y; kept[o + 2] = l.z;
     kept[o + 3] = x; kept[o + 4] = y; kept[o + 5] = z;
     kept[o + 6] = l.x * middle.x + l.y * middle.y + l.z * middle.z - l.away;
@@ -317,15 +320,15 @@ export class Envelope {
     kept[o + 9] = l.c; kept[o + 10] = this.fan;
   }
 
-  /** What the outline does to a tyre whose hub is here, from the same zero as in `look`. In every small step. */
+  /** What the outline does to a tyre whose hub is here, from the same zero as in `look`. In every small step, so without a list that would be thrown away at once. */
   press(hub: Vector3): void {
     const { kept, radius, width, left, normal: n, numbers: { rim } } = this;
-    let [px, py, pz, aside, total] = [0, 0, 0, 0, 0];
+    let px = 0, py = 0, pz = 0, aside = 0, total = 0;
     this.bang = 0;
     for (let i = 0, o = 0; i < this.n; i++, o += SIZE) {
-      const [beside, counts] = FANS[kept[o + 10]!]!;
-      const s = (beside * width) / 2;
-      const [x, y, z] = [hub.x + left.x * s, hub.y + left.y * s, hub.z + left.z * s];
+      const fan = FANS[kept[o + 10]!]!;
+      const s = (fan[0] * width) / 2;
+      const x = hub.x + left.x * s, y = hub.y + left.y * s, z = hub.z + left.z * s;
       const c = kept[o + 9]!;
       const away = (kept[o]! * x + kept[o + 1]! * y + kept[o + 2]! * z - kept[o + 6]!) / c;
       const a2 = radius * radius - away * away;
@@ -336,7 +339,7 @@ export class Envelope {
       const b = Math.min(half, kept[o + 8]! - at);
       if (b <= a) continue;
       // pressure along the chord: half of (radius^2 - distance^2)
-      const push = (counts * (a2 * (b - a) - (b * b * b - a * a * a) / 3)) / 2;
+      const push = (fan[1] * (a2 * (b - a) - (b * b * b - a * a * a) / 3)) / 2;
       // in the plane of the wheel, and to the side as much as the ground leans that way; but what is steep is narrower than the part of the tyre that this fan stands for
       const leans = kept[o]! * left.x + kept[o + 1]! * left.y + kept[o + 2]! * left.z;
       const side = push * (clamp(leans / c, -STEEPEST, STEEPEST) - leans / c);
@@ -393,7 +396,7 @@ function corner(a: Line, b: Line): void {
 }
 /** Makes that the place so far along a line. */
 function place(l: Line, at: number): void {
-  const [away, c2] = [l.away / (l.c * l.c), at / l.c];
+  const away = l.away / (l.c * l.c), c2 = at / l.c;
   cross.f = -l.f * away - l.d * c2;
   cross.d = -l.d * away + l.f * c2;
 }

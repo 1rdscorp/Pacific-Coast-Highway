@@ -19,12 +19,13 @@ Coast Road to north of Garrapata Creek Bridge without giving mileposts, so its e
 
 ## The signs of the trails
 
-Trails are for 4x4s only, and say so. Their signs are drawn in `src/world/trails/trailFaces.ts`, and where they stand is written by hand in the map: `trails.json` has the guide signs (`turnoffs`) and the board
+Trails are for 4x4s only, and say so. Their signs are drawn in `src/world/trails/trailFaces.ts`, and where they stand is written by hand in the map: `trails.json` has the guide signs (`turnoffs`), the arrows at the mouth (`corners`) and the board
 (`board`), and START, FINISH and the checkpoints go by `from`, `to` and `checkpoints` of the same trail in `course.json`.
 
 | Sign | What it looks like |
 |---|---|
 | Guide signs on the highway and the Old Coast Road | White on brown, as for parks: the name, an arrow, the symbol for how difficult it is, and below it 4x4 ONLY |
+| An arrow at each corner of the mouth, for those who come from there | White on brown: the symbol and the arrow, nothing to read |
 | The board, between the place where one lets air out of the tires and START | Painted planks on two posts: name, symbol, EASY, MEDIUM or DIFFICULT, miles, the `blurb` of the trail, and what it takes |
 | START and FINISH | A brown plate on either side of the trail. The clock starts and stops between them |
 | Checkpoints | Two slim posts of plastic with the number, the symbol and a yellow band |

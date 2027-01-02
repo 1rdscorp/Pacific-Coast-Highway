@@ -12,11 +12,13 @@ export const CLEAR = 0.4;
 const READ_FROM = { board: 12, run: 14, marker: 11 } as const;
 
 /** From so many metres before it on, and every so many metres, somebody shall see what stands beside a trail, or beside a road; and his eyes are so high above that. */
-const SEEN = { trail: { from: 12, every: 3, eyes: 1.5 }, road: { from: 42, every: 7, eyes: 1.15 } } as const;
+const SEEN = { trail: { from: 12, every: 3, eyes: 1.5 }, road: { from: 42, every: 7, eyes: 1.15 }, mouth: { from: 45, every: 3, eyes: 1.15 } } as const;
+/** Whoever comes along the highway shall see where a trail leaves it: the ground so far along that, metres. A sight is a sign, whose lower edge is this high. */
+const MOUTH = { along: 10, sign: 0.6 };
 /** Half a lane: on that side of the middle of a road he comes, metres. */
 const LANE = 1.8;
 
-export type SignKind = 'turnoff' | 'board' | 'start' | 'finish' | 'marker';
+export type SignKind = 'turnoff' | 'corner' | 'board' | 'start' | 'finish' | 'marker';
 export interface SignPlace {
   kind: SignKind;
   trail: Byway;
@@ -58,9 +60,9 @@ export function signPlaces({ road, byways, trails, course }: Map): SignPlace[] {
   return byways.filter((b) => b.kind === 'trail').flatMap((trail) => {
     const out: SignPlace[] = [];
     const shape = trails[trail.id];
-    for (const { road: id, s, d, face, turn } of shape?.turnoffs ?? []) {
+    for (const [kind, signs] of [['turnoff', shape?.turnoffs], ['corner', shape?.corners]] as const) for (const { road: id, s, d, face, turn } of signs ?? []) {
       const along = id ? byways.find((b) => b.id === id) : road;
-      if (along) out.push({ ...stand('turnoff', trail, along, s, d, face), turn });
+      if (along) out.push({ ...stand(kind, trail, along, s, d, face), turn });
     }
     if (shape?.board) out.push(beside('board', trail, shape.board.s, shape.board.d, READ_FROM.board));
     const run = course.trails?.find(({ id }) => id === trail.id);
@@ -72,10 +74,10 @@ export function signPlaces({ road, byways, trails, course }: Map): SignPlace[] {
   });
 }
 
-/** The same signs, and the posts for the winch, for the plants: nothing shall grow up in front of them. */
+/** The same signs, the posts for the winch, and the mouths of the trails, for the plants: nothing shall grow up in front of them. */
 export function trailSights(map: Map): Sight[] {
-  const seen = (road: RoadPath, { x, y, z }: { x: number; y: number; z: number }, s: number, coming: 1 | -1, own: boolean): Sight => {
-    const { from, every, eyes } = SEEN[own ? 'trail' : 'road'];
+  const seen = (road: RoadPath, { x, y, z }: { x: number; y: number; z: number }, s: number, coming: 1 | -1, own: boolean, how: keyof typeof SEEN = own ? 'trail' : 'road'): Sight => {
+    const { from, every, eyes } = SEEN[how];
     return {
       x, z, foot: y, eyes: Array.from({ length: from / every }, (_, k) => {
         const at = road.offset(s - coming * (k + 1) * every, own ? 0 : coming * LANE);
@@ -84,5 +86,11 @@ export function trailSights(map: Map): Sight[] {
     };
   };
   const posts = map.byways.flatMap((trail) => (map.trails[trail.id]?.posts ?? []).map(({ s, d }) => seen(trail, trail.offset(s, d), s, 1, true)));
-  return [...signPlaces(map).map((p) => seen(p.road, p, p.s, p.road === p.trail || p.d > 0 ? 1 : -1, p.road === p.trail)), ...posts];
+  const { road } = map;
+  const mouths = map.byways.filter((b) => b.kind === 'trail' && b.joins).flatMap((trail) => (trail.returns ? [0, trail.length] : [0]).flatMap((end) => {
+    const { x, z } = trail.at(end), { s } = road.nearest(x, z);
+    const { y, ...place } = trail.offset(Math.abs(end - MOUTH.along), 0);
+    return ([1, -1] as const).map((coming) => seen(road, { ...place, y: y - MOUTH.sign }, s, coming, false, 'mouth'));
+  }));
+  return [...mouths, ...signPlaces(map).map((p) => seen(p.road, p, p.s, p.road === p.trail || p.d > 0 ? 1 : -1, p.road === p.trail)), ...posts];
 }

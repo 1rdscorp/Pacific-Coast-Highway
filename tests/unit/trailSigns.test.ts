@@ -29,7 +29,7 @@ const trails = () => section.byways.filter((b) => b.kind === 'trail');
 const roads = (): RoadPath[] => [section.road, ...section.byways];
 const plate = (width: number, height: number): Plate => ({ key: '', shape: 'rect', width, height, edge: '' });
 /** Width of its plates, metres. */
-const WIDE: Record<SignPlace['kind'], number> = { turnoff: 2.6, board: 1.52, start: 0.76, finish: 0.76, marker: 0.13 };
+const WIDE: Record<SignPlace['kind'], number> = { turnoff: 2.6, corner: 0.98, board: 1.52, start: 0.76, finish: 0.76, marker: 0.13 };
 /** Both ends of its plates and the middle. */
 const ends = (p: SignPlace) => {
   const { x, z, yaw } = p.kind === 'marker' ? p : trailLayout(p, [plate(WIDE[p.kind], 1)], 1, p.kind === 'board');
@@ -45,6 +45,7 @@ describe('the signs of the trails', () => {
       const { checkpoints } = COURSE.trails!.find(({ id }) => id === trail.id)!;
       expect([count('board'), count('start'), count('finish'), count('marker')], trail.id).toEqual([1, 2, 2, 2 * checkpoints.length]);
       expect(own.filter((p) => p.kind === 'turnoff' && p.road === section.road).length, trail.id).toBeGreaterThanOrEqual(2);
+      expect(count('corner'), trail.id).toBe(2);
       checkpoints.forEach(({ s }, k) => expect(own.filter((p) => p.number === k + 1).map((p) => p.s)).toEqual([s, s]));
     }
   });
@@ -84,12 +85,14 @@ describe('the signs of the trails', () => {
     for (const p of places) {
       const { road, s, d, yaw, kind, turn } = p;
       // where he is some seconds before he gets there
-      const coming = kind !== 'turnoff' || turnsFrom(p) > 0 ? 1 : -1;
-      const before = road.offset(s - coming * (kind === 'turnoff' ? 40 : 12), kind === 'turnoff' ? coming * 1.8 : 0);
+      const guide = kind === 'turnoff' || kind === 'corner';
+      const coming = !guide || turnsFrom(p) > 0 ? 1 : -1;
+      const before = road.offset(s - coming * (guide ? 40 : 12), guide ? coming * 1.8 : 0);
       const to = new THREE.Vector2(before.x - p.x, before.z - p.z).normalize();
       expect(to.dot(new THREE.Vector2(Math.sin(yaw), Math.cos(yaw))), `${kind} of ${p.trail.id} at ${s}, ${d.toFixed(1)}`).toBeGreaterThan(0.85);
-      if (kind !== 'turnoff') continue;
+      if (!guide) continue;
       // and the arrow points to the side on which the trail leaves, or the road that leads to it
+      if (kind === 'corner') expect(Math.abs(road.nearest(p.trail.at(0).x, p.trail.at(0).z).s - s), `an arrow near the mouth of ${p.trail.id}`).toBeLessThan(16);
       const leaves = road === section.road && p.trail.id === 'steelhead-crossing' ? section.byways.find(({ id }) => id === 'old-coast-road')! : p.trail;
       const there = [0, leaves.length].map((end) => leaves.at(Math.abs(end - 20))).map(({ x, z }) => road.locate(x, z, 60)).filter((at) => at && Math.abs(at.s - s) < 300);
       expect(there.length, `near ${s}`).toBeGreaterThan(0);
@@ -109,6 +112,22 @@ describe('the signs of the trails', () => {
     }
   });
 
+  it('let one see from the highway where a trail leaves it: no bush grows in between', () => {
+    const [keepout, signs] = [trailSights(section), []].map((sights) => new Keepout(section.road, section.features, section.byways, section.creeks, sights)) as [Keepout, Keepout];
+    let mouths = 0;
+    for (const trail of section.byways.filter((b) => b.kind === 'trail' && b.joins)) for (const end of trail.returns ? [0, trail.length] : [0]) {
+      const there = trail.offset(Math.abs(end - 10), 0), { s } = section.road.nearest(trail.at(end).x, trail.at(end).z);
+      for (const coming of [1, -1]) for (const before of [15, 27, 39]) {
+        const eye = section.road.offset(s - coming * before, coming * 1.8);
+        const [x, y, z] = [(eye.x + there.x) / 2, (eye.y + there.y) / 2, (eye.z + there.z) / 2];
+        for (const k of [keepout, signs]) k.enter(x - 16, z - 16, 32);
+        expect(keepout.blocks(x, y, z, 0.5, 1.5), `${trail.id} at ${s.toFixed(0)}, ${before} m before`).toBe(true);
+        mouths += Number(!signs.blocks(x, y, z, 0.5, 1.5));
+      }
+    }
+    expect(mouths).toBeGreaterThan(6);
+  });
+
   it('stand on the ground, as soon as that has arrived', async () => {
     for (const p of places) {
       const [i, j] = [Math.floor(p.x / CELLS), Math.floor(p.z / CELLS)];
@@ -120,8 +139,8 @@ describe('the signs of the trails', () => {
     }
   }, 120000);
 });
-/** Which way those drive who read a guide sign: on the right side of the road along it, 1, on the left back, -1. */
-const turnsFrom = ({ d }: SignPlace): number => Math.sign(d);
+/** Which way those drive who read a guide sign: on the right side of the road along it, 1, on the left back, -1. An arrow at the corner stands on the side of the trail, and the map says for whom. */
+const turnsFrom = ({ kind, trail, s, d }: SignPlace): number => (kind === 'corner' ? section.trails[trail.id]!.corners!.find((c) => c.s === s && c.d === d)!.face : Math.sign(d));
 
 describe('one of them', () => {
   const copies = (): SignCopies => ({ panels: new Copies(), diamonds: new Copies(), paddles: new Copies(), posts: new Copies(), rods: new Copies(), splinters: new Copies() });

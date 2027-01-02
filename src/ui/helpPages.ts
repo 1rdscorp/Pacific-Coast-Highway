@@ -1,5 +1,7 @@
 /** What the help panel says, page by page: every key, what the dashboard shows, how to handle the truck, how to drive in rain, in fog and at night, and how to get along with the others. */
 import { STARS, TRAIL } from '../config/modes';
+import { PHYSICS } from '../config/physics';
+import { DOWNHILL, LOCK, TIRE } from '../vehicles/cockpit/TrailDisplay';
 import { allDark, type Dash, type OffroadDash } from '../vehicles/Vehicle';
 import { DIFFICULTY, difficultySign } from './difficulty';
 import { drawing, el } from './dom';
@@ -23,15 +25,16 @@ const EXAMPLE: Dash = {
 };
 /** A 4x4 that crawls down a steep place, leaning to one side. */
 const FOUR: OffroadDash = {
-  shape: 'suv', drive: '4L', shifting: false, rearLocked: true, frontLocked: false, locking: false, descent: { on: true, holds: true, mph: 3 }, tires: { set: 'trail', psi: 18, changing: false },
+  shape: 'suv', drive: '4L', shifting: false, rearLocked: true, frontLocked: false, locking: false, descent: { on: true, holds: true, mph: 3 }, tires: { set: 'trail', psi: PHYSICS.suv.offroad.pressure.psi.trail, changing: false },
   swayBar: null, winch: { hooked: false, feet: 0, turns: null, load: 0 }, pitch: -0.3, roll: 0.17, marks: { pitch: [0.44, 0.61], roll: [0.44, 0.56] },
 };
-/** The rows of its gauges. */
-const SWITCHES: [name: string, says: string][] = [
+type Term = [name: string, says: string, sign?: string];
+/** The rows of its gauges, and the signs that stand for them on the display in the cabin. */
+const SWITCHES: Term[] = [
   ['Drive', '2H for the highway, 4H for dirt, 4L to crawl.'],
-  ['Lockers', 'Both wheels of an axle turn together, also when one is in the air.'],
-  ['Descent', 'Keeps this speed downhill by itself.'],
-  ['Tires', 'Softer is better on rock and sand, and worse on the road.'],
+  ['Lockers', 'Both wheels of an axle turn together, also when one is in the air. Only in 4L.', LOCK],
+  ['Descent', 'Keeps this speed downhill by itself. Only in 4L.', DOWNHILL],
+  ['Tires', 'Soft for rock and sand, full for the road.', TIRE],
 ];
 const SELECTOR: [letter: string, means: string][] = [
   ['P', 'Parked'], ['R', 'Reverse'], ['D', 'Drive, with the gear it is in'], ['M', 'You shift by hand'],
@@ -103,8 +106,9 @@ const stops = (): HTMLElement => {
     el('thead', {}, el('tr', {}, el('th', { scope: 'col' }, 'From 60 mph'), el('th', { scope: 'col' }, 'Dry'), el('th', { scope: 'col' }, 'Wet'))),
     el('tbody', {}, ...STOPS.map(([vehicle, dry, wet]) => el('tr', {}, el('th', { scope: 'row' }, vehicle), cell(dry), cell(wet)))));
 };
-const terms = (list: [string, string][], kind: string): HTMLElement =>
-  el('dl', { class: kind }, ...list.map(([term, says]) => el('div', {}, el('dt', {}, term), el('dd', {}, says))));
+const terms = (list: Term[], kind: string): HTMLElement =>
+  el('dl', { class: kind }, ...list.map(([term, says, sign]) => el('div', {},
+    el('dt', {}, term, sign ? drawing(`<svg viewBox="0 0 24 24" aria-hidden="true">${sign}</svg>`) : null), el('dd', {}, says))));
 
 /** The keys of one group, as they are now. */
 const keysIn = (title: string): HTMLElement => new ControlsList(() => allControls().find((group) => group.title === title)!.rows).node;
@@ -179,24 +183,28 @@ export function helpPages(attribution: string[], change: () => void): Page[] {
         section('Before you turn off',
           steps('Shift to 4H. Where it gets steep, stop and go on to 4L.', 'Let some air out of the tires. Fill them again for the highway.')),
         section('Rocks and ledges',
-          steps('Use 4L, and the lockers.', 'Put a tire on the rock, not the middle of the vehicle.', 'Hold the gas steadily, slower than a walk. In 4L a light foot holds the speed by itself.')),
+          steps('Stop, shift to 4L, then use the lockers.', 'Put a tire on the rock, not the middle of the vehicle.', 'Hold the gas steadily, slower than a walk. In 4L a light foot holds the speed by itself.')),
         section('Steep hills',
-          el('p', {}, 'Go straight up and straight down. If you do not make it, do not turn around: back down in reverse.')),
+          el('p', {}, 'Go straight up and down. If you do not make it, do not turn around: back down in reverse.'),
+          el('p', {}, ...withKeys('Going down, {hillDescent} in 4L keeps your speed as soon as you let go of both pedals.'))),
         section('Water',
-          el('p', {}, 'Go through at a walk, without stopping. Up to the middle of the wheels is fine.')),
+          el('p', {}, 'Go through at a walk, without stopping. No creek here is too deep. Just after it the brakes are weak.')),
         section('The winch',
           steps('{winch} hooks it onto a tree, a rock or a winch post ahead, or lets go.', 'Hold {cableIn} to pull, and give a little gas.', 'It also turns you back onto your wheels.')),
         section('How it stands', sample.offroad.plate,
-          el('p', {}, 'The pictures lean as you do. Yellow: no further. Red: about to tip over.'), terms(SWITCHES, 'gauges')),
+          el('p', {}, 'Yellow: no further. Red: about to tip over. The small signs are those on the display in the cabin.'), terms(SWITCHES, 'gauges')),
         section('Stuck',
-          el('p', {}, ...withKeys(`{reset} puts you back to the last place where you stood well. Against the clock that costs ${TRAIL.putBack} seconds.`))),
+          el('p', {}, ...withKeys(`{reset} puts you back to where you last stood well. Against the clock that costs ${TRAIL.putBack} seconds.`))),
       ],
     },
     {
       name: 'Modes',
       content: [
         section('Free Drive',
-          el('p', {}, 'Drive wherever you like, with the vehicle, the hour, the weather and the traffic that you have chosen. Nobody counts anything.')),
+          el('p', {}, 'Drive wherever you like, with the vehicle, the hour, the weather and the traffic that you have chosen. There are no points. Only when a 4x4 passes the START sign of a trail does a clock run, '
+            + 'and it is gone when you leave the trail.')),
+        section('Off-Road',
+          el('p', {}, 'One of three trails in a 4x4, against the clock: from START past every checkpoint to FINISH. There are no points here either, only your time. The page Off-Road tells how to get through.')),
         section('Delivery',
           el('p', {}, ...withKeys('Bring the load to the place on the green sign before the time is up, and stop with all of the truck between the cones. The flag on the map, {map}, shows where that is.')),
           el('p', {}, 'Rain, fog and dense traffic give you more time. The clock starts when you set off, and stands still in the menu.')),

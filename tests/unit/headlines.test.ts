@@ -15,9 +15,11 @@ beforeAll(async () => { [road, byways] = [await loadRoad(), await loadByways()];
 
 interface State {
   s?: number; on?: string; speed?: number; upset?: boolean; truckSays?: string; trail?: string; task?: object; blocked?: boolean; waits?: 'left'; autodrive?: boolean; onRoad?: boolean; tail?: number;
+  /** He has never been on the trail that is close by. */
+  stranger?: boolean;
 }
 /** A game in which just that goes on. Tells what the display was given. */
-function shown({ s = 9000, on, speed = 12, upset = false, truckSays, trail, task, blocked = false, waits, autodrive = !!waits, onRoad = true, tail = 2.5 }: State): HudState {
+function shown({ s = 9000, on, speed = 12, upset = false, truckSays, trail, task, blocked = false, waits, autodrive = !!waits, onRoad = true, tail = 2.5, stranger = false }: State): HudState {
   const byway = byways.find(({ id }) => id === on) ?? null;
   const own = byway ?? road;
   const p = own.at(s);
@@ -25,7 +27,7 @@ function shown({ s = 9000, on, speed = 12, upset = false, truckSays, trail, task
   const game = {
     origin: { toMapX: (x: number) => x, toMapZ: (z: number) => z }, conditions: { clock: 12, lux: () => 50_000 }, renderer: { waiting: false }, section: { road, manifest: manifest() }, landmarks: features().landmarks,
     vehicle: { object: { position: new Vector3(p.x, p.y, p.z), quaternion: new Quaternion() }, speed, upset, hint: truckSays ?? null, tail, cockpit: null }, task, ui: { hud: (q: HudState) => { state = q; } }, autodrive, autopilot: { waits: waits ?? null, waited: 1 },
-    standstill: { blocked }, trailside: { hint: trail ?? null }, input: { stranger: null }, cameras: { mode: 'chase' }, camera: { position: new Vector3() }, displaySwitch: { cabin: {} }, instruments: true, lost: false, world: { built: true },
+    standstill: { blocked }, trailside: { hint: trail ?? null, trail: byway?.level && !stranger ? byway : null }, input: { stranger: null }, cameras: { mode: 'chase' }, camera: { position: new Vector3() }, displaySwitch: { cabin: {} }, instruments: true, lost: false, world: { built: true },
   } as unknown as Game;
   const near = road.nearest(p.x, p.z);
   const along: Along = { s: near.s, d: near.d, direction: 1, onRoad: !byway };
@@ -52,6 +54,7 @@ describe('the line that helps', () => {
     ['against the clock', { on: 'fog-meadow', s: 500, task: run('You have missed the checkpoint. It is 100 ft behind you.') }, 'You have missed the checkpoint. It is 100 ft behind you.'],
     ['beside the road, at rest', { onRoad: false, speed: 0 }, BACK],
     ['on its roof on a trail where it has only just come to rest', { upset: true, speed: 0, on: 'condor-ladder', s: 500 }, 'Press {reset} to get back on the trail'],
+    ['beside a trail that he has come close to from the highway', { onRoad: false, speed: 0, on: 'condor-ladder', s: 60, stranger: true }, BACK],
     ['at the end of the map', { s: 23_640, speed: 0 }, 'The road is closed here: turn around, or press {map} to go somewhere else.'],
     ['there with a long truck', { s: 23_640, speed: 0, tail: 18 }, 'The road is closed here: press {map} to go somewhere else.'],
     ['behind somebody who stands for good', { blocked: true, speed: 0 }, 'The road is blocked. Drive around it, or press {reset} to clear it.'],

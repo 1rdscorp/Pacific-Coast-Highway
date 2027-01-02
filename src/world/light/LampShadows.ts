@@ -8,6 +8,7 @@
  */
 import * as THREE from 'three';
 import { SLICES, SunShadows } from '../atmosphere/SunShadows';
+import { NOTHING } from '../rocks/farShadows';
 import { lampShadowMatrix } from './lampPatch';
 
 /**
@@ -65,8 +66,6 @@ export class LampShadows extends SunShadows {
   }
 }
 
-/** A view in which there is nothing. */
-const NOTHING = new THREE.Frustum(...Array.from({ length: 6 }, () => new THREE.Plane(new THREE.Vector3(), -1e9)));
 /** What that picture covers in this frame. */
 const view = new THREE.Frustum();
 const aim = new THREE.Vector3();

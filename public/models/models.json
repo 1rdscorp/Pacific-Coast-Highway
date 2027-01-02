@@ -143,7 +143,7 @@
         "winch_hook",
         "driver"
       ],
-      "made": "2276705ed067087a"
+      "made": "1abda4f2a0d8d589"
     },
     "plant-coyote-brush": {
       "file": "plants/coyote-brush.glb",
@@ -492,9 +492,10 @@
         "arm_lower_fr",
         "arm_upper_fl",
         "arm_upper_fr",
-        "winch_hook"
+        "winch_hook",
+        "driver"
       ],
-      "made": "7cf4d0ad42a834c2"
+      "made": "c0537fd7f7c75f53"
     },
     "tractor": {
       "file": "vehicles/tractor.glb",

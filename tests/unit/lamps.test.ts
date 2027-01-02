@@ -13,11 +13,12 @@ import { HEADLIGHT } from '../../src/world/light/LampList';
 import { Lamps } from '../../src/world/light/Lamps';
 import { LampShadows } from '../../src/world/light/LampShadows';
 import { counts, eye, lampValues, PAIRS, ROWS } from '../../src/world/light/lampShader';
+import { readModel } from './cabinModel';
 
 type Place = [x: number, y: number, z: number];
-/** A box of this material on a model. */
+/** A box of this material on a model. A long one is cut into pieces. */
 const lens = (name: string, at: Place, size: Place = [0.2, 0.1, 0.01]) => {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), new THREE.MeshStandardMaterial({ name, emissive: 0xffffff, emissiveIntensity: 0 }));
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size, Math.ceil(size[0] / 0.2)), new THREE.MeshStandardMaterial({ name, emissive: 0xffffff, emissiveIntensity: 0 }));
   mesh.position.set(...at);
   return mesh;
 };
@@ -76,7 +77,7 @@ describe('the lamps of a body', () => {
       looks.mockClear();
       const { lamps } = body(...[1, -1].map((side) => {
         const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.15, across, up), new THREE.MeshStandardMaterial({ name: 'headlight' }));
-        mesh.position.set(side * 0.65, 0.7, 2.2);
+        mesh.position.set(side * 0.75, 0.7, 2.2);
         return mesh;
       }));
       expect(lamps!.lenses.length, 'each of the two is a row of two').toBe(4);
@@ -127,6 +128,45 @@ describe('the lamps of a body', () => {
       expect(aside).toBeLessThan(0.1 * back!);
       expect([lamps!.signals.ahead[kind]!.z, lamps!.signals.back[kind]!.z]).toEqual([2.1, -2.1].map((v) => expect.closeTo(v, 1)));
     }
+  });
+
+  it('shine straight ahead and straight back, though their glass goes round the corner of the body: most of it looks to the side here', () => {
+    const glass = (name: string, [x, z]: [number, number], wide: number, turn: number) =>
+      new THREE.Mesh(new THREE.PlaneGeometry(wide, 0.1).rotateY(turn).translate(x, 0.9, z), new THREE.MeshStandardMaterial({ name }));
+    const around = (name: string, way: 1 | -1) => [1, -1].flatMap((side) => [glass(name, [side * 0.8, way * 2.2], 0.1, way > 0 ? 0 : Math.PI), glass(name, [side * 0.85, way * 2.05], 0.3, (side * Math.PI) / 2)]);
+    const { lamps } = body(...around('headlight', 1), ...(['taillight', 'brakelight', 'reverselight', 'markerlight'] as const).flatMap((name) => around(name, -1)));
+    for (const [kind, way] of [['headlight', 1], ['taillight', -1], ['brakelight', -1], ['reverselight', -1]] as const) {
+      const own = lamps!.lenses.filter((l) => l.kind === kind);
+      expect(own.map(({ facing }) => facing.toArray()), kind).toEqual([[0, 0, way], [0, 0, way]]);
+      expect(own.map(({ share, at: { z } }) => [share, z]), `${kind}: they are where their glass looks that way`).toEqual([1, 1].map((v) => [v, way * 2.2].map((n) => expect.closeTo(n, 5))));
+    }
+    for (const { facing } of lamps!.lenses.filter(({ kind }) => kind === 'markerlight')) expect(Math.abs(facing.x), 'a marker lamp is for whoever is beside the vehicle').toBeGreaterThan(0.9);
+  });
+
+  it('are none where a thin line of light runs across the nose: it glows, and dazzles nobody', () => {
+    const line = lens('headlight', [0, 1, 2.2], [1.7, 0.015, 0.01]);
+    const at = (...parts: THREE.Mesh[]) => body(...parts).lamps!.lenses.map(({ at: { x } }) => x);
+    for (const x of at(line, ...pair('headlight', [0.6, 0.8, 2.2]))) expect(Math.abs(x)).toBeGreaterThan(0.45);
+    const { lamps } = body(line, ...pair('headlight', [0.6, 0.8, 2.2]));
+    lamps!.shine(1, 'low', false, 1);
+    expect((line.material as THREE.MeshStandardMaterial).emissiveIntensity).toBeGreaterThan(1);
+    expect(at(lens('headlight', [0, 0.9, 1])), 'but the only one is a lamp, as on a motorcycle').toEqual([expect.closeTo(0, 5)]);
+  });
+
+  it.each(['sedan', 'supercar', 'suv', 'open4x4'] as const)('of the %s are as bright for whoever follows it as the law wants them', async (id) => {
+    const lamps = new BodyLamps(await readModel(id));
+    /** Candela straight back of every lamp of a kind that is so far from the middle, metres. */
+    const seen = (kind: 'brakelight' | 'taillight' | 'reverselight', from: number, to: number) => lamps.lenses.filter((l) => l.kind === kind && l.facing.z < -0.99 && Math.abs(l.at.x) >= from && Math.abs(l.at.x) < to)
+      .map(({ share }) => share * candelaOf(kind));
+    const [left, right, ...more] = seen('brakelight', 0.35, 2);
+    expect(more).toEqual([]);
+    for (const one of [left!, right!]) expect(one).toBeGreaterThan(80);
+    for (const high of seen('brakelight', 0, 0.35)) { // the one at the rear window tells the same once more
+      expect(high).toBeGreaterThan(25);
+      expect(high).toBeLessThan(0.75 * left!);
+    }
+    expect(seen('reverselight', 0, 2)).toEqual([120, 120].map((v) => expect.closeTo(v, 0)));
+    expect(lamps.lenses.filter(({ kind, at }) => kind === 'headlight' && Math.abs(at.x) < 0.45)).toEqual([]);
   });
 
   it('for signaling a turn are bright enough to be seen in the sun, and do not lose their color at night', () => {
@@ -326,7 +366,7 @@ describe('the light of lamps', () => {
       }
     });
     expect(counts[0]).toBe(PAIRS);
-    expect(row(0)[2]).toBeCloseTo(2.1, 2);
+    expect(row(0)[2], 'the front of their glass').toBeCloseTo(2.105, 2);
     expect(Array.from({ length: PAIRS - 1 }, (_, k) => row(ROWS * (k + 1))[2])).toEqual(others.slice().reverse().slice(0, PAIRS - 1));
   });
 

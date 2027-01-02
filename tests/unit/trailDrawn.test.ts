@@ -1,6 +1,7 @@
 /** What is drawn of a trail: no gap and no line between two pieces, near or far, and always something there. */
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { GRAPHICS } from '../../src/config/graphics';
 import type { Byway } from '../../src/map/Byway';
 import type { MapSection } from '../../src/map/MapSection';
 import { TRACK, wander, type Stretch } from '../../src/map/trail/obstacles';
@@ -12,6 +13,7 @@ import type { Patch } from '../../src/world/trails/patch';
 import { Trails } from '../../src/world/trails/Trails';
 import { LOOK } from '../../src/world/terrain/groundLook';
 import { makeTileUniforms, type TileUniforms } from '../../src/world/terrain/TerrainMaterial';
+import { furthest } from '../../src/world/rocks/farShadows';
 import { repeat, trailShapes } from './helpers';
 import { CELLS, Land } from './land';
 import { report, SETUP_MS } from './physicsRig';
@@ -21,13 +23,17 @@ let section: MapSection;
 let trails: Byway[];
 /** So many near pieces are looked at, one after the other from the start of each trail on. */
 const MANY = 24;
+/** And slabs of rock up to so many metres from there. */
+const SLABS = 500;
 
 beforeAll(async () => {
   land = await Land.open();
   section = await land.section();
   trails = section.byways.filter(({ net }) => net);
-  for (const { net } of trails) {
-    for (const level of [0, 1]) for (const [l, i, j] of tilesUnder(net!, 0, MANY * PIECE + 20, CELLS, level)) await land.tile(l, i, j);
+  const shapes = trailShapes();
+  for (const { id, net } of trails) {
+    const further = shapes[id]!.obstacles.flatMap((o) => (o.kind === 'ford' || (o.kind === 'slab' && o.to < SLABS) ? [[o.from - 2 * PIECE, o.to + 3 * PIECE] as const] : []));
+    for (const level of [0, 1]) for (const [from, to] of [[0, MANY * PIECE + 20] as const, ...further]) for (const [l, i, j] of tilesUnder(net!, from, to, CELLS, level)) await land.tile(l, i, j);
   }
 }, SETUP_MS);
 
@@ -95,6 +101,81 @@ describe('a trail that is drawn', () => {
     }
   });
 
+  it('shows holes as dark places: damp at the bottom, and with little light from the sky', () => {
+    const shapes = trailShapes();
+    let holes = 0;
+    for (const b of trails) for (const o of shapes[b.id]!.obstacles) {
+      if (o.kind !== 'holes' || o.high < 0.3 || o.to > MANY * PIECE) continue;
+      for (let k = Math.ceil(o.from / PIECE); k < Math.floor(o.to / PIECE) + 1; k++) {
+        const { y, plain, past } = b.net!.piece(k);
+        const { trodden, sky } = drawn(b, k)[0]!;
+        for (let v = 0; v < y.length; v++) {
+          if (past[v]! > -0.2 || plain[v]! - y[v]! < 0.3) continue;
+          holes++;
+          expect(trodden[v]!, `${b.id} ${k}`).toBeLessThan(-1.7);
+          expect(sky[v * 4]!).toBeLessThan(0.75 * sky[v * 4 + 1]!);
+        }
+      }
+    }
+    expect(holes).toBeGreaterThan(50);
+  });
+
+  it('has wet ground round a ford that dries within a few metres, and nowhere along a line', () => {
+    let fords = 0;
+    for (const b of trails) for (const o of trailShapes()[b.id]!.obstacles) {
+      if (o.kind !== 'ford') continue;
+      fords++;
+      // for every column how far the wet ground reaches, metres along the trail
+      const wet = Array.from({ length: COLUMNS }, () => [Infinity, -Infinity] as [number, number]);
+      for (let k = Math.floor(o.from / PIECE) - 1; k <= Math.floor(o.to / PIECE) + 1; k++) {
+        const { trodden } = drawn(b, k)[0]!;
+        const { s0, past } = b.net!.piece(k);
+        for (let v = 0; v < trodden.length; v++) {
+          const s = s0 + Math.floor(v / COLUMNS) * ROW;
+          if (s < o.from - 8 || s > o.to + 8) expect(trodden[v]!, `${b.id} at ${s.toFixed(1)}`).toBeGreaterThanOrEqual(-1);
+          if (trodden[v]! > -1.5 || past[v]! > 0) continue;
+          const column = wet[v % COLUMNS]!;
+          column[0] = Math.min(column[0], s);
+          column[1] = Math.max(column[1], s);
+        }
+      }
+      for (const end of [0, 1] as const) {
+        const ends = wet.map((column) => column[end]).filter((s) => Number.isFinite(s));
+        expect(ends.length).toBeGreaterThan(20);
+        expect(Math.max(...ends) - Math.min(...ends), `${b.id} at ${o.from}`).toBeGreaterThan(0.5);
+      }
+    }
+    expect(fords).toBe(3);
+  });
+
+  it('shows rock with a ragged border and earth lying on it, and not as a mat that ends along the edge of the trail', () => {
+    const b = trails.find(({ level }) => level === 'difficult')!;
+    let [rock, covered] = [0, 0];
+    const borders = new Set<number>();
+    for (const o of trailShapes()[b.id]!.obstacles) {
+      if (o.kind !== 'slab' || o.to >= SLABS) continue;
+      for (let k = Math.floor(o.from / PIECE); k <= Math.floor(o.to / PIECE); k++) {
+        const piece = b.net!.piece(k);
+        const { ground } = drawn(b, k)[0]!;
+        for (let r = 0; r <= piece.rows; r++) {
+          let last = 0;
+          for (let c = 0; c < COLUMNS; c++) {
+            const v = r * COLUMNS + c;
+            if (piece.rock[v]! < 0.95) continue;
+            rock++;
+            if (ground[v * 4]! < 60) covered++;
+            if (ground[v * 4]! > 128) last = c;
+          }
+          borders.add(last);
+        }
+      }
+    }
+    expect(rock).toBeGreaterThan(500);
+    expect(covered / rock).toBeGreaterThan(0.08);
+    expect(covered / rock).toBeLessThan(0.45);
+    expect(borders.size).toBeGreaterThan(5);
+  });
+
   it('has turned into the plain strip where that takes over', () => {
     let worst = 0;
     for (const b of trails) for (let q = 0; q * PARTS + PARTS < MANY; q++) {
@@ -126,7 +207,7 @@ describe('Trails', () => {
       style: { kind: 'full', uniforms: { uShadowReach: { value: 100 } }, anisotropy: 1 },
       uniformsOf: (tile: unknown) => { if (!uniforms.has(tile)) uniforms.set(tile, makeTileUniforms()); return uniforms.get(tile)!; },
     };
-    const ctx = { root: new THREE.Group(), section, ground: { terrain: (x: number, z: number) => ({ height: land.heightAt(x, z) }) }, graphics: { name: 'high', shadows: { mapSize: 1, distance: 1 } } } as unknown as WorldContext;
+    const ctx = { root: new THREE.Group(), section, ground: { terrain: (x: number, z: number) => ({ height: land.heightAt(x, z) }) }, graphics: { trails: GRAPHICS.high.trails, shadows: { mapSize: 1, distance: 1 } } } as unknown as WorldContext;
     return { trails: new Trails(ctx, terrain as never), uniforms, root: ctx.root };
   }
   const visible = (group: THREE.Group) => group.children.filter((m) => m.visible) as THREE.Mesh[];
@@ -144,6 +225,11 @@ describe('Trails', () => {
     const near = all.filter(({ name }) => name.startsWith('trail')), far = all.filter(({ name }) => name.startsWith('strip'));
     expect(near.length).toBeGreaterThan(8);
     expect(far.length).toBeGreaterThan(1);
+    // ruts and ledges throw a shadow, but not into the picture for what is far away
+    const everywhere = () => new THREE.Frustum(...Array.from({ length: 6 }, () => new THREE.Plane(new THREE.Vector3(0, 1, 0), 1e6)));
+    const [close, distant] = [everywhere(), everywhere()];
+    furthest.add(distant);
+    for (const mesh of near) expect([mesh.castShadow, mesh.intersectsFrustum(close), mesh.intersectsFrustum(distant)]).toEqual([true, true, false]);
     const triangles = (meshes: THREE.Mesh[]) => meshes.reduce((n, { geometry }) => n + Math.min(geometry.drawRange.count, geometry.index!.count) / 3, 0);
     const strips = new Set(all.map(({ name }) => { const [what, index] = name.split(' '); return what === 'strip' ? Number(index) : Math.floor(Number(index) / PARTS); })).size;
     expect(triangles(near) / (80 * (COLUMNS - 1) * 2) + triangles(far) / (STRIP_ROWS * 8 * 2)).toBe(strips * PARTS);

@@ -1,18 +1,21 @@
 import * as THREE from 'three';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
 import { SoftShadow } from '../../src/vehicles/SoftShadow';
 import { shadePicture } from '../../src/vehicles/softShade';
+import { createSuv } from '../../src/vehicles/Suv';
 import { createTruck } from '../../src/vehicles/Truck';
 import type { VehicleBody } from '../../src/vehicles/Vehicle';
 import { LANE, Rig, SETUP_MS, TestSection } from './physicsRig';
 
 let car: Rig;
 let truck: Rig;
+let suv: Rig;
 beforeAll(async () => {
   const section = (await TestSection.read()).loadAll();
   car = await Rig.create(section);
   truck = await Rig.create(section, (physics, ctx) => createTruck(physics, ctx, 'full'));
+  suv = await Rig.create(section, createSuv);
 }, SETUP_MS);
 
 const patchesIn = (scene: THREE.Scene) => scene.children.filter((c) => c.name === 'soft shadow') as THREE.Mesh[];
@@ -63,6 +66,45 @@ describe('the soft shadow under a vehicle', () => {
       shadow.dispose();
       expect(patchesIn(scene).length).toBe(0);
     }
+  });
+
+  it('covers the holes and steps of a trail, and asks for no more heights than before on a road', () => {
+    const scene = new THREE.Scene();
+    const { ground } = suv.ctx;
+    const heights = vi.spyOn(ground, 'height');
+    const shadow = new SoftShadow(scene, suv.origin, ground, suv.car.bodies, 0.8);
+    const update = () => { heights.mockClear(); shadow.update(); return heights.mock.calls.length; };
+    suv.put(5000, LANE);
+    expect(update(), 'on the highway').toBe(45);
+    /** Whoever looks from 15 degrees above the ground sees it in front of the patch where it stands this much higher, metres: see NEARER. */
+    const SEEN = 0.15 * Math.sin((15 * Math.PI) / 180);
+    const [a, b, c, at] = [0, 1, 2, 3].map(() => new THREE.Vector3()) as [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
+    let [bright, checked] = [0, 0];
+    for (const id of ['steelhead-crossing', 'condor-ladder']) {
+      const trail = suv.section.byways.find((q) => q.id === id)!;
+      for (let s = 45; s < trail.length - 40; s += 61.3) {
+        const p = trail.at(s);
+        suv.origin.focus(p.x, p.z);
+        suv.car.place(p.x, trail.height(s, 0), p.z, p.heading, 0);
+        suv.car.present(1, 0);
+        expect(update(), 'on a trail').toBeLessThan(8 * 45);
+        const mesh = patchesIn(scene)[0]!;
+        const [places, index] = [mesh.geometry.getAttribute('position'), mesh.geometry.index!];
+        for (let k = 0; k < index.count; k += 3) {
+          [a, b, c].forEach((v, n) => v.fromBufferAttribute(places, index.getX(k + n)).applyMatrix4(mesh.matrix));
+          for (const [u, v] of [[0.33, 0.33], [0.1, 0.45], [0.45, 0.1], [0.45, 0.45], [0.7, 0.15], [0.15, 0.7]] as const) {
+            at.copy(a).multiplyScalar(1 - u - v).addScaledVector(b, u).addScaledVector(c, v);
+            if (Math.hypot(at.x - suv.car.object.position.x, at.z - suv.car.object.position.z) > 2.5) continue; // further out it is hardly dark
+            checked++;
+            if (ground.height(suv.origin.toMapX(at.x), suv.origin.toMapZ(at.z), at.y + 1) - at.y > SEEN) bright++;
+          }
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(10_000);
+    expect(bright / checked).toBeLessThan(0.005); // with the sheet for roads it is one place in sixteen
+    shadow.dispose();
+    heights.mockRestore();
   });
 
   it('does not hang down from a bridge', () => {

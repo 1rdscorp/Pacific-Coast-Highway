@@ -5,6 +5,7 @@
  * go, and come back in when it is slow again.
  */
 import { PHYSICS } from '../../config/physics';
+import { MPS_TO_MPH } from '../../core/math';
 import type { Driveline } from '../parts/Driveline';
 import type { OffroadDash } from '../Vehicle';
 
@@ -19,7 +20,6 @@ export interface LockerNumbers {
 }
 
 const { seconds } = PHYSICS.offroad.lockers;
-const MPH = 0.44704;
 
 export class Lockers {
   /** So many axles are to be locked: the rear one first. */
@@ -37,7 +37,7 @@ export class Lockers {
     const { n } = this;
     if (!low) return 'Lockers work only in 4L: {driveMode}';
     const more = this.wanted < n.axles;
-    if (more && Math.abs(speed) > n.below) return `Too fast for the lockers. Slow down below ${Math.round(n.below / MPH)} mph.`;
+    if (more && Math.abs(speed) > n.below) return `Too fast for the lockers. Slow down below ${Math.round(n.below * MPS_TO_MPH)} mph.`;
     this.wanted = more ? this.wanted + 1 : 0;
     this.pushes = seconds;
     if (!this.wanted) return n.axles > 1 ? 'Both lockers off' : 'Rear locker off';

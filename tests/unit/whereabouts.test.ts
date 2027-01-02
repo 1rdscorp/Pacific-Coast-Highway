@@ -2,7 +2,7 @@
 import { Quaternion, Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Byway } from '../../src/map/Byway';
-import { driveFor, noAutodrive } from '../../src/game/byways';
+import { driveFor, introduce, noAutodrive } from '../../src/game/byways';
 import { Whereabouts } from '../../src/game/Whereabouts';
 import { MapSection } from '../../src/map/MapSection';
 import type { RoadPath } from '../../src/map/RoadPath';
@@ -67,6 +67,13 @@ describe('the name of a smaller road', () => {
     expect(look()).toBeNull();
   });
 
+  it('comes with a warning for whoever has no 4x4: a car gets round the easy trail, when it is driven slowly', () => {
+    expect(introduce(byway('fog-meadow'), '4x4')).toBe('Fog Meadow Trail: an easy trail, 1.5 miles');
+    expect(introduce(byway('fog-meadow'), 'car')).toBe('Fog Meadow Trail: an easy trail, 1.5 miles. Made for 4x4s: go slowly');
+    expect(introduce(byway('steelhead-crossing'), 'car')).toMatch(/\. Only a 4x4 gets through$/);
+    expect(introduce(byway('fog-meadow'), 'truck')).toMatch(/\. Only a 4x4 gets through$/);
+  });
+
   it('is not told to whoever has chosen it in the menu', () => {
     const trail = byway('fog-meadow');
     const { whereabouts } = game(at(trail, 40, { speed: 3 }));
@@ -98,12 +105,16 @@ describe('where the vehicle is put down again when the picture quality or the ve
     expect(whereabouts.place().pose).toBeUndefined();
   });
 
-  it('on the road that it is on, also when a trail begins there against the clock', () => {
-    const coast = byway('old-coast-road');
-    const { whereabouts } = game(at(coast, 11_000));
-    const place = whereabouts.place(byway('steelhead-crossing'));
-    expect(place).toMatchObject({ byway: coast });
-    expect(place.d).toBeUndefined();
+  it('against the clock of a trail just where and how it is, on any road or none, or on its roof: nobody gets back on the trail for nothing', () => {
+    const [coast, trail] = [byway('old-coast-road'), byway('steelhead-crossing')];
+    for (const vehicle of [at(coast, 11_000), at(trail, 700, { d: 20 }), at(trail, 700, { upset: true }), at(section.road, 18_800, { d: 9, turned: 40 })]) {
+      const { whereabouts } = game(vehicle);
+      const place = whereabouts.place(trail);
+      expect(place.byway).toBe(whereabouts.here.byway);
+      expect([place.pose!.x, place.pose!.y, place.pose!.z]).toEqual(vehicle.object.position.toArray());
+      expect(place.pose!.turn.angleTo(vehicle.object.quaternion)).toBeLessThan(1e-6);
+      expect(place.d).toBeUndefined();
+    }
   });
 });
 

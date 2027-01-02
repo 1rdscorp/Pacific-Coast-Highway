@@ -132,6 +132,10 @@ describe('light in the open', () => {
     const { smoothstep } = THREE.MathUtils;
     const [, from, to] = /reached = smoothstep\(([\d.]+), ([\d.]+), vColor\.a\)/.exec(shader)!.map(Number) as [number, number, number];
     expect([0.15, 0.95].map((share) => smoothstep(share, from, to))).toEqual([0, 1]);
+    // so much that one sees it: a soaked seat is hardly more than half as bright as a dry one, and smooth enough to shine at its edges
+    const number = (text: RegExp) => Number(text.exec(shader)![1]);
+    expect(1 - number(/wetten\(diffuseColor\.rgb, roughnessFactor, ([\d.]+)/) * (1 - number(/colour \*= mix\(1\.0, ([\d.]+), porous/))).toBeLessThan(0.6);
+    expect(number(/roughnessFactor = max\(roughnessFactor, ([\d.]+)\);\s*}\s*#include <lights_physical_fragment>/)).toBeLessThan(0.25);
   });
 
   it('belongs to the vehicle that one has', () => {

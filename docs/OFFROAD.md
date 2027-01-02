@@ -1,22 +1,31 @@
 # The 4x4s off the road
 
-The SUV and the open 4x4 on the three trails: how they drive, and which number does what. All numbers are in [`src/config/physics.ts`](../src/config/physics.ts): `suv` and `open4x4` for
+The SUV and the open 4x4 on the three trails: how they drive, and which number does what. Where the trails are, and how the clock works, stands in [MODES.md](MODES.md#the-trails); all keys, and the buttons of gamepads and
+steering wheels, in [CONTROLS.md](CONTROLS.md#in-the-4x4s). All numbers are in [`src/config/physics.ts`](../src/config/physics.ts): `suv` and `open4x4` for
 what is their own, `winch`, `wading` and `offroad` for what both share. How cars work in general stands in [CAR.md](CAR.md), how trails are made in [MAP_FORMAT.md](MAP_FORMAT.md).
 
 ## Driving off the road
 
-| Switch | What it does | When it works |
-|---|---|---|
-| Drive: 2H, 4H, 4L | 2H turns the rear wheels. 4H ties both axles together, for dirt, gravel and wet grass. 4L does the same through low gears: slow, strong, and it creeps by itself | To 4H below 50 mph (SUV) or 45 (open 4x4), and back at any speed. In and out of 4L below 3 mph; it takes a second, in which the brakes hold |
-| Lockers | Both wheels of an axle turn as one, so that a wheel in the air cannot take all the power. SUV: rear. Open 4x4: rear, then front as well | Only in 4L, below 5 mph (SUV) or 10 mph (open 4x4). Above 15 or 30 mph they let go and come back by themselves |
-| Hill descent control | Holds the speed at which you let go of both pedals, between 1 and 8 mph. Gas makes it faster, the brake slower | Only in 4L. Above 15 mph (SUV) or 20 mph (open 4x4) it waits |
-| Tire pressure: road, trail, sand | 32 (SUV) or 37 psi (open 4x4) for the road, 22 for dirt and rocks, 15 for sand | Below 5 mph. Air goes out at 1.5 psi a second and comes back at 1 |
+The keys are those that the game begins with. On a gamepad hold the left bumper: the direction pad is for the first four then, A for the winch, B and X for its cable.
 
-Some things happen by themselves. In 4L stability control rests, and the front sway bar of the open 4x4 lets go below 14 mph, so that its axle can follow the rocks (it closes again above 18 mph). In 4H and 4L a wheel that spins is braked, and the other side gets a little push: enough on the level, but no locker. While the rear axle of the SUV is locked its anti-lock brakes rest, as in real ones.
+| Switch | Key | What it does | When it works |
+|---|---|---|---|
+| Drive: 2H, 4H, 4L | V | 2H turns the rear wheels. 4H ties both axles together, for dirt, gravel and wet grass. 4L does the same through low gears: slow, strong, and it creeps by itself | To 4H below 50 mph (SUV) or 45 (open 4x4), and back at any speed. In and out of 4L below 3 mph; it takes a second, in which the brakes hold |
+| Lockers | G | Both wheels of an axle turn as one, so that a wheel in the air cannot take all the power. SUV: rear. Open 4x4: rear, then front as well | Only in 4L, below 5 mph (SUV) or 10 mph (open 4x4). Above 15 or 30 mph they let go and come back by themselves |
+| Hill descent control | Z | Holds the speed at which you let go of both pedals, between 1 and 8 mph. Gas makes it faster, the brake slower | Only in 4L. Above 15 mph (SUV) or 20 mph (open 4x4) it waits |
+| Tire pressure: road, trail, sand | ' | 32 (SUV) or 37 psi (open 4x4) for the road, 22 for dirt and rocks, 15 for sand | Below 5 mph. Air goes out at 1.5 psi a second and comes back at 1 |
+| Winch | \\ hooks it on and lets go, ] pulls in, [ lets out | Pulls the vehicle toward a tree, a rock or a winch post | See [The winch](#the-winch) |
+
+Every run in Off-Road and every start on a trail begins in 4H with full tires, so the first press of V, standing still, gives 4L. Everywhere else a 4x4 begins in 2H.
+
+Some things happen by themselves. In 4L stability control rests, and the front sway bar of the open 4x4 lets go below 14 mph, so that its axle can follow the rocks (it closes again above 18 mph). In 4H and 4L a wheel that spins at a crawl is braked, and the other side gets a little push: enough on the level, but no locker. As long as no axle is locked the computer also holds the engine back until all wheels grip again. So speed does not replace lockers: whoever charges at deep holes in 4H ends up there with hardly any power. Once a locker is in, the engine is left to the driver. The stability key does not change any of this. While the rear axle of the SUV is locked its anti-lock brakes rest, as in real ones. Auto-drive chooses the drive itself: 2H on the highway, 4H on the easy trail. To get out of 4L it stops for a moment.
 
 Whoever lets the brake go in 4L creeps off, at 1.8 mph in the SUV and 0.9 in the open 4x4. The throttle then asks for a pace, not for power: half way down for 4 mph, and the engine gives what it takes to keep that,
 on the level as up a ledge. So with the keys it is enough to hold the throttle key down: for the first four seconds the vehicle only crawls, and then it gets faster. Where it would roll back the brakes hold it until
 the engine pulls hard enough.
+
+To back up, stop, then press the brake again and hold it, as everywhere else. That the vehicle creeps off between the two does not matter, as long as it does not take more than two seconds: the brake stops it again, and then it
+goes backward. A brake that has not been let go since the stop only holds the vehicle, however hard you press it.
 
 What helps where:
 
@@ -35,13 +44,15 @@ What helps where:
 | Sand that holds back more, or less | `tires.air.sinks.sand`: pressure, and the share of the weight |
 | A vehicle that crawls slower | a larger `transfer.low` |
 | Lockers that go in faster, or also at higher speeds | `offroad.lockers.seconds` for both, `lockers.below` and `letGo` for each |
-| Traction control that does more without lockers | `offroad.traction.most`: 500 N m as delivered, much less than in real ones, so that lockers are worth their name. At 4,500 nobody needs them |
+| Traction control that does more without lockers | `offroad.againstSpin` of each vehicle: 700 N m (SUV) and 300 (open 4x4) as delivered, much less than in real ones, so that lockers are worth their name. At 4,500 nobody needs them |
+| An engine that is not held back while a wheel spins | `offroad.traction.cut` 0. Then one can storm Condor Ladder in 4H |
 | Hill descent control for other speeds | `offroad.descent.slowest` and `fastest` |
 | A throttle that asks for more or less in 4L | `offroad.pedal` of each vehicle: how many meters per second beyond creeping. How quickly a key goes down there: `pedals.crawl` |
 | Axles that twist further | `suspension` `up` and `down`, and `beams.stops`: smaller lets one wheel go further than both together. The model needs room for it: [MODELS.md](MODELS.md) |
 | Softer or harder blows from below | `offroad.steel.spring` |
 | Plates that slide more easily | `offroad.skidPlates` of each vehicle |
 | Less kick in a steering wheel that pushes back | `rim.rocks.most`, and `hands` under `rim` of each vehicle |
+| A steering wheel that comes back more slowly in 4L | `rim.crawls.home`: between these speeds what brings it back fades in |
 
 After changing something, `npm run measure -- suv` and `npm run measure -- open4x4` put it through its tests on the road and off it, and compare it with real ones. That takes a minute or two.
 
@@ -64,9 +75,12 @@ What a car does has its files in `src/vehicles/parts/`, what only a 4x4 has in `
 - **Air in the tires: `TirePressure.ts`, `parts/Tyre.ts`.** With half the air a tire is half as stiff and its footprint a third longer. It wraps itself further round stones, rolls harder on asphalt, answers the
   steering later, and holds 5% better on rock at 22 psi. In sand the grip stays the same. What changes is how deep it sinks, and that holds it back like a hill.
 - **Put back on a trail: `standUp.ts`.** All four wheels are let down from above until they touch something, and the body is turned to fit.
+- **Lying on its side: `parts/Chassis.ts` (`LYING`), `Car.ts` (`LIES`).** The side walls of the tires carry it there. They swallow more than upright, and after two seconds without real movement it lies still, where a
+  hard body on a few corners would rock for minutes.
 - **Advice: `Advice.ts`.** When something has gone on for a while that a switch would help with, the game says so, once in some minutes.
 - **The steering wheel: `parts/SteeringFeel.ts`.** A rock seldom pushes straight through the middle of a tire, so it kicks the wheel round, and a rut that a tire wants to climb out of pulls at it. That never gets
-  harder than 5 N m, and on asphalt there is nothing of it.
+  harder than 5 N m. On asphalt there is nothing of it, and on level dirt next to nothing. At the pace of 4L the wheel still comes back by itself.
+- **The gamepad: `Landings.ts`.** A wheel that comes down off a rock or a ledge is heard, and by the same rule it is felt in a gamepad, at most twice a second.
 
 Sedan, supercar and truck share some of these files and drive exactly as they did without them: `tests/unit/sameAsBefore.test.ts` compares every number of every tick.
 
@@ -80,15 +94,15 @@ What both do off the road, and what is known of real ones of their kind. "Ours":
 | The same up a 10% hill | 0.8 mph | ours | 0.8 mph | ours |
 | Down a 30% hill, feet off the pedals | 9.6 mph | ours: below 11 | 1.1 mph | ours: below 2 |
 | The same with hill descent control | 1.0 mph | ours | 1.0 mph | ours |
-| Steepest hill of dry rock in 4L | 75% | 65 to 95% | 75% | 65 to 95% |
-| Steepest hill of dirt in 2H | 37% | 30 to 45% | 39% | 30 to 45% |
+| Steepest hill of dry rock in 4L | 83% | 65 to 95% | 81% | 65 to 95% |
+| Steepest hill of dirt in 2H | 43% | 30 to 45% | 39% | 30 to 45% |
 | Dry sand holds it back, road pressure | 32% of its weight | 26 to 34% | 27% | 21 to 29% |
 | The same at 15 psi | 18% | 13 to 20% | 16% | 10 to 17% |
 | Side slope at which a wheel lifts | 43 degrees | 40 to 46 | 41 degrees | 39 to 45 |
 | Ramp travel index, sway bar let go | no such bar | | 940 | 850 to 950 |
 | The same, connected | 540 | 470 to 560 | 720 | ours |
-| Highest square ledge, axles locked | 14.5 in (0.37 m) | ours | 14.5 in (0.37 m) | ours |
-| Crossed axles (one front and the opposite rear wheel in the air) | on the level, not up 6%. With the rear locker up 25% | no test found | up 6%, not 10%. With the rear locker up 25% | no test found |
+| Highest square ledge, axles locked | 15.5 in (0.40 m) | ours | 14.5 in (0.37 m) | ours |
+| Crossed axles (one front and the opposite rear wheel in the air) | up 6%, not 10%. With the rear locker up 30% | no test found | on the level, not up 3%. With the rear locker up 30%, with both up 50% | no test found |
 
 The ramp travel index says how far an axle can twist: how far one front wheel gets up a ramp of 20 degrees before another wheel lifts, in thousandths of the wheelbase.
 
@@ -97,14 +111,18 @@ The ramp travel index says how far an axle can twist: how far one front wheel ge
 Both 4x4s have one in the front bumper: electric, for 10,000 lb, with 90 ft of synthetic rope. It pulls a vehicle up a ledge that its wheels do not manage, out of a hole, and back onto its wheels when it lies
 on its side.
 
-**Using it.** The winch key hooks it on to the best thing ahead and says what that is and how far away. Hold "pull in" and give a little gas: the wheels do most of the work, the cable the rest. "Let out" gives
-cable again. The winch key once more lets go. Press it again at the same place and it takes another tree, for whoever wants to be pulled to the other side.
+**Using it.** \\ hooks it on to the best thing ahead, and the game says what that is and how far away. Hold ] and give a little gas: the wheels do most of the work, the cable the rest. [ lets cable
+out again. \\ once more lets go. Press it again at the same place and it takes another tree, for whoever wants to be pulled to the other side.
 
 - It holds on to **trees** with a real trunk, **boulders** more than 3 ft across, and the **winch posts** with a yellow band that stand beside the trails where neither is near.
+- Whoever has tipped over can also use the **stake** that both carry: a steel bar with a blade, which digs itself into the ground the harder it is pulled. Real ones are called land anchors. It goes into earth,
+  grass and gravel, not into rock or asphalt.
 - It looks for them from 8 to 89 ft ahead, and up to 51 degrees to either side of straight ahead. Somebody who stands in front of the vehicle must be able to see it: not behind a hill, another tree or a house.
 - Nobody has to think of neutral. While it pulls, the holding brakes and the lock of P let go, and when it stops they hold again. Only the parking brake stays on if the player has it on.
-- **On its side or roof** the cable is led over the edge of the frame, and it needs something on the side to which the wheels shall come down. On its side it takes 11 to 26 seconds, on its roof 30 to 55.
+- **On its side or roof** the cable is led over the edge of the frame, and it needs something on the side to which the wheels shall come down. A tree or post there counts from 11 ft on, or 16 if it lies on its roof:
+  closer, all of the cable would be in before the vehicle is up. Where none stands the stake is driven in, 11 to 36 ft away, where the ground is most level. On its side it takes 10 to 26 seconds, on its roof 30 to 60.
 - It works in every drive mode. It lets go by itself when the vehicle is put back on the trail, when it stands on its wheels again, and when somebody drives off with it and tears at it.
+- Whoever drives past the tree with his hook still on it is held by the cable, and the game tells him so.
 
 **How strong and how fast.** As in the data sheet of a real one for 10,000 lb. It is slow, and slower the harder it pulls:
 

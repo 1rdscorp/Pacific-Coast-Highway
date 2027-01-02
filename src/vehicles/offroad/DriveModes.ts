@@ -5,6 +5,7 @@
  * places nothing pulls. The brakes hold it for that second, which in life is the driver's foot.
  */
 import { PHYSICS } from '../../config/physics';
+import { MPS_TO_MPH } from '../../core/math';
 import type { Driveline } from '../parts/Driveline';
 import type { Drive, OffroadDash } from '../Vehicle';
 
@@ -14,7 +15,6 @@ export interface DriveModeNumbers {
 }
 
 const { stands, seconds, shows } = PHYSICS.offroad.transfer;
-const MPH = 0.44704;
 
 export class DriveModes {
   /** What the driver has chosen. */
@@ -37,7 +37,7 @@ export class DriveModes {
     const v = Math.abs(speed);
     const slow = v < stands;
     if (this.drive === '2H') {
-      if (v > this.n.highBelow) return `Too fast for 4H. Slow down below ${Math.round(this.n.highBelow / MPH / 5) * 5} mph.`;
+      if (v > this.n.highBelow) return `Too fast for 4H. Slow down below ${Math.round((this.n.highBelow * MPS_TO_MPH) / 5) * 5} mph.`;
       this.choose('4H');
       return '4H: all four wheels pull. For dirt and gravel, not for dry pavement.';
     }

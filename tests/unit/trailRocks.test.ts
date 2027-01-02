@@ -1,8 +1,6 @@
 /** Rocks on trails: the same on every picture setting, seated on the ground, as far out of it as trails.json says, and with a way through. */
-import { resolve } from 'node:path';
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Byway } from '../../src/map/Byway';
 import { TRACK, type Boulder, type Stretch } from '../../src/map/trail/obstacles';
@@ -12,11 +10,9 @@ import { FloatingOrigin } from '../../src/core/origin';
 import { COLLIDES, PhysicsWorld } from '../../src/physics/PhysicsWorld';
 import { RockColliders, type RockGround } from '../../src/physics/RockColliders';
 import { finer } from '../../src/world/rocks/rockShader';
-import { rockShape } from '../../src/world/rocks/rockShape';
-import { SHAPES, type Rock } from '../../src/world/rocks/scatter';
+import type { Rock } from '../../src/world/rocks/scatter';
 import { betterLine, TrailRocks, trailRocks } from '../../src/world/trails/trailRocks';
-import { readBuffer } from './helpers';
-import { report, SETUP_MS, TestSection } from './physicsRig';
+import { report, rockOutlines, SETUP_MS, TestSection } from './physicsRig';
 
 let section: TestSection;
 let trails: Byway[];
@@ -25,10 +21,7 @@ let outlines: Float32Array[];
 beforeAll(async () => {
   section = (await TestSection.read()).loadAll();
   trails = section.byways.filter(({ net }) => net);
-  outlines = await Promise.all(Array.from({ length: SHAPES }, async (_, k) => {
-    const { scene } = await new GLTFLoader().parseAsync(readBuffer(resolve(__dirname, `../../public/models/rocks/rock-${k + 1}.glb`)), '');
-    return Float32Array.from(rockShape(scene, 2).attributes.position!.array);
-  }));
+  outlines = await rockOutlines();
 }, SETUP_MS);
 
 const corners = (shape: number): Float32Array => outlines[shape]!;

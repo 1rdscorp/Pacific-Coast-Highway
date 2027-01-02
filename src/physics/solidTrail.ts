@@ -15,14 +15,15 @@ const WITHIN = { reach: 26, urgent: 12, keep: 12 };
 /** All the pieces of a trail, for StaticColliders.ts to make when the vehicle is near. */
 export function trailFixtures(physics: PhysicsWorld, net: TrailGrid): Fixture[] {
   const { path } = net;
-  return Array.from({ length: Math.ceil(path.length / LONG - 1e-6) }, (_, k): Fixture => {
+  return Array.from({ length: Math.ceil(net.rows / ROWS) }, (_, k): Fixture => {
     const index = Math.floor((k * LONG) / PIECE + 1e-6);
     const from = k * ROWS - Math.round((index * PIECE) / ROW);
     const mid = path.at((k + 0.5) * LONG);
+    const long = Math.max(LONG / 2, Math.min((k + 1) * LONG, net.length) - mid.s); // the net may run on beyond the end
     const wide = Math.max(path.edge(mid.s, -1), path.edge(mid.s, 1)) + 1.3 * path.verge;
     let made: TrailPiece | null = null;
     return {
-      x: mid.x, z: mid.z, r: Math.hypot(LONG / 2, wide), within: WITHIN, body: null,
+      x: mid.x, z: mid.z, r: Math.hypot(long, wide), within: WITHIN, body: null,
       make: () => addTrailPiece(physics, (made = net.piece(index)), from),
       // the land beside it has arrived since, and the net has been laid anew
       outdated: () => !made!.landed && net.known(index) !== made,

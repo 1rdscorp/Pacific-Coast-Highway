@@ -30,8 +30,11 @@ mkdirSync(OUT, { recursive: true });
 say('The program for the motor of the steering wheel');
 const compiler = find('A C compiler for Windows', ['x86_64-w64-mingw32-gcc', 'gcc']);
 const WARNS = ['-O2', '-Wall', '-Wextra', '-Werror', '-static', '-s'];
-run(compiler, [...WARNS, '-mwindows', '-o', join(OUT, 'wheel-feedback.exe'), join(HERE, 'wheel/wheel.c'), '-ldinput8', '-ldxguid', '-lole32', '-luuid', '-lwinmm']);
+const LIBRARIES = ['-ldinput8', '-ldxguid', '-lole32', '-luuid', '-lwinmm'];
+run(compiler, [...WARNS, '-mwindows', '-o', join(OUT, 'wheel-feedback.exe'), join(HERE, 'wheel/wheel.c'), ...LIBRARIES]);
 run(compiler, [...WARNS, '-Wno-cast-function-type', '-shared', '-o', join(OUT, 'pretended.dll'), join(HERE, 'wheel/pretended.c'), '-ldxguid', '-luuid']); // only for the tests
+mkdirSync(join(OUT, 'tests'));
+run(compiler, [...WARNS, '-o', join(OUT, 'tests/hours.exe'), join(HERE, 'wheel/hours.c'), ...LIBRARIES]); // this one, too
 if (process.argv.includes('--wheel')) process.exit(0);
 
 say('The game');

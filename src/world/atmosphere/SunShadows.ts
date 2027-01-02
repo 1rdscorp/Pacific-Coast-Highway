@@ -13,6 +13,7 @@
  */
 import * as THREE from 'three';
 import { shadowLook } from '../../render/shadowLook';
+import { furthest } from '../rocks/farShadows';
 
 export const SLICES = 3;
 /** Where each slice ends, as a share of the shadow distance in the graphics settings. */
@@ -70,6 +71,7 @@ export class SunShadows extends THREE.LightShadow<THREE.OrthographicCamera> {
     inner._viewportCount = SLICES;
     inner._frameExtents.set(SLICES, 1); // the pictures sit side by side in one texture
     inner._viewports = many(SLICES, () => new THREE.Vector4());
+    furthest.add(this.frusta[SLICES - 1]!);
   }
 
   /**

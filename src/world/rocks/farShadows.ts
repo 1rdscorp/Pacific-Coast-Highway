@@ -1,18 +1,16 @@
 /**
- * Leaves something out of the coarsest picture of the sun's shadows, which covers hundreds of metres with pixels of a quarter of a metre: the land itself throws the shadows
+ * Leaves something out of the furthest picture of the sun's shadows, which covers hundreds of metres with pixels of a quarter of a metre: the land itself throws the shadows
  * that one sees there.
  */
-import type * as THREE from 'three';
+import * as THREE from 'three';
 
-/** Pictures of the sun that cover more than this from one side to the other are the coarse ones, metres. */
-const WIDE = 260;
+/** What these pictures cover. Whoever makes them says so (SunShadows.ts): in a wide window the picture before covers hundreds of metres as well. */
+export const furthest = new WeakSet<THREE.Frustum>();
+
+/** What those of the sun cover while it does not shine and only headlights throw shadows (LampShadows.ts). Whatever is drawn without asking where it stands has to look out for this. */
+export const NOTHING = new THREE.Frustum(...Array.from({ length: 6 }, () => new THREE.Plane(new THREE.Vector3(), -1e9)));
 
 export function noFarShadow(mesh: THREE.Mesh): void {
   const inView = mesh.intersectsFrustum.bind(mesh);
-  mesh.intersectsFrustum = (view) => {
-    const [right, left] = (view as THREE.Frustum).planes as [THREE.Plane, THREE.Plane];
-    // the sun sees everything from one direction, so the two sides of its picture face each other
-    const straight = right.normal.dot(left.normal) < -0.9999;
-    return !(straight && right.constant + left.constant > WIDE) && inView(view);
-  };
+  mesh.intersectsFrustum = (view) => !furthest.has(view as THREE.Frustum) && inView(view);
 }

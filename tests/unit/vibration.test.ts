@@ -9,11 +9,15 @@ import { Devices } from '../../src/input/Devices';
 import { StayAwake, type Locks } from '../../src/input/StayAwake';
 import { shakeOnce, Vibration } from '../../src/input/Vibration';
 import { Truck } from '../../src/vehicles/Truck';
+import { OPEN_4X4 } from '../../src/vehicles/Open4x4';
+import { SUV } from '../../src/vehicles/Suv';
 import { REAL, TestTrack } from '../../tools/car/TestTrack';
+import { Bench } from '../../tools/offroad/Bench';
+import { ledge, rocks, type Height } from '../../tools/offroad/shapes';
 import { idle, LANE, LONG_MS, MPH, Rig, SETUP_MS, TestSection } from './physicsRig';
 import { CHROME, FakePad } from './pretendedPads';
 
-type Track = TestTrack | Awaited<ReturnType<typeof TestTrack.truck>>;
+type Track = TestTrack | Awaited<ReturnType<typeof TestTrack.truck>> | Bench;
 
 function hold(pad = new FakePad(), luck = 0.5) {
   const controls = new Controls(null);
@@ -193,6 +197,45 @@ describe('under a 4x4', () => {
     expect(scrapes.light).toBeGreaterThan(quiet.light + 0.2);
     Object.defineProperty(car, 'steel', { configurable: true, value: { force: 9000, speed: 0 } });
     expect(feel(t, 1).light, 'it only lies on the rock').toBeCloseTo(quiet.light, 1);
+  });
+});
+
+describe('a wheel of a 4x4 that comes down', () => {
+  /** What the heavy motor is told in every frame of so many seconds at a walking pace. */
+  const crawls = async (b: Bench, pace: number, seconds: number): Promise<number[]> => {
+    const { pad, feel } = hold();
+    b.run(0.5);
+    b.car.gearbox.select('D');
+    const heavy: number[] = [];
+    for (let s = 0; s < seconds; s += 1 / 60) {
+      feel(b, 1 / 60, () => b.creep(pace));
+      heavy.push(Number(pad.shaken.at(-1)?.strongMagnitude ?? 0));
+    }
+    return heavy;
+  };
+  const blows = (heavy: readonly number[]) => heavy.filter((v, k) => v > 0.28 && (heavy[k - 1] ?? 0) <= 0.28).length;
+
+  it.each([SUV, OPEN_4X4])('off a ledge is felt, the harder the higher it was ($id)', async (kind) => {
+    const off = async (height: number, pace: number) => {
+      let top: Height = () => 0;
+      const b = await Bench.create(kind, { build: (p) => { top = ledge(p, { at: 0, height }); }, height: (x, z) => top(x, z) });
+      return crawls(b.put(0, 4, { turn: Math.PI, tires: 'trail' }), pace, 8);
+    };
+    const [small, large, level] = [await off(0.12, 1), await off(0.3, 1.5), await off(0, 1)];
+    expect(Math.max(...level)).toBeLessThan(0.2);
+    for (const heavy of [small, large]) {
+      expect(blows(heavy)).toBeGreaterThan(0);
+      expect(blows(heavy)).toBeLessThan(7);
+      expect(Math.max(...heavy)).toBeLessThanOrEqual(0.8);
+    }
+    expect(Math.max(...large)).toBeGreaterThan(Math.max(...small));
+  });
+
+  it('a field of rocks is felt again and again, but it does not rattle all the time', async () => {
+    const b = await Bench.create(SUV, { build: (p) => rocks(p, { many: 110, length: 26, sizes: [0.1, 0.3], seed: 2 }) });
+    const heavy = await crawls(b.put(0, 0, { tires: 'trail', lockers: 1 }), 1.3, 16);
+    expect(blows(heavy)).toBeGreaterThan(5);
+    expect(heavy.filter((v) => v > 0.28).length / heavy.length).toBeLessThan(0.35);
   });
 });
 

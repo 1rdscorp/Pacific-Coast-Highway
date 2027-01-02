@@ -11,33 +11,47 @@ You choose at the top of the start screen what to do. The browser remembers the 
 
 The game changes to the vehicle that a delivery or a lesson needs, and to the SUV if you choose a trail without a 4x4. While a delivery or a lesson goes on, the green sign shows where to go, how far that is, the time that is left and your points; the yellow box says what
 to do; and a flag marks the place on the route map. In the menu the clock stands still. Auto-drive does not work, because that would be too easy. Any drive that you start from the menu or from the
-map ends it.
+map ends it. Looking at another vehicle in the menu does not: the button to go on then says which one you are in, for example **Resume in the SUV**, and the other one only comes when you start a new drive.
 
 ## The trails
 
 | Trail | How hard | Miles | Checkpoints | What it is like | What gets you through |
 |---|---|---|---|---|---|
 | Fog Meadow Trail | Easy | 1.5 | 8 | Smooth dirt, gentle hills, two shallow creeks. A loop that comes back to the highway | 4H |
-| Steelhead Crossing Trail | Medium | 1.3 | 7 | Ruts, loose rock, steep climbs, and a river to cross | 4L and less air in the tires |
+| Steelhead Crossing Trail | Medium | 1.3 | 7 | Ruts, loose rock, steep climbs, and a river to cross | Four-wheel drive. It is easier in 4L and with less air in the tires |
 | Condor Ladder Trail | Difficult | 0.8 | 8 | Steps of rock, side slopes, and ledges up a ridge | 4L, lockers and less air, and patience |
 
-**Getting there.** Choose one on the start screen: in Off-Road you stand at the trailhead, in 4H, with the clock at zero. In Free Drive the trails are in the last row of places, they have their signs on the
-route map, and brown signs beside the road show where they begin. Fog Meadow and Condor Ladder leave the highway. Steelhead Crossing leaves the Old Coast Road, a quarter of a mile above the Little Sur River. Boards at
-the trailheads say how hard each one is. A green circle is easy, a blue square is medium, and a black diamond is difficult, as on real trails in America.
+### Getting there
+
+Choose one on the start screen: in Off-Road you stand at the trailhead and face the sign START, in 4H, with the clock at zero. In Free Drive the trails are in the last row of places, and they have their signs on the route
+map. You can also drive there from the highway. All three begin on the inland side, and brown signs stand before them on the highway and on the Old Coast Road:
+
+| Trail | Where it begins | A good place to start from |
+|---|---|---|
+| Fog Meadow Trail | On the highway, 0.6 miles south of Bixby Creek Bridge, postmile 58.8. It comes back to the highway 300 feet further south | Bixby Creek Bridge, southbound: turn left |
+| Steelhead Crossing Trail | On the Old Coast Road, a quarter of a mile from its south end. That end is just south of the Little Sur River, postmile 56.0 | Little Sur River, southbound: left onto the Old Coast Road, then left again |
+| Condor Ladder Trail | On the highway, 0.4 miles north of Garrapata Creek Bridge, postmile 63.4 | Garrapata Creek, northbound: turn right |
+
+Boards at the trailheads say how hard each one is. A green circle is easy, a blue square is medium, and a black diamond is difficult, as on real trails in America. The trails are made for the 4x4s. A car gets round Fog
+Meadow if you take it slowly; on the other two, and with the truck, you will not get far.
+
+### Against the clock
 
 **The clock** starts at the sign START and stops at FINISH. In between you pass the checkpoints, each between two slim posts, in their order. The green sign at the top of the screen says how many there are, how far it is
 to the next one, your time, and the best one so far with this vehicle. There are no points and no stars, and scraping over a rock costs nothing: that is what the steel under a 4x4 is for. The clock stands still in the
-menu.
+menu. START counts all across the trailhead. If you go around it even further out, there is no clock: the game says so, and R takes you back to the beginning.
 
 **In Free Drive** the same clock starts by itself when you drive past START in a 4x4. It never stands in your way: turn around, leave the trail or switch on auto-drive, and it is gone without a word.
 
-**Back on the trail (R)** puts you where you last stood well, a little before the place that has stopped you, just as you stood there. Ask again at the same place and you go further back every time. What you have
+**Back on the trail (R)** puts you where you last stood well, a little before the place that has stopped you, or where you have left the trail, just as you stood there. It does not matter how far you have fallen, or
+whether another bend of the trail is closer: only when you have driven on from there for some 100 feet does that count as your place. Ask again at the same place and you go further back every time. What you have
 switched stays: 4L, lockers, and the air in the tires. Against the clock it costs 20 seconds. When you do not get any further for some seconds, lie on your side, or stand beside the trail, the game tells you about
-this key, and about the winch if that reaches anything.
+this key, and about the winch if that reaches anything. Without a run going on, the trail is behind you as soon as you are on another road: then R puts you into your lane there.
 
-**Auto-drive** knows the easy trail, in a 4x4, and goes through its creeks at a walk. On the other two it says that it does not. There is no speed limit on trails, so no sign for it is on the screen.
+**Auto-drive** knows the easy trail: in Free Drive it takes a 4x4 round it, and goes through the creeks at a walk. On the other two it says that it does not know them. In Off-Road it drives none of the three, because
+there you drive against the clock. There is no speed limit on trails, so no sign for it is on the screen.
 
-How the two 4x4s drive, and what helps on rocks, in water and in sand: [OFFROAD.md](OFFROAD.md).
+The keys of the 4x4s: [CONTROLS.md](CONTROLS.md#in-the-4x4s). How they drive, and what helps on rocks, in water and in sand: [OFFROAD.md](OFFROAD.md).
 
 These trails are invented, and so are their names. In the real world the land there is private, or closed to cars.
 
@@ -87,7 +101,7 @@ With the truck only the tractor has to stay between the lines, and it may use th
 - **Which deliveries and lessons there are**: `public/maps/big-sur/course.json`. A delivery is a start, a vehicle and a bay. A lesson is a list of steps: drive to a place, or park in a bay.
 
 - **Where the clock of a trail starts and stops**, and its checkpoints: `trails` in the same file. `id` is that of the trail in `section.json`, which has its name, its length and how difficult it is. `stop` is the place
-  beside the trail where one sets out, `from` the sign START, `to` the sign FINISH, all of them in meters along the trail. What the signs say and where the boards stand, and every rock and ledge, is in `trails.json`:
+  beside the trail where one sets out, with the nose toward START, `from` the sign START, `to` the sign FINISH, all of them in meters along the trail. What the signs say and where the boards stand, and every rock and ledge, is in `trails.json`:
   [MAP_FORMAT.md](MAP_FORMAT.md). What being put back costs: `TRAIL` in `src/config/modes.ts`.
 
 `s` is meters along the route from its north end, and `d` meters to the right of the yellow line as seen when driving south. So the ocean side has positive numbers. A lane is 1.8 m from the

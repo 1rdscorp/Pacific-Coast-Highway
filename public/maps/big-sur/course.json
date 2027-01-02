@@ -154,8 +154,8 @@
   "trails": [
     {
       "id": "fog-meadow",
-      "blurb": "Smooth dirt, gentle hills, shallow creeks",
-      "advice": "4H is enough: {driveMode}. Go through water at a walk.",
+      "blurb": "Smooth dirt, gentle hills, creeks",
+      "advice": "You start in 4H, and that is enough. Go through water at a walk.",
       "stop": {"s": 34, "d": -5.5},
       "from": 54,
       "checkpoints": [
@@ -172,8 +172,8 @@
     },
     {
       "id": "steelhead-crossing",
-      "blurb": "Ruts, loose rock, steep climbs, a river",
-      "advice": "Let air out of the tires, {tirePressure}, and take the steep parts in 4L, {driveMode}.",
+      "blurb": "Ruts, loose rock, a river",
+      "advice": "You start in 4H, and that gets you up. It is easier with less air in the tires, {tirePressure}, and in 4L where it gets steep: stop first, then {driveMode}.",
       "stop": {"s": 40, "d": -6.5},
       "from": 56,
       "checkpoints": [
@@ -189,8 +189,8 @@
     },
     {
       "id": "condor-ladder",
-      "blurb": "Steps of rock, side slopes, high ledges",
-      "advice": "Nothing gets up here without 4L, {driveMode}, and lockers, {lockers}. Go slowly, and pick your line.",
+      "blurb": "Steps of rock, side slopes",
+      "advice": "You start in 4H. First shift to 4L, {driveMode}, then lock the axles, {lockers}. Go slowly, and pick your line.",
       "stop": {"s": 46, "d": 6},
       "from": 64,
       "checkpoints": [

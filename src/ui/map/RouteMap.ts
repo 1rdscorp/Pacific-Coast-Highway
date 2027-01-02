@@ -10,7 +10,7 @@ import { el, Live } from '../dom';
 import { LiveLine, wayBack } from '../prompts';
 import { bound, course, distance, feet, nearestLandmark, postmile } from '../words';
 import { ElevationStrip } from './ElevationStrip';
-import { placeLabels, type MapStop, type PlacedLabel } from './labels';
+import { placeLabels, placeSigns, type Box, type MapStop, type PlacedLabel, type PlacedSign } from './labels';
 import { drawPicture, fitView, MARGIN, screenX, screenY, type MapView } from './picture';
 import { paintRelief, type Relief } from './relief';
 import { RouteOutline } from './RouteOutline';
@@ -20,6 +20,8 @@ const REACH = 2.2;
 /** A bridge this close to a landmark shares its label, metres. */
 const SAME_PLACE = 400;
 const SCALE_MILES = 2;
+/** If the signs of the trails only have room further than this from them, rem, they do without their names. */
+const FAR = 2.5;
 
 export interface MapActions {
   visit(landmark: Landmark): void;
@@ -40,14 +42,16 @@ export class RouteMap {
   private readonly canvas = el('canvas', { role: 'img', 'aria-label': 'Map of the road along the coast' });
   private readonly land: HTMLElement;
   private readonly names = el('div', { class: 'map-names' });
-  /** A sign for each trail, inland of it: on a map of the whole coast a trail is a short curl beside the road. */
-  private readonly trails: { line: RouteOutline; sign: HTMLButtonElement }[];
+  /** A sign for each trail: on a map of the whole coast a trail is a short curl beside the road. */
+  private readonly trails: { line: RouteOutline; name: HTMLElement; sign: HTMLButtonElement }[];
   private readonly car = el('i', { class: 'map-car' });
   private readonly pin = el('i', { class: 'map-pin', hidden: true });
   private readonly invites = new Live(el('p'));
   /** Where a delivery or a lesson goes to. */
   private readonly goal = el('i', { class: 'map-goal', hidden: true });
   private readonly scaleBar = el('i');
+  private readonly scale = el('p', { class: 'map-scale', 'aria-hidden': 'true' }, el('b', {}, 'N'), this.scaleBar, `${SCALE_MILES} mi`);
+  private readonly closeButton = el('button', { class: 'button', type: 'button', onclick: () => this.actions.close() }, 'Close', wayBack('map'));
   private readonly title = new LiveLine();
   private readonly postmile = new Live(el('b'));
   private readonly place = new Live(el('b'));
@@ -62,7 +66,10 @@ export class RouteMap {
   constructor(private readonly section: MapSection, private readonly actions: MapActions) {
     this.route = new RouteOutline(section.road);
     this.smaller = section.byways.map((byway) => ({ byway, line: new RouteOutline(byway) }));
-    this.trails = this.smaller.filter(({ byway }) => byway.level).map(({ byway, line }) => ({ line, sign: this.trailSign(byway) }));
+    this.trails = this.smaller.filter(({ byway }) => byway.level).map(({ byway, line }) => {
+      const name = el('span', {}, byway.short);
+      return { line, name, sign: this.trailSign(byway, name) };
+    });
     this.stops = this.findStops();
     this.strip = new ElevationStrip(this.route, section.features.landmarks, {
       preview: (s, title) => this.preview(s, title),
@@ -76,7 +83,7 @@ export class RouteMap {
     },
       this.canvas, el('p', { class: 'map-sea', 'aria-hidden': 'true' }, 'Pacific Ocean'), this.names,
       el('div', { class: 'map-trails' }, ...this.trails.map(({ sign }) => sign)), this.goal, this.car, this.pin,
-      el('p', { class: 'map-scale', 'aria-hidden': 'true' }, el('b', {}, 'N'), this.scaleBar, `${SCALE_MILES} mi`),
+      this.scale,
     );
     this.root = el('section', { class: 'cover', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'map-title', hidden: true },
       el('div', { class: 'map' },
@@ -85,7 +92,7 @@ export class RouteMap {
           el('h2', { id: 'map-title' }, 'Route map'),
           this.invites.node,
         ),
-        el('button', { class: 'button', type: 'button', onclick: () => actions.close() }, 'Close', wayBack('map')),
+        this.closeButton,
         el('div', { class: 'map-readout' },
           el('p', { class: 'plate paddle' }, el('span', {}, 'PM'), this.postmile.node),
           el('p', {}, this.title.node, this.place.node, this.detail.node),
@@ -148,9 +155,10 @@ export class RouteMap {
     const { clientWidth, clientHeight } = this.land;
     const view = (this.view = fitView(clientWidth, clientHeight, this.route, this.relief?.x1 ?? Infinity));
     const labels = placeLabels(this.stops, this.section, view, unit * 1.45, unit * 0.9);
-    drawPicture(this.canvas, view, this.route, labels, this.relief, unit, this.smaller.map(({ line, byway }) => ({ line, trail: byway.kind === 'trail' })));
-    for (const { line, sign } of this.trails) this.put(sign, line.east, (line.north + line.south) / 2);
     this.scaleBar.style.width = `${SCALE_MILES * METRES_PER_MILE * view.scale}px`;
+    const signs = this.placeTrails(view, unit);
+    signs.forEach(({ left, y }, k) => { this.trails[k]!.sign.style.translate = `${left}px ${y}px`; });
+    drawPicture(this.canvas, view, this.route, labels, this.relief, unit, this.smaller.map(({ line, byway }) => ({ line, trail: byway.kind === 'trail' })), signs);
     const focused = [...this.names.children].indexOf(document.activeElement!);
     this.names.replaceChildren(...labels.map((l) => this.name(l, view)));
     (this.names.children[focused] as HTMLElement | undefined)?.focus({ preventScroll: true }); // the names are new, and in the same order
@@ -160,7 +168,27 @@ export class RouteMap {
     else this.readCar();
   }
 
-  private trailSign(byway: Byway): HTMLButtonElement {
+  /** The signs of the trails, with their names if that keeps them beside their trails. */
+  private placeTrails(view: MapView, unit: number): PlacedSign[] {
+    const roads = [this.route, ...this.smaller.map(({ line }) => line)];
+    const taken = [this.scale, this.closeButton].map((n) => this.boxOf(n));
+    let signs: PlacedSign[] = [];
+    for (const bare of [false, true]) {
+      for (const { name } of this.trails) name.classList.toggle('visually-hidden', bare);
+      signs = placeSigns(this.trails.map(({ line, sign }) => ({ line, width: sign.offsetWidth })), roads, taken, view, unit * 1.7, unit * 0.55);
+      if (signs.every(({ left, y, nodeX, nodeY }) => Math.hypot(nodeX - left, nodeY - y) < FAR * unit)) break;
+    }
+    return signs;
+  }
+
+  /** Where something lies on the map. */
+  private boxOf(node: HTMLElement): Box {
+    const { left, top, right, bottom } = node.getBoundingClientRect();
+    const land = this.land.getBoundingClientRect();
+    return { left: left - land.left, top: top - land.top, right: right - land.left, bottom: bottom - land.top };
+  }
+
+  private trailSign(byway: Byway, name: HTMLElement): HTMLButtonElement {
     return el('button', {
       type: 'button',
       onclick: (e) => {
@@ -170,7 +198,7 @@ export class RouteMap {
       onpointerenter: () => this.offer(byway),
       onfocus: () => this.offer(byway, 'Press {enter} to drive there'),
       onblur: () => this.preview(null),
-    }, difficultySign(byway.level!), byway.short);
+    }, difficultySign(byway.level!), name);
   }
 
   private name(label: PlacedLabel, view: MapView): HTMLElement {

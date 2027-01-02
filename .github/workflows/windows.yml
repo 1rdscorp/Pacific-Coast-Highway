@@ -26,7 +26,11 @@ jobs:
           path: windows/out/*.exe
           compression-level: 0
       - uses: actions/upload-artifact@v7
-        with: { name: for-the-tests, path: windows/out/pretended.dll }
+        with:
+          name: for-the-tests
+          path: |
+            windows/out/pretended.dll
+            windows/out/tests/hours.exe
   test:
     needs: build
     runs-on: windows-latest

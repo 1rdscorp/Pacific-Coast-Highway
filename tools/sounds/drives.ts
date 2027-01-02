@@ -56,8 +56,8 @@ export const DRIVES: Record<string, Drive> = {
     steps: [{ at: 0, throttle: 0, brake: 0 }, { at: 3, throttle: 0.8 }, { at: 22, throttle: 0, brake: 0.6 }, { at: 26, brake: 0 }, { at: 28, brake: 0.9 }, { at: 34, view: 'chase' }, { at: 36, brake: 0 }],
   },
   trail: {
-    about: 'For a 4x4: along the easy trail at 8 mph, through a shallow creek, from inside and from behind', seconds: 40, on: 'fog-meadow', from: 440,
-    steps: [{ at: 0, throttle: 0, brake: 0.4, press: 'driveMode' }, { at: 4, mph: 8 }, { at: 26, view: 'chase' }],
+    about: 'For a 4x4: along the easy trail at 8 mph in 4H, which auto-drive chooses there by itself, through a shallow creek, from inside and from behind', seconds: 40, on: 'fog-meadow', from: 440,
+    steps: [{ at: 0, throttle: 0, brake: 0.4 }, { at: 4, mph: 8 }, { at: 26, view: 'chase' }],
   },
   ford: {
     about: 'For a 4x4: the deep ford of the trail of medium difficulty, in the low range', seconds: 40, on: 'steelhead-crossing', from: 445,

@@ -3,9 +3,11 @@ import { Quaternion } from 'three';
 import { beforeAll, expect, it } from 'vitest';
 import type { Pose } from '../../src/game/LastGood';
 import { Trailside } from '../../src/game/Trailside';
+import { Whereabouts } from '../../src/game/Whereabouts';
+import { MapSection } from '../../src/map/MapSection';
 import { createOpen4x4 } from '../../src/vehicles/Open4x4';
 import { createSuv } from '../../src/vehicles/Suv';
-import { idle, LONG_MS, report, type Rig, SETUP_MS, TestSection } from './physicsRig';
+import { idle, LONG_MS, report, Rig, SETUP_MS, TestSection } from './physicsRig';
 import { driveTrail } from './trailsDrive';
 
 let section: TestSection;
@@ -25,12 +27,12 @@ it.each([
   let asked = plan.from + 10;
   await driveTrail(section, id, make, { ...plan, look: ({ s, d, throttle, rig: r }) => { // six times a second
     rig = r;
-    side.look(1 / 6, r.car, r.origin, { byway: trail, s, beyond: Math.abs(d) - trail.edge(s, d), way: 1 }, throttle, false);
+    side.look(1 / 6, r.car, r.origin, { byway: trail, s, way: 1, onRoad: Math.abs(d) < trail.edge(s, d) }, throttle, false);
     if (s < asked) return;
     asked = s + 13; // so far that it counts as another place
-    const { pose } = side.back(r.x, r.z)!;
+    const { pose } = side.back()!;
     places.push({ at: s, ...(pose ? { pose: { ...pose, turn: new Quaternion().copy(pose.turn) } } : {}) });
-    side.begin(true);
+    side.again();
   } });
   expect(places.length).toBeGreaterThan(1);
   const input = idle();
@@ -69,4 +71,56 @@ it.each([
     rig.frame(1 / 60, input);
   }
   expect(trail.nearest(rig.x, rig.z).s - from, 'he drives on').toBeGreaterThan(3);
+}, LONG_MS);
+
+/** At so many metres, and at so many m/s, he turns the wheel to one side and keeps his foot down. Where the vehicle comes to rest may be far below, and close to another bend of the trail. */
+it.each([
+  ['condor-ladder', createOpen4x4, 435, -1, 7],
+  ['condor-ladder', createSuv, 85, 1, 7],
+  ['steelhead-crossing', createSuv, 1510, -1, 7],
+  ['fog-meadow', createOpen4x4, 1370, 1, 11],
+] as const)('off the side of %s', async (id, make, turns, side, pace) => {
+  const trail = section.byways.find((b) => b.id === id)!;
+  const begin = trail.offset(turns - 22, 0);
+  section.stream(begin.x, begin.z);
+  const rig = await Rig.create(section, make);
+  rig.car.setUp?.('4H');
+  rig.putAt(begin.x, rig.ctx.ground.height(begin.x, begin.z) + 0.2, begin.z, trail.at(turns - 22).heading, pace);
+  const where = new Whereabouts({ origin: rig.origin, section: { road: section.road, byways: section.byways, roadAt: MapSection.prototype.roadAt }, vehicle: rig.car } as never);
+  const mind = new Trailside();
+  mind.begin(trail, turns - 22);
+  const input = idle();
+  let [since, left] = [0, NaN];
+  for (let k = 0; since < 20; k++) {
+    const { s, d, distance } = trail.nearest(rig.x, rig.z);
+    if (since || s >= turns) {
+      since += 1 / 60;
+      Object.assign(input, { steer: since < 1 ? 0.6 * side : 0, throttle: since < 2.5 ? 0.6 : 0, brake: since < 5 ? 0 : 0.5 });
+    } else {
+      const ahead = trail.offset(s + 5, 0);
+      input.steer = Math.max(-1, Math.min(1, rig.car.handling.steerFor((2 * Math.sin(Math.atan2(ahead.x - rig.x, -(ahead.z - rig.z)) - rig.heading)) / 5, 0)));
+      input.throttle = rig.car.speed < pace ? 0.7 : 0.1;
+    }
+    rig.frame(1 / 60, input);
+    if (k % 30 === 0) section.stream(rig.x, rig.z);
+    if (k % 6 === 0) mind.look(0.1, rig.car, rig.origin, where.here, input.throttle, false, trail);
+    if (Number.isNaN(left) && distance > trail.edge(s, d) + 0.5) left = s;
+  }
+  const rests = trail.nearest(rig.x, rig.z);
+  const { s, pose } = mind.back()!;
+  report(`${id}: left at ${left.toFixed(0)} m, came to rest ${rests.distance.toFixed(0)} m beside ${rests.s.toFixed(0)} m, and is back at ${s.toFixed(0)} m`);
+  expect(rests.distance, 'he has got far away').toBeGreaterThan(20);
+  expect(left - s, 'before the place where he has left the trail').toBeGreaterThan(2);
+  expect(left - s).toBeLessThan(20);
+  section.stream(pose!.x, pose!.z);
+  rig.origin.focus(pose!.x, pose!.z);
+  for (let k = 0; k < 2000; k++) {
+    const solid = rig.colliders.update(pose!.x, pose!.z);
+    rig.physics.step();
+    rig.car.place(pose!.x, pose!.y, pose!.z, 0, 0, undefined, pose!.turn);
+    if (solid) break;
+  }
+  rig.run(3, idle());
+  expect([rig.car.upset, rig.car.wheelsDown > 2]).toEqual([false, true]);
+  expect(Math.hypot(rig.x - pose!.x, rig.z - pose!.z)).toBeLessThan(0.25);
 }, LONG_MS);

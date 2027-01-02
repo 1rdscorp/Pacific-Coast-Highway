@@ -1,6 +1,10 @@
 /** What the driver of a 4x4 can switch: what each key does, when it refuses and what it says, and what the display shows meanwhile. Then the steel underneath, and how a 4x4 is put down. */
 import { describe, expect, it } from 'vitest';
 import { PHYSICS } from '../../src/config/physics';
+import { ScoreCard } from '../../src/modes/ScoreCard';
+import type { Moment } from '../../src/modes/types';
+import { Damage, RULES } from '../../src/modes/watchers';
+import { Crashes } from '../../src/physics/Crashes';
 import type { CarKind } from '../../src/vehicles/Car';
 import { OffroadAdvice, type OffroadState } from '../../src/vehicles/offroad/Advice';
 import { OPEN_4X4 } from '../../src/vehicles/Open4x4';
@@ -11,6 +15,7 @@ import { KEYS, REAL, TestTrack } from '../../tools/car/TestTrack';
 import { Bench } from '../../tools/offroad/Bench';
 import { heldBack, slope } from '../../tools/offroad/measure';
 import { fixed, net, range, rocks, skin } from '../../tools/offroad/shapes';
+import { COURSE } from './helpers';
 import { MPH } from './physicsRig';
 
 const G = PHYSICS.world.gravity;
@@ -363,6 +368,21 @@ it('a car and the keys of a truck: nobody understands what is not meant for him'
   for (const what of ['engineBrake', 'trailer', 'antiLock'] as const) expect(car.command(what)).toBe('Only the truck has that');
 });
 
+it('whoever does what the start screen says about a trail has what it takes: he begins in 4H, and every key does what the sentence says', async () => {
+  const ready = { 'fog-meadow': ['4H', 'road', false], 'steelhead-crossing': ['4L', 'trail', false], 'condor-ladder': ['4L', 'road', true] } as Record<string, unknown[]>;
+  for (const kind of BOTH) {
+    for (const { id, advice } of COURSE.trails!) {
+      const { t, car, press, dash } = await drive(kind);
+      car.setUp('4H');
+      for (const [, key] of advice.matchAll(/\{(\w+)\}/g)) {
+        press(key as OffroadCommand);
+        t.run(1.5);
+      }
+      expect([dash.drive, dash.tires.set, dash.rearLocked], advice).toEqual(ready[id]);
+    }
+  }
+});
+
 describe('the steel underneath', () => {
   /** A rock with a flat top under the middle of it. Its faces lean back enough for the differential to get over them. */
   const block = (high: number) => skin(new Float32Array([-0.9, 0.9].flatMap((z) => [-0.45, 0.45].flatMap((x) => [x, 0, z, x * 0.8, high, z * 0.33]))));
@@ -437,6 +457,34 @@ describe('the steel underneath', () => {
     expect(slides).toBeGreaterThan(0.3);
     expect(b.z).toBeGreaterThan(1.5);
   });
+
+  it('may come down hard and scrape as much as it likes: that is what it is made for, no crash and no damage', async () => {
+    for (const kind of BOTH) {
+      const b = await Bench.create(kind, { build: (p) => { net(p, range(-6, 6), range(-6, 12), () => 0); fixed(p, block(0.3)); } });
+      const { physics, car } = b;
+      physics.step();
+      const [crashes, damage, card] = [new Crashes(physics), new Damage(), new ScoreCard({ Damage: RULES.Damage })];
+      const step = physics.step.bind(physics);
+      physics.step = () => { crashes.beforeStep(car); step(); };
+      b.put(0, 0, { lockers: 2 });
+      const from = b.body.translation();
+      b.body.setTranslation({ x: from.x, y: from.y + 0.15, z: from.z }, true);
+      car.gearbox.select('D');
+      b.tick();
+      crashes.jump(); // as in the game: it has been put there, and has not flown
+      let scraped = 0;
+      b.run(9, () => {
+        b.creep(0.7);
+        crashes.afterStep(car, physics.dt);
+        scraped += crashes.scraping.force * crashes.scraping.speed * physics.dt;
+        expect(crashes.blows).toEqual([]);
+        damage.update({ dt: physics.dt, crashes, signs: 0, vehicle: car } as unknown as Moment, card, () => {});
+        crashes.clear();
+      });
+      expect(scraped, 'joules: it is heard').toBeGreaterThan(2000);
+      expect(card.lost('Damage'), kind.id).toBe(0);
+    }
+  });
 });
 
 it('is put down in a field of rocks with all four wheels on them and none inside one, and hardly moves then', async () => {
@@ -456,7 +504,7 @@ it('is put down in a field of rocks with all four wheels on them and none inside
 });
 
 describe('advice', () => {
-  const calm: OffroadState = { byHand: true, drive: '2H', lockers: 0, descent: false, tires: 'road', speed: 3, slope: 0, throttle: 0.3, brake: 0, paved: false, slides: 0 };
+  const calm: OffroadState = { byHand: true, drive: '2H', lockers: 0, descent: false, tires: 'road', speed: 3, slope: 0, throttle: 0.3, brake: 0, paved: false, slides: 0, reined: false, held: false };
   const hears = (now: Partial<OffroadState>, seconds: number): string[] => {
     const said: string[] = [];
     const advice = new OffroadAdvice((text) => said.push(text));
@@ -467,7 +515,7 @@ describe('advice', () => {
     expect(hears({}, 60)).toEqual([]);
     for (const [now, names] of [
       [{ slides: 3 }, /\{driveMode\} switches to 4H/], [{ drive: '4H', throttle: 0.8, speed: 0.5, slope: 0.3 }, /\{driveMode\} switches to 4L/],
-      [{ drive: '4L', speed: 0, slides: 2, throttle: 0.5 }, /\{lockers\}/], [{ drive: '4L', brake: 0.3, slope: -0.3, throttle: 0 }, /\{hillDescent\}/],
+      [{ drive: '4L', speed: 0, slides: 2, throttle: 0.5 }, /\{lockers\}/], [{ drive: '4L', speed: 0, reined: true, throttle: 0.5 }, /\{lockers\}/], [{ drive: '4L', brake: 0.3, slope: -0.3, throttle: 0 }, /\{hillDescent\}/],
       [{ drive: '4L', speed: 13 }, /Too fast for 4L/], [{ drive: '4H', paved: true, speed: 20 }, /not for pavement/], [{ tires: 'sand', paved: true, speed: 25 }, /\{tirePressure\}/],
     ] as const) {
       expect(hears(now, 60), String(names)).toHaveLength(1);

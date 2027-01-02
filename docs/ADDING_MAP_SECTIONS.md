@@ -84,6 +84,8 @@ The heights come from the lidar survey. The tool smooths them, keeps the trail b
 `creeks` in the same file are small rivers and rills, as lines downstream. The survey shows the surface of a river but not what is under it, and a rill is only a fold in the land. So each has a `width` and a `depth`, and `above`
 says how far its water lies above the lowest ground of the survey. With `measured` the width is what the survey shows. Where a creek runs beside a trail, points of its line can have a third number, the height of the water above the sea: then the survey is not asked. The water never rises on its way down. Carry a creek on until nobody on the trail sees where it ends, and let it begin at the foot of a rock rather than at the top: a rill that comes down a cliff looks like a chute.
 
+`overgrown` are old tracks in the aerial photo that a driver would take for the trail beside them. Each has a `line`, and is covered `wide` meters wide with the ground that lies `from` (`[x, z]` meters) away from it.
+
 Ruts, rocks, ledges and signs are not made by the tool. They are in `public/maps/<id>/trails.json`, and what you change there shows when you reload the page: [MAP_FORMAT.md](MAP_FORMAT.md#trailsjson). Name that file in `index.json`:
 `"trails": "san-simeon/trails.json"`. Checkpoints, start and finish are in `course.json`: [MODES.md](MODES.md).
 

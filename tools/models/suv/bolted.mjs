@@ -119,7 +119,7 @@ export function mirror(side) {
 
 export const half = () => [
   made('dull', null, ...shape.arches.flatMap(flare)), made('satin', 0x2b2e30, steel()), ...loop(0.385, 0.645, steelAt(0.385)), rail(), handle([1.075, 0.045]), handle([1.085, -0.890]),
-  spoiler(shape, { z: -2.09, long: 0.190, wide: 0.600, bow: 0.030, thick: 0.020 }),
+  spoiler(shape, { z: -2.09, long: 0.190, wide: 0.600, bow: 0.030, thick: 0.020, foot: [0.074, 0.84] }), // no overhang: its shadow would be thinner than a pixel of the shadow picture, and ragged
   // a mud flap behind each rear wheel
   made('dull', HEX.rubber, put(box(0.265, 0.235, 0.012), 0.800, 0.395, -1.945, 0.06)),
 ];

@@ -40,7 +40,7 @@ export class StabilityControl {
   off = false;
   /** The low range of a 4x4 is in: then neither part of it is of any use. */
   rests = false;
-  /** All four wheels pull at a slow pace: then wheels that spin are left to CrawlTraction.ts, which does not take the engine back. */
+  /** All four wheels pull at a slow pace: then wheels that spin are left to CrawlTraction.ts, also if this is switched off. */
   crawls = false;
   /** Working right now. */
   active = false;

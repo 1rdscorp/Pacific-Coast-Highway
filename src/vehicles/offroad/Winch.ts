@@ -5,7 +5,8 @@
  * as a real one, and the slower the harder it has to pull; where it can do no more it stands still, and where somebody tears at the cable the drum slips.
  *
  * A vehicle that lies on its side or roof is pulled back onto its wheels as people do it: the cable is led from the bumper over an edge of the frame, in the middle of the vehicle, and from there to
- * something on the side to which the wheels shall come down. Once it has turned from the roof to the side, it is led over the other edge, which is the upper one then.
+ * something on the side to which the wheels shall come down. Once it has turned from the roof to the side, it is led over the other edge, which is the upper one then. Where nothing stands on that side, or
+ * so near that there would be no cable left to pull in, a stake is driven into the ground.
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { Quaternion, Vector3 } from 'three';
@@ -17,7 +18,7 @@ import type { Chassis } from '../parts/Chassis';
 import { table } from '../parts/Engine';
 import type { Noise, OffroadDash, VehicleContext, WinchAnchor } from '../Vehicle';
 import { CableLine, type Point } from './CableLine';
-import { findAnchor } from './findAnchor';
+import { driveIn, findAnchor } from './findAnchor';
 
 const { winch: N } = PHYSICS;
 /** What the motor pulls with at most on the first layer, newtons. */
@@ -29,18 +30,18 @@ const STALLS = 0.06;
 const TAUT = 0.2;
 /** Standing still against the load for so many seconds it is worth a word. */
 const IN_VAIN = 1.5;
-/** Share of its width at which the frame has its edges. Below the first height of its own "up" a vehicle lies on its side or roof, and above the second one it comes down on its wheels by itself. */
-const FRAME = 0.8;
+/** Below the first height of its own "up" a vehicle lies on its side or roof, and above the second one it comes down on its wheels by itself. */
 const LIES = 0.4;
+/** To turn it over takes up to so much cable, metres, from its side and from its roof: what is nearer is of no use then. */
+const TURNS = { side: 3.5, roof: 5 } as const;
 const STANDS = 0.75;
 /** It lies on its side as soon as its left is turned so far up or down, and on its roof when it is less than that again, 0 to 1. */
 const ON_SIDE = [0.45, 0.6] as const;
-/** Tyres, mirrors and the edges of the roof dig in where it turns over: they hold with so much more of its weight than smooth bodywork. They need to slide as fast as this for that, m/s. */
-const DIGS_IN = 0.3;
-const SLIDES = 0.05;
 /** Whoever hooks it on again before he has got this far means: not that one, another one. Metres. */
 const SAME_PLACE = 1.5;
-const CALLED: Record<WinchAnchor['what'], string> = { tree: 'a tree', boulder: 'a boulder', post: 'the winch post' };
+const CALLED: Record<WinchAnchor['what'], string> = { tree: 'a tree', boulder: 'a boulder', post: 'the winch post', stake: 'a stake in the ground' };
+/** A cable that holds the vehicle back pulls at least as hard as this, newtons. */
+const HOLDS = 2000;
 
 export class Winch {
   readonly dash: OffroadDash['winch'] = { hooked: false, feet: 0, turns: null, load: 0 };
@@ -105,7 +106,7 @@ export class Winch {
       tried.length = 0;
       found = this.choose();
     }
-    if (!found) return this.rights ? 'Nothing stands where the winch could pull it back onto its wheels' : `Nothing to hook on to within ${Math.round((N.reach[1] * M_TO_FT) / 10) * 10} ft ahead`;
+    if (!found) return this.rights ? 'Nothing here holds a winch that could pull it back onto its wheels' : `Nothing to hook on to within ${Math.round((N.reach[1] * M_TO_FT) / 10) * 10} ft ahead`;
     if (this.rights) this.lead(found);
     tried.push(found);
     this.anchor = found;
@@ -125,7 +126,7 @@ export class Winch {
     this.onSide = Math.abs(left.y) > ON_SIDE[this.onSide ? 0 : 1];
     const before = edge.x;
     const side = Math.sign(this.onSide ? left.y : left.x * (x - from.x) + left.z * (z - from.z));
-    edge.set((side * n.size.width * FRAME) / 2, n.groundClearance - n.centerOfMassHeight, 0);
+    edge.set((side * n.size.width * N.turnsOver.edge) / 2, n.groundClearance - n.centerOfMassHeight, 0);
     this.look();
     return edge.x !== before;
   }
@@ -144,6 +145,13 @@ export class Winch {
   /** It pulls in, or holds the vehicle while it lets cable out: then no brake may be in its way. */
   get moves(): boolean {
     return this.dash.turns === 'in' || (this.dash.turns === 'out' && this.stretch > -TAUT);
+  }
+
+  /** Nobody turns the drum, and the cable is what holds the vehicle back: it pulls against the way that the wheels push. Whoever drives past the tree with his hook on it may not think of that. */
+  get holds(): boolean {
+    if (!this.anchor || this.dash.turns || this.pull < HOLDS) return false;
+    const { ahead, wheels } = this.chassis;
+    return wheels.reduce((sum, w) => sum + w.fx, 0) * this.way.dot(ahead) < 0;
   }
 
   /** Once per tick, before the small steps. `cable`: 1 pulls in, -1 lets out. */
@@ -216,11 +224,12 @@ export class Winch {
   /** The edge over which it turns keeps it from sliding along instead: for the physics engine there is only smooth bodywork there. */
   private hold(): void {
     const { chassis, n, edge } = this;
+    const { digsIn, slides } = N.turnsOver;
     if (this.onSide) to.set((-Math.sign(edge.x) * n.track.front) / 2, 0, 0);
     else to.set(edge.x, n.size.height - n.centerOfMassHeight, 0);
     to.applyQuaternion(turn.copy(this.body.rotation()));
     force.copy(chassis.speedAt(to)).setY(0);
-    chassis.pull(force.multiplyScalar((-DIGS_IN * n.mass * PHYSICS.world.gravity) / Math.max(force.length(), SLIDES)), to);
+    chassis.pull(force.multiplyScalar((-digsIn * n.mass * PHYSICS.world.gravity) / Math.max(force.length(), slides)), to);
   }
 
   private show(turns: OffroadDash['winch']['turns']): void {
@@ -241,16 +250,22 @@ export class Winch {
     from.z = physics.toMapZ(at.z + lever.z);
   }
 
-  /** Whether the key would find something to hook on to here. */
-  get reaches(): boolean {
+  /** Whether the key would find something to hook on to here. It looks as hook() does, and leaves everything as it was. */
+  reaches(): boolean {
     if (this.anchor) return true;
+    const { rights, edge } = this;
+    was.copy(edge);
     this.rights = up.set(0, 1, 0).applyQuaternion(turn.copy(this.body.rotation())).y < LIES;
-    this.edge.copy(this.mouth);
+    edge.copy(this.mouth);
     this.look();
-    return this.choose([]) !== null;
+    const found = this.choose([]) !== null;
+    this.rights = rights;
+    edge.copy(was);
+    this.look();
+    return found;
   }
 
-  /** The best anchor ahead. If it lies on its side, that is one to which its wheels point, and if on its roof, one to its left or right. */
+  /** The best anchor ahead. If it lies on its side, that is one to which its wheels point, and if on its roof, one to its left or right; and if there is none, a stake there. */
   private choose(tried: readonly WinchAnchor[] = this.tried): WinchAnchor | null {
     turn.copy(this.body.rotation());
     left.set(1, 0, 0).applyQuaternion(turn);
@@ -258,7 +273,11 @@ export class Winch {
     if (!this.rights) ahead.set(0, 0, 1).applyQuaternion(turn);
     else if (onRoof) ahead.copy(left);
     else ahead.set(0, -1, 0).applyQuaternion(turn);
-    return findAnchor(this.physics, this.ctx, this.from, ahead.setY(0).normalize(), onRoof, tried);
+    ahead.setY(0).normalize();
+    const { physics, ctx, from, rights } = this;
+    if (!rights) return findAnchor(physics, ctx, from, ahead, false, tried);
+    const nearest = TURNS[onRoof ? 'roof' : 'side'];
+    return findAnchor(physics, ctx, from, ahead, onRoof, tried, nearest) ?? driveIn(physics, ctx, from, ahead, onRoof, nearest);
   }
 }
 
@@ -273,4 +292,5 @@ const up = new Vector3();
 const left = new Vector3();
 const ahead = new Vector3();
 const to = new Vector3();
+const was = new Vector3();
 const force = new Vector3();

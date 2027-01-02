@@ -36,6 +36,7 @@ TRAIL_REACH = [60, 150, 480, 1500, 0, 0, 0]                 # and for trails: a 
 ROCK_REACH = {0: (260, 400, 4), 1: (620, 60, 2), 2: (1800, 60, 2)}
 PHOTO_PX = 512
 SEA_BED = np.array([84, 80, 66], np.float32)
+TRACK_SOFT = 1.5                                            # the edge of what is laid over an old track is so many metres wide
 PHOTO_QUALITY = [0, 76, 76, 74, 74, 74, 74]                 # level 0 borrows its parent's photo
 
 
@@ -47,6 +48,7 @@ class Photos:
         self.sec = sec
         self.src = [fetch.load_grid(sec.cache / f"naip_{k}.npy") for k in ("road05", "rocks05", "near1", "mid4", "full16")]
         self.seams = [self._seam(lat) for lat in sec.raw["naip"].get("seam_latitudes", [])]
+        self.overgrown = [(np.array(one["line"], float), one["wide"], one["from"]) for one in settings(sec).get("overgrown", [])]
 
     def _seam(self, latitude):
         """NAIP changes flight day along some latitudes, which shows as a line across the hills.
@@ -101,7 +103,19 @@ class Photos:
         return bool(np.asarray(g.data[r0:r0 + k:16, c0:c0 + k:16]).any(axis=2).all())
 
     def read(self, x0, z0, size, px):
-        """RGB+NIR float image of px * px pixels covering a square of `size` metres."""
+        """RGB+NIR float image of px * px pixels covering a square of `size` metres, without the tracks over which grass has grown."""
+        im = self._read(x0, z0, size, px)
+        q = (np.arange(px) + 0.5) * size / px
+        for line, wide, (dx, dz) in self.overgrown:
+            if (line.min(0) - wide > (x0 + size, z0 + size)).any() or (line.max(0) + wide < (x0, z0)).any():
+                continue
+            zz, xx = np.meshgrid(z0 + q, x0 + q, indexing="ij")
+            away = np.min([_from_line(xx, zz, a, b) for a, b in zip(line, line[1:])], axis=0)
+            t = np.clip((wide / 2 - away) / TRACK_SOFT + 0.5, 0, 1)[..., None]
+            im = im * (1 - t) + self._read(x0 + dx, z0 + dz, size, px) * t
+        return im
+
+    def _read(self, x0, z0, size, px):
         want = size / px
         sec = self.sec
         best = self._pick(x0, z0, size, want)
@@ -119,6 +133,13 @@ class Photos:
         w = np.asarray(best.data[lo_r:int(rr.max()) + 3, lo_c:int(cc.max()) + 3]).astype(np.float32)
         im = np.stack([map_coordinates(w[..., b], [rr - lo_r, cc - lo_c], order=1, mode="nearest") for b in range(4)], -1)
         return self._balance(im, x0 + q[None, :], z0 + q[:, None])
+
+
+def _from_line(x, z, a, b):
+    """Metres from places to the straight line between two points."""
+    (ax, az), (ux, uz) = a, b - a
+    t = np.clip(((x - ax) * ux + (z - az) * uz) / (ux * ux + uz * uz), 0, 1)
+    return np.hypot(x - ax - t * ux, z - az - t * uz)
 
 
 def tidy_photo(im, sea_mask):

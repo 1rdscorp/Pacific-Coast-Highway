@@ -3,13 +3,15 @@
  * the same clock without having asked for it. So that run ends without a word when he leaves the trail, or turns around.
  */
 import { TRAIL } from '../config/modes';
+import { M_TO_FT } from '../core/math';
 import type { Byway } from '../map/Byway';
 import type { VehicleId } from '../vehicles/catalog';
 import { clock } from './Delivery';
 import type { Live, Moment, Session, Spot, StartSpec, TrailLive, TrailSpec } from './types';
 
 const DEGREES = 180 / Math.PI;
-const FEET = 3.28084;
+/** Slower than this nobody drives on or back, metres per second: he lies where he has fallen. */
+const DRIVES = 1;
 
 export class TrailRun implements Session {
   readonly mode = 'offroad';
@@ -35,7 +37,7 @@ export class TrailRun implements Session {
   constructor(private readonly spec: TrailSpec, readonly road: Byway, readonly vehicle: VehicleId, best: number | null, readonly joined = false) {
     this.id = spec.id;
     this.title = road.name;
-    this.start = { ...spec.stop, direction: 1, byway: road.id };
+    this.start = { ...spec.stop, direction: 1, byway: road.id, toward: spec.from };
     this.gates = [...spec.checkpoints.map(({ s }) => s), spec.to];
     this.live = {
       next: road.name, metres: spec.from, left: null, score: 100, hint: null,
@@ -57,12 +59,12 @@ export class TrailRun implements Session {
     const { live, gates, spec } = this;
     const last = this.last ?? m.s;
     this.last = m.s;
-    const near = Math.abs(m.d) < this.road.edge(m.s, m.d) + TRAIL.beside;
-    const passes = (gate: number): boolean => near && last < gate && m.s >= gate && m.s - last < TRAIL.jump;
+    const near = this.near(m);
+    const passes = (gate: number, beside = near): boolean => beside && last < gate && m.s >= gate && m.s - last < TRAIL.jump;
     if (!live.trail.runs) {
-      live.metres = Math.max(0, spec.from - m.s);
-      live.hint = 'The clock starts at the sign.';
-      if (!passes(spec.from)) return;
+      live.metres = Math.abs(spec.from - m.s);
+      live.hint = m.s > spec.from + TRAIL.missed ? 'You have driven past the start. Press {reset} to go back to it.' : 'The clock starts at the sign.';
+      if (!passes(spec.from, Math.abs(m.d) < TRAIL.start)) return;
       live.trail.runs = true;
       this.news.push('Go!');
     }
@@ -83,17 +85,25 @@ export class TrailRun implements Session {
     live.hint = this.hint(m, gates[this.at]!);
   }
 
-  /** Far beside the trail, far beyond a checkpoint that he has not passed, or on his way back. */
-  private leaves({ s, d, direction }: Moment): boolean {
-    if (Math.abs(d) > TRAIL.gone || (direction < 0 && s < this.spec.from)) return true;
-    return this.live.trail.runs && (s > this.goal + TRAIL.gone || s < this.furthest - TRAIL.gone);
+  /** On the trail, or so close beside it that a checkpoint counts. */
+  private near({ s, d }: Moment): boolean {
+    return Math.abs(d) < this.road.edge(s, d) + TRAIL.beside;
+  }
+
+  /** Far beside the trail, past the start without having passed it, far beyond a checkpoint that he has left out, or on his way back. Whoever has fallen to another bend of the trail has not driven there. */
+  private leaves(m: Moment): boolean {
+    const { s, d, direction } = m;
+    const { from } = this.spec;
+    if (Math.abs(d) > TRAIL.gone || (direction < 0 && s < from)) return true;
+    if (!this.live.trail.runs) return s > from + TRAIL.missed;
+    return this.near(m) && m.speed > DRIVES && (direction > 0 ? s > this.goal + TRAIL.gone : s < Math.min(this.furthest, this.goal) - TRAIL.gone);
   }
 
   private hint(m: Moment, gate: number): string | null {
     if (this.astray > TRAIL.astray) return 'You have left the trail. Press {reset} to get back on it.';
     const name = this.at < this.spec.checkpoints.length ? 'checkpoint' : 'finish';
-    if (m.s > gate + TRAIL.missed) return `You have missed the ${name}. It is ${Math.max(1, Math.round(((m.s - gate) * FEET) / 50)) * 50} ft behind you.`;
-    return m.direction < 0 && m.speed > 1 ? `The other way: the ${name} is behind you.` : null;
+    if (m.s > gate + TRAIL.missed) return `You have missed the ${name}. It is ${Math.max(1, Math.round(((m.s - gate) * M_TO_FT) / 50)) * 50} ft behind you.`;
+    return m.direction < 0 && m.speed > DRIVES ? `The other way: the ${name} is behind you.` : null;
   }
 
   /** Where that is the game knows best: the last place where the vehicle stood well. */

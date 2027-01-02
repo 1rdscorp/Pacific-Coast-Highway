@@ -12,6 +12,8 @@ const STEEL = { steel: true };
 
 export const OPEN_4X4: CarKind = {
   id: 'open4x4', name: 'Tarnwick Surfbird', numbers: PHYSICS.open4x4, gauges: 'open4x4', engine: 'open4x4', open: true,
+  // in other cars the driver sees only the mirror inside while he looks ahead. Here the one on his door is in sight as well, all the time, and they take turns
+  mirrorsAtOnce: 1,
   hull: [
     // the fenders and the hood above the front wheels; the nose; the front bumper with its hooks
     solid([[1.76, 0.88, 0.97, 1.13], [0.66, 0.9, 0.97, 1.19], [0.42, 0.87, 0.97, 1.12]]),

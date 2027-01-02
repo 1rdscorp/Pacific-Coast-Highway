@@ -3,7 +3,6 @@
  * nearest first, and long before one gets there, so that the physics finds the net of a trail ready as well.
  */
 import * as THREE from 'three';
-import type { QualityName } from '../../config/graphics';
 import { PIECE, type TrailGrid } from '../../map/trail/TrailGrid';
 import type { ViewInfo, WorldContext, WorldPart } from '../context';
 import type { Terrain } from '../terrain/Terrain';
@@ -12,9 +11,7 @@ import { farStrip, PARTS, STRIP, tilesUnder, type FarPatch } from './farStrip';
 import { netPatches } from './netPatches';
 import { freePatch, patchMesh, type Patch } from './patch';
 
-/** Up to so many metres the net is drawn, and the plain strip. The land still has its two finest levels there, which are sunk under a trail. */
-const REACH: Record<QualityName, { net: number; strip: number }> = { low: { net: 60, strip: 300 }, medium: { net: 100, strip: 415 }, high: { net: 140, strip: 500 } };
-/** Over the last share of its reach the net turns flat. */
+/** Over the last share of its reach (`trails.relief` in the settings) the net turns flat. */
 const FLATTENS = 0.4;
 /** What is so much further away than it is drawn gives its memory back, metres. */
 const KEEP = 40;
@@ -49,19 +46,19 @@ export class Trails implements WorldPart {
   private work: { piece: Piece; steps: Generator<void> } | null = null;
 
   constructor(private readonly ctx: WorldContext, private readonly terrain: Pick<Terrain, 'style' | 'uniformsOf'>) {
-    const reach = REACH[ctx.graphics.name];
+    const { relief, smooth } = ctx.graphics.trails;
     this.group.name = 'trails';
     ctx.root.add(this.group);
     for (const { net } of ctx.section.byways) {
       if (!net) continue;
-      const near = Array.from({ length: net.count }, (_, k) => this.piece(net, k, PIECE, reach.net, 0));
-      for (let k = 0; k * PARTS < near.length; k++) this.strips.push({ ...this.piece(net, k, STRIP, reach.strip, 1), near: near.slice(k * PARTS, (k + 1) * PARTS), shown: ALL, close: false });
+      const near = Array.from({ length: net.count }, (_, k) => this.piece(net, k, PIECE, relief, 0));
+      for (let k = 0; k * PARTS < near.length; k++) this.strips.push({ ...this.piece(net, k, STRIP, smooth, 1), near: near.slice(k * PARTS, (k + 1) * PARTS), shown: ALL, close: false });
     }
   }
 
   private piece(net: TrailGrid, index: number, long: number, reach: number, level: number): Piece {
     const { path } = net;
-    const s0 = index * long, s1 = Math.min(s0 + long, path.length);
+    const s0 = index * long, s1 = Math.min(s0 + long, net.length);
     const { x, z } = path.at((s0 + s1) / 2);
     let r = 0;
     for (const s of [s0, s1]) for (const side of [-1, 1]) {
@@ -135,25 +132,25 @@ export class Trails implements WorldPart {
   }
 
   private *make(p: Piece): Generator<void> {
-    const { section, ground, graphics: { shadows } } = this.ctx;
+    const { section, ground } = this.ctx;
     const { net, index, s0 } = p;
     if ('near' in p) {
-      p.views = farStrip(section, net, s0, (x, z) => ground.terrain(x, z)?.height ?? null).map((patch) => this.view(p, patch, false));
+      p.views = farStrip(section, net, s0, (x, z) => ground.terrain(x, z)?.height ?? null).map((patch) => this.view(p, patch));
       return;
     }
     const [before, after] = [Math.max(0, index - 1), Math.min(net.count - 1, index + 1)];
     for (const k of [index, before, after]) yield* net.lay(k);
     const patches: Patch[] = [];
     yield* netPatches(section, net.piece(index), before < index ? net.piece(before) : null, after > index ? net.piece(after) : null, patches);
-    p.views = patches.map((patch) => this.view(p, patch, !!shadows));
+    p.views = patches.map((patch) => this.view(p, patch));
   }
 
-  private view({ net, index, s0, s1, reach }: Piece, patch: Patch | FarPatch, shadow: boolean): View {
+  private view({ net, index, s0, s1, reach }: Piece, patch: Patch | FarPatch): View {
     const land = this.terrain.uniformsOf(patch.tile)!;
     const strip = 'parts' in patch;
     // close to the camera its height alone decides where earth lies on the gravel. Smaller roads are pulled towards the camera themselves
     const onTop = (strip || !net.path.joins) && (s0 < ON_SHOULDER || s1 > net.path.length - ON_SHOULDER);
-    const mesh = patchMesh(patch, land, this.terrain.style, { morph: { from: reach * (1 - FLATTENS), over: reach * FLATTENS }, shadow, onTop });
+    const mesh = patchMesh(patch, land, this.terrain.style, { morph: { from: reach * (1 - FLATTENS), over: reach * FLATTENS }, shadows: strip ? null : this.ctx.graphics.shadows, onTop });
     mesh.name = `${strip ? 'strip' : 'trail'} ${index}`;
     mesh.visible = false;
     this.group.add(mesh);

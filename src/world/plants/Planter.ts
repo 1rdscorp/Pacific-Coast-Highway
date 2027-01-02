@@ -82,7 +82,7 @@ export class Planter {
   private readonly spot = {} as Spot;
   private readonly land: Land = { y: 0, gx: 0, gz: 0, steep: 0, bulge: 0 };
   private readonly site: Site = { y: 0, steep: 0, sunny: 0, shore: 0, brink: 0, road: Infinity };
-  private readonly side: RoadSide = { across: 0, gap: 0, past: 0, inner: 0, outer: 0 };
+  private readonly side: RoadSide = { across: 0, gap: 0, past: 0, inner: 0, outer: 0, reach: 0, rough: 0 };
   /** The road and the brinks around the current square: metres to the one, 0 to 1 for the other, every few metres. `road` tells whether there is any. */
   private lay = { x0: 0, z0: 0, n: 0, road: false };
   private readonly lays = { road: new Float32Array(LAY.most), brink: new Float32Array(LAY.most) };
@@ -253,7 +253,7 @@ export class Planter {
     const ground = this.height(x, z);
     // The strip beside the gravel can lie well above the terrain. Elsewhere sink plants into humps, the wider the
     // deeper, or their edges would hang in the air; the hump was measured 1.5 m around the spot.
-    const strip = side.gap < 0 ? side.inner : side.past < Infinity ? vergeHeight(side.inner, side.outer, side.past, this.section.road.verge, ground) : -Infinity;
+    const strip = side.gap < 0 ? side.inner : side.past < Infinity ? vergeHeight(side.inner, side.outer, side.past, side.reach, ground) + side.rough : -Infinity;
     const level = strip > ground + 0.1;
     const under = strip > ground ? 0 : bulge * Math.min(1, (radius / 1.5) ** 2); // so much of the hump, or of a hollow if it is below 0, lies under the plant
     const y = strip > ground ? strip : ground - Math.max(0, under);

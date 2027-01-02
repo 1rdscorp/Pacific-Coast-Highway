@@ -12,6 +12,7 @@ import { TRACK, wander } from '../../src/map/trail/obstacles';
 import { LIMITS } from '../../src/map/trail/relief';
 import { PhysicsWorld } from '../../src/physics/PhysicsWorld';
 import { trailFixtures } from '../../src/physics/solidTrail';
+import { vergeHeight } from '../../src/map/vergeShape';
 import { Keepout, type RoadSide } from '../../src/world/plants/Keepout';
 import { report, SETUP_MS, TestSection } from './physicsRig';
 
@@ -157,6 +158,30 @@ it('nothing grows on a trail but low grass where no wheel goes, and that stands 
   }
 });
 
+it('grass beside a trail stands on the strip that joins it to the land, and not half in that', () => {
+  const { road, features, byways, creeks } = section;
+  const keepout = new Keepout(road, features, byways, creeks);
+  const side = {} as RoadSide;
+  for (const b of trails) {
+    let [places, high] = [0, 0];
+    for (let s = 20; s < b.length - 20; s += 7.1) {
+      const mid = b.at(s);
+      keepout.enter(Math.floor(mid.x / 16) * 16, Math.floor(mid.z / 16) * 16, 16);
+      for (const sign of [-1, 1]) for (const past of [0.3, 0.7, 1.4]) {
+        const { x, z } = b.offset(s, sign * (b.edge(s, sign) + past));
+        if (!keepout.roadside(x, z, 0, side, true) || side.past === Infinity) continue;
+        const land = ground.terrain(x, z)!.height;
+        const stands = vergeHeight(side.inner, side.outer, side.past, side.reach, land) + side.rough;
+        expect(Math.abs(stands - ground.height(x, z)), `${b.id} at ${s.toFixed(1)}, ${past} m beside it`).toBeLessThan(0.13);
+        places++;
+        high = Math.max(high, stands - land);
+      }
+    }
+    expect(places, b.id).toBeGreaterThan(200);
+    expect(high, b.id).toBeGreaterThan(0.3);
+  }
+});
+
 describe('a trail that is solid', () => {
   let physics: PhysicsWorld;
   const origin = new FloatingOrigin();
@@ -168,7 +193,7 @@ describe('a trail that is solid', () => {
     for (const b of trails) {
       let worst = 0;
       const fixtures = trailFixtures(physics, b.net!);
-      expect(fixtures.length).toBe(Math.ceil(b.length / 4 - 1e-6));
+      expect(fixtures.length).toBe(Math.ceil(b.net!.length / 4 - 1e-6));
       const long = 40; // metres, so many at a time
       for (let from = 0; from < b.length; from += long) {
         const mid = b.at(from + long / 2);

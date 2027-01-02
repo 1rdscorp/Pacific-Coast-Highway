@@ -2,6 +2,7 @@
  * What a 4x4 tells its driver, who may never have sat in one: which of its switches would help right now. It speaks up when something has gone on for a while, one sentence at a time, and then not
  * again for minutes. Whoever has found a switch by himself is not told about it.
  */
+import { MPS_TO_MPH } from '../../core/math';
 import type { Drive, TirePressure } from '../Vehicle';
 
 export interface OffroadState {
@@ -20,6 +21,10 @@ export interface OffroadState {
   /** All wheels are on asphalt or concrete; and the fastest that rubber slides over the ground, m/s. */
   paved: boolean;
   slides: number;
+  /** A wheel runs away, and the computer holds the engine back. */
+  reined: boolean;
+  /** The cable of its winch holds it back. */
+  held: boolean;
 }
 
 interface Hint {
@@ -29,20 +34,22 @@ interface Hint {
   says: string;
 }
 
-const MPH = 0.44704;
 /** What it has said stays on the screen for about so many seconds. */
 const READS = 7;
 /** The same again only after so many seconds. */
 const AGAIN = 240;
 
+/** While the cable holds it, nothing else would help. */
+const HELD: Hint = { after: 1, when: (s) => s.held && s.throttle > 0.2 && Math.abs(s.speed) < 0.5, says: 'The cable of the winch holds it back. {winch} lets go.' };
 const HINTS: readonly Hint[] = [
+  HELD,
   { after: 1.5, when: (s) => s.drive === '2H' && !s.paved && s.slides > 1 && s.throttle > 0.2 && Math.abs(s.speed) < 12, says: 'The wheels are spinning. {driveMode} switches to 4H.' },
-  { after: 2, when: (s) => s.drive === '4H' && !s.paved && s.throttle > 0.4 && Math.abs(s.speed) < 1.5 && (s.slope > 0.2 || s.slides > 1), says: 'Too steep or too rough for 4H? Stop, and {driveMode} switches to 4L.' },
-  { after: 2.5, when: (s) => s.drive === '4L' && !s.lockers && s.throttle > 0.25 && Math.abs(s.speed) < 0.4 && s.slides > 0.5, says: 'A wheel has lost its grip. {lockers} locks the rear axle.' },
+  { after: 2, when: (s) => s.drive === '4H' && !s.paved && s.throttle > 0.4 && Math.abs(s.speed) < 1.5 && (s.slope > 0.2 || s.slides > 1 || s.reined), says: 'Too steep or too rough for 4H? Stop, and {driveMode} switches to 4L.' },
+  { after: 2.5, when: (s) => s.drive === '4L' && !s.lockers && s.throttle > 0.25 && Math.abs(s.speed) < 0.4 && (s.slides > 0.5 || s.reined), says: 'A wheel has lost its grip. {lockers} locks the rear axle.' },
   { after: 4, when: (s) => s.drive === '4L' && !s.descent && s.brake > 0.05 && s.slope < -0.15 && s.speed > 0.3, says: '{hillDescent} switches on hill descent control: it holds your speed without the brake.' },
-  { after: 3, when: (s) => s.drive === '4L' && s.speed > 25 * MPH, says: 'Too fast for 4L. Stop, and {driveMode} switches to 2H.' },
-  { after: 15, when: (s) => s.drive === '4H' && s.paved && s.speed > 30 * MPH, says: '4H is not for pavement. {driveMode} switches to 2H.' },
-  { after: 5, when: (s) => s.tires !== 'road' && s.paved && s.speed > 50 * MPH, says: 'The tires are soft and get hot at this speed. Stop and pump them up: {tirePressure}.' },
+  { after: 3, when: (s) => s.drive === '4L' && s.speed > 25 / MPS_TO_MPH, says: 'Too fast for 4L. Stop, and {driveMode} switches to 2H.' },
+  { after: 15, when: (s) => s.drive === '4H' && s.paved && s.speed > 30 / MPS_TO_MPH, says: '4H is not for pavement. {driveMode} switches to 2H.' },
+  { after: 5, when: (s) => s.tires !== 'road' && s.paved && s.speed > 50 / MPS_TO_MPH, says: 'The tires are soft and get hot at this speed. Stop and pump them up: {tirePressure}.' },
 ];
 
 export class OffroadAdvice {
@@ -65,7 +72,7 @@ export class OffroadAdvice {
     for (let k = 0; k < HINTS.length; k++) {
       const hint = HINTS[k]!;
       told[k]! += dt;
-      lasts[k] = now.byHand && hint.when(now) ? lasts[k]! + dt : Math.max(0, lasts[k]! - dt / 2);
+      lasts[k] = now.byHand && (!now.held || hint === HELD) && hint.when(now) ? lasts[k]! + dt : Math.max(0, lasts[k]! - dt / 2);
       if (lasts[k]! < hint.after || told[k]! < AGAIN || this.silent < READS) continue;
       lasts[k] = told[k] = this.silent = 0;
       this.say(hint.says);

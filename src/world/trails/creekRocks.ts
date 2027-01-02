@@ -17,8 +17,8 @@ const STONES = {
   banks: 0.45, beyond: 0.5,
   /** Share of its height that lies in the bed. */
   buried: [0.3, 0.55],
-  /** Nothing lies this close to the edge of a trail, metres. */
-  clear: 1.2,
+  /** Nothing lies this close to the edge of a trail, metres, and up to the second number only what is no larger than `small`, half its width: the stones that one pushes out of the way. */
+  clear: [0.2, 1.2], small: 0.18,
 };
 /** Handed out for so many points of the creek at a time, this close to the camera, metres. */
 const LONG = 24, REACH = 190;
@@ -46,8 +46,9 @@ export function creekRocks({ creek, from, to }: Part, land: Lies, byways: readon
       const along = roll(2) - 0.5;
       const [x, z] = [x0 + tx * along - tz * d, z0 + tz * along + tx * d];
       const ground = land(x, z);
-      const size = lerp(STONES.least, STONES.most[0]! + STONES.most[1]! * width, roll(3) ** 2.4);
-      if (!ground || byways.some((byway) => near(byway, x, z, size))) continue;
+      const beside = Math.min(...byways.map((byway) => beyond(byway, x, z)));
+      const size = Math.min(lerp(STONES.least, STONES.most[0]! + STONES.most[1]! * width, roll(3) ** 2.4), beside < STONES.clear[1]! + STONES.small ? STONES.small : Infinity);
+      if (!ground || beside < STONES.clear[0]! + size) continue;
       const lean: Rock['lean'] = [ground.gx, ground.gz];
       const y = ground.height + size * 0.66 * (1 - 2 * lerp(STONES.buried[0]!, STONES.buried[1]!, roll(4))) * Math.hypot(1, ...lean);
       out.push({
@@ -58,10 +59,10 @@ export function creekRocks({ creek, from, to }: Part, land: Lies, byways: readon
   return out;
 }
 
-function near(byway: Byway, x: number, z: number, size: number): boolean {
-  if (!byway.mayReach(x, z)) return false;
-  const at = byway.locate(x, z, 20);
-  return !!at && at.distance < byway.edge(at.s, at.d) + STONES.clear + size;
+/** Metres from the edge of a smaller road, if that is near. */
+function beyond(byway: Byway, x: number, z: number): number {
+  const at = byway.mayReach(x, z) ? byway.locate(x, z, 20) : null;
+  return at ? at.distance - byway.edge(at.s, at.d) : Infinity;
 }
 
 /** Hands them out a stretch at a time, as soon as the camera is near and the ground under them has arrived. */

@@ -1,5 +1,5 @@
 // Puts the cabin of the SUV together: everything that is only worth seeing from near by, in the object 'cabin' with the parts that move as its children, and the plain one for the view from further away,
-// 'cabin_far'.
+// 'cabin_far', with the person at the wheel, whom everybody sees but himself.
 import { paint } from '../../parts/roadside.mjs';
 import { placed } from '../../shared/forms.mjs';
 import { texture } from '../../shared/pictures.mjs';
@@ -11,6 +11,7 @@ import { cluster } from './cluster.mjs';
 import { dashboard } from './dashboard.mjs';
 import { doors } from './doors.mjs';
 import { farCabin } from './far.mjs';
+import { driver } from './driver.mjs';
 import { floor } from './floor.mjs';
 import { gauges } from './gauges.mjs';
 import { linings } from './lining.mjs';
@@ -45,5 +46,7 @@ export async function addCabin(m, bare) {
   ], { parent: cabin, packed: true });
   m.mesh('steering_wheel', [[weld(steeringWheel()), look]], { parent: cabin, position: WHEEL.at, rotation: [WHEEL.tilt, 0, 0] });
   for (const [name, shapes, place] of dials.needles) m.mesh(name, [[shapes, gauge]], { parent: cabin, ...place });
-  m.mesh('cabin_far', [[weld(plain), m.material('interior_far', 0xffffff, { roughness: 0.85, vertexColors: 'small', compact: true })]], { packed: true });
+  const plainLook = m.material('interior_far', 0xffffff, { roughness: 0.85, vertexColors: 'small', compact: true });
+  m.mesh('cabin_far', [[weld(plain), plainLook]], { packed: true });
+  m.mesh('driver', [[weld(driver()), plainLook]], { packed: true });
 }

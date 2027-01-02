@@ -6,6 +6,8 @@ that whoever sells the game knows what is still to be done.
 **Not done: no trademark register was searched, and nobody with legal training has looked at this.** Have that done before you sell the game. A web search that finds nothing proves little: small makers and
 old models are easily missed.
 
+Not only a name can belong to a maker, but also what makes a vehicle recognizable. What the two 4x4s stay away from stands in [the last chapter](#the-shapes-of-the-two-4x4s).
+
 The cars and the truck that you drive carry their names in letters. The vehicles of the traffic do not: most wear a small sign of their maker, drawn in `tools/models/traffic/badges.mjs`, and what they are called
 stands only in `src/config/trafficModels.ts`, `public/models/models.json` and [MODELS.md](../MODELS.md).
 
@@ -93,3 +95,38 @@ Other birds that will not do: Avocet and Sandmartin were caravans by Avondale, a
 | Car and truck that you drive | THE COAST ROAD, small above the number on their license plates | Not looked up: it stands for California, which real plates name |
 
 If COAST TOURS is too close for you, change it in `tools/models/traffic/kinds/bus.mjs` and run `npm run models -- traffic-bus`.
+
+## The shapes of the two 4x4s
+
+The Crossbill and the Surfbird are of the same type as well-known real vehicles: a box on large wheels, one of them without a roof and with a spare wheel behind. That type belongs to nobody. What makes one
+maker recognizable does, so both models stay away from the marks below. Look at this list before you change them in Blender.
+
+**Not done: this was compared from memory and from descriptions. Nobody has held the models beside photographs of real vehicles, and nobody with legal training has looked at them.** Have both done before you
+sell the game.
+
+**The Jeep** is the one to be most careful with. In 2020 the US International Trade Commission shut out an off-roader by Mahindra, the Roxor of 2018 and 2019, because it looked too much like one. The whole look
+counted, and a court describes it with six marks ([opinion of May 17, 2021, page 3](https://business.cch.com/ipld/MahindraMahindraFCAUS20210518.pdf)):
+
+| Mark of the Jeep | Surfbird | Crossbill |
+|---|---|---|
+| Flat upright sides and back that end as high as the hood | The upper edge is a wave, low at the doors and high over the wheels | A closed body, with two folds on each side that cross |
+| Flat hood that gets narrower toward the front | As wide in front as behind, with a hollow in the middle | The same width all the way |
+| Wheel openings like a trapezoid, and fenders that stand ahead of the grille | Round openings that are part of the body; the nose is foremost | Round openings |
+| Flat grille with upright slots and round headlamps | No grille: a line of light with rectangular lamps below it | Level slats and flat rectangular lamps |
+| Latches on the outside of the hood | None | None |
+| Cutouts for the doors above a side panel | The doors go down to the sill | Ordinary doors |
+
+The grille with seven upright slots is also [registered by itself](https://trademarks.justia.com/782/14/n-78214329.html), and another number of slots is no way out. So: no upright slots and no round headlamps on either
+vehicle. Hinges outside on doors or windshield, and a name on the side of the hood, are left out as well.
+
+**Others.** Do not use these on a model of the same type:
+
+| Vehicle | What one knows it by |
+|---|---|
+| Toyota 4Runner | The name of the maker in large letters across the grille; a pillar behind the rear door that leans forward; a last side window that goes round the corner; a rear window that rolls down into the tailgate; a scoop on the hood; red letters on the skid plate. The pillar of the Crossbill leans back, its last window ends before the corner, and its tailgate is one piece with a fixed window |
+| Ford Bronco | Round lamps in a wide grille with one bar and the name on it; upright slab sides; fender tops that stand up like sights |
+| Land Rover Defender | Small windows in the edge of the roof; an upright windshield; short side windows at the back; the spare wheel beside the middle |
+| Suzuki Jimny | Round lamps with round turn signals beside them; a grille with five upright slits; a hood that wraps over the fenders |
+| Mercedes G-Class | Round lamps in a flat face; turn signals on top of the fenders; a round cover on the spare wheel |
+
+**What they still remind one of,** from memory: the Crossbill of older Range Rovers from the side and of large Chevrolets from the front, the Surfbird of beach cars of the 1970s and of the first Ford Bronco.

@@ -101,6 +101,12 @@ export const PHYSICS = {
     /** Hooking on takes somebody who walks there: no faster than this, m/s. And where somebody tears at it until the drum slips, and goes faster than this, it comes off. */
     hooksBelow: 0.7,
     comesOff: 6,
+    /**
+     * It also pulls a vehicle that lies on its side or roof back onto its wheels. The cable is led over an edge of the frame for that, which has the share `edge` of the width of the vehicle. Tires,
+     * mirrors and the edges of the roof dig into the ground where it turns over: they hold with the share `digsIn` of its weight more than smooth bodywork does, as soon as they slide as fast as
+     * `slides`, m/s.
+     */
+    turnsOver: { edge: 0.8, digsIn: 0.3, slides: 0.05 },
   },
 
   /**
@@ -123,6 +129,8 @@ export const PHYSICS = {
     /** Water this deep makes the ground under a tire as slippery as rain does, millimeters, and it takes so many meters until a tire that comes out of it has lost its water. */
     wets: 30,
     drips: 20,
+    /** How fast a creek runs, m/s, and so how hard it pushes from the side: on level ground, how much faster for each meter that it falls per meter, and at most. It is drawn and heard as fast as that, too. */
+    runs: { level: 0.35, steep: 9, most: 2.4 },
   },
 
   /** Things you can hit. */
@@ -201,6 +209,11 @@ export const PHYSICS = {
      * share between the other two, where the tires do it by themselves. Without it a wheel in a small motor would stay where it is up to 15 mph.
      */
     home: { from: 45, rolls: [0.4, 2.5] as [number, number], share: 0.08, fast: [9, 20] as [number, number] },
+    /**
+     * The 4x4s crawl over rocks in 4L at 1 to 4 mph, and there, too, the wheel has to come back by itself. So for them both begin earlier, m/s: at 1 mph
+     * most of what brings it back is there, and it turns nearly as easily as it does rolling faster.
+     */
+    crawls: { home: [0.05, 0.6] as [number, number], parked: [0.05, 0.8] as [number, number] },
     /** Between these speeds the damping of each vehicle goes from its first number to its second, m/s: the faster it goes, the more a wheel that nobody holds would swing to and fro.
      * Beyond them it goes on growing, faster than the speed does. */
     calms: [3, 25] as [number, number],
@@ -403,7 +416,10 @@ export const PHYSICS = {
       parking: 1700,
       /** Once the car stands still, the brakes stay this far on by themselves until you touch the throttle, 0 to 1. */
       hold: 0.45,
-      /** Anti-lock control lets go when a wheel turns this much slower than it rolls (0.16 = 16%), and presses again below `apply`. */
+      /**
+       * Anti-lock control lets go when a wheel turns this much slower than it rolls (0.16 = 16%), and presses again below `apply`: so much of the pressure a second goes and comes. Slower than `offBelow`,
+       * m/s, the wheels may lock.
+       */
       abs: { release: 0.16, apply: 0.09, releaseRate: 14, applyRate: 5, offBelow: 1.8 },
     },
 
@@ -538,7 +554,8 @@ export const PHYSICS = {
     },
     /**
      * Below this (0 to 1) the brake pedal only ever brakes; pressed further with the car standing still, it selects reverse. The key
-     * does so after `reverseKey` seconds, so that a touch does not send you backwards.
+     * does so after `reverseKey` seconds, so that a touch does not send you backwards. In the low range of a 4x4, where a foot on the
+     * brake often only holds the vehicle, the pedal takes as long as the key.
      */
     reversePedal: 0.3,
     reverseKey: 0.33,
@@ -772,6 +789,19 @@ export const PHYSICS = {
      * lamp blinks for `shows` seconds at least, or nobody would see it.
      */
     transfer: { stands: 1.34, seconds: 1, brake: 0.2, shows: 0.5 },
+    /** 4H goes in while driving, too: the teeth find each other when the rear axle turns no more than this share faster or slower than the front one (0.06 = 6%), besides the `transfer.meshes` of each vehicle. */
+    synchro: 0.06,
+    /**
+     * What the computer does with the engine at a crawl. While hill descent control keeps a pace, the engine turns with the share `follows` of that, so that it neither holds the vehicle back much
+     * nor pushes it. And on a hill the brakes are off altogether only when the engine pulls `spare` times as hard as the hill does.
+     */
+    crawl: { follows: 0.88, spare: 1.08 },
+    /**
+     * The rim of a wheel that comes down on rock through its tire. It can carry so many times what the wheel carries at rest. It does not spring back: for every m/s that it still moves into the
+     * rock it pushes harder by the share `gives`, and on the way out softer, but never less or more than `least` and `most` times as hard as it would at rest. How stiff it is stands under `rocks`
+     * of each vehicle.
+     */
+    rim: { carries: 25, gives: 1.5, least: 0.2, most: 1.6 },
     /** The motor of a locker takes so many seconds. */
     lockers: { seconds: 0.6 },
     /**
@@ -792,12 +822,14 @@ export const PHYSICS = {
     steel: { spring: 2.5e6, hardens: 0.06, dead: 1.2, holds: 1.2e6, calms: 15000, dirt: { friction: 0.3, stiff: 0.06 } },
     /**
      * Brakes a wheel that spins in 4H and 4L, CrawlTraction.ts: one that turns so much faster than the vehicle moves, m/s, and by this share of its speed. The brake comes on and goes off with so many
-     * N m per second. At the `most`, N m, the wheel on the other side can push with no more than that: enough to get over a hole on the level, but no locker. Only below the last speed, m/s.
+     * N m per second, up to what `offroad.againstSpin` of the vehicle says. While no axle is locked it also takes the engine back, as the traction control of the road does: the share `cut` of its torque a
+     * second for every m/s that the fastest wheel is beyond that, down to `least`, and gives back so much a second once none spins. So nobody roars up through deep holes without lockers. All of it works
+     * only below the last speed, m/s.
      */
-    traction: { speed: 0.25, share: 0.1, rises: 6000, falls: 4000, most: 500, below: 8 },
+    traction: { speed: 0.25, share: 0.1, rises: 6000, falls: 4000, cut: 2, least: 0.1, givesBack: 0.5, below: 8 },
   },
 
-  /** The SUV, a 4x4 on a frame. */
+  /** The SUV, a 4x4 on a frame. What has no comment here means the same, and has the same units, as under `sedan`. */
   suv: {
     mass: 2235, // 4,927 lb with a full tank and a driver
     weightOnFront: 0.52,
@@ -818,6 +850,11 @@ export const PHYSICS = {
       lockers: { axles: 1 as 1 | 2, below: 2.24, letGo: 6.7, antiLock: false }, // the rear axle has one: in below 5 mph, out above 15 mph. While it is in, the anti-lock brakes rest
       descent: { pauses: 6.7 }, // 15 mph
       pressure: { psi: { road: 32, trail: 22, sand: 15 }, softens: 6590 }, // N/m for each psi: 241,000 at 32 psi, 129,000 at 15: half as stiff with half the air
+      /**
+       * So hard the brakes hold a wheel that spins at a crawl, N m. The wheel on the other side can push with no more than that: enough to get over a hole on the level, but no locker. Real ones of its kind
+       * do several times as much. Here it is so little that the locker is worth its name.
+       */
+      againstSpin: 700,
       swayBar: false, // the one in front can be let go
       pedal: [[0, 0], [0.25, 0.3], [0.5, 1.3], [0.75, 4], [1, 11.5]] as [number, number][], // in 4L the throttle asks for a pace: [how far it is down, m/s beyond creeping]
       skidPlates: 0.4, // friction of steel on rock
@@ -828,9 +865,9 @@ export const PHYSICS = {
       marks: { pitch: [0.44, 0.61] as [number, number], roll: [0.44, 0.56] as [number, number] },
     },
     inertia: { pitch: 4050, yaw: 4200, roll: 920 }, // measured on two others of its kind, and scaled
-    airDrag: 0.7,
+    airDrag: 0.7, // N at 1 m/s
     downforce: { front: 0, rear: 0 },
-    pulls: 2.4,
+    pulls: 2.4, // m/s^2
     size: { width: 1.93, height: 1.858, length: 4.93 }, // of the model: over the flares, the rack on the roof, and from tow loop to trailer hitch
     wheelbase: 2.789, // 109.8 in
     track: { front: 1.605, rear: 1.605 }, // 63.2 in
@@ -850,24 +887,30 @@ export const PHYSICS = {
     bodyFriction: 0.5, // paint and plastic. The steel underneath has its own: `offroad.skidPlates`
     wheels: {
       radius: 0.401, // P265/70R17, 31.6 in
-      width: 0.265,
+      width: 0.265, // 10.4 in
       mass: { front: 62, rear: 90 }, // tire and rim 31, brake 14, the rest are links, or half of the beam
-      inertia: 3.0,
+      inertia: 3.0, // kg m^2, tire, rim and disc together
       spring: 241000, // at 32 psi
-      damping: 140,
+      damping: 140, // N s/m
     },
     tires: {
       grip: { across: 1.0, along: 1.0 }, // all-terrain. Tuned to 0.71 to 0.76 g and 127 to 134 ft from 60
-      nominalLoad: 5500,
+      nominalLoad: 5500, // N: what each carries at rest
       loadSensitivity: { across: 0.16, along: 0.08 },
       stiffness: { across: 13.5, along: 15 }, // high side walls and soft blocks of tread: three quarters of the sedan's
       stiffnessLimit: 1.7,
       peakAngle: 0.155, // 9 degrees
-      carcass: { along: 380000, across: 120000 },
-      trail: 0.036,
-      tread: 10, // 12 to 13/32 in when new
-      floats: 27, // 32 psi
-      suits: { gravel: 1.05, dirt: 1.05, grass: 1.1, sand: 0.86, rock: 1.15 },
+      carcass: { along: 380000, across: 120000 }, // N/m
+      trail: 0.036, // meters
+      tread: 10, // millimeters. 12 to 13/32 in when new
+      floats: 27, // m/s, with 32 psi
+      /** How much better or worse they hold than a car's tires, by the kind of ground. What is not named is 1. */
+      suits: { gravel: 1.1, dirt: 1.18, grass: 1.1, sand: 0.86, rock: 1.2 },
+      /**
+       * What the air in them changes. On firm ground they roll `harder` than a car's, by a share of the load. With only a share of the air for the road left, the footprint is longer, that share to the
+       * power of -`longer`, and the answer to the steering softer, to the power of `stiffness`. They `grip` better by these shares of what has been let out. Ground that gives way holds them back with a
+       * share of the load: [psi, share].
+       */
       air: {
         harder: 0.003, longer: 0.4, stiffness: 0.45,
         grip: { asphalt: -0.05, concrete: -0.05, packed: 0.1, gravel: 0.06, dirt: 0.06, grass: 0.06, rock: 0.16 },
@@ -877,10 +920,10 @@ export const PHYSICS = {
     suspension: {
       front: {
         rideFrequency: 1.14, // 170 lb/in at the wheel
-        bump: 0.26, rebound: 0.5,
-        antiRollBar: 21000, // it leans 7 degrees per g: these lean a lot
-        rollCenter: 0.11, antiDive: 0.14, rollSteer: 0.07,
-        up: 0.09, down: 0.11, // 7.9 in together
+        bump: 0.26, rebound: 0.5, // shares of critical damping
+        antiRollBar: 21000, // N/m. It leans 7 degrees per g: these lean a lot
+        rollCenter: 0.11, antiDive: 0.14, rollSteer: 0.07, // meters above the road; shares
+        up: 0.09, down: 0.11, // meters: 7.9 in together
       },
       rear: {
         rideFrequency: 1.12, // 150 lb/in
@@ -890,14 +933,14 @@ export const PHYSICS = {
         antiDive: 0.25, rollSteer: 0.04,
         up: 0.1, down: 0.14, // 9.4 in together
       },
-      knee: 0.25, aboveKnee: 0.55,
-      stop: 110000, rubber: 0.045, metal: 9,
+      knee: 0.25, aboveKnee: 0.55, // m/s; share
+      stop: 110000, rubber: 0.045, metal: 9, // N/m; meters; times stiffer
     },
-    rim: { caster: 0.019, scrub: 0.012, lifts: 0.01, hands: 0.235, friction: 0.3, parking: 0.35, damper: [0.7, 5], returns: 1.9, road: 0.15, loose: 0.45 }, // gives about as many N m as the sedan
+    rim: { caster: 0.019, scrub: 0.012, lifts: 0.01, hands: 0.235, friction: 0.3, parking: 0.35, damper: [0.7, 5], returns: 1.9, road: 0.15, loose: 0.45 }, // gives about as many N m as the sedan. Of the shaking of loose ground `loose` comes through, 0 to 1
     steering: {
       maxAngle: 0.63, // turning circle 37.5 ft
       ratio: 17.5,
-      ackermann: 0.6, compliance: 3e-6, wheelRate: 1.5,
+      ackermann: 0.6, compliance: 3e-6, wheelRate: 1.5, // share; radians per newton; rad/s
       corneringLimit: 0.8, reversingLimit: 0.3, slipLimit: 1.05, slipLimitBetween: [3, 8] as [number, number],
       turnTime: { slow: 0.6, fast: 0.95 }, returnTime: { slow: 0.4, fast: 0.5 },
       stick: { turnTime: { slow: 0.5, fast: 0.4 }, returnTime: { slow: 0.35, fast: 0.25 } },
@@ -905,8 +948,8 @@ export const PHYSICS = {
     },
     brakes: {
       strength: 1.45, front: 0.7, lag: 0.14, // discs of 13.3 and 12.3 in; a long soft pedal
-      parking: 2600, hold: 0.45,
-      abs: { release: 0.18, apply: 0.1, releaseRate: 14, applyRate: 5, offBelow: 1.8, loose: 1.7 },
+      parking: 2600, hold: 0.45, // N m on each rear wheel; how far down
+      abs: { release: 0.18, apply: 0.1, releaseRate: 14, applyRate: 5, offBelow: 1.8, loose: 1.7 }, // on loose ground a wheel may turn `loose` times as much slower: the heap in front of it helps to stop
     },
     /** 4.0 liters, six cylinders in a V, 270 hp at 5,600 rpm, 377 N m at 4,400. */
     engine: {
@@ -944,13 +987,13 @@ export const PHYSICS = {
       pullAway: [[0, 0], [0.25, 0.35], [1, 1]] as [number, number][],
       cruise: [[0, 0], [0.3, 0.4], [0.8, 0.5], [3, 0.55], [3.8, 1]] as [number, number][],
       cruising: 13, reverse: 0.3,
-      crawl: { way: [[0, 0], [0.25, 0.25], [0.8, 0.42], [4, 0.55], [7, 1]], release: 0.4 } as Crawl, // in 4L, where it asks for a pace
+      crawl: { way: [[0, 0], [0.25, 0.25], [0.8, 0.42], [4, 0.55], [7, 1]], release: 0.4 } as Crawl, // in 4L, where it asks for a pace: [seconds, how far down], and seconds back up
       brake: [[0, 0], [0.15, 0.15], [0.45, 0.3], [0.8, 1]] as [number, number][],
       release: { throttle: 0.12, brake: 0.25 },
     },
     reversePedal: 0.3, reverseKey: 0.33,
     topSpeed: 51, // 114 mph: no more is allowed
-    reverseTopSpeed: 9,
+    reverseTopSpeed: 9, // 20 mph
     vitals: {
       tank: 23, // gallons
       fuel: 0.8, reserve: 0.05, heat: 118e6, efficiency: 0.3, accessories: 1500, odometer: 11204,
@@ -961,7 +1004,7 @@ export const PHYSICS = {
     },
   },
 
-  /** The open 4x4: short, two beam axles. */
+  /** The open 4x4: short, two beam axles. What has no comment here means the same, and has the same units, as under `suv` and `sedan`. */
   open4x4: {
     mass: 1965, // 4,332 lb with a full tank and a driver
     weightOnFront: 0.51,
@@ -975,22 +1018,23 @@ export const PHYSICS = {
     rocks: { spokes: 11, rim: 0.235, rimSpring: 1.5e6, sideSpring: 180000 },
     offroad: {
       shape: 'open' as 'suv' | 'open',
-      modes: { highBelow: 20.1 }, // 45 mph
+      modes: { highBelow: 20.1 }, // m/s: 45 mph
       lockers: { axles: 2 as 1 | 2, below: 4.47, letGo: 13.4, antiLock: true }, // both axles have one: in below 10 mph, out above 30 mph
-      descent: { pauses: 8.9 }, // 20 mph
+      descent: { pauses: 8.9 }, // m/s: 20 mph
       pressure: { psi: { road: 37, trail: 22, sand: 15 }, softens: 7000 }, // 288,000 N/m at 37 psi, 134,000 at 15
+      againstSpin: 300, // N m: its kind relies on lockers
       swayBar: true,
       pedal: [[0, 0], [0.25, 0.3], [0.5, 1.1], [0.75, 3.6], [1, 11.5]] as [number, number][],
-      skidPlates: 0.4,
-      fairlead: { up: 0.638, ahead: 1.975 },
-      wades: 0.76, // 30 in
+      skidPlates: 0.4, // friction
+      fairlead: { up: 0.638, ahead: 1.975 }, // meters
+      wades: 0.76, // meters: 30 in
       floats: 0.5, // estimate: the water gets in
       marks: { pitch: [0.44, 0.61] as [number, number], roll: [0.44, 0.56] as [number, number] },
     },
     inertia: { pitch: 2950, yaw: 3150, roll: 820 }, // measured on four others of its kind, and scaled
-    airDrag: 0.86, // high, without a top, and on large tires
+    airDrag: 0.86, // N at 1 m/s. High, without a top, and on large tires
     downforce: { front: 0, rear: 0 },
-    pulls: 2.5,
+    pulls: 2.5, // m/s^2
     size: { width: 1.88, height: 1.868, length: 4.27 }, // the model with its spare wheel and the winch in front. Real ones: 73.8, 73.6, 166.8 in
     wheelbase: 2.46, // 96.8 in
     track: { front: 1.598, rear: 1.598 }, // 62.9 in
@@ -1010,23 +1054,23 @@ export const PHYSICS = {
     bodyFriction: 0.5,
     wheels: {
       radius: 0.416, // LT285/70R17, 32.8 in
-      width: 0.285,
+      width: 0.285, // 11.2 in
       mass: { front: 125, rear: 112 }, // tire 23, rim 11, brake 17, the rest is half of a beam
-      inertia: 3.9,
+      inertia: 3.9, // kg m^2
       spring: 288000, // at 37 psi
-      damping: 160,
+      damping: 160, // N s/m
     },
     tires: {
       grip: { across: 0.89, along: 0.88 }, // tuned to 0.68 g and 203 to 212 ft from 70: these tires are poor on asphalt
-      nominalLoad: 5000,
+      nominalLoad: 5000, // N
       loadSensitivity: { across: 0.15, along: 0.08 },
       stiffness: { across: 11.5, along: 13 },
       stiffnessLimit: 1.8,
       peakAngle: 0.175, // 10 degrees
-      carcass: { along: 360000, across: 110000 },
-      trail: 0.04,
-      tread: 12, // 15/32 in
-      floats: 28, // 37 psi
+      carcass: { along: 360000, across: 110000 }, // N/m
+      trail: 0.04, // meters
+      tread: 12, // millimeters: 15/32 in
+      floats: 28, // m/s, with 37 psi
       suits: { packed: 1.1, gravel: 1.2, dirt: 1.2, grass: 1.25, sand: 0.98, rock: 1.35 },
       air: {
         harder: 0.004, longer: 0.4, stiffness: 0.45,
@@ -1037,24 +1081,24 @@ export const PHYSICS = {
     suspension: {
       front: {
         rideFrequency: 1.05, // 123 to 125 lb/in
-        bump: 0.3, rebound: 0.55,
-        antiRollBar: 15700, // it leans 5 degrees per g with it. Let go on a trail it is nothing
-        rollCenter: 0.45, // the height of the track bar
+        bump: 0.3, rebound: 0.55, // shares of critical damping
+        antiRollBar: 15700, // N/m. It leans 5 degrees per g with it. Let go on a trail it is nothing
+        rollCenter: 0.45, // meters above the road: the height of the track bar
         antiDive: 0.16, rollSteer: 0.03,
-        up: 0.12, down: 0.16, // tuned to a ramp travel index of about 900 with the bar let go
+        up: 0.12, down: 0.16, // meters. Tuned to a ramp travel index of about 900 with the bar let go
       },
       rear: {
         rideFrequency: 1.24, // 172 to 174 lb/in
         bump: 0.3, rebound: 0.58, antiRollBar: 1350, rollCenter: 0.5, antiDive: 0.25, rollSteer: 0.03, up: 0.12, down: 0.16,
       },
-      knee: 0.25, aboveKnee: 0.55,
-      stop: 110000, rubber: 0.05, metal: 9,
+      knee: 0.25, aboveKnee: 0.55, // m/s; share
+      stop: 110000, rubber: 0.05, metal: 9, // N/m; meters; times stiffer
     },
     rim: { caster: 0.022, scrub: 0.016, lifts: 0.01, hands: 0.225, friction: 0.35, parking: 0.35, damper: [0.9, 6], returns: 2.0, road: 0.17, loose: 0.45 },
     steering: {
       maxAngle: 0.62, // turning circle 34.4 ft
       ratio: 17.4, // 3.5 turns from lock to lock
-      ackermann: 0.6, compliance: 4e-6, wheelRate: 1.5,
+      ackermann: 0.6, compliance: 4e-6, wheelRate: 1.5, // share; radians per newton; rad/s
       corneringLimit: 0.78, reversingLimit: 0.3, slipLimit: 1.05, slipLimitBetween: [3, 8] as [number, number],
       turnTime: { slow: 0.6, fast: 0.95 }, returnTime: { slow: 0.4, fast: 0.5 },
       stick: { turnTime: { slow: 0.5, fast: 0.4 }, returnTime: { slow: 0.35, fast: 0.25 } },
@@ -1062,7 +1106,7 @@ export const PHYSICS = {
     },
     brakes: {
       strength: 1.3, front: 0.68, lag: 0.14, // discs of 330 x 28 and 342 x 14 mm
-      parking: 2400, hold: 0.45,
+      parking: 2400, hold: 0.45, // N m on each rear wheel; how far down
       abs: { release: 0.18, apply: 0.1, releaseRate: 14, applyRate: 5, offBelow: 1.8, loose: 1.7 },
     },
     /** 3.6 liters, six cylinders in a V, 285 hp at 6,400 rpm, 353 N m at 4,800; 90% of that from 1,800 to 6,400. */
@@ -1106,7 +1150,7 @@ export const PHYSICS = {
     },
     reversePedal: 0.3, reverseKey: 0.33,
     topSpeed: 44.5, // 99 mph: no more is allowed, for the sake of its tires
-    reverseTopSpeed: 9,
+    reverseTopSpeed: 9, // 20 mph
     vitals: {
       tank: 18.5, // gallons
       fuel: 0.8, reserve: 0.05, heat: 118e6, efficiency: 0.3, accessories: 1500, odometer: 11204,

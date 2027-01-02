@@ -1,7 +1,8 @@
 /**
- * Small creeks: where their water stands, and how fast it runs. tools/map cuts their beds into the land and writes the line of the water. world/trails/CreekView.ts draws it, plants keep out of it, and
+ * Small creeks: where their water stands, and how fast it runs. tools/map cuts their beds into the land and writes the line of the water. world/trails/Creeks.ts draws it, plants keep out of it, and
  * tyres and bodies ask here.
  */
+import { PHYSICS } from '../../config/physics';
 import type { CreekInfo } from '../types';
 
 export interface WaterHere {
@@ -9,8 +10,7 @@ export interface WaterHere {
   level: number; speed: number; tx: number; tz: number;
 }
 
-/** Water runs this fast on level ground, m/s, and so much faster for each metre that it falls per metre. */
-const RUNS = { level: 0.35, steep: 9, most: 2.4 };
+const { runs: RUNS } = PHYSICS.wading;
 /** Water is looked for up to so far beyond its width, metres: the ground decides where it ends. */
 const BANK = 1;
 

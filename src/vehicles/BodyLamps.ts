@@ -41,6 +41,18 @@ type Way = keyof typeof SIGNALS;
  * this from the first or from the last lamp of a body shine that way, and what is in between shines to the side, metres.
  */
 const ENDS = 0.6;
+/**
+ * Which way the law wants the light of the others, however their glass goes round the corner of the body: straight ahead or straight back. Marker lamps shine the
+ * way that they face.
+ */
+const SHINES: Partial<Record<LampKind, 1 | -1>> = { headlight: 1, taillight: -1, brakelight: -1, reverselight: -1 };
+/** What faces that way less than this is the edge of a lens, as the cosine of the angle. */
+const EDGE = 0.4;
+/**
+ * A thin line of light across the nose glows, but nobody is dazzled by it. So close to the middle, metres, a headlight only counts as a lamp if there is none
+ * further out, as on a motorcycle.
+ */
+const LINE = 0.45;
 /** By day some lamps have to be brighter than they are to be noticed on a screen, units of the game. */
 const BY_DAY: Partial<Record<LampKind, number>> = { headlight: 4, taillight: 0.3, brakelight: 0.6, reverselight: 5, indicator_left: 1.6, indicator_right: 1.6 };
 /** Lamps that run by day give so much of the light of a headlight, as seen from in front. */
@@ -250,9 +262,20 @@ function groups(pieces: Lens[]): Lens[][] {
 
 /** All lamps of a body, made out of the triangles of their lenses. */
 export function lampsOf(pieces: readonly Lens[]): Lens[] {
-  const lenses = KINDS.flatMap((kind) => gathered(pieces.filter((p) => p.kind === kind)));
+  const lenses = KINDS.flatMap((kind) => gathered(shining(kind, pieces.filter((p) => p.kind === kind))));
+  for (const { kind, facing } of lenses) if (SHINES[kind]) facing.set(0, 0, SHINES[kind]);
   aim(lenses);
   return lenses;
+}
+
+/** The pieces of one kind from which its light comes: those that face the way it goes. If none of them does, all count. */
+function shining(kind: LampKind, pieces: Lens[]): Lens[] {
+  const way = SHINES[kind];
+  if (!way) return pieces;
+  const outer = kind === 'headlight' ? pieces.filter(({ at }) => Math.abs(at.x) > LINE) : [];
+  const all = outer.length ? outer : pieces;
+  const there = all.filter(({ facing }) => facing.z * way > EDGE);
+  return there.length ? there : all;
 }
 
 /** Makes lamps out of their pieces. One that is longer than LONG becomes a row of several, all as long as each other: so both of its ends look the same. */

@@ -5,7 +5,7 @@
  */
 import { dice } from '../../core/dice';
 import { clamp, lerp } from '../../core/math';
-import { noise, TRACK, type Boulder, type Obstacle, type Stretch } from '../../map/trail/obstacles';
+import { noise, TRACK, type Boulder, type Obstacle, type Relief, type Stretch } from '../../map/trail/obstacles';
 import type { RoadPoint } from '../../map/RoadPath';
 import { PIECE, type TrailGrid, type TrailSpot } from '../../map/trail/TrailGrid';
 import { lying, SHAPES, type Rock } from '../rocks/scatter';
@@ -25,16 +25,22 @@ const FIELD = {
   tilt: 0.3,
   /** The better line: two lanes wind through the field as far apart as the wheels, by so many metres to either side. Rocks in them are so much smaller, and no larger one beside them reaches so far into them, metres. */
   swing: 0.9, smaller: 0.45, reaches: 0.12,
+  /** In a ford the water has turned and worn them: no flatter than this, half the width for each metre that they stand out, and none that stands out less than the second number, metres. They would look like stains. */
+  washed: { flat: 4.5, least: 0.016 },
 };
 /** Of rock that lies in the sun, of what a creek has washed, and of small stones on dry ground and in water, which are paler because nothing grows on them. Red, green and blue, 0 to 255. */
 export const COLOURS = { rock: [158, 142, 118], washed: [134, 131, 124], stone: [184, 166, 140], pebble: [160, 156, 146] } as const;
-/** Small stones: half their width, metres, and how many of them lie on a square metre. */
-const CRUMBS = { size: [0.035, 0.11], many: { rocks: 2.2, ford: 2.5, gully: 1.2, stones: 2.6 } as Partial<Record<Stretch['kind'], number>> };
+/** Small stones: half their width, metres, those out of a hole so many times as large, and how many of them lie on a square metre, or have been thrown out of one. */
+const CRUMBS = { size: [0.035, 0.11], dug: 1.35, many: { rocks: 2.2, ford: 5, gully: 1.2, stones: 2.6, holes: 9 } as Partial<Record<Stretch['kind'], number>> };
 
 /** Corners of the solid shape of a rock one metre to each side, x, y, z, x, y, z..., or null if its model is missing: RockGround.corners(). */
 export type Corners = (shape: number) => ArrayLike<number> | null;
 
+/** The ground round a hole is so bare, as a share. */
+const RIM = 0.3;
+
 const spot = {} as TrailSpot;
+const here = {} as Relief;
 const point = {} as RoadPoint;
 
 /**
@@ -90,8 +96,12 @@ function field(net: TrailGrid, o: Stretch, corners: Corners | null): Rock[] {
       if (s > o.to || roll(3) > FIELD.taken || Math.abs(d) > path.edge(s, d) + FIELD.beyond) continue;
       const beside = Math.abs(Math.abs(d - betterLine(o, s)) - TRACK);
       const wanted = most * lerp(FIELD.least, 1, roll(0) ** 1.8);
-      const size = Math.min(wanted, Math.max(FIELD.smaller * wanted, beside + FIELD.reaches));
+      let size = Math.min(wanted, Math.max(FIELD.smaller * wanted, beside + FIELD.reaches));
       const stands = o.high * (0.35 + 0.65 * roll(5)) * Math.min(1, size / (0.85 * most));
+      if (o.kind === 'ford') {
+        if (stands < FIELD.washed.least) continue;
+        size = Math.min(size, FIELD.washed.flat * stands);
+      }
       const rock = seated(net, s, d, size, stands, Math.floor(roll(6) * SHAPES), [roll(4) * FIELD.tilt, roll(7), roll(8)], o.kind === 'ford' ? COLOURS.washed : COLOURS.rock, corners);
       if (rock) out.push(rock);
     }
@@ -103,6 +113,12 @@ function single(net: TrailGrid, { at, d, size, high, shape, turn }: Boulder, cor
   const key = Math.round(at * 10), side = Math.round(d * 10) + 512;
   const which = shape ? clamp(shape, 1, SHAPES) - 1 : Math.floor(dice(key, side, 1) * SHAPES);
   return seated(net, at, d, size, high, which, [0, turn === undefined ? dice(key, side, 2) * 2 : turn / 180, 0], COLOURS.rock, corners, true);
+}
+
+/** Wheels have thrown them out of the holes: they lie where the ground round those is bare. */
+function onRim({ path, relief }: TrailGrid, s: number, d: number): boolean {
+  const edge = path.edge(s, d);
+  return relief.at(s, d, edge, edge, here).worn > RIM;
 }
 
 /** Small stones, which nobody feels. `share` is how many of them are wanted, 0 to 1. */
@@ -121,9 +137,9 @@ function crumbs(net: TrailGrid, o: Stretch, share: number): Rock[] {
     const roll = (q: number): number => dice(k, q, seed);
     const d = (roll(0) - 0.5) * wide;
     const s = middle === null ? o.from + roll(1) * long : middle + (o.skew ?? 0) * d + (roll(1) + roll(2) - 1) * long * 0.5;
-    const size = lerp(least, most, roll(3) ** 2.2);
+    const size = lerp(least, most, roll(3) ** 2.2) * (o.kind === 'holes' ? CRUMBS.dug : 1);
     const rock = seated(net, s, d, size, size * lerp(0.35, 1, roll(4)), Math.floor(roll(5) * SHAPES), [roll(6), roll(7), roll(8)], o.kind === 'ford' ? COLOURS.pebble : COLOURS.stone, null);
-    if (rock) out.push({ ...rock, climb: undefined });
+    if (rock && (o.kind !== 'holes' || onRim(net, s, d))) out.push({ ...rock, climb: undefined });
   }
   return out;
 }

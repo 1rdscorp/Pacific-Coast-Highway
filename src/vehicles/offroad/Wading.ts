@@ -20,13 +20,12 @@ const { wading: N, world: { gravity: G } } = PHYSICS;
 const WATER = 1000;
 /** So much of its width, from its middle, lie the places to the left and right. */
 const ASIDE = 0.35;
-/** It is worth a word when it stands so deep in the water, as a share of what it can wade, and that is forgotten when it has been so shallow again for some seconds. */
+/** It is worth a word when its wheels are so deep in the water, as a share of what it can wade, and that is forgotten when it has been so shallow again for some seconds. */
 const DEEP = 0.5;
 const SHALLOW = 0.25;
 const FORGETS = 20;
-/** Drives faster than this, m/s, through more water than the second number, metres: then it pushes a wave up over its hood. */
+/** Whoever drives faster than this, m/s, through water as deep as that pushes a wave up over the hood. */
 const SLOWLY = 2.3;
-const SLOWLY_FROM = 0.4;
 
 /** A place on the floor: from the centre of mass in the frame of the body, and the share of the weight that the water has to carry there, newtons. */
 interface Place { at: Vector3; carries: number; depth: number }
@@ -132,15 +131,16 @@ export class Wading {
     chassis.soaked = wet ? 1 : Math.max(0, chassis.soaked - (pace * dt) / N.drips);
   }
 
-  private tell(dt: number, deep: number): void {
-    const { ctx, n, chassis } = this;
+  /** `up` is the depth at the deepest place of the floor, as if the vehicle stood level on its springs. Where the nose dives that is more than the creek is deep, and the driver is told of the creek. */
+  private tell(dt: number, up: number): void {
+    const { ctx, n, depth } = this;
     const { wades } = n.offroad!;
-    this.shallow = deep < SHALLOW * wades ? this.shallow + dt : 0;
+    this.shallow = depth < SHALLOW * wades ? this.shallow + dt : 0;
     if (this.shallow > FORGETS) this.warned = false;
-    if (deep > wades && !this.drowned) {
+    if (up > wades && !this.drowned) {
       this.drowned = this.warned = true;
       ctx.say?.('Water has got into the engine. {reset} gets you out.');
-    } else if (!this.warned && (deep > DEEP * wades || (deep > SLOWLY_FROM && Math.abs(chassis.forward) > SLOWLY))) {
+    } else if (!this.warned && depth > DEEP * wades) {
       this.warned = true;
       ctx.say?.(`Deep water: ${Math.round(wades * M_TO_FT * 12)} in is the most it can take. Keep below ${Math.round(SLOWLY * MPS_TO_MPH)} mph.`);
     }

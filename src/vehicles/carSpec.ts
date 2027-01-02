@@ -31,6 +31,8 @@ export interface OffroadNumbers {
   lockers: LockerNumbers;
   descent: DescentNumbers;
   pressure: PressureNumbers;
+  /** So hard the brakes hold a wheel that spins at a crawl, N m: the other side can push with as much (CrawlTraction.ts). */
+  againstSpin: number;
   /** The sway bar in front can be let go. */
   swayBar: boolean;
   /** In low range: [how far the throttle is down, the pace that it asks for, m/s beyond creeping]. */

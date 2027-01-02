@@ -19,8 +19,8 @@ export interface BaySpec {
   gap?: number;
 }
 
-/** Where a drive begins. `d` as above; without it in the lane. With the id of a smaller road in `byway` all of it counts along that one. */
-export interface StartSpec { s: number; direction: 1 | -1; d?: number; byway?: string }
+/** Where a drive begins. `d` as above; without it in the lane. With the id of a smaller road in `byway` all of it counts along that one. The vehicle faces along the road, or the middle of it at `toward`, metres along it. */
+export interface StartSpec { s: number; direction: 1 | -1; d?: number; byway?: string; toward?: number }
 
 export interface JobSpec {
   id: string;

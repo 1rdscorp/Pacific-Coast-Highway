@@ -27,8 +27,8 @@ export interface VehicleContext {
   say?(message: string): void;
 }
 
-/** A tree, a boulder or a post that holds the pull of a winch. Map coordinates of its middle at the height where the strap goes around it, and how thick it is there: half its width, metres. */
-export interface WinchAnchor { readonly x: number; readonly y: number; readonly z: number; readonly radius: number; readonly what: 'tree' | 'boulder' | 'post' }
+/** A tree, a boulder, a post, or a stake that has been driven into the ground, which holds the pull of a winch. Map coordinates of its middle at the height where the strap goes around it, and how thick it is there: half its width, metres. */
+export interface WinchAnchor { readonly x: number; readonly y: number; readonly z: number; readonly radius: number; readonly what: 'tree' | 'boulder' | 'post' | 'stake' }
 
 /** A plain box in the frame of the body it belongs to: its middle and its size, metres. */
 export interface Box { x: number; y: number; z: number; width: number; height: number; length: number }
@@ -307,6 +307,8 @@ export interface VehicleViews {
   chaseTrailer?: Hang & { backing: Hang };
   /** Mirrors that show what is behind it. */
   mirrors?: MirrorSet;
+  /** Never more new pictures in them than this in one frame, whatever the picture quality allows. Without it only that counts. */
+  mirrorsAtOnce?: number;
   /** Whether the page has to show them too, because one cannot do without them where its own cannot be seen: true for the truck, which has all four. */
   panels?: boolean;
   /** Where a camera stands to show it while the player chooses a vehicle, and what it looks at. Without this it hangs behind it, as on the road. */
@@ -385,5 +387,7 @@ export interface Vehicle {
   setUp?(drive: Drive): void;
   /** And whether its winch is on something, or would find something to hook on to. That takes a look around, so ask only now and then. */
   winchReaches?(): boolean;
+  /** And whether a forgotten cable holds it back. */
+  winchHolds?(): boolean;
   dispose(): void;
 }

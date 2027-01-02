@@ -179,13 +179,14 @@ export class MapSection {
     return undefined;
   }
 
-  /** The road that one is on, or else the nearest one. On a junction the highway counts. */
-  roadAt(x: number, z: number): OnARoad {
+  /** The road that one is on, or else the nearest one. On a junction the highway counts. Without `trails` only the others do. */
+  roadAt(x: number, z: number, trails = true): OnARoad {
     const { road } = this;
     const at = road.nearest(x, z);
     let best: OnARoad = { road, byway: null, s: at.s, d: at.d, beyond: at.distance - road.edge(at.s, at.d) };
     if (best.beyond <= 0) return best;
     for (const byway of this.byways) {
+      if (byway.level && !trails) continue;
       const q = byway.nearest(x, z);
       const beyond = q.distance - byway.edge(q.s, q.d);
       if (beyond < best.beyond) best = { road: byway, byway, s: q.s, d: q.d, beyond };

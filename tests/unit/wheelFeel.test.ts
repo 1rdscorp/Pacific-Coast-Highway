@@ -4,12 +4,12 @@ import { Controls } from '../../src/input/Controls';
 import type { Device } from '../../src/input/Devices';
 import { stopOf, wheelOf } from '../../src/input/feel';
 import { WheelForce } from '../../src/input/WheelForce';
-import type { CarKind } from '../../src/vehicles/Car';
+import type { Car, CarKind } from '../../src/vehicles/Car';
 import { OPEN_4X4 } from '../../src/vehicles/Open4x4';
 import { SEDAN } from '../../src/vehicles/Sedan';
 import { SUPERCAR } from '../../src/vehicles/Supercar';
 import { SUV } from '../../src/vehicles/Suv';
-import { REAL, TestTrack } from '../../tools/car/TestTrack';
+import { REAL, TestTrack, type TrackOptions } from '../../tools/car/TestTrack';
 import { Bench } from '../../tools/offroad/Bench';
 import { ledge, net, range, rocks, type Height } from '../../tools/offroad/shapes';
 import { MPH } from './physicsRig';
@@ -18,14 +18,15 @@ import { BASE, PretendedRim } from './pretendedRim';
 const R5 = { id: '346e-0004', board: '346e-0004', kind: 'wheel', name: 'MOZA R5', index: 0, ready: true, note: null } as Device;
 const HALF = 1.25 * 2 * Math.PI;
 const MAKE = {
-  sedan: () => TestTrack.create({ kind: SEDAN }), supercar: () => TestTrack.create({ kind: SUPERCAR }), SUV: () => TestTrack.create({ kind: SUV, line: 9 }), 'open 4x4': () => TestTrack.create({ kind: OPEN_4X4, line: 9 }),
-  'full truck': () => TestTrack.truck('full'), 'empty truck': () => TestTrack.truck('empty'),
+  sedan: (road: TrackOptions = {}) => TestTrack.create({ kind: SEDAN, ...road }), supercar: (road: TrackOptions = {}) => TestTrack.create({ kind: SUPERCAR, ...road }),
+  SUV: (road: TrackOptions = {}) => TestTrack.create({ kind: SUV, line: 9, ...road }), 'open 4x4': (road: TrackOptions = {}) => TestTrack.create({ kind: OPEN_4X4, line: 9, ...road }),
+  'full truck': (road: TrackOptions = {}) => TestTrack.truck('full', road), 'empty truck': (road: TrackOptions = {}) => TestTrack.truck('empty', road),
 };
 type Name = keyof typeof MAKE;
 
 /** N m at the rim, against the bend, with the wheel held at so many degrees; and the pull in g. */
-async function held(name: Name, mph: number, degrees: number) {
-  const t = await MAKE[name]();
+async function held(name: Name, mph: number, degrees: number, road: TrackOptions = {}) {
+  const t = await MAKE[name](road);
   t.put(mph * MPH);
   Object.assign(t.input, REAL, { steer: ((degrees / 180) * Math.PI) / t.car.steeringLock });
   let [sum, n] = [0, 0];
@@ -53,6 +54,13 @@ describe('held in a bend', () => {
     expect(heavy.back).toBeGreaterThan(1.2 * (await held('sedan', 60, 60)).back);
     expect(truck.back).toBeGreaterThan(0.6);
     expect(truck.back).toBeLessThan(6);
+  });
+
+  it.each(['SUV', 'open 4x4'] as const)('the %s is as heavy on level dirt as it is on asphalt: only what is not level kicks and pulls', async (name) => {
+    for (const [mph, degrees] of [[20, 60], [30, 40], [45, 20]] as const) for (const surface of ['packed', 'dirt'] as const) {
+      const [asphalt, dirt] = [await held(name, mph, degrees), await held(name, mph, degrees, { surface })];
+      expect(Math.abs(dirt.back - asphalt.back), `${surface}, ${mph} mph: ${dirt.back.toFixed(2)} N m, asphalt ${asphalt.back.toFixed(2)}`).toBeLessThan(0.5);
+    }
   });
 });
 
@@ -145,19 +153,21 @@ describe('on a trail', () => {
     expect(most(await feels(SUV, place))).toBeLessThan(0.7);
   });
 
-  it('whoever steers out of a rut has to hold the wheel against it, and on level dirt there is next to nothing', async () => {
+  it('a rut out of which one steers pulls at the wheel, and on level dirt there is next to nothing', async () => {
     const rut: Height = (x) => -0.15 * Math.min(1, Math.max(0, (0.24 - Math.abs(Math.abs(x) - 0.8)) / 0.14 + 1));
-    const away = await feels(SUV, { build: (p) => net(p, range(-3, 3, 0.08), range(-6, 14, 0.5), rut), height: rut, surface: 'dirt' }, { steer: -0.25, pace: 1.2, seconds: 6 });
-    expect(most(away)).toBeGreaterThan(2);
-    const level = await feels(SUV, { build: (p) => net(p, range(-6, 6), range(-6, 20), () => 0), surface: 'dirt' });
-    expect(most(level)).toBeLessThan(0.7);
+    const flat = { build: (p: Parameters<typeof net>[0]) => net(p, range(-6, 6), range(-6, 20), () => 0), surface: 'dirt' as const };
+    const how = { steer: -0.25, pace: 1.2, seconds: 6 };
+    const [away, turned] = [await feels(SUV, { build: (p) => net(p, range(-3, 3, 0.08), range(-6, 14, 0.5), rut), height: rut, surface: 'dirt' }, how), await feels(SUV, flat, how)];
+    expect(most(away.map((v, k) => v - turned[k]!))).toBeGreaterThan(2);
+    expect(most(await feels(SUV, flat))).toBeLessThan(0.7);
   });
 });
 
 /** Turns the wheel so far in one second, holds it for another, lets go, and tells where it is from then on, degrees. */
-async function letGo(name: Name, mph: number, degrees: number, { fps = 60, strength = 1, motor = 1 as 1 | -1, base = BASE, road = 0, stiff = 1 } = {}) {
-  const t = await MAKE[name]();
+async function letGo(name: Name, mph: number, degrees: number, { fps = 60, strength = 1, motor = 1 as 1 | -1, base = BASE, road = 0, stiff = 1, on = {} as TrackOptions, low = false } = {}) {
+  const t = await MAKE[name](on);
   t.put(mph * MPH);
+  if (low) (t.car as Car).setUp('4L');
   Object.assign(t.input, REAL);
   const controls = new Controls(null as never);
   controls.turn('wheelForce', strength);
@@ -169,19 +179,21 @@ async function letGo(name: Name, mph: number, degrees: number, { fps = 60, stren
   game.update(1 / fps, t.car, R5);
   rim.say('open Pretended R5');
   const after: number[] = [];
-  let most = 0;
+  let [most, beyond] = [0, 0];
   for (let f = 0; f < fps * 7; f++) {
     const time = f / fps;
     rim.hands = time < 2 ? ((degrees / 360) * Math.min(1, time) - rim.at) * 90 - rim.speed * 8 : 0;
     t.input.steer = wheelOf(rim.seen, HALF, t.car.steeringLock, 1);
     t.input.throttle = t.mph < mph ? 0.4 : 0;
+    t.input.brake = low && t.mph > mph + 0.3 ? 0.15 : 0;
     t.run(1 / fps);
     game.update(1 / fps, t.car, R5, { at: rim.seen, half: HALF });
     rim.run(1 / fps);
     if (time > 2) after.push(rim.at * 360);
     if (time > 2.4) most = Math.max(most, Math.abs(rim.at * 360));
+    beyond = Math.max(beyond, -rim.at * 360 * Math.sign(degrees));
   }
-  return { swings: most, end: Math.max(...after.slice(-fps).map(Math.abs)) };
+  return { swings: most, beyond, end: Math.max(...after.slice(-fps).map(Math.abs)) };
 }
 
 describe('when nobody holds it', () => {
@@ -201,6 +213,14 @@ describe('when nobody holds it', () => {
     const { swings, end } = await letGo(name, mph, 72);
     expect(end).toBeLessThan(8);
     expect(swings).toBeLessThan(75);
+  });
+
+  it.each([['SUV', 25, 60], ['SUV', 45, 45], ['SUV', 65, 30], ['open 4x4', 25, 60], ['open 4x4', 45, 45], ['open 4x4', 65, 30]] as const)('nor does it swing through the middle in the %s on a dirt road at %i mph', async (name, mph, degrees) => {
+    for (const base of [BASE, { ...BASE, late: 0.03, read: 0.016 }]) {
+      const { beyond, end } = await letGo(name, mph, degrees, { on: { surface: 'packed' }, base });
+      expect(beyond).toBeLessThan(5);
+      expect(end).toBeLessThan(1.5);
+    }
   });
 
   it.each([
@@ -246,6 +266,30 @@ it.each([['sedan', 5, 270], ['sedan', 15, 200], ['sedan', 30, 100], ['supercar',
     const { end } = await letGo(name, mph, degrees, { strength: 0.8, base: { ...BASE, rubs: 0.45 } });
     expect(end).toBeLessThan(14);
   });
+
+describe('at the pace of 4L', () => {
+  it.each([['SUV', 1], ['SUV', 2], ['SUV', 4], ['open 4x4', 1], ['open 4x4', 2], ['open 4x4', 4]] as const)('the wheel of the %s comes back by itself at %i mph as well', async (name, mph) => {
+    const { end } = await letGo(name, mph, 270, { low: true, strength: 0.8, on: { surface: 'dirt' }, base: { ...BASE, rubs: 0.3 } });
+    expect(end).toBeLessThan(25);
+  });
+
+  it.each(['SUV', 'open 4x4'] as const)('on a side slope of 19 degrees the wheel of the %s turns a little downhill, and no further', async (name) => {
+    const { end } = await letGo(name, 3, 1, { low: true, on: { surface: 'dirt', bank: 0.35 } });
+    expect(end).toBeLessThan(30);
+  });
+
+  it.each(['SUV', 'open 4x4'] as const)('standing still nothing moves the wheel of the %s, wherever it is, with the engine running and on a side slope, too', async (name) => {
+    for (const bank of [0, 0.35]) {
+      const t = await MAKE[name]({ surface: 'dirt', bank });
+      (t.car as Car).setUp('4L');
+      Object.assign(t.input, REAL, { brake: 0.5, steer: 0.5 });
+      t.run(1);
+      t.car.gearbox.select('D');
+      t.run(2);
+      t.run(2, () => { for (const what of [t.car.rim.torques, t.car.rim.shakes]) expect(what.at(-1)).toBeCloseTo(0, 9); });
+    }
+  });
+});
 
 describe('where the steering wheel of the vehicle is at its end', () => {
   it.each([[900, 'as far as many'], [1080, 'further than the vehicle'], [1260, 'much further']])('a real one that turns %i degrees, %s, stops as well, and lies still', async (rotation) => {
