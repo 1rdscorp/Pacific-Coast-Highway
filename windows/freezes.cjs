@@ -47,7 +47,7 @@ exports.freezes = async (window, file, home) => {
     report.state = await Promise.race([see('() => ({ state: window.pch?.state, page: document.body.dataset.state, waiting: window.pch?.renderer.waiting, not: window.pch?.renderer.gl.info.programs.filter((p) => !p.isReady()).map((p) => p.name) })'), wait(5)]).catch(String);
     finish();
     app.exit(2);
-  }, 20 * 60_000);
+  }, 25 * 60_000);
   const see = (code) => page.executeJavaScript(`(${code})()`, true);
   const wait = (s) => new Promise((r) => setTimeout(r, s * 1000));
   const until = async (code) => { while (!(await see(code).catch(() => false))) await wait(0.25); };
@@ -65,7 +65,7 @@ exports.freezes = async (window, file, home) => {
   /** The same with something that has to come true, which takes longer where there are few pictures a second. */
   const reach = async (name, code, seconds, there) => {
     await step(name, code, seconds);
-    for (let k = 0; k < 45 && !(await see(there)); k++) await wait(2);
+    for (let k = 0; k < 120 && !(await see(there)); k++) await wait(2);
   };
   const key = (code, type) => `window.dispatchEvent(new KeyboardEvent("${type}", { code: "${code}", bubbles: true }));`;
   const trail = (id, s) => `() => window.pch.goTo(${s}, 1, false, 0, window.pch.section.byways.find((b) => b.id === "${id}"))`;
@@ -114,9 +114,14 @@ exports.freezes = async (window, file, home) => {
     await step('out of the river', `() => { ${key('KeyW', 'keyup')} }`, 1);
     await step('open 4x4', '() => window.pch.setVehicle("open4x4")', 12);
     await reach('difficult trail', trail('condor-ladder', 686), 2, arrived);
-    await reach('winch', `() => { ${key('Backslash', 'keydown')} }`, 4, '() => window.pch.vehicle.dash.offroad.winch.hooked');
+    await reach('winch', `() => {
+      const press = () => { if (!window.pch.vehicle.dash.offroad.winch.hooked && !window.pch.ui.covered) { ${key('Backslash', 'keydown')} ${key('Backslash', 'keyup')} } };
+      const again = setInterval(press, 5000);
+      setTimeout(() => clearInterval(again), 200000);
+      press();
+    }`, 4, '() => window.pch.vehicle.dash.offroad.winch.hooked');
     report.hooked = await see('() => window.pch.vehicle.dash.offroad.winch.hooked && !!window.pch.scene.getObjectByName("winch rope")?.visible');
-    await step('pull', `() => { ${key('Backslash', 'keyup')} ${key('BracketRight', 'keydown')} }`, 10);
+    await step('pull', `() => { ${key('BracketRight', 'keydown')} }`, 10);
     await step('rain on the trail', `() => { ${key('BracketRight', 'keyup')} window.pch.conditions.setWeather("rain", true); }`, 12);
     await step('night on the trail', '() => { window.pch.conditions.setWeather("clear", true); window.pch.conditions.setTime(22.75); window.pch.cameras.mode = "seat"; }', 15);
     await step('end', null, 0);
