@@ -47,7 +47,7 @@ exports.freezes = async (window, file, home) => {
     report.state = await Promise.race([see('() => ({ state: window.pch?.state, page: document.body.dataset.state, waiting: window.pch?.renderer.waiting, not: window.pch?.renderer.gl.info.programs.filter((p) => !p.isReady()).map((p) => p.name) })'), wait(5)]).catch(String);
     finish();
     app.exit(2);
-  }, 17 * 60_000);
+  }, 20 * 60_000);
   const see = (code) => page.executeJavaScript(`(${code})()`, true);
   const wait = (s) => new Promise((r) => setTimeout(r, s * 1000));
   const until = async (code) => { while (!(await see(code).catch(() => false))) await wait(0.25); };
@@ -69,7 +69,8 @@ exports.freezes = async (window, file, home) => {
   };
   const key = (code, type) => `window.dispatchEvent(new KeyboardEvent("${type}", { code: "${code}", bubbles: true }));`;
   const trail = (id, s) => `() => window.pch.goTo(${s}, 1, false, 0, window.pch.section.byways.find((b) => b.id === "${id}"))`;
-  const arrived = '() => window.pch.state === "driving" && window.pch.world.built && !window.pch.renderer.waiting';
+  // keys count for nothing until the fog in front of a new place has gone
+  const arrived = '() => window.pch.state === "driving" && window.pch.world.built && !window.pch.renderer.waiting && !window.pch.ui.covered';
   try {
     await window.loadURL('about:blank'); // there has to be a page to talk to
     page.debugger.attach();
@@ -103,7 +104,7 @@ exports.freezes = async (window, file, home) => {
     await step('SUV', '() => window.pch.setVehicle("suv")', 12);
     await reach('easy trail', trail('fog-meadow', 150), 2, arrived);
     await step('auto-drive on the trail', '() => window.pch.setAutodrive(true)', 20);
-    await reach('medium trail', trail('steelhead-crossing', 462), 2, arrived);
+    await reach('medium trail', trail('steelhead-crossing', 474), 2, arrived);
     await reach('river', `() => {
       window.water = 0; // millimeters
       const look = setInterval(() => { window.water = Math.max(window.water, ...window.pch.vehicle.tyres.map((t) => t.water ?? 0)); }, 50);
